@@ -1327,6 +1327,58 @@ internal struct MCPToolRegistry: Sendable {
                     "fogMaxOpacity": MCPSchemaBuilder.number("Upper cap on fog opacity in [0, 1] (default 0.88).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_gemstone",
+            description: "Add a watertight, razor-faceted Round Brilliant Diamond or Emerald Step-Cut Gemstone engineered for physical dielectric Path Tracing (IOR 1.77–2.42).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "cut": MCPSchemaBuilder.string("Gemstone cut style.", enumValues: ["brilliant", "emerald"]),
+                    "radius": MCPSchemaBuilder.number("Girdle radius in meters (default 0.4)."),
+                    "crownHeight": MCPSchemaBuilder.number("Crown height above girdle in meters (default 0.16)."),
+                    "pavilionDepth": MCPSchemaBuilder.number("Pavilion depth below girdle in meters (default 0.36)."),
+                    "facets": MCPSchemaBuilder.integer("Radial facet count for brilliant cut (8..32, default 16)."),
+                    "restOnY0": MCPSchemaBuilder.boolean("Shift gemstone vertically so culet/base rests on Y = 0 (default false)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_archway",
+            description: "Add a watertight classical semicircular or pointed Gothic stone archway resting cleanly on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "style": MCPSchemaBuilder.string("Archway architectural style.", enumValues: ["semicircular", "gothic"]),
+                    "span": MCPSchemaBuilder.number("Inner arch clear span width in meters (default 2.4)."),
+                    "height": MCPSchemaBuilder.number("Total archway height in meters (default 3.2)."),
+                    "depth": MCPSchemaBuilder.number("Arch depth/thickness along Z in meters (default 0.65)."),
+                    "archThickness": MCPSchemaBuilder.number("Masonry ring/pier width in meters (default 0.42)."),
+                    "segments": MCPSchemaBuilder.integer("Arch curve segments (6..64, default 20)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_geodesic_dome",
+            description: "Add a watertight icosahedral Geodesic Sphere or thin-walled crystal Geodesic Hemisphere Cloche Dome resting on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Outer dome radius in meters (default 1.2)."),
+                    "subdivisions": MCPSchemaBuilder.integer("Icosahedral subdivision frequency (0..3, default 2)."),
+                    "hemisphere": MCPSchemaBuilder.boolean("True for thin-walled hemisphere dome on Y = 0; false for full geodesic sphere (default true)."),
+                    "wallThickness": MCPSchemaBuilder.number("Glass shell wall thickness in meters when hemisphere=true (default 0.035)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
         )
     ]
 
@@ -1465,6 +1517,11 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.9 Physically-Based Volumetric Atmosphere & Exponential Height Fog
             case "configure_atmosphere": return try await handleConfigureAtmosphere(arguments)
+
+            // V3.0 Precision Gemstone, Archway & Geodesic Dome Generators
+            case "object_add_gemstone": return try await handleObjectAddGemstone(arguments)
+            case "object_add_archway": return try await handleObjectAddArchway(arguments)
+            case "object_add_geodesic_dome": return try await handleObjectAddGeodesicDome(arguments)
 
             default:
                 return .error(
@@ -6699,6 +6756,120 @@ internal struct MCPToolRegistry: Sendable {
             "fogBaseHeight": .double(atmo.fogBaseHeight),
             "fogStartDistance": .double(atmo.fogStartDistance),
             "fogMaxOpacity": .double(atmo.fogMaxOpacity),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V3.0 Precision Gemstone, Archway & Geodesic Dome Generators
+
+    private func handleObjectAddGemstone(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let cutStr = args["cut"]?.stringValue ?? "brilliant"
+        guard let cut = GemstoneCutStyle(rawValue: cutStr) else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Unknown gemstone cut '\(cutStr)'. Use brilliant or emerald.")
+        }
+        let radius = args["radius"]?.doubleValue ?? 0.4
+        let crownHeight = args["crownHeight"]?.doubleValue ?? (radius * 0.40)
+        let pavilionDepth = args["pavilionDepth"]?.doubleValue ?? (radius * 0.90)
+        let facets = Int(args["facets"]?.intValue ?? 16)
+        let restOnY0 = args["restOnY0"]?.boolValue ?? false
+        let mesh = try PrecisionStructuralGenerators.facetedGemstone(
+            cut: cut,
+            radius: radius,
+            crownHeight: crownHeight,
+            pavilionDepth: pavilionDepth,
+            facets: facets,
+            restOnY0: restOnY0
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: cut == .brilliant ? "DiamondGem" : "EmeraldGem",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Gemstone"
+        )
+    }
+
+    private func handleObjectAddArchway(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let styleStr = args["style"]?.stringValue ?? "semicircular"
+        guard let style = ArchwayStyle(rawValue: styleStr) else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Unknown archway style '\(styleStr)'. Use semicircular or gothic.")
+        }
+        let span = args["span"]?.doubleValue ?? 2.4
+        let height = args["height"]?.doubleValue ?? 3.2
+        let depth = args["depth"]?.doubleValue ?? 0.65
+        let archThickness = args["archThickness"]?.doubleValue ?? 0.42
+        let segments = Int(args["segments"]?.intValue ?? 20)
+        let mesh = try PrecisionStructuralGenerators.archway(
+            style: style,
+            span: span,
+            height: height,
+            depth: depth,
+            archThickness: archThickness,
+            segments: segments
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: style == .gothic ? "GothicArch" : "ClassicalArch",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Archway"
+        )
+    }
+
+    private func handleObjectAddGeodesicDome(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let radius = args["radius"]?.doubleValue ?? 1.2
+        let subdivisions = Int(args["subdivisions"]?.intValue ?? 2)
+        let hemisphere = args["hemisphere"]?.boolValue ?? true
+        let wallThickness = args["wallThickness"]?.doubleValue ?? 0.035
+        let mesh = try PrecisionStructuralGenerators.geodesicDome(
+            radius: radius,
+            subdivisions: subdivisions,
+            hemisphere: hemisphere,
+            wallThickness: wallThickness
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: hemisphere ? "GeodesicDome" : "GeodesicSphere",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Geodesic Dome"
+        )
+    }
+
+    private func commitGeneratedMesh(
+        mesh: MeshHandle,
+        defaultName: String,
+        args: [String: JSONValue],
+        snapshot: DocumentSnapshot,
+        actionPrefix: String
+    ) async throws -> MCPToolCallResult {
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? defaultName, in: snapshot)
+        let materialSlot: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [materialSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "\(actionPrefix) (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))

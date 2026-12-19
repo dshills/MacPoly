@@ -775,4 +775,40 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertNoThrow(try history.undo().get())
         XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
     }
+
+    func testV30PrecisionStructuralGeneratorsWatertight() throws {
+        // 1. Round Brilliant Diamond (watertight, sharp facets, positive volume)
+        let brilliant = try PrecisionStructuralGenerators.facetedGemstone(cut: .brilliant, radius: 0.5, facets: 16, restOnY0: true)
+        let bReport = try brilliant.inspect().get()
+        XCTAssertTrue(bReport.isWatertight, "Round Brilliant Diamond must be watertight (boundary=\(bReport.boundaryEdges), nonManifold=\(bReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(bReport.signedVolume, 0.05)
+        XCTAssertEqual(brilliant.bounds.min.y, 0.0, accuracy: 1e-4)
+
+        // 2. Emerald Step-Cut Gemstone (watertight)
+        let emerald = try PrecisionStructuralGenerators.facetedGemstone(cut: .emerald, radius: 0.45, restOnY0: true)
+        let eReport = try emerald.inspect().get()
+        XCTAssertTrue(eReport.isWatertight, "Emerald cut gemstone must be watertight")
+        XCTAssertGreaterThan(eReport.signedVolume, 0.04)
+
+        // 3. Classical Semicircular & Pointed Gothic Archways (watertight, resting on Y = 0)
+        for style in ArchwayStyle.allCases {
+            let arch = try PrecisionStructuralGenerators.archway(style: style, span: 2.2, height: 3.0, depth: 0.6, archThickness: 0.4, segments: 18)
+            let aReport = try arch.inspect().get()
+            XCTAssertTrue(aReport.isWatertight, "Archway \(style.rawValue) must be watertight")
+            XCTAssertGreaterThan(aReport.signedVolume, 0.5)
+            XCTAssertEqual(arch.bounds.min.y, 0.0, accuracy: 1e-4)
+        }
+
+        // 4. Full Geodesic Sphere & Thin-Walled Crystal Geodesic Hemisphere Cloche Dome (both watertight!)
+        let sphere = try PrecisionStructuralGenerators.geodesicDome(radius: 1.0, subdivisions: 2, hemisphere: false)
+        let sReport = try sphere.inspect().get()
+        XCTAssertTrue(sReport.isWatertight, "Full Geodesic Sphere must be watertight")
+        XCTAssertGreaterThan(sReport.signedVolume, 3.5)
+
+        let dome = try PrecisionStructuralGenerators.geodesicDome(radius: 1.1, subdivisions: 2, hemisphere: true, wallThickness: 0.04)
+        let dReport = try dome.inspect().get()
+        XCTAssertTrue(dReport.isWatertight, "Thin-walled Crystal Geodesic Dome must be watertight (boundary=\(dReport.boundaryEdges), nonManifold=\(dReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(dReport.signedVolume, 0.05)
+        XCTAssertEqual(dome.bounds.min.y, 0.0, accuracy: 1e-4)
+    }
 }

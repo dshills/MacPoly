@@ -390,6 +390,51 @@ def build_misty_lantern_garden():
     run_mcp_session("MistyLanternGarden", calls)
 
 
+def build_jewelers_atelier():
+    macpoly_path = os.path.join(EXAMPLES, "JewelersAtelier.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "JewelersAtelier.usdz")
+    png_path = os.path.join(EXAMPLES, "JewelersAtelier.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "JewelersAtelier"}),
+        # Luxury horology & gemology PBR 2.0 materials
+        ("material_create", {"name": "RoyalVelvet", "baseColor": [0.05, 0.08, 0.16, 1.0], "metallic": 0.0, "roughness": 0.88, "sheenColor": [0.22, 0.34, 0.58], "sheenRoughness": 0.42}),
+        ("material_create", {"name": "RoseGold18k", "baseColor": [0.95, 0.68, 0.52, 1.0], "metallic": 0.98, "roughness": 0.14}),
+        ("material_create", {"name": "Platinum950", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.12}),
+        ("material_create", {"name": "BrilliantDiamond", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 2.417, "clearcoat": 1.0, "clearcoatRoughness": 0.01}),
+        ("material_create", {"name": "RoyalSapphire", "baseColor": [0.08, 0.28, 0.92, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.92, "ior": 1.77, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
+        ("material_create", {"name": "PigeonBloodRuby", "baseColor": [0.90, 0.06, 0.18, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.90, "ior": 1.77, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
+        ("material_create", {"name": "EmeraldCutGreen", "baseColor": [0.06, 0.72, 0.34, 1.0], "metallic": 0.0, "roughness": 0.025, "transmission": 0.88, "ior": 1.58, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "CrystalClocheGlass", "baseColor": [0.95, 0.98, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 1.48}),
+        ("material_create", {"name": "IvoryMarble", "baseColor": [0.76, 0.72, 0.66, 1.0], "metallic": 0.0, "roughness": 0.32, "clearcoat": 0.25}),
+        ("material_create", {"name": "WarmSparkle", "baseColor": [1.0, 0.86, 0.58, 1.0], "metallic": 0.0, "roughness": 0.1, "emissive": [1.6, 1.1, 0.45]}),
+        # Royal navy velvet display plinth with brushed 18k Rose Gold trim ring
+        ("object_add_primitive", {"kind": "cylinder", "name": "VelvetPlinth", "radius": 1.38, "height": 0.28, "segments": 48, "translation": [0.0, 0.14, 0.0], "material": "RoyalVelvet"}),
+        ("object_add_primitive", {"kind": "torus", "name": "PlinthGoldTrim", "majorRadius": 1.39, "minorRadius": 0.032, "majorSegments": 64, "minorSegments": 16, "translation": [0.0, 0.28, 0.0], "material": "RoseGold18k"}),
+        # Elevated velvet ring cushion + sculpted 18k Rose Gold Solitaire Ring holding the Hero Round Brilliant Diamond!
+        ("object_add_rounded_box", {"name": "RingCushion", "width": 0.82, "height": 0.16, "depth": 0.82, "bevelRadius": 0.06, "segments": 3, "translation": [0.0, 0.35, 0.0], "material": "RoyalVelvet"}),
+        ("object_add_primitive", {"kind": "torus", "name": "GoldRingBand", "majorRadius": 0.36, "minorRadius": 0.055, "majorSegments": 48, "minorSegments": 18, "translation": [0.0, 0.56, 0.0], "rotationDegrees": [72.0, 14.0, 0.0], "material": "RoseGold18k"}),
+        ("object_add_gemstone", {"name": "HeroBrilliantDiamond", "cut": "brilliant", "radius": 0.32, "crownHeight": 0.13, "pavilionDepth": 0.28, "facets": 16, "restOnY0": False, "translation": [0.0, 0.92, -0.04], "rotationDegrees": [14.0, 18.0, 0.0], "material": "BrilliantDiamond"}),
+        # Companion faceted gemstones resting gracefully on the velvet plinth
+        ("object_add_gemstone", {"name": "RoyalSapphireGem", "cut": "emerald", "radius": 0.24, "crownHeight": 0.10, "pavilionDepth": 0.18, "restOnY0": True, "translation": [-0.72, 0.28, 0.46], "rotationDegrees": [0.0, 32.0, 0.0], "material": "RoyalSapphire"}),
+        ("object_add_gemstone", {"name": "CrimsonRubyGem", "cut": "brilliant", "radius": 0.23, "crownHeight": 0.10, "pavilionDepth": 0.18, "facets": 16, "restOnY0": True, "translation": [0.76, 0.28, 0.40], "rotationDegrees": [0.0, -24.0, 0.0], "material": "PigeonBloodRuby"}),
+        # Emerald Step-Cut Gem showcased INSIDE the thin-walled Crystal Geodesic Cloche Dome!
+        ("object_add_gemstone", {"name": "EmeraldStepGem", "cut": "emerald", "radius": 0.20, "crownHeight": 0.09, "pavilionDepth": 0.16, "restOnY0": True, "translation": [-0.72, 0.28, -0.46], "rotationDegrees": [0.0, 48.0, 0.0], "material": "EmeraldCutGreen"}),
+        ("object_add_geodesic_dome", {"name": "CrystalCloche", "radius": 0.44, "subdivisions": 2, "hemisphere": True, "wallThickness": 0.02, "translation": [-0.72, 0.28, -0.46], "material": "CrystalClocheGlass"}),
+        # Classical Gothic Marble Showcase Archway framing the atelier behind the plinth
+        ("object_add_archway", {"name": "AtelierGothicArch", "style": "gothic", "span": 2.1, "height": 2.35, "depth": 0.34, "archThickness": 0.22, "segments": 22, "translation": [0.0, 0.0, -1.75], "material": "IvoryMarble"}),
+        # Warm bokeh accent orbs peeking through the Gothic arch opening for 7-blade cinema bokeh sparkle
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehGold1", "radius": 0.11, "translation": [-0.55, 1.35, -3.4], "material": "WarmSparkle"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehGold2", "radius": 0.09, "translation": [0.60, 1.55, -3.6], "material": "WarmSparkle"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehGold3", "radius": 0.10, "translation": [0.08, 1.85, -3.8], "material": "WarmSparkle"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("object_add_camera", {"name": "AtelierMacroCam", "position": [0.85, 1.58, 3.85], "target": [0.0, 0.88, -0.25], "focalLengthMM": 50.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "AtelierMacroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.4, "focusDistance": 4.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("JewelersAtelier", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -402,6 +447,7 @@ if __name__ == "__main__":
         ("CinematicWatchMacro", build_cinematic_watch_macro),
         ("SciFiSpacecraft", build_scifi_spacecraft),
         ("MistyLanternGarden", build_misty_lantern_garden),
+        ("JewelersAtelier", build_jewelers_atelier),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -409,4 +455,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V2.9 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.0 showcase example(s) successfully!")

@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 89 tools)
+        // tools/list (>= 92 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 89)
+        XCTAssertGreaterThanOrEqual(tools.count, 92)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1147,5 +1147,32 @@ final class PolyMCPTests: XCTestCase {
             "spp": .int(8)
         ])
         XCTAssertFalse(fogPT.isError, "V2.9 height fog path tracer render failed: \(fogPT.parsedText ?? .null)")
+
+        // V3.0 Precision Gemstone, Archway & Geodesic Dome Generators
+        let gemRes = try await callTool(server: server, name: "object_add_gemstone", arguments: [
+            "name": .string("HeroDiamond"),
+            "cut": .string("brilliant"),
+            "radius": .double(0.45),
+            "facets": .int(16),
+            "restOnY0": .bool(true)
+        ])
+        XCTAssertFalse(gemRes.isError, "object_add_gemstone failed: \(gemRes.parsedText ?? .null)")
+
+        let archRes = try await callTool(server: server, name: "object_add_archway", arguments: [
+            "name": .string("GothicNiche"),
+            "style": .string("gothic"),
+            "span": .double(2.2),
+            "height": .double(3.2)
+        ])
+        XCTAssertFalse(archRes.isError, "object_add_archway failed: \(archRes.parsedText ?? .null)")
+
+        let domeRes = try await callTool(server: server, name: "object_add_geodesic_dome", arguments: [
+            "name": .string("CrystalCloche"),
+            "radius": .double(1.0),
+            "subdivisions": .int(2),
+            "hemisphere": .bool(true),
+            "wallThickness": .double(0.03)
+        ])
+        XCTAssertFalse(domeRes.isError, "object_add_geodesic_dome failed: \(domeRes.parsedText ?? .null)")
     }
 }

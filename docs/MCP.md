@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v2.9.0 (89 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.0.0 (92 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -89,7 +89,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Selection:** Query and update object or component (`vertex`, `edge`, `face`) selection state without dirtying the document.
 
 ### Scene Graph, Primitives & Transforms
-- **Primitives, hard-surface, architectural, organic & terrain generators (V2.2–V2.6):** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), manifold filleted enclosures (`object_add_rounded_box`), involute-style mechanical spur gears (`object_add_gear`), 3D helical coil springs (`object_add_helix`), classical fluted columns (`object_add_fluted_column`), helical spiral staircases (`object_add_spiral_staircase`), deterministic branching courtyard trees (`object_add_procedural_tree`), multi-biome eroded 3D landscapes (`object_add_terrain`: `alpinePeaks`, `canyonMesa`, `rollingHills`, `volcanicCrater`), empties, collections, and linked/unlinked duplicates.
+- **Primitives, hard-surface, architectural, structural, gemstone, organic & terrain generators (V2.2–V3.0):** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), manifold filleted enclosures (`object_add_rounded_box`), involute-style mechanical spur gears (`object_add_gear`), 3D helical coil springs (`object_add_helix`), classical fluted columns (`object_add_fluted_column`), helical spiral staircases (`object_add_spiral_staircase`), deterministic branching courtyard trees (`object_add_procedural_tree`), multi-biome eroded 3D landscapes (`object_add_terrain`: `alpinePeaks`, `canyonMesa`, `rollingHills`, `volcanicCrater`), **razor-faceted Round Brilliant & Emerald Cut Gemstones (`object_add_gemstone`)**, **watertight Classical Semicircular & Pointed Gothic Archways (`object_add_archway`)**, **icosahedral Geodesic Spheres & Thin-Walled Crystal Geodesic Cloche Domes (`object_add_geodesic_dome`)**, empties, collections, and linked/unlinked duplicates.
 - **Hierarchy, transforms & precision layout (V2.7):** Reparent objects, organize collections, toggle viewport/render visibility or locks, rename objects, set local/world translation, Euler/quaternion rotation, scale, apply transforms, and run atomic multi-object alignment/distribution (**`scene_align_and_distribute`**: `groundOnY0`, `alignCenterX/Z`, `distributeX/Z`, `stackY`).
 
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers

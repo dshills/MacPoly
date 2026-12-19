@@ -1,7 +1,10 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 import simd
 import PolyCore
 import PolyEvaluation
+import PolyExchange
 
 // MARK: - Trailing Context-Aware Inspector (SCN-01..04 / GEO-02 / GEO-03 / SURF-02 / SURF-03)
 
@@ -10,6 +13,8 @@ public struct InspectorView: View {
 
     // Transform numeric input text buffers (accept signed decimals + explicit m/cm/mm)
     @State private var useWorldTransformFields: Bool = false
+    @State private var printPrepReport: PrintPrepReport? = nil
+    @State private var printPrepExportMessage: String? = nil
     @State private var txText: String = "0"
     @State private var tyText: String = "0"
     @State private var tzText: String = "0"
@@ -1060,6 +1065,89 @@ public struct InspectorView: View {
                         .controlSize(.small)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macpoly.inspector.smartUVUnwrap")
+                    }
+
+                    Divider()
+
+                    // V3.0 Live 3D Print-Prep Readiness Validator & 1-Click STL Export
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("3D Print Readiness (STL)")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if let report = printPrepReport {
+                                Label(
+                                    report.isPrintReady ? "Print Ready" : "Needs Repair",
+                                    systemImage: report.isPrintReady ? "checkmark.seal.fill" : "exclamationmark.triangle.fill"
+                                )
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(report.isPrintReady ? .green : .orange)
+                            }
+                        }
+
+                        if let report = printPrepReport {
+                            let d = report.combinedDimensionsMM
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(String(format: "Size: %.1f × %.1f × %.1f mm", d.x, d.y, d.z))
+                                    .font(.caption2.monospacedDigit())
+                                Text(String(format: "Volume: %.1f cm³  ·  Est. PLA: %.1f g (20%% infill)", report.totalVolumeCubicCM, report.estimatedPLAMassGrams))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Text("Triangles: \(report.totalTriangles)  ·  Plate (256 mm): \(report.fitsBuildVolume ? "Fits" : "Oversize")")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(report.fitsBuildVolume ? Color.secondary : Color.orange)
+                            }
+                            .padding(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        }
+
+                        HStack(spacing: 6) {
+                            Button {
+                                printPrepReport = STLExchange.analyze3DPrintReadiness(snapshot: editorState.snapshot)
+                                printPrepExportMessage = nil
+                            } label: {
+                                Label("Check Print", systemImage: "cube.transparent")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("macpoly.inspector.checkPrintPrep")
+
+                            Button {
+                                let panel = NSSavePanel()
+                                panel.title = "Export 3D Print STL (mm)"
+                                panel.nameFieldStringValue = "\(editorState.snapshot.name).stl"
+                                if let stlType = UTType(filenameExtension: "stl") {
+                                    panel.allowedContentTypes = [stlType]
+                                }
+                                if panel.runModal() == .OK, let dest = panel.url {
+                                    do {
+                                        let stats = try STLExchange.exportSTL(
+                                            snapshot: editorState.snapshot,
+                                            to: dest,
+                                            options: STLExportOptions(unitScale: 1000.0, ascii: false)
+                                        )
+                                        printPrepExportMessage = "Exported \(stats.triangleCount) tris to \(dest.lastPathComponent)"
+                                    } catch {
+                                        printPrepExportMessage = "Export failed: \(error.localizedDescription)"
+                                    }
+                                }
+                            } label: {
+                                Label("Export STL", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("macpoly.inspector.exportSTL")
+                        }
+
+                        if let msg = printPrepExportMessage {
+                            Text(msg)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     Divider()
