@@ -521,6 +521,8 @@ public struct StudioRootView: View {
                     ("Imperial Dusk", EnvironmentPreset.imperialTwilight),
                     ("Tropical Lagoon", EnvironmentPreset.tropicalLagoon),
                     ("Cyber Storm", EnvironmentPreset.cyberRainStorm),
+                    ("Andean Clouds", EnvironmentPreset.andeanCloudSea),
+                    ("Sahara Dunes", EnvironmentPreset.goldenSaharaDunes),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in
@@ -1170,6 +1172,17 @@ public struct StudioRootView: View {
             Divider()
 
             Button {
+                applyOneClickHeroShotDirector()
+            } label: {
+                Label("1-Click Auto Hero Shot (AgX)", systemImage: "wand.and.stars")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(.orange)
+            .controlSize(.small)
+            .help("Automatically frames the scene at a golden-ratio 3/4 establishing angle and enables Cinema AgX + Kodak 2383")
+
+            Button {
                 toggleLiveTurntableSpin()
             } label: {
                 Label(turntableSpinActive ? "Stop Live Turntable Spin" : "Live 60 FPS Turntable Spin", systemImage: turntableSpinActive ? "stop.circle.fill" : "arrow.triangle.2.circlepath.camera.fill")
@@ -1242,6 +1255,22 @@ public struct StudioRootView: View {
             }
         }
         _ = editorState.commit(.batch(commands: cmds, label: "Apply \(preset.rawValue)"))
+    }
+
+    private func applyOneClickHeroShotDirector() {
+        editorState.frameVisibleScene()
+        editorState.editorCamera.activeSceneCameraID = nil
+        editorState.editorCamera.yaw = 0.48
+        editorState.editorCamera.pitch = 0.28
+        editorState.editorCamera.focalLengthMM = 35.0
+        var env = editorState.snapshot.environment
+        env.postProcess.toneMapper = .agx
+        env.postProcess.ssaoEnabled = true
+        env.postProcess.bloomEnabled = true
+        env.postProcess.fxaaEnabled = true
+        env.postProcess.colorLook = .kodak2383
+        _ = editorState.commit(.updateEnvironment(env))
+        editorState.reevaluateScene()
     }
 
     private func toggleLiveTurntableSpin() {

@@ -261,6 +261,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case renaissanceFresco
     case gildedArtNouveau
     case auroraPlasmaCore
+    case incaPolygonalStone
+    case wovenAndeanTextile
 
     public var shaderCode: UInt32 {
         switch self {
@@ -315,6 +317,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .renaissanceFresco: return 48
         case .gildedArtNouveau: return 49
         case .auroraPlasmaCore: return 50
+        case .incaPolygonalStone: return 51
+        case .wovenAndeanTextile: return 52
         }
     }
 
@@ -371,6 +375,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .renaissanceFresco: return "Italian Renaissance Fresco"
         case .gildedArtNouveau: return "Gilded Art-Nouveau Filigree"
         case .auroraPlasmaCore: return "Quantum Aurora Plasma"
+        case .incaPolygonalStone: return "Inca Polygonal Ashlar"
+        case .wovenAndeanTextile: return "Andean Alpaca Tapestry"
         }
     }
 }

@@ -925,6 +925,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case italianRenaissanceFresco = "Renaissance Fresco"
     case muchaGildedNouveau = "Gilded Art-Nouveau"
     case quantumAuroraPlasma = "Quantum Aurora Core"
+    case incaPolygonalAshlar = "Inca Granite Ashlar"
+    case andeanAlpacaTapestry = "Andean Tapestry"
 
     public var id: String { rawValue }
 
@@ -989,6 +991,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .italianRenaissanceFresco: return Color(red: 0.84, green: 0.58, blue: 0.36)
         case .muchaGildedNouveau: return Color(red: 0.88, green: 0.72, blue: 0.24)
         case .quantumAuroraPlasma: return Color(red: 0.14, green: 0.92, blue: 0.76)
+        case .incaPolygonalAshlar: return Color(red: 0.56, green: 0.54, blue: 0.48)
+        case .andeanAlpacaTapestry: return Color(red: 0.84, green: 0.16, blue: 0.22)
         }
     }
 
@@ -1906,6 +1910,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = true
+        case .incaPolygonalAshlar:
+            copy.baseColorFactor = SIMD4<Double>(0.62, 0.59, 0.53, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.78
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .incaPolygonalStone
+            copy.patternScale = 0.95
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .andeanAlpacaTapestry:
+            copy.baseColorFactor = SIMD4<Double>(0.82, 0.14, 0.20, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.84
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.30
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .wovenAndeanTextile
+            copy.patternScale = 1.6
+            copy.sheenColor = SIMD3<Double>(0.96, 0.78, 0.28)
+            copy.sheenRoughness = 0.65
+            copy.doubleSided = false
         }
         return copy
     }

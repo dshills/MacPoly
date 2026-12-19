@@ -2039,6 +2039,8 @@ public struct InspectorView: View {
                     Text("Imperial Dusk").tag(EnvironmentPreset.imperialTwilight)
                     Text("Tropical Lagoon").tag(EnvironmentPreset.tropicalLagoon)
                     Text("Cyber Storm").tag(EnvironmentPreset.cyberRainStorm)
+                    Text("Andean Cloud Sea").tag(EnvironmentPreset.andeanCloudSea)
+                    Text("Golden Sahara Dunes").tag(EnvironmentPreset.goldenSaharaDunes)
                     Text("Transparent").tag(EnvironmentPreset.transparent)
                 }
                 .controlSize(.small)

@@ -1513,6 +1513,45 @@ static inline float3 applyProceduralSurfacePattern(
         baseColor = energy;
         roughness = 0.04f;
         return plasma * (1.25f + filament * 3.6f + corePulse * 2.4f);
+    } else if (patternCode == 51u) {
+        // V7.6 51st Built-In 3D Shader: Sacsayhuaman / Machu Picchu Interlocking Polygonal Inca Granite Ashlar Masonry!
+        float2 q = float2(p.x + p.z * 0.7071f, p.y * 1.15f) * 2.2f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
+        float2 bestId = cellBase;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 13.7f)), procHash3(float3(id.x, id.y, 57.1f)));
+                float d = length(nb + 0.16f + 0.68f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; bestId = id; } else if (d < d2) { d2 = d; }
+            }
+        }
+        float seam = smoothstep(0.022f, 0.082f, d2 - d1);
+        float stoneTone = 0.74f + 0.42f * procHash3(float3(bestId.x, bestId.y, 91.3f));
+        float graniteSpeck = 0.86f + 0.24f * procNoise3(p * 11.5f);
+        float moss = smoothstep(0.58f, 0.86f, procNoise3(p * 2.6f)) * (1.0f - seam * 0.75f);
+        float3 granite = saturate(baseColor * stoneTone * graniteSpeck);
+        float3 seamDark = mix(baseColor * 0.24f, float3(0.14f, 0.34f, 0.12f), moss);
+        baseColor = saturate(mix(seamDark, granite, seam));
+        roughness = clamp(mix(0.92f, 0.68f + (1.0f - graniteSpeck) * 0.18f, seam), 0.48f, 0.96f);
+    } else if (patternCode == 52u) {
+        // V7.6 52nd Built-In 3D Shader: Vibrant Peruvian Woven Andean Alpaca Geometric Diamond Tapestry!
+        float2 uvT = float2((p.x + p.z * 0.7071f) * 3.4f, (p.y + p.z * 0.5f) * 3.4f);
+        float2 f = abs(fract(uvT) - 0.5f) * 2.0f;
+        float manh = f.x + f.y;
+        float stepDiamond = fract(manh * 3.0f);
+        float weave = 0.84f + 0.22f * sin(uvT.x * 28.0f) * sin(uvT.y * 28.0f);
+        float3 crimson = float3(0.84f, 0.10f, 0.18f);
+        float3 turq    = float3(0.08f, 0.68f, 0.74f);
+        float3 gold    = float3(0.96f, 0.76f, 0.16f);
+        float3 indigo  = float3(0.10f, 0.12f, 0.28f);
+        float3 bandCol = (manh < 0.38f) ? gold : ((manh < 0.74f) ? turq : ((manh < 1.15f) ? crimson : indigo));
+        float accent = smoothstep(0.42f, 0.58f, stepDiamond);
+        baseColor = saturate(mix(bandCol, mix(baseColor, gold, 0.5f), accent * 0.32f) * weave);
+        roughness = clamp(0.76f + (1.0f - weave) * 0.16f, 0.58f, 0.94f);
     }
     return float3(0.0f);
 }
@@ -1892,6 +1931,24 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         return 1.0f - smoothstep(0.06f, 0.22f, abs(sin(atan2(f.y, f.x) * 4.0f + r * 12.0f)) * r);
     } else if (patternCode == 50u) {
         return 0.5f + 0.5f * sin(length(p.xy) * 6.5f + procNoise3(p * 2.4f) * 5.0f);
+    } else if (patternCode == 51u) {
+        float2 q = float2(p.x + p.z * 0.7071f, p.y * 1.15f) * 2.2f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 13.7f)), procHash3(float3(id.x, id.y, 57.1f)));
+                float d = length(nb + 0.16f + 0.68f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+            }
+        }
+        return smoothstep(0.022f, 0.088f, d2 - d1) * (0.76f + 0.24f * procNoise3(p * 9.0f));
+    } else if (patternCode == 52u) {
+        float2 uvT = float2((p.x + p.z * 0.7071f) * 3.4f, (p.y + p.z * 0.5f) * 3.4f);
+        return 0.5f + 0.5f * sin(uvT.x * 28.0f) * sin(uvT.y * 28.0f);
     }
     return 0.0f;
 }
@@ -1965,6 +2022,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 48u) ? 0.012f :
                 (patternCode == 49u) ? 0.018f :
                 (patternCode == 50u) ? 0.010f :
+                (patternCode == 51u) ? 0.024f :
+                (patternCode == 52u) ? 0.014f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

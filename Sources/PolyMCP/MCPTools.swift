@@ -477,7 +477,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -3377,6 +3377,61 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputDirectory"]
             )
+        ),
+        // V7.6 Andean Inca Sanctuary, Suspension Rope Bridge, Stepped Terraces, Material Usage Auditor & 52-Shader / 16-HDRI Suite (224 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_inca_sun_temple",
+            description: "Create an iconic Machu Picchu curved Torreon Temple of the Sun atop 3 stepped Inca terraces with solstice windows, trapezoidal portal, Intihuatana sundial & beaten 24k gold Inti sun disc (3 material slots: 0=Inca polygonal masonry, 1=terrace/altar stone, 2=beaten sun gold).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default IncaSunTemple)."),
+                    "width": MCPSchemaBuilder.number("Base width in meters (default 9.2)."),
+                    "height": MCPSchemaBuilder.number("Total sanctuary height in meters (default 5.6)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (curved Inca polygonal granite walls)."),
+                    "terraceMaterial": MCPSchemaBuilder.string("Material for slot 1 (stepped terraces, steps & Intihuatana stone)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 2 (beaten 24k sun disc & golden solstice trim)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_rope_bridge",
+            description: "Create an authentic Andean/Himalayan catenary woven-fiber suspension footbridge with twin carved stone anchor towers, sagging handrail ropes, vertical suspenders & weathered timber deck slats (3 material slots: 0=stone towers, 1=timber planks, 2=braided suspension ropes).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default SuspensionRopeBridge)."),
+                    "span": MCPSchemaBuilder.number("Bridge span in meters (default 14.0)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (carved stone anchor towers)."),
+                    "plankMaterial": MCPSchemaBuilder.string("Material for slot 1 (weathered timber walkway planks)."),
+                    "ropeMaterial": MCPSchemaBuilder.string("Material for slot 2 (braided golden fiber cables & suspenders)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_terrace_steps",
+            description: "Parametric mountain/garden agricultural terrace builder: spawns `tiers` stacked retaining masonry terraces with emerald grass tops ascending smoothly along -Z in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "tiers": MCPSchemaBuilder.integer("Number of ascending terrace tiers (2..10, default 4)."),
+                    "baseWidth": MCPSchemaBuilder.number("Width of the widest bottom terrace in meters (default 22.0)."),
+                    "tierDepth": MCPSchemaBuilder.number("Depth of each step along Z in meters (default 3.2)."),
+                    "tierHeight": MCPSchemaBuilder.number("Vertical rise per tier in meters (default 0.95)."),
+                    "startZ": MCPSchemaBuilder.number("Front Z position of the bottom terrace (default 2.0)."),
+                    "wallMaterial": MCPSchemaBuilder.string("Optional retaining stone masonry material."),
+                    "grassMaterial": MCPSchemaBuilder.string("Optional top meadow grass material."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional name prefix (default IncaTerrace).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_inspect_material_usage",
+            description: "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
         )
     ]
 
@@ -3732,6 +3787,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_astral_portal": return try await handleObjectAddAstralPortal(arguments)
             case "scene_auto_compose_hero_shot": return try await handleSceneAutoComposeHeroShot(arguments)
             case "scene_export_all_formats": return try await handleSceneExportAllFormats(arguments)
+
+            // V7.6 Andean Inca Sanctuary, Suspension Rope Bridge, Stepped Terraces, Material Usage Auditor & 52-Shader / 16-HDRI Suite (224 Native MCP Tools!)
+            case "object_add_inca_sun_temple": return try await handleObjectAddIncaSunTemple(arguments)
+            case "object_add_rope_bridge": return try await handleObjectAddRopeBridge(arguments)
+            case "scene_create_terrace_steps": return try await handleSceneCreateTerraceSteps(arguments)
+            case "scene_inspect_material_usage": return await handleSceneInspectMaterialUsage()
 
             default:
                 return .error(
@@ -5203,7 +5264,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, or transparent."
                 )
             }
             env.preset = preset
@@ -13244,7 +13305,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.5"),
+            "studioVersion": .string("MacPoly V7.6"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -14122,6 +14183,163 @@ internal struct MCPToolRegistry: Sendable {
             "objPath": .string(objPath),
             "pngPath": .string(pngPath),
             "formatsExported": .int(5)
+        ]))
+    }
+
+    // MARK: - V7.6 Andean Inca Sanctuary, Rope Bridge, Stepped Terraces & Material Usage Auditor (224 Native MCP Tools!)
+
+    private func handleObjectAddIncaSunTemple(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 9.2
+        let height = args["height"]?.doubleValue ?? 5.6
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let terMat: MaterialID? = try args["terraceMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try AndeanSanctuaryGenerators.incaSunTemple(width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "IncaSunTemple", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, terMat, goldMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Inca Sun Temple")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddRopeBridge(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let span = args["span"]?.doubleValue ?? 14.0
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let plankMat: MaterialID? = try args["plankMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ropeMat: MaterialID? = try args["ropeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try AndeanSanctuaryGenerators.suspensionRopeBridge(span: span)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SuspensionRopeBridge", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, plankMat, ropeMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Suspension Rope Bridge")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateTerraceSteps(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let tiers = max(2, min(10, Int(args["tiers"]?.intValue ?? 4)))
+        let baseW = max(6.0, min(80.0, args["baseWidth"]?.doubleValue ?? 22.0))
+        let tierD = max(1.2, min(12.0, args["tierDepth"]?.doubleValue ?? 3.2))
+        let tierH = max(0.3, min(4.0, args["tierHeight"]?.doubleValue ?? 0.95))
+        let startZ = args["startZ"]?.doubleValue ?? 2.0
+        let prefix = args["namePrefix"]?.stringValue ?? "IncaTerrace"
+
+        var cmds: [DocumentCommand] = []
+        let wallMatID: MaterialID
+        if let wm = args["wallMaterial"]?.stringValue {
+            wallMatID = try resolveMaterial(wm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "TerraceIncaGranite")
+            m.baseColorFactor = SIMD4<Double>(0.58, 0.56, 0.50, 1.0)
+            m.roughnessFactor = 0.78
+            m.surfacePattern = .incaPolygonalStone
+            m.patternScale = 0.85
+            cmds.append(.createMaterial(material: m))
+            wallMatID = m.id
+        }
+        let grassMatID: MaterialID
+        if let gm = args["grassMaterial"]?.stringValue {
+            grassMatID = try resolveMaterial(gm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "TerraceAndeanGrass")
+            m.baseColorFactor = SIMD4<Double>(0.18, 0.44, 0.14, 1.0)
+            m.roughnessFactor = 0.86
+            m.surfacePattern = .emeraldMoss
+            m.patternScale = 0.65
+            cmds.append(.createMaterial(material: m))
+            grassMatID = m.id
+        }
+
+        let unitCube = MeshHandle.cube(size: SIMD3<Double>(repeating: 1.0))
+        var createdNames: [JSONValue] = []
+        for i in 0..<tiers {
+            let w = baseW * (1.0 - Double(i) * 0.08)
+            let h = Double(i + 1) * tierH
+            let zCenter = startZ - Double(i) * tierD - tierD * 0.5
+            let depth = tierD * Double(tiers - i)
+            let wName = makeUniqueName(base: String(format: "%@_Wall_%02d", prefix, i + 1), in: snapshot)
+            let wallObj = SceneObject(
+                id: ObjectID(),
+                name: wName,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(0, h * 0.5, zCenter - (depth - tierD) * 0.5), scale: SIMD3(w, h, depth)),
+                kind: .mesh(MeshObjectData(meshID: unitCube.meshID, materialSlots: [wallMatID]))
+            )
+            cmds.append(.addObject(object: wallObj, mesh: i == 0 ? unitCube : nil, meshName: i == 0 ? "TerraceUnitCube" : nil))
+            let gName = makeUniqueName(base: String(format: "%@_Grass_%02d", prefix, i + 1), in: snapshot)
+            let grassObj = SceneObject(
+                id: ObjectID(),
+                name: gName,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(0, h + 0.04, zCenter - (depth - tierD) * 0.5), scale: SIMD3(w - 0.3, 0.08, depth - 0.2)),
+                kind: .mesh(MeshObjectData(meshID: unitCube.meshID, materialSlots: [grassMatID]))
+            )
+            cmds.append(.addObject(object: grassObj, mesh: nil, meshName: nil))
+            createdNames.append(.string(wName))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Terrace Steps"), label: "Create Terrace Steps")
+        return .json(.object([
+            "tiers": .int(Int64(tiers)),
+            "topElevation": .double(Double(tiers) * tierH),
+            "createdWalls": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneInspectMaterialUsage() async -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var refCounts: [MaterialID: Int] = [:]
+        for obj in snapshot.objects.values {
+            if case .mesh(let m) = obj.kind {
+                for slot in m.materialSlots {
+                    if let mid = slot { refCounts[mid, default: 0] += 1 }
+                }
+            }
+        }
+        var items: [JSONValue] = []
+        var unusedNames: [JSONValue] = []
+        for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
+            let count = refCounts[mat.id] ?? 0
+            if count == 0 { unusedNames.append(.string(mat.name)) }
+            let isEmissive = (mat.emissiveFactor.x + mat.emissiveFactor.y + mat.emissiveFactor.z) > 1e-4
+            items.append(.object([
+                "name": .string(mat.name),
+                "referenceCount": .int(Int64(count)),
+                "surfacePattern": .string(mat.surfacePattern.rawValue),
+                "isEmissive": .bool(isEmissive)
+            ]))
+        }
+        return .json(.object([
+            "totalMaterials": .int(Int64(snapshot.materials.count)),
+            "unusedMaterialCount": .int(Int64(unusedNames.count)),
+            "unusedMaterials": .array(unusedNames),
+            "materials": .array(items)
         ]))
     }
 

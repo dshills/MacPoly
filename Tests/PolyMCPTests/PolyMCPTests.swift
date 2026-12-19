@@ -3235,4 +3235,73 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.auroraPlasmaCore.shaderCode, 50)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 220, "Expected 220+ native MCP tools in MacPoly V7.5 GRAND MILESTONE!")
     }
+
+    func testV76IncaSunTempleRopeBridgeTerracesMaterialAuditAnd16HDRIs() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matStone = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SacsayhuamanStone"),
+            "baseColor": .array([.double(0.60), .double(0.58), .double(0.52), .double(1.0)]),
+            "surfacePattern": .string("incaPolygonalStone"),
+            "patternScale": .double(0.95)
+        ])
+        XCTAssertFalse(matStone.isError)
+
+        let matText = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("CuscoTapestry"),
+            "baseColor": .array([.double(0.84), .double(0.14), .double(0.20), .double(1.0)]),
+            "surfacePattern": .string("wovenAndeanTextile"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(matText.isError)
+
+        let terRes = try await callTool(server: server, name: "scene_create_terrace_steps", arguments: [
+            "tiers": .int(3),
+            "baseWidth": .double(20.0),
+            "wallMaterial": .string("SacsayhuamanStone")
+        ])
+        XCTAssertFalse(terRes.isError, "scene_create_terrace_steps failed: \(terRes.parsedText ?? .null)")
+        XCTAssertEqual(terRes.parsedText?["tiers"]?.intValue, 3)
+
+        let templeRes = try await callTool(server: server, name: "object_add_inca_sun_temple", arguments: [
+            "name": .string("MachuPicchuTorreon"),
+            "stoneMaterial": .string("SacsayhuamanStone"),
+            "terraceMaterial": .string("CuscoTapestry"),
+            "translation": .array([.double(0.0), .double(2.85), .double(-8.0)])
+        ])
+        XCTAssertFalse(templeRes.isError, "object_add_inca_sun_temple failed: \(templeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(templeRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let bridgeRes = try await callTool(server: server, name: "object_add_rope_bridge", arguments: [
+            "name": .string("QeswachakaBridge"),
+            "span": .double(14.0),
+            "stoneMaterial": .string("SacsayhuamanStone"),
+            "translation": .array([.double(0.0), .double(0.0), .double(3.5)])
+        ])
+        XCTAssertFalse(bridgeRes.isError, "object_add_rope_bridge failed: \(bridgeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(bridgeRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let usageRes = try await callTool(server: server, name: "scene_inspect_material_usage", arguments: [:])
+        XCTAssertFalse(usageRes.isError)
+        XCTAssertGreaterThanOrEqual(usageRes.parsedText?["totalMaterials"]?.intValue ?? 0, 2)
+
+        let envAndes = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("andeanCloudSea"), "hdriVisibleInBackground": .bool(true)])
+        XCTAssertFalse(envAndes.isError)
+        let envSahara = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("goldenSaharaDunes"), "hdriVisibleInBackground": .bool(true)])
+        XCTAssertFalse(envSahara.isError)
+        _ = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("andeanCloudSea"), "hdriVisibleInBackground": .bool(true)])
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.6 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.incaPolygonalStone.shaderCode, 51)
+        XCTAssertEqual(ProceduralSurfacePattern.wovenAndeanTextile.shaderCode, 52)
+        XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 16)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 224, "Expected 224+ native MCP tools in MacPoly V7.6!")
+    }
 }

@@ -109,6 +109,10 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case tropicalLagoon
     /// V7.2 Electric Blade-Runner Violet-Indigo Cyber Rainstorm with Neon Cyan/Magenta Horizon Lightning HDRI dome (1024x512 FP16).
     case cyberRainStorm
+    /// V7.6 Machu Picchu / Andean High-Altitude Mountain Sunrise above a Sea of Golden-Pearl Clouds HDRI dome (1024x512 FP16).
+    case andeanCloudSea
+    /// V7.6 Radiant Sahara Golden-Hour Amber-Copper Desert Dunes & Heat-Shimmer Horizon HDRI dome (1024x512 FP16).
+    case goldenSaharaDunes
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

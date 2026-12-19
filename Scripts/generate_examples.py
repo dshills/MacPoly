@@ -3715,6 +3715,117 @@ def build_parisian_astral_portal_eiffel():
     run_mcp_session("ParisianAstralPortalEiffel", calls)
 
 
+def build_machu_picchu_andean_condor_temple():
+    """Example 56 (V7.6): Machu Picchu Andean Sun Temple & Suspension Rope Bridge — 224 Native MCP Tools · 52 Built-In 3D Shaders · 16 Procedural HDRI Domes!
+    Showcases V7.6 `andeanCloudSea` (#15) 1024px high-altitude mountain cloud-sea sunrise, V7.6 `object_add_inca_sun_temple`
+    carved in V7.6 Shader #51 `incaPolygonalStone` mortarless granite masonry with blazing 24k Inti sun disc atop emerald terraces
+    built via V7.6 `scene_create_terrace_steps`, dramatic V7.6 `object_add_rope_bridge` spanning the chasm, and a vibrant foreground
+    V7.6 Shader #52 `wovenAndeanTextile` Peruvian alpaca tapestry ceremonial altar!"""
+    macpoly_path = os.path.join(EXAMPLES, "MachuPicchuAndeanCondorTemple.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "MachuPicchuAndeanCondorTemple.usdz")
+    png_path = os.path.join(EXAMPLES, "MachuPicchuAndeanCondorTemple.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "MachuPicchuAndeanCondorTemple"}),
+        # V7.6 Shader #51: Sacsayhuaman / Machu Picchu Interlocking Polygonal Inca Granite Ashlar!
+        ("material_create", {"name": "MachuPicchuGranite", "baseColor": [0.62, 0.59, 0.53, 1.0], "metallic": 0.0, "roughness": 0.76, "surfacePattern": "incaPolygonalStone", "patternScale": 0.90}),
+        ("material_create", {"name": "TerraceAshlarStone", "baseColor": [0.54, 0.52, 0.46, 1.0], "metallic": 0.0, "roughness": 0.80, "surfacePattern": "incaPolygonalStone", "patternScale": 0.65}),
+        # V7.6 Shader #52: Vibrant Peruvian Woven Andean Alpaca Geometric Diamond Tapestry!
+        ("material_create", {"name": "CuscoAlpacaTapestry", "baseColor": [0.84, 0.14, 0.20, 1.0], "metallic": 0.0, "roughness": 0.80, "surfacePattern": "wovenAndeanTextile", "patternScale": 1.65}),
+        # Beaten 24k Inca Sun Gold, Emerald Mountain Moss, Weathered Bridge Timber & Ichu Fiber Ropes
+        ("material_create", {"name": "IncaIntiSunGold", "baseColor": [1.0, 0.80, 0.24, 1.0], "metallic": 0.98, "roughness": 0.14, "surfacePattern": "hammeredMetal", "patternScale": 1.8}),
+        ("material_create", {"name": "AndeanCloudGrass", "baseColor": [0.18, 0.46, 0.14, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "emeraldMoss", "patternScale": 0.52}),
+        ("material_create", {"name": "BridgeCedarPlank", "baseColor": [0.40, 0.25, 0.13, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "stainedOakPlanks", "patternScale": 1.5}),
+        ("material_create", {"name": "BraidedIchuRope", "baseColor": [0.76, 0.60, 0.30, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "wovenRattan", "patternScale": 2.4}),
+        ("material_create", {"name": "CeremonialFireGlow", "baseColor": [1.0, 0.76, 0.28, 1.0], "metallic": 0.0, "roughness": 0.18, "emissive": [1.0, 0.52, 0.12], "emissiveStrength": 8.5}),
+        ("material_create", {"name": "HuaynaPicchuCliff", "baseColor": [0.22, 0.30, 0.18, 1.0], "metallic": 0.0, "roughness": 0.88, "surfacePattern": "emeraldMoss", "patternScale": 0.22}),
+        ("material_create", {"name": "AndeanPlazaCobble", "baseColor": [0.56, 0.54, 0.48, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "cobblestone", "patternScale": 0.75}),
+
+        # Foreground Ceremonial Plaza Plateau + Chasm Void + Stepped Inca Agricultural Terraces via V7.6 `scene_create_terrace_steps`!
+        ("object_add_primitive", {"kind": "cube", "name": "ForegroundCeremonialPlaza", "size": 1.0, "translation": [0.0, -0.5, 8.2], "scale": [26.0, 1.0, 10.5], "material": "AndeanPlazaCobble"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ForegroundPlazaGrassL", "size": 1.0, "translation": [-9.5, 0.03, 8.2], "scale": [6.5, 0.08, 10.2], "material": "AndeanCloudGrass"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ForegroundPlazaGrassR", "size": 1.0, "translation": [9.5, 0.03, 8.2], "scale": [6.5, 0.08, 10.2], "material": "AndeanCloudGrass"}),
+
+        # Ascending 4-Tier Machu Picchu Terraces on the far cliff side!
+        ("scene_create_terrace_steps", {
+            "tiers": 4,
+            "baseWidth": 26.0,
+            "tierDepth": 2.6,
+            "tierHeight": 0.85,
+            "startZ": -2.4,
+            "wallMaterial": "TerraceAshlarStone",
+            "grassMaterial": "AndeanCloudGrass",
+            "namePrefix": "MachuTerrace"
+        }),
+
+        # Iconic Eroded Huayna Picchu Emerald & Granite Mountain Peaks rising dramatically behind the Sanctuary!
+        ("object_add_terrain", {"name": "HuaynaPicchuPeakL", "style": "alpinePeaks", "width": 38.0, "depth": 26.0, "maxHeight": 17.5, "resolution": 56, "seed": 761, "translation": [-17.5, -0.5, -34.0], "valleyMaterial": "AndeanCloudGrass", "rockMaterial": "MachuPicchuGranite", "snowMaterial": "HuaynaPicchuCliff"}),
+        ("object_add_terrain", {"name": "HuaynaPicchuPeakR", "style": "alpinePeaks", "width": 40.0, "depth": 26.0, "maxHeight": 19.5, "resolution": 56, "seed": 769, "translation": [18.5, -0.5, -35.0], "valleyMaterial": "AndeanCloudGrass", "rockMaterial": "MachuPicchuGranite", "snowMaterial": "HuaynaPicchuCliff"}),
+
+        # Hero Centerpiece Summit: V7.6 Machu Picchu Curved Inca Sun Temple in `incaPolygonalStone` (#51!) & Beaten 24k Sun Gold!
+        ("object_add_inca_sun_temple", {
+            "name": "MachuPicchuSunTemple",
+            "width": 10.2,
+            "height": 6.0,
+            "stoneMaterial": "MachuPicchuGranite",
+            "terraceMaterial": "TerraceAshlarStone",
+            "goldMaterial": "IncaIntiSunGold",
+            "translation": [0.0, 3.42, -13.5]
+        }),
+
+        # Midground Dramatic Catenary V7.6 Andean Suspension Rope Bridge spanning the Chasm!
+        ("object_add_rope_bridge", {
+            "name": "AndeanChasmBridge",
+            "span": 13.5,
+            "stoneMaterial": "MachuPicchuGranite",
+            "plankMaterial": "BridgeCedarPlank",
+            "ropeMaterial": "BraidedIchuRope",
+            "translation": [0.0, 0.25, 0.4],
+            "rotationDegrees": [0.0, 12.0, 0.0]
+        }),
+
+        # Foreground Hero: Ceremonial Stone Altar Table draped in vibrant V7.6 `wovenAndeanTextile` (#52!) Peruvian Alpaca Tapestry + Golden Sun Brazier!
+        ("object_add_primitive", {"kind": "cube", "name": "CeremonialAltarStone", "size": 1.0, "translation": [-3.4, 0.42, 6.2], "scale": [2.6, 0.84, 1.5], "material": "MachuPicchuGranite"}),
+        ("object_add_primitive", {"kind": "cube", "name": "AlpacaTapestryRunner", "size": 1.0, "translation": [-3.4, 0.86, 6.2], "scale": [2.72, 0.06, 1.62], "material": "CuscoAlpacaTapestry"}),
+        ("object_add_primitive", {"kind": "cube", "name": "TapestryFrontDrape", "size": 1.0, "translation": [-3.4, 0.56, 7.01], "scale": [2.35, 0.62, 0.05], "material": "CuscoAlpacaTapestry"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "IncaBrazierBowlL", "radius": 0.34, "height": 0.36, "segments": 12, "translation": [-3.4, 1.06, 6.2], "material": "IncaIntiSunGold"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "IncaBrazierFlameL", "radius": 0.22, "translation": [-3.4, 1.32, 6.2], "material": "CeremonialFireGlow"}),
+
+        # Companion Right Ceremonial Tapestry Banner & Golden Torch Brazier
+        ("object_add_primitive", {"kind": "cube", "name": "TapestrySteleRight", "size": 1.0, "translation": [4.2, 1.15, 5.8], "scale": [1.55, 2.3, 0.28], "material": "MachuPicchuGranite"}),
+        ("object_add_primitive", {"kind": "cube", "name": "TapestryHangingRight", "size": 1.0, "translation": [4.2, 1.20, 5.97], "scale": [1.22, 1.85, 0.05], "material": "CuscoAlpacaTapestry"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "IncaBrazierBowlR", "radius": 0.32, "height": 0.95, "segments": 12, "translation": [2.85, 0.48, 5.8], "material": "IncaIntiSunGold"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "IncaBrazierFlameR", "radius": 0.22, "translation": [2.85, 1.10, 5.8], "material": "CeremonialFireGlow"}),
+
+        # V7.6 `andeanCloudSea` (#15) 1024x512 High-Altitude Mountain Sunrise above a Sea of Golden-Pearl Clouds!
+        ("environment_set", {
+            "preset": "andeanCloudSea",
+            "backgroundColor": [0.36, 0.56, 0.86],
+            "exposureStops": -0.38,
+            "ambientIntensity": 0.36,
+            "hdriRotationDegrees": -12.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AndeanSunriseKey", "kind": "directional", "position": [24.0, 12.5, 10.0], "target": [0.0, 4.5, -10.0], "color": [1.0, 0.84, 0.58], "intensity": 5.6, "castsShadows": True}),
+        ("object_add_light", {"name": "TapestryFillArea", "kind": "area", "position": [-1.2, 3.2, 9.6], "target": [-3.4, 0.9, 6.2], "color": [1.0, 0.92, 0.78], "intensity": 14.0, "areaWidth": 2.4, "areaHeight": 1.6, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "goldenHour", "filmGrain": 0.09, "anamorphicGlare": 0.38, "chromaticAberration": 0.06, "vignetteIntensity": 0.18}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.007,
+            "fogColor": [0.84, 0.76, 0.68],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.4,
+            "fogStartDistance": 16.0,
+            "fogMaxOpacity": 0.44
+        }),
+        ("object_add_camera", {"name": "AndeanSummitCam", "position": [0.25, 2.75, 12.6], "target": [0.0, 3.85, -11.0], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "AndeanSummitCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 13.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("MachuPicchuAndeanCondorTemple", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3773,6 +3884,7 @@ if __name__ == "__main__":
         ("CyberRainStormSkyline", build_cyber_rain_storm_skyline),
         ("VenetianCarnivalGondolaPiazza", build_venetian_carnival_gondola_piazza),
         ("ParisianAstralPortalEiffel", build_parisian_astral_portal_eiffel),
+        ("MachuPicchuAndeanCondorTemple", build_machu_picchu_andean_condor_temple),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3780,4 +3892,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.5 GRAND MILESTONE showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.6 showcase example(s) successfully!")

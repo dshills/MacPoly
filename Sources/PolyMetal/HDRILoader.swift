@@ -1044,6 +1044,60 @@ public enum HDRILoader {
                 let abyss     = SIMD3<Float>(0.01, 0.01, 0.03)
                 return simd_mix(wetStreet, abyss, SIMD3<Float>(repeating: gT))
             }
+
+        case .andeanCloudSea:
+            // V7.6 Machu Picchu / Andean Summit Sunrise above a Luminous Sea of Pearl-Gold Clouds (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.54, 0.22, -0.81))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                let cloudDeck = SIMD3<Float>(1.38, 1.04, 0.78)
+                let midAzure  = SIMD3<Float>(0.24, 0.54, 0.94)
+                let highZen   = SIMD3<Float>(0.06, 0.20, 0.56)
+                var col = simd_mix(cloudDeck, midAzure, SIMD3<Float>(repeating: smoothstep(0.0, 0.22, y)))
+                col = simd_mix(col, highZen, SIMD3<Float>(repeating: smoothstep(0.20, 0.80, y)))
+                // Billowing sunlit mountain cloud sea hugging the lower horizon + distant Andean peaks
+                let ridge = 0.045 + 0.032 * sin(az * 3.0 + 0.6) + 0.018 * sin(az * 7.0 - 1.1) + 0.010 * cos(az * 13.0)
+                if y < ridge {
+                    let peakCol = simd_mix(SIMD3<Float>(0.18, 0.26, 0.34), SIMD3<Float>(0.42, 0.46, 0.52), SIMD3<Float>(repeating: smoothstep(0.0, ridge, y)))
+                    col = simd_mix(peakCol, cloudDeck, SIMD3<Float>(repeating: smoothstep(0.0, 0.035, y) * 0.45))
+                }
+                let mistWave = 0.5 + 0.5 * sin(az * 6.0 + y * 18.0 + sin(az * 11.0) * 0.9)
+                let seaBand = (1.0 - smoothstep(0.02, 0.16, y))
+                col = simd_mix(col, SIMD3<Float>(1.45, 1.24, 1.02), SIMD3<Float>(repeating: mistWave * seaBand * 0.65))
+                col += SIMD3<Float>(1.85, 1.22, 0.62) * (pow(cosSun, 10.0) * 1.15)
+                col += SIMD3<Float>(24.0, 20.0, 13.5) * smoothstep(0.9978, 0.9994, cosSun)
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.50, -y)
+                let pearlSea = SIMD3<Float>(0.92, 0.80, 0.72)
+                let valleyMist = SIMD3<Float>(0.18, 0.24, 0.30)
+                return simd_mix(pearlSea, valleyMist, SIMD3<Float>(repeating: gT))
+            }
+
+        case .goldenSaharaDunes:
+            // V7.6 Radiant Sahara Golden-Hour Amber-Copper Desert Sky & Sun Disc (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(-0.38, 0.14, -0.91))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                let sandHaze = SIMD3<Float>(1.72, 0.88, 0.36)
+                let amberMid = SIMD3<Float>(0.98, 0.46, 0.22)
+                let desertZen = SIMD3<Float>(0.14, 0.26, 0.54)
+                var col = simd_mix(sandHaze, amberMid, SIMD3<Float>(repeating: smoothstep(0.0, 0.24, y)))
+                col = simd_mix(col, desertZen, SIMD3<Float>(repeating: smoothstep(0.22, 0.84, y)))
+                let streak = 0.5 + 0.5 * sin(az * 8.0 + y * 22.0)
+                let band = smoothstep(0.04, 0.18, y) * (1.0 - smoothstep(0.24, 0.48, y))
+                col += SIMD3<Float>(1.1, 0.54, 0.22) * (pow(streak, 3.0) * band * 0.42)
+                col += SIMD3<Float>(2.1, 1.15, 0.38) * (pow(cosSun, 8.0) * 1.45)
+                col += SIMD3<Float>(26.0, 17.5, 8.2) * smoothstep(0.9975, 0.9993, cosSun)
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                let hotSand = SIMD3<Float>(0.88, 0.48, 0.22)
+                let duneShadow = SIMD3<Float>(0.24, 0.11, 0.06)
+                return simd_mix(hotSand, duneShadow, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }
