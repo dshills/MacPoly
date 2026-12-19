@@ -726,4 +726,65 @@ final class PolyEvaluationTests: XCTestCase {
             XCTAssertEqual(ticks.count, 48)
         }
     }
+
+    // MARK: - V2.0 Deterministic Rigid-Body & Cloth Physics Simulation
+
+    func testV20_RigidBodyDropAndClothDrapeDeterminism() throws {
+        // 1. Rigid body drop from Y = 4.0 onto ground Y = 0.0
+        var snapshot = DocumentSnapshot.makeEmpty(name: "PhysicsTest")
+        let meshID = MeshID()
+        let cubeMesh = MeshHandle.cube(id: meshID, size: SIMD3<Double>(1, 1, 1))
+        snapshot.meshes[meshID] = cubeMesh
+        snapshot.meshNames[meshID] = "Cube"
+
+        let cubeA = SceneObject(
+            name: "FallingCubeA",
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0, 4.0, 0)),
+            kind: .mesh(MeshObjectData(meshID: meshID))
+        )
+        let cubeB = SceneObject(
+            name: "FallingCubeB",
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0.2, 6.2, 0)),
+            kind: .mesh(MeshObjectData(meshID: meshID))
+        )
+        for obj in [cubeA, cubeB] {
+            snapshot.objects[obj.id] = obj
+            snapshot.objectOrder.append(obj.id)
+            snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(obj.id)
+        }
+
+        let bodies = [RigidBodyConfig(objectID: cubeA.id), RigidBodyConfig(objectID: cubeB.id)]
+        let opts = RigidBodySimulationOptions(frameCount: 60, fps: 24, clipName: "DropSim")
+        let bake1 = PhysicsSimulator.simulateRigidBodies(snapshot: snapshot, bodies: bodies, options: opts)
+        let bake2 = PhysicsSimulator.simulateRigidBodies(snapshot: snapshot, bodies: bodies, options: opts)
+
+        XCTAssertEqual(bake1.dynamicObjectCount, 2)
+        XCTAssertGreaterThan(bake1.totalCollisionContacts, 0, "Falling cubes must collide with ground / each other")
+        let finalA = try XCTUnwrap(bake1.finalPositions[cubeA.id])
+        XCTAssertLessThan(finalA.y, 1.5, "Falling cube A must drop from Y=4.0 toward Y=0.5 resting height, got \(finalA.y)")
+        XCTAssertGreaterThanOrEqual(finalA.y, 0.45, "Ground collision must prevent cube A from falling below ground plane")
+        // Bit-for-bit determinism across repeated runs
+        XCTAssertEqual(bake1.finalPositions[cubeA.id], bake2.finalPositions[cubeA.id])
+        XCTAssertEqual(bake1.finalPositions[cubeB.id], bake2.finalPositions[cubeB.id])
+
+        // 2. Deterministic XPBD Cloth Drape (hanging vertical banner with top edge pinned + wind)
+        let clothID = MeshID()
+        let rawPlane = MeshHandle.plane(id: clothID, width: 2.0, depth: 2.0, segX: 8, segZ: 8)
+        let verticalRot = Quatd(axis: SIMD3<Double>(1, 0, 0), angleRadians: .pi / 2.0)
+        let clothTransform = Transform(translation: SIMD3<Double>(0, 2.5, 0), rotation: verticalRot)
+        let clothOpts = ClothSimulationOptions(
+            gravity: SIMD3<Double>(0, -9.81, 0),
+            wind: SIMD3<Double>(0, 0, 3.5),
+            steps: 60,
+            pinTopFraction: 0.08
+        )
+        let drape1 = try PhysicsSimulator.simulateClothDrape(mesh: rawPlane, worldMatrix: clothTransform.matrix, options: clothOpts)
+        let drape2 = try PhysicsSimulator.simulateClothDrape(mesh: rawPlane, worldMatrix: clothTransform.matrix, options: clothOpts)
+
+        XCTAssertGreaterThan(drape1.pinnedVertexCount, 0, "Top edge of hanging cloth must be pinned")
+        XCTAssertGreaterThan(drape1.maxDisplacementMeters, 0.05, "Cloth must deform noticeably under gravity and wind")
+        XCTAssertEqual(drape1.drapedMesh.contentHashHex, drape2.drapedMesh.contentHashHex, "XPBD cloth simulation must be bit-for-bit deterministic")
+    }
 }

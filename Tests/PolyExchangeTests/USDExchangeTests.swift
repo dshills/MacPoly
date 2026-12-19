@@ -137,6 +137,17 @@ final class USDExchangeTests: XCTestCase {
         }
         XCTAssertEqual(parsedNames.first, "scene.usda", "First USDZ archive entry must be scene.usda")
         XCTAssertEqual(parsedNames.count, 2)
+
+        // V2.0 Round-Trip Import verification via pure-Swift USDImporter!
+        let imported = try USDImporter.importUSD(data: usdzData, name: "RoundTripUSDZ")
+        XCTAssertEqual(imported.importedMeshCount, 1, "USDImporter must restore the exported mesh")
+        XCTAssertEqual(imported.importedMaterialCount, 1, "USDImporter must restore UsdPreviewSurface material")
+        XCTAssertEqual(imported.importedImageCount, 1, "USDImporter must extract embedded PNG texture from USDZ archive")
+        XCTAssertGreaterThanOrEqual(imported.importedObjectCount, 3, "USDImporter must restore mesh, camera, and light objects")
+        let restoredMat = try XCTUnwrap(imported.snapshot.materials.values.first)
+        XCTAssertNotNil(restoredMat.baseColorTexture, "Restored material must preserve UsdUVTexture baseColor binding")
+        XCTAssertEqual(restoredMat.metallicFactor, 0.1, accuracy: 1e-3)
+        XCTAssertEqual(restoredMat.roughnessFactor, 0.35, accuracy: 1e-3)
     }
 
     private func readLE16(_ data: Data, _ off: Int) -> UInt16 {

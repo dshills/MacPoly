@@ -937,6 +937,36 @@ public struct InspectorView: View {
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("macpoly.inspector.autoRepairMesh")
                     }
+
+                    Divider()
+
+                    // V2.0 Deterministic Physics Simulation (Rigid Body & Cloth)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Physics Simulation")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Button {
+                                editorState.simulateAndBakeRigidBodies()
+                            } label: {
+                                Label("Bake Rigid Drop", systemImage: "cube.transparent")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("macpoly.inspector.physicsRigidDrop")
+
+                            Button {
+                                editorState.drapeActiveMeshAsCloth()
+                            } label: {
+                                Label("Drape Cloth", systemImage: "wind")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("macpoly.inspector.physicsClothDrape")
+                        }
+                    }
                 }
                 .padding(.top, 6)
             }

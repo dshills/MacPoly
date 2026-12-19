@@ -686,6 +686,57 @@ public final class DocumentEditorState {
         }
     }
 
+    /// V2.0 Replace active document snapshot from a USD/USDZ import.
+    public func replaceDocumentFromImport(snapshot newSnapshot: DocumentSnapshot) {
+        self.snapshot = newSnapshot
+        self.selection = newSnapshot.defaultInitialSelection
+        self.reevaluateScene()
+    }
+
+    /// V2.0 Run deterministic rigid-body drop simulation on visible mesh objects and bake into an undoable AnimationClip.
+    public func simulateAndBakeRigidBodies(frameCount: Int = 60, fps: Int = 24) {
+        let meshIDs = snapshot.objectOrder.filter { oid in
+            guard let o = snapshot.objects[oid], o.viewportVisible else { return false }
+            return o.kind.meshData != nil
+        }
+        guard !meshIDs.isEmpty else {
+            reportTransientError("No visible mesh objects to simulate.")
+            return
+        }
+        let bodies = meshIDs.map { RigidBodyConfig(objectID: $0) }
+        let baked = PhysicsSimulator.simulateRigidBodies(
+            snapshot: snapshot,
+            bodies: bodies,
+            options: RigidBodySimulationOptions(frameCount: frameCount, fps: fps, clipName: "PhysicsSim")
+        )
+        if commit(.createClip(clip: baked.clip)) {
+            statusBannerMessage = "Baked Rigid-Body Physics '\(baked.clip.name)' (\(baked.dynamicObjectCount) bodies, \(baked.totalCollisionContacts) contacts)"
+        }
+    }
+
+    /// V2.0 Drape active mesh object as deterministic XPBD cloth (full undo support).
+    public func drapeActiveMeshAsCloth(steps: Int = 90) {
+        guard let oid = selection.activeObjectID,
+              let obj = snapshot.objects[oid],
+              case .mesh(let mData) = obj.kind,
+              let baseMesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a subdivided mesh object before draping cloth.")
+            return
+        }
+        do {
+            let res = try PhysicsSimulator.simulateClothDrape(
+                mesh: baseMesh,
+                worldMatrix: snapshot.worldMatrix(objectID: oid),
+                options: ClothSimulationOptions(steps: steps)
+            )
+            if commit(.replaceMesh(meshID: mData.meshID, newMesh: res.drapedMesh, label: "Simulate Cloth Drape")) {
+                statusBannerMessage = String(format: "Draped Cloth '%@' (%d pinned, max disp %.3fm)", obj.name, res.pinnedVertexCount, res.maxDisplacementMeters)
+            }
+        } catch {
+            reportTransientError("Cloth simulation failed: \(error.localizedDescription)")
+        }
+    }
+
     // MARK: - Single Undo Authority & Committed Mutations (EDIT-01 / PLAT-02)
 
     @discardableResult

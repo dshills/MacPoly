@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import simd
 import PolyCore
@@ -993,6 +994,64 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object", "joint", "center"]
             )
+        ),
+        // V2.0 Deterministic Physics Simulation, Native USDZ Import & One-Click Deliver Asset Package
+        MCPToolSchema(
+            name: "physics_simulate_rigid_bodies",
+            description: "Run deterministic fixed-step rigid-body dynamics (gravity, ground plane bounce/friction, pairwise collisions) on selected or all mesh objects and bake the resulting motion into an undoable AnimationClip.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Optional array of mesh object names or UUIDs (defaults to all visible mesh objects)."),
+                    "staticObjects": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Optional object names or UUIDs that remain fixed colliders."),
+                    "gravity": MCPSchemaBuilder.vec3("Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0])."),
+                    "groundY": MCPSchemaBuilder.number("Ground collision plane Y height in meters (default 0.0)."),
+                    "frameCount": MCPSchemaBuilder.integer("Number of frames to simulate & bake (default 60)."),
+                    "fps": MCPSchemaBuilder.integer("Clip frame rate (default 24)."),
+                    "restitution": MCPSchemaBuilder.number("Bounciness in [0, 1] (default 0.35)."),
+                    "friction": MCPSchemaBuilder.number("Coulomb surface friction in [0, 1] (default 0.55)."),
+                    "clipName": MCPSchemaBuilder.string("Name of the baked animation clip (default 'PhysicsSim').")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "physics_simulate_cloth",
+            description: "Run deterministic XPBD cloth/soft-body draping (gravity, wind, pinned top edge, ground & scene obstacle collisions) on a mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID to drape as cloth."),
+                    "gravity": MCPSchemaBuilder.vec3("Gravity vector [x, y, z] in m/s² (default [0, -9.81, 0])."),
+                    "wind": MCPSchemaBuilder.vec3("Wind acceleration vector [x, y, z] in m/s² (default [0, 0, 0])."),
+                    "steps": MCPSchemaBuilder.integer("Simulation substeps (default 90)."),
+                    "stiffness": MCPSchemaBuilder.number("Cloth structural stiffness in [0.05, 1.0] (default 0.92)."),
+                    "groundY": MCPSchemaBuilder.number("Optional ground plane Y height in meters (default 0.0)."),
+                    "pinTopFraction": MCPSchemaBuilder.number("Fraction [0, 0.5] of top-Y vertices to pin automatically (default 0.05).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "import_usdz",
+            description: "Import a native Pixar USD (.usda) or Apple Quick Look (.usdz) file into the active document, restoring hierarchy, meshes, V-flipped UVs, UsdPreviewSurface PBR materials, embedded textures, cameras, and lights.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "path": MCPSchemaBuilder.string("Path to a .usdz or .usda file on disk."),
+                    "replaceScene": MCPSchemaBuilder.boolean("If true, replaces the current document with the imported USD scene (default true).")
+                ],
+                required: ["path"]
+            )
+        ),
+        MCPToolSchema(
+            name: "deliver_asset_package",
+            description: "One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputDirectory": MCPSchemaBuilder.string("Destination directory path where the delivery package files will be written."),
+                    "assetName": MCPSchemaBuilder.string("Base filename stem for exported artifacts (defaults to document name)."),
+                    "previewSize": MCPSchemaBuilder.integer("Square resolution of the 2x2 multiview preview contact sheet (default 512)."),
+                    "includeBase64Preview": MCPSchemaBuilder.boolean("Include inline PNG preview image block in the MCP response (default true).")
+                ],
+                required: ["outputDirectory"]
+            )
         )
     ]
 
@@ -1092,6 +1151,12 @@ internal struct MCPToolRegistry: Sendable {
             // V1.9 One-Click Mesh Auto-Repair & 3D Weight Painting
             case "mesh_auto_repair": return try await handleMeshAutoRepair(arguments)
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
+
+            // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
+            case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
+            case "import_usdz": return try await handleImportUSDZ(arguments)
+            case "deliver_asset_package": return try await handleDeliverAssetPackage(arguments)
 
             default:
                 return .error(
@@ -5276,6 +5341,230 @@ internal struct MCPToolRegistry: Sendable {
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))
+    }
+
+    // MARK: - V2.0 Physics Simulation, USDZ Import & Deliver Asset Package Handlers
+
+    private func handlePhysicsSimulateRigidBodies(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let staticSet: Set<ObjectID> = try {
+            guard let raw = args["staticObjects"]?.arrayValue else { return [] }
+            var ids = Set<ObjectID>()
+            for v in raw {
+                if let s = v.stringValue {
+                    ids.insert(try resolveObject(s, in: snapshot).id)
+                }
+            }
+            return ids
+        }()
+
+        let targetIDs: [ObjectID]
+        if let raw = args["objects"]?.arrayValue, !raw.isEmpty {
+            targetIDs = try raw.compactMap { v in
+                guard let s = v.stringValue else { return nil }
+                return try resolveObject(s, in: snapshot).id
+            }
+        } else {
+            targetIDs = snapshot.objectOrder.filter { oid in
+                guard let obj = snapshot.objects[oid], obj.viewportVisible else { return false }
+                return obj.kind.meshData != nil
+            }
+        }
+        guard !targetIDs.isEmpty else {
+            throw MCPToolError(code: "NO_RIGID_BODIES", message: "No mesh objects found for rigid-body simulation.")
+        }
+
+        let restitution = args["restitution"]?.doubleValue ?? 0.35
+        let friction = args["friction"]?.doubleValue ?? 0.55
+        let bodies = targetIDs.map { oid in
+            RigidBodyConfig(
+                objectID: oid,
+                mass: 1.0,
+                restitution: restitution,
+                friction: friction,
+                isStatic: staticSet.contains(oid)
+            )
+        }
+        let opts = RigidBodySimulationOptions(
+            gravity: args["gravity"]?.vec3Value ?? SIMD3<Double>(0, -9.81, 0),
+            groundY: args["groundY"]?.doubleValue ?? 0.0,
+            frameCount: args["frameCount"]?.intValue ?? 60,
+            fps: args["fps"]?.intValue ?? 24,
+            clipName: args["clipName"]?.stringValue ?? "PhysicsSim"
+        )
+
+        let baked = PhysicsSimulator.simulateRigidBodies(snapshot: snapshot, bodies: bodies, options: opts)
+        let (updatedSnap, _, _) = try await host.applyCommand(.createClip(clip: baked.clip), label: "Bake Rigid-Body Physics")
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "clipID": .string(baked.clip.id.uuidString),
+            "clipName": .string(baked.clip.name),
+            "fps": .int(Int64(baked.clip.fps)),
+            "frameCount": .int(Int64(opts.frameCount)),
+            "dynamicObjectCount": .int(Int64(baked.dynamicObjectCount)),
+            "trackCount": .int(Int64(baked.clip.tracks.count)),
+            "totalCollisionContacts": .int(Int64(baked.totalCollisionContacts)),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handlePhysicsSimulateCloth(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let worldMat = snapshot.worldMatrix(objectID: obj.id)
+
+        // Collect other scene meshes as approximate spherical collision obstacles
+        var obstacles: [(centerWorld: SIMD3<Double>, radius: Double)] = []
+        for oid in snapshot.objectOrder where oid != obj.id {
+            guard let other = snapshot.objects[oid],
+                  other.viewportVisible,
+                  case .mesh(let om) = other.kind,
+                  let otherMesh = snapshot.meshes[om.meshID],
+                  otherMesh.bounds.isValid else { continue }
+            let wm = snapshot.worldMatrix(objectID: oid)
+            let localCenter = (otherMesh.bounds.min + otherMesh.bounds.max) * 0.5
+            let wc4 = wm * SIMD4<Double>(localCenter.x, localCenter.y, localCenter.z, 1.0)
+            let rad = simd_length((otherMesh.bounds.max - otherMesh.bounds.min) * other.transform.scale) * 0.42
+            if rad > 0.02 {
+                obstacles.append((SIMD3<Double>(wc4.x, wc4.y, wc4.z), rad))
+            }
+        }
+
+        let opts = ClothSimulationOptions(
+            gravity: args["gravity"]?.vec3Value ?? SIMD3<Double>(0, -9.81, 0),
+            wind: args["wind"]?.vec3Value ?? .zero,
+            steps: args["steps"]?.intValue ?? 90,
+            stiffness: args["stiffness"]?.doubleValue ?? 0.92,
+            groundY: args["groundY"]?.doubleValue ?? 0.0,
+            pinTopFraction: args["pinTopFraction"]?.doubleValue ?? 0.05
+        )
+        let simResult = try PhysicsSimulator.simulateClothDrape(
+            mesh: baseMesh,
+            worldMatrix: worldMat,
+            obstacleSpheres: obstacles,
+            options: opts
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: simResult.drapedMesh, label: "Simulate Cloth Drape"),
+            label: "Simulate Cloth Drape"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "pinnedVertexCount": .int(Int64(simResult.pinnedVertexCount)),
+            "maxDisplacementMeters": .double(simResult.maxDisplacementMeters),
+            "meanDisplacementMeters": .double(simResult.meanDisplacementMeters),
+            "obstacleCount": .int(Int64(obstacles.count)),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleImportUSDZ(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let pathStr = try requireString("path", in: args)
+        let url = URL(fileURLWithPath: pathStr)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw MCPToolError(code: "FILE_NOT_FOUND", message: "USD/USDZ file not found at '\(pathStr)'.")
+        }
+        let data = try Data(contentsOf: url)
+        let stem = url.deletingPathExtension().lastPathComponent
+        let imported = try USDImporter.importUSD(data: data, name: stem.isEmpty ? "Imported USD" : stem)
+        let replaceScene = args["replaceScene"]?.boolValue ?? true
+        if replaceScene {
+            await host.replaceDocument(snapshot: imported.snapshot, selection: imported.snapshot.defaultInitialSelection, fileURL: nil)
+        }
+        return .json(.object([
+            "path": .string(url.path),
+            "importedObjectCount": .int(Int64(imported.importedObjectCount)),
+            "importedMeshCount": .int(Int64(imported.importedMeshCount)),
+            "importedMaterialCount": .int(Int64(imported.importedMaterialCount)),
+            "importedImageCount": .int(Int64(imported.importedImageCount)),
+            "warnings": .array(imported.warnings.map { .string($0) })
+        ]))
+    }
+
+    private func handleDeliverAssetPackage(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outDirStr = try requireString("outputDirectory", in: args)
+        let outDirURL = URL(fileURLWithPath: outDirStr, isDirectory: true)
+        try FileManager.default.createDirectory(at: outDirURL, withIntermediateDirectories: true)
+
+        let rawStem = args["assetName"]?.stringValue ?? snapshot.name
+        let stem = rawStem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "MacPolyAsset" : rawStem
+        let previewSize = max(256, min(2048, args["previewSize"]?.intValue ?? 512))
+        let includeBase64 = args["includeBase64Preview"]?.boolValue ?? true
+
+        func sha256Hex(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+
+        let evaluator = SceneEvaluator()
+        let allLosses = Set(ExchangeLossCode.allCases)
+
+        // 1. Export GLB (auto-approving standard format losses)
+        let glbURL = outDirURL.appendingPathComponent("\(stem).glb")
+        _ = try GLBExporter.exportGLB(
+            snapshot: snapshot,
+            to: glbURL,
+            options: GLBExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+        )
+        let glbData = try Data(contentsOf: glbURL)
+
+        // 2. Export 64-byte-aligned Apple Quick Look / RealityKit USDZ
+        let (usdzData, _) = try USDExporter.exportUSDZ(
+            snapshot: snapshot,
+            options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: evaluator)
+        )
+        let usdzURL = outDirURL.appendingPathComponent("\(stem).usdz")
+        try usdzData.write(to: usdzURL, options: .atomic)
+
+        // 3. Export Meter-Scale Wavefront OBJ
+        let objURL = outDirURL.appendingPathComponent("\(stem).obj")
+        _ = try OBJExchange.exportOBJ(
+            snapshot: snapshot,
+            to: objURL,
+            options: OBJExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+        )
+        let objData = try Data(contentsOf: objURL)
+
+        // 4. Render 2x2 Multiview Contact Sheet Preview PNG
+        let sheet = try renderEngine.renderMultiviewContactSheet(
+            snapshot: snapshot,
+            clipID: snapshot.renderSettings.activeClipID,
+            frame: 0,
+            width: previewSize,
+            height: previewSize,
+            samples: 1,
+            shadingMode: .sceneLit
+        )
+        let previewURL = outDirURL.appendingPathComponent("\(stem)-preview.png")
+        try sheet.pngData.write(to: previewURL, options: .atomic)
+
+        // 5. Write SHA-256 Checksummed Delivery Manifest JSON
+        let glbInfo: JSONValue = .object(["path": .string(glbURL.path), "bytes": .int(Int64(glbData.count)), "sha256": .string(sha256Hex(glbData))])
+        let usdzInfo: JSONValue = .object(["path": .string(usdzURL.path), "bytes": .int(Int64(usdzData.count)), "sha256": .string(sha256Hex(usdzData))])
+        let objInfo: JSONValue = .object(["path": .string(objURL.path), "bytes": .int(Int64(objData.count)), "sha256": .string(sha256Hex(objData))])
+        let pngInfo: JSONValue = .object(["path": .string(previewURL.path), "bytes": .int(Int64(sheet.pngData.count)), "sha256": .string(sha256Hex(sheet.pngData))])
+        let artifactsObj: JSONValue = .object(["glb": glbInfo, "usdz": usdzInfo, "obj": objInfo, "previewPNG": pngInfo])
+        let manifestObj: JSONValue = .object([
+            "schema": .string("com.macpoly.delivery-manifest/1.0"),
+            "assetName": .string(stem),
+            "objectCount": .int(Int64(snapshot.objects.count)),
+            "meshCount": .int(Int64(snapshot.meshes.count)),
+            "materialCount": .int(Int64(snapshot.materials.count)),
+            "artifacts": artifactsObj
+        ])
+        let manifestURL = outDirURL.appendingPathComponent("\(stem)-delivery.json")
+        let manifestData = Data((manifestObj.toPrettyJSONString() + "\n").utf8)
+        try manifestData.write(to: manifestURL, options: .atomic)
+
+        var extra: [MCPContent] = []
+        if includeBase64 {
+            extra.append(.image(base64Data: sheet.pngData.base64EncodedString(), mimeType: "image/png"))
+        }
+        return .json(manifestObj, extraContent: extra)
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

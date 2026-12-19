@@ -117,7 +117,7 @@ final class PolyMCPTests: XCTestCase {
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 68)
+        XCTAssertGreaterThanOrEqual(tools.count, 72)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -808,5 +808,83 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(paintRes.isError, "rig_paint_weights failed: \(paintRes.parsedText ?? .null)")
         XCTAssertGreaterThan(paintRes.parsedText?["affectedVertexCount"]?.intValue ?? 0, 0)
         XCTAssertGreaterThan(paintRes.parsedText?["maxWeight"]?.doubleValue ?? 0.0, 0.85)
+    }
+
+    func testV20_PhysicsUSDZImportAndDeliverAssetPackageMCPTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // Move default Cube up to Y = 3.5 so it drops onto Y = 0
+        let moveRes = try await callTool(server: server, name: "object_transform", arguments: [
+            "object": .string("Cube"),
+            "translation": .array([.double(0.0), .double(3.5), .double(0.0)])
+        ])
+        XCTAssertFalse(moveRes.isError)
+
+        // 1. Rigid-Body Physics Bake
+        let rigidRes = try await callTool(server: server, name: "physics_simulate_rigid_bodies", arguments: [
+            "frameCount": .int(48),
+            "fps": .int(24),
+            "groundY": .double(0.0),
+            "clipName": .string("DropBake")
+        ])
+        XCTAssertFalse(rigidRes.isError, "physics_simulate_rigid_bodies failed: \(rigidRes.parsedText ?? .null)")
+        XCTAssertEqual(rigidRes.parsedText?["dynamicObjectCount"]?.intValue, 1)
+        XCTAssertGreaterThan(rigidRes.parsedText?["totalCollisionContacts"]?.intValue ?? 0, 0)
+
+        // 2. Cloth Drape Simulation on a subdivided plane
+        let planeRes = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("plane"),
+            "name": .string("BannerCloth"),
+            "translation": .array([.double(2.5), .double(2.5), .double(0.0)]),
+            "rotationDegrees": .array([.double(90.0), .double(0.0), .double(0.0)])
+        ])
+        XCTAssertFalse(planeRes.isError)
+        let subRes = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("BannerCloth"),
+            "kind": .string("subdivide"),
+            "levels": .int(2)
+        ])
+        XCTAssertFalse(subRes.isError)
+        let modID = try XCTUnwrap(subRes.parsedText?["modifierID"]?.stringValue)
+        _ = try await callTool(server: server, name: "modifier_apply_through", arguments: [
+            "object": .string("BannerCloth"),
+            "modifierID": .string(modID)
+        ])
+
+        let clothRes = try await callTool(server: server, name: "physics_simulate_cloth", arguments: [
+            "object": .string("BannerCloth"),
+            "wind": .array([.double(0.0), .double(0.0), .double(4.0)]),
+            "steps": .int(45)
+        ])
+        XCTAssertFalse(clothRes.isError, "physics_simulate_cloth failed: \(clothRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(clothRes.parsedText?["maxDisplacementMeters"]?.doubleValue ?? 0.0, 0.02)
+
+        // 3. One-Click Deliver Asset Package (GLB + USDZ + OBJ + 2x2 Preview PNG + SHA-256 Manifest)
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v20-deliver-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let deliverRes = try await callTool(server: server, name: "deliver_asset_package", arguments: [
+            "outputDirectory": .string(tmpDir.path),
+            "assetName": .string("HeroProp"),
+            "previewSize": .int(256),
+            "includeBase64Preview": .bool(true)
+        ])
+        XCTAssertFalse(deliverRes.isError, "deliver_asset_package failed: \(deliverRes.parsedText ?? .null)")
+        XCTAssertEqual(deliverRes.content.count, 2, "deliver_asset_package must return JSON manifest + inline 2x2 PNG preview")
+        let usdzPath = tmpDir.appendingPathComponent("HeroProp.usdz").path
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpDir.appendingPathComponent("HeroProp.glb").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: usdzPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpDir.appendingPathComponent("HeroProp.obj").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpDir.appendingPathComponent("HeroProp-preview.png").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpDir.appendingPathComponent("HeroProp-delivery.json").path))
+
+        // 4. Native USDZ Round-Trip Import via import_usdz MCP tool
+        let importRes = try await callTool(server: server, name: "import_usdz", arguments: [
+            "path": .string(usdzPath),
+            "replaceScene": .bool(true)
+        ])
+        XCTAssertFalse(importRes.isError, "import_usdz failed: \(importRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(importRes.parsedText?["importedMeshCount"]?.intValue ?? 0, 2)
     }
 }

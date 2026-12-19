@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
@@ -139,6 +140,73 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "USDZ Export Failed"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
+    @objc public func importUSDZAction(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [
+            .init(filenameExtension: "usdz") ?? .data,
+            .init(filenameExtension: "usda") ?? .plainText
+        ]
+        panel.title = "Import USD / USDZ Scene"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let imported = try USDImporter.importUSD(data: data, name: url.deletingPathExtension().lastPathComponent)
+            state.replaceDocumentFromImport(snapshot: imported.snapshot)
+            state.statusBannerMessage = "Imported USDZ '\(url.lastPathComponent)' (\(imported.importedObjectCount) objects, \(imported.importedMaterialCount) materials)"
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "USD / USDZ Import Failed"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
+    @objc public func deliverAssetPackageAction(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Deliver Here"
+        panel.title = "Deliver Multi-Platform Asset Package (GLB + USDZ + OBJ)"
+        guard panel.runModal() == .OK, let dirURL = panel.url else { return }
+        do {
+            let stem = state.snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "MacPolyAsset" : state.snapshot.name
+            let allLosses = Set(ExchangeLossCode.allCases)
+            let glbURL = dirURL.appendingPathComponent("\(stem).glb")
+            _ = try GLBExporter.exportGLB(snapshot: state.snapshot, to: glbURL, options: GLBExportOptions(approvedLosses: allLosses, evaluator: state.evaluator))
+            let glbData = try Data(contentsOf: glbURL)
+
+            let (usdzData, _) = try USDExporter.exportUSDZ(snapshot: state.snapshot, options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: state.evaluator))
+            try usdzData.write(to: dirURL.appendingPathComponent("\(stem).usdz"), options: .atomic)
+
+            let objURL = dirURL.appendingPathComponent("\(stem).obj")
+            _ = try OBJExchange.exportOBJ(snapshot: state.snapshot, to: objURL, options: OBJExportOptions(approvedLosses: allLosses, evaluator: state.evaluator))
+            let objData = try Data(contentsOf: objURL)
+
+            func hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+            let manifest: [String: Any] = [
+                "schema": "com.macpoly.delivery-manifest/1.0",
+                "assetName": stem,
+                "glbSHA256": hex(glbData),
+                "usdzSHA256": hex(usdzData),
+                "objSHA256": hex(objData)
+            ]
+            let manifestData = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            try manifestData.write(to: dirURL.appendingPathComponent("\(stem)-delivery.json"), options: .atomic)
+            state.statusBannerMessage = "Delivered Asset Package '\(stem)' (.glb, .usdz, .obj, manifest) to \(dirURL.lastPathComponent)"
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Deliver Asset Package Failed"
             alert.informativeText = error.localizedDescription
             alert.runModal()
         }
