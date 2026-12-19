@@ -599,7 +599,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         encodeSRGB: Bool = true,
         toneMapper: ToneMapperMode = .aces,
         anamorphicGlare: Double = 0.0,
-        chromaticAberration: Double = 0.0
+        chromaticAberration: Double = 0.0,
+        colorLook: ColorGradeLook = .neutral,
+        filmGrain: Double = 0.0
     ) {
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = outputTarget
@@ -615,15 +617,18 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if applyToneMap { flags |= ResolveUniforms.flagApplyToneMap }
         if encodeSRGB { flags |= ResolveUniforms.flagEncodeSRGB }
         flags |= ((toneMapper.shaderCode & 0x3) << 3)
+        flags |= ((colorLook.shaderCode & 0x7) << 5)
         let glareByte = UInt32(max(0.0, min(1.0, anamorphicGlare)) * 255.0 + 0.5)
         let caByte = UInt32(max(0.0, min(1.0, chromaticAberration)) * 255.0 + 0.5)
+        let grainByte = UInt32(max(0.0, min(1.0, filmGrain)) * 255.0 + 0.5)
         flags |= ((glareByte & 0xFF) << 8)
         flags |= ((caByte & 0xFF) << 16)
 
         var uniforms = ResolveUniforms(
             exposureLinear: Float(exp2(exposureStops)),
             sampleWeight: 1.0,
-            flags: flags
+            flags: flags,
+            pad0: grainByte & 0xFF
         )
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ResolveUniforms>.stride, index: ShaderBufferIndex.resolveUniforms)
         encoder.setFragmentTexture(linearSource, index: 0)

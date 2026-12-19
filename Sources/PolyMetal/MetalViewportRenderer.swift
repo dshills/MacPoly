@@ -472,7 +472,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 encodeSRGB: true,
                 toneMapper: packet.environment.postProcess.toneMapper,
                 anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
-                chromaticAberration: packet.environment.postProcess.chromaticAberration
+                chromaticAberration: packet.environment.postProcess.chromaticAberration,
+                colorLook: packet.environment.postProcess.colorLook,
+                filmGrain: packet.environment.postProcess.filmGrain
             )
             encoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -490,7 +492,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 encodeSRGB: true,
                 toneMapper: packet.environment.postProcess.toneMapper,
                 anamorphicGlare: (diagnosticMode == .none) ? packet.environment.postProcess.anamorphicGlare : 0.0,
-                chromaticAberration: (diagnosticMode == .none) ? packet.environment.postProcess.chromaticAberration : 0.0
+                chromaticAberration: (diagnosticMode == .none) ? packet.environment.postProcess.chromaticAberration : 0.0,
+                colorLook: (diagnosticMode == .none) ? packet.environment.postProcess.colorLook : .neutral,
+                filmGrain: (diagnosticMode == .none) ? packet.environment.postProcess.filmGrain : 0.0
             )
         }
 
@@ -711,7 +715,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             encodeSRGB: true,
             toneMapper: packet.environment.postProcess.toneMapper,
             anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
-            chromaticAberration: packet.environment.postProcess.chromaticAberration
+            chromaticAberration: packet.environment.postProcess.chromaticAberration,
+            colorLook: packet.environment.postProcess.colorLook,
+            filmGrain: packet.environment.postProcess.filmGrain
         )
 
         cmdBuf.commit()

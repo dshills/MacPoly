@@ -1280,6 +1280,27 @@ public struct StudioRootView: View {
             }
 
             HStack {
+                Text("Color Look").font(.caption2).frame(width: 62, alignment: .leading)
+                Picker("Color Look", selection: Binding(
+                    get: { pp.colorLook },
+                    set: { v in updatePP { $0.colorLook = v } }
+                )) {
+                    ForEach(ColorGradeLook.allCases, id: \.self) { look in
+                        Text(look.displayName).tag(look)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .controlSize(.small)
+            }
+
+            HStack {
+                Text("Film Grain").font(.caption2).frame(width: 62, alignment: .leading)
+                Slider(value: Binding(get: { pp.filmGrain }, set: { v in updatePP { $0.filmGrain = v } }), in: 0...1.0)
+                Text(String(format: "%.2f", pp.filmGrain)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+            }
+
+            HStack {
                 Text("Exposure").font(.caption2).frame(width: 62, alignment: .leading)
                 Slider(value: Binding(
                     get: { env.exposureStops },

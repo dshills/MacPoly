@@ -649,11 +649,11 @@ public struct ResolveUniforms: Sendable {
     public static let flagApplyToneMap: UInt32 = 1 << 1
     public static let flagEncodeSRGB: UInt32 = 1 << 2
 
-    public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0) {
+    public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0, pad0: UInt32 = 0) {
         self.exposureLinear = exposureLinear
         self.sampleWeight = sampleWeight
         self.flags = flags
-        self.pad0 = 0
+        self.pad0 = pad0
     }
 }
 

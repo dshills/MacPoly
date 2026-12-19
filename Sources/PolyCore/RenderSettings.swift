@@ -123,7 +123,42 @@ public enum ToneMapperMode: String, CaseIterable, Codable, Sendable, Hashable {
     }
 }
 
-/// Real-time & offline cinematic post-processing parameters (V1.8 / V4.2).
+/// V5.1 Cinema Color Grading Look LUT presets applied in both the real-time Metal resolve pass
+/// and the hardware Metal Path Tracer 2.0 resolve pass (zero extra GPU pass).
+public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
+    /// Neutral untouched view transform (default for 100% backward compatibility).
+    case neutral
+    /// Classic Kodak 2383 35mm theatrical print film (cool teal shadows, warm golden highlights, cinema S-curve).
+    case kodak2383
+    /// High-contrast silver-retention Bleach Bypass cinema grade.
+    case bleachBypass
+    /// Deep indigo-teal shadow / warm amber-neon highlight Neo-Noir grade.
+    case cyberNoir
+    /// Warm heirloom archival sepia film stock with lifted velvet blacks.
+    case vintageSepia
+
+    public var shaderCode: UInt32 {
+        switch self {
+        case .neutral: return 0
+        case .kodak2383: return 1
+        case .bleachBypass: return 2
+        case .cyberNoir: return 3
+        case .vintageSepia: return 4
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .neutral: return "Neutral"
+        case .kodak2383: return "Kodak 2383"
+        case .bleachBypass: return "Bleach Bypass"
+        case .cyberNoir: return "Cyber Noir"
+        case .vintageSepia: return "Vintage Sepia"
+        }
+    }
+}
+
+/// Real-time & offline cinematic post-processing parameters (V1.8 / V4.2 / V5.1).
 /// Default values are disabled/neutral so v1.0–v1.7 deterministic calibration renders remain bit-for-bit identical.
 public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var ssaoEnabled: Bool
@@ -140,6 +175,10 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var anamorphicGlare: Double
     /// V4.6 Subtle optical lateral chromatic aberration toward frame edges [0..1] (default 0.0).
     public var chromaticAberration: Double
+    /// V5.1 Cinema color grading film look LUT (default `.neutral`).
+    public var colorLook: ColorGradeLook
+    /// V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
+    public var filmGrain: Double
 
     public init(
         ssaoEnabled: Bool = false,
@@ -152,7 +191,9 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         vignetteIntensity: Double = 0.0,
         toneMapper: ToneMapperMode = .aces,
         anamorphicGlare: Double = 0.0,
-        chromaticAberration: Double = 0.0
+        chromaticAberration: Double = 0.0,
+        colorLook: ColorGradeLook = .neutral,
+        filmGrain: Double = 0.0
     ) {
         self.ssaoEnabled = ssaoEnabled
         self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
@@ -165,11 +206,14 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.toneMapper = toneMapper
         self.anamorphicGlare = max(0.0, min(1.0, anamorphicGlare))
         self.chromaticAberration = max(0.0, min(1.0, chromaticAberration))
+        self.colorLook = colorLook
+        self.filmGrain = max(0.0, min(1.0, filmGrain))
     }
 
     private enum CodingKeys: String, CodingKey {
         case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity
         case fxaaEnabled, vignetteIntensity, toneMapper, anamorphicGlare, chromaticAberration
+        case colorLook, filmGrain
     }
 
     public init(from decoder: any Decoder) throws {
@@ -185,6 +229,8 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         toneMapper = try c.decodeIfPresent(ToneMapperMode.self, forKey: .toneMapper) ?? .aces
         anamorphicGlare = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .anamorphicGlare) ?? 0.0))
         chromaticAberration = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .chromaticAberration) ?? 0.0))
+        colorLook = try c.decodeIfPresent(ColorGradeLook.self, forKey: .colorLook) ?? .neutral
+        filmGrain = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .filmGrain) ?? 0.0))
     }
 
     public static let studioCinema = PostProcessSettings(
@@ -198,11 +244,13 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         vignetteIntensity: 0.14,
         toneMapper: .aces,
         anamorphicGlare: 0.0,
-        chromaticAberration: 0.0
+        chromaticAberration: 0.0,
+        colorLook: .neutral,
+        filmGrain: 0.0
     )
 
     public var isActive: Bool {
-        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5 || toneMapper != .aces || anamorphicGlare > 1e-5 || chromaticAberration > 1e-5
+        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5 || toneMapper != .aces || anamorphicGlare > 1e-5 || chromaticAberration > 1e-5 || colorLook != .neutral || filmGrain > 1e-5
     }
 }
 

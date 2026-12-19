@@ -305,7 +305,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 encodeSRGB: true,
                 toneMapper: pp.toneMapper,
                 anamorphicGlare: pp.anamorphicGlare,
-                chromaticAberration: pp.chromaticAberration
+                chromaticAberration: pp.chromaticAberration,
+                colorLook: pp.colorLook,
+                filmGrain: pp.filmGrain
             )
             sceneEncoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -323,7 +325,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 encodeSRGB: true,
                 toneMapper: pp.toneMapper,
                 anamorphicGlare: allowPost ? pp.anamorphicGlare : 0.0,
-                chromaticAberration: allowPost ? pp.chromaticAberration : 0.0
+                chromaticAberration: allowPost ? pp.chromaticAberration : 0.0,
+                colorLook: allowPost ? pp.colorLook : .neutral,
+                filmGrain: allowPost ? pp.filmGrain : 0.0
             )
         }
 

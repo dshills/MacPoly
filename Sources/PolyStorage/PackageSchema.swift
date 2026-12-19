@@ -1504,6 +1504,12 @@ public enum PackageCodec {
             if pp.chromaticAberration > 1e-5 {
                 ppDict["chromaticAberration"] = .double(pp.chromaticAberration)
             }
+            if pp.colorLook != .neutral {
+                ppDict["colorLook"] = .string(pp.colorLook.rawValue)
+            }
+            if pp.filmGrain > 1e-5 {
+                ppDict["filmGrain"] = .double(pp.filmGrain)
+            }
             envObj["postProcess"] = .object(ppDict)
         }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
@@ -1974,6 +1980,7 @@ public enum PackageCodec {
         var postProcess = PostProcessSettings()
         if let ppObj = envObj["postProcess"]?.objectValue {
             let tm: ToneMapperMode = ppObj["toneMapper"]?.stringValue.flatMap { ToneMapperMode(rawValue: $0) } ?? .aces
+            let look: ColorGradeLook = ppObj["colorLook"]?.stringValue.flatMap { ColorGradeLook(rawValue: $0) } ?? .neutral
             postProcess = PostProcessSettings(
                 ssaoEnabled: ppObj["ssaoEnabled"]?.boolValue ?? false,
                 ssaoIntensity: ppObj["ssaoIntensity"]?.doubleValue ?? 0.65,
@@ -1985,7 +1992,9 @@ public enum PackageCodec {
                 vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
                 toneMapper: tm,
                 anamorphicGlare: ppObj["anamorphicGlare"]?.doubleValue ?? 0.0,
-                chromaticAberration: ppObj["chromaticAberration"]?.doubleValue ?? 0.0
+                chromaticAberration: ppObj["chromaticAberration"]?.doubleValue ?? 0.0,
+                colorLook: look,
+                filmGrain: ppObj["filmGrain"]?.doubleValue ?? 0.0
             )
         }
 

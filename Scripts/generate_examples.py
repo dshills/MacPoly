@@ -1770,6 +1770,89 @@ def build_cappadocia_sunrise_balloons():
     run_mcp_session("CappadociaSunriseBalloons", calls)
 
 
+def build_versailles_crystal_ballroom():
+    macpoly_path = os.path.join(EXAMPLES, "VersaillesCrystalBallroom.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "VersaillesCrystalBallroom.usdz")
+    png_path = os.path.join(EXAMPLES, "VersaillesCrystalBallroom.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "VersaillesCrystalBallroom"}),
+        # V5.1 Versailles Crystal Ballroom Showcase: Crystal Chandelier + Carved Marble Fireplace + Walnut Grand Bookshelves + Grand Piano + Kodak 2383 Cinema Grade!
+        ("material_create", {"name": "BallroomCheckeredMarble", "baseColor": [0.84, 0.81, 0.76, 1.0], "metallic": 0.0, "roughness": 0.065, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "surfacePattern": "checker", "patternScale": 0.75}),
+        ("material_create", {"name": "CarraraHearthMarble", "baseColor": [0.92, 0.90, 0.86, 1.0], "metallic": 0.0, "roughness": 0.12, "clearcoat": 0.55, "clearcoatRoughness": 0.08, "surfacePattern": "marble", "patternScale": 1.55}),
+        ("material_create", {"name": "PalacePlasterWall", "baseColor": [0.42, 0.37, 0.32, 1.0], "metallic": 0.0, "roughness": 0.58, "surfacePattern": "marble", "patternScale": 0.45}),
+        ("material_create", {"name": "AntiqueSalonMirror", "baseColor": [0.94, 0.92, 0.88, 1.0], "metallic": 0.98, "roughness": 0.025}),
+        ("material_create", {"name": "GildedVersaillesBrass", "baseColor": [0.95, 0.76, 0.34, 1.0], "metallic": 0.97, "roughness": 0.14, "surfacePattern": "hammeredMetal", "patternScale": 3.8}),
+        ("material_create", {"name": "BohemianLeadCrystal", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.018, "transmission": 0.96, "ior": 1.72, "dispersion": 0.88}),
+        ("material_create", {"name": "FrenchWalnutCase", "baseColor": [0.22, 0.11, 0.05, 1.0], "metallic": 0.0, "roughness": 0.20, "clearcoat": 0.50, "clearcoatRoughness": 0.10, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "MoroccanLeatherTomes", "baseColor": [0.34, 0.07, 0.08, 1.0], "metallic": 0.0, "roughness": 0.44, "sheenColor": [0.45, 0.18, 0.14], "sheenRoughness": 0.50}),
+        ("material_create", {"name": "ForgedHearthIron", "baseColor": [0.08, 0.07, 0.07, 1.0], "metallic": 0.72, "roughness": 0.44}),
+        ("material_create", {"name": "HearthFireFlames", "baseColor": [1.0, 0.62, 0.18, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [28.0, 11.2, 2.0]}),
+        ("material_create", {"name": "ChandelierCandleGlow", "baseColor": [1.0, 0.90, 0.62, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [24.0, 15.5, 5.4]}),
+        ("material_create", {"name": "SteinwayEbonyLacquer", "baseColor": [0.018, 0.018, 0.022, 1.0], "metallic": 0.0, "roughness": 0.032, "clearcoat": 1.0, "clearcoatRoughness": 0.012}),
+        ("material_create", {"name": "EmeraldVelvetSalon", "baseColor": [0.04, 0.22, 0.16, 1.0], "metallic": 0.0, "roughness": 0.76, "sheenColor": [0.16, 0.58, 0.42], "sheenRoughness": 0.36}),
+        ("material_create", {"name": "CrimsonHexCarpet", "baseColor": [0.30, 0.05, 0.07, 1.0], "metallic": 0.0, "roughness": 0.78, "sheenColor": [0.65, 0.22, 0.16], "sheenRoughness": 0.42, "surfacePattern": "hexMosaic", "patternScale": 3.4}),
+        ("material_create", {"name": "BeeswaxCandleSSS", "baseColor": [0.96, 0.85, 0.62, 1.0], "metallic": 0.0, "roughness": 0.32, "subsurface": 0.88, "subsurfaceColor": [1.0, 0.64, 0.20]}),
+        # Polished Checkered Marble Floor + Royal Crimson Hex-Mosaic Salon Rug
+        ("object_add_primitive", {"kind": "plane", "name": "BallroomFloor", "size": 24.0, "translation": [0.0, 0.0, -2.0], "material": "BallroomCheckeredMarble"}),
+        ("object_add_primitive", {"kind": "cube", "name": "HearthSalonRug", "size": 1.0, "translation": [0.0, 0.008, -2.25], "scale": [4.8, 0.016, 3.2], "material": "CrimsonHexCarpet"}),
+        # Complete Enclosed Grand Palace Salon Walls, Ceiling & Gilded Wainscoting Dado Rail
+        ("object_add_primitive", {"kind": "cube", "name": "PalaceBackWall", "size": 1.0, "translation": [0.0, 3.2, -5.55], "scale": [14.0, 6.4, 0.30], "material": "PalacePlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "PalaceLeftWall", "size": 1.0, "translation": [-6.3, 3.2, -1.0], "scale": [0.30, 6.4, 14.0], "material": "PalacePlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "PalaceRightWall", "size": 1.0, "translation": [6.3, 3.2, -1.0], "scale": [0.30, 6.4, 14.0], "material": "PalacePlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "PalaceFrontWall", "size": 1.0, "translation": [0.0, 3.2, 6.4], "scale": [14.0, 6.4, 0.30], "material": "PalacePlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "PalaceCeiling", "size": 1.0, "translation": [0.0, 6.35, -1.2], "scale": [14.0, 0.25, 16.0], "material": "PalacePlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "GildedDadoRail", "size": 1.0, "translation": [0.0, 1.05, -5.38], "scale": [12.4, 0.09, 0.08], "material": "GildedVersaillesBrass"}),
+        ("object_add_primitive", {"kind": "cube", "name": "GildedCrownMolding", "size": 1.0, "translation": [0.0, 5.95, -5.36], "scale": [12.6, 0.18, 0.16], "material": "GildedVersaillesBrass"}),
+        # Fluted Classical Marble Pilaster Columns framing the Salon
+        ("object_add_fluted_column", {"name": "BallroomColumn_L1", "radius": 0.26, "height": 5.95, "flutes": 16, "translation": [-5.1, 0.0, -5.05], "material": "CarraraHearthMarble"}),
+        ("object_add_fluted_column", {"name": "BallroomColumn_R1", "radius": 0.26, "height": 5.95, "flutes": 16, "translation": [5.1, 0.0, -5.05], "material": "CarraraHearthMarble"}),
+        ("object_add_fluted_column", {"name": "BallroomColumn_L2", "radius": 0.24, "height": 5.95, "flutes": 16, "translation": [-1.72, 0.0, -5.08], "material": "CarraraHearthMarble"}),
+        ("object_add_fluted_column", {"name": "BallroomColumn_R2", "radius": 0.24, "height": 5.95, "flutes": 16, "translation": [1.72, 0.0, -5.08], "material": "CarraraHearthMarble"}),
+        # V5.1 HERO 1: Carved Carrara Marble Fireplace & Blazing Hearth + Gilt-Framed Overmantel Mirror!
+        ("object_add_fireplace", {"name": "VersaillesMarbleHearth", "width": 2.75, "height": 3.15, "depth": 0.80, "translation": [0.0, 0.0, -4.92], "marbleMaterial": "CarraraHearthMarble", "ironMaterial": "ForgedHearthIron", "fireMaterial": "HearthFireFlames"}),
+        ("object_add_primitive", {"kind": "cube", "name": "OvermantelMirrorGlass", "size": 1.0, "translation": [0.0, 2.46, -4.70], "scale": [1.82, 1.12, 0.03], "material": "AntiqueSalonMirror"}),
+        ("object_add_primitive", {"kind": "cube", "name": "OvermantelMirrorFrame", "size": 1.0, "translation": [0.0, 2.46, -4.725], "scale": [1.96, 1.24, 0.04], "material": "GildedVersaillesBrass"}),
+        # Mantlepiece Accents: Twin SSS Beeswax Pillar Candles + Sparkling Brilliant Diamond Finial!
+        ("object_add_pillar_candle", {"name": "MantelCandle_L", "radius": 0.065, "height": 0.34, "translation": [-1.02, 1.76, -4.64], "waxMaterial": "BeeswaxCandleSSS", "wickMaterial": "ForgedHearthIron", "flameMaterial": "ChandelierCandleGlow"}),
+        ("object_add_pillar_candle", {"name": "MantelCandle_R", "radius": 0.065, "height": 0.34, "translation": [1.02, 1.76, -4.64], "waxMaterial": "BeeswaxCandleSSS", "wickMaterial": "ForgedHearthIron", "flameMaterial": "ChandelierCandleGlow"}),
+        ("object_add_gemstone", {"name": "MantelCrystalOrb", "cut": "brilliant", "radius": 0.22, "facets": 16, "restOnY0": True, "translation": [0.0, 1.76, -4.64], "material": "BohemianLeadCrystal"}),
+        # V5.1 HERO 2: Flanking Versailles Walnut Grand Library Bookshelves with Leather Tomes & Brass Rolling Ladders!
+        ("object_add_bookshelf", {"name": "GrandBookshelf_Left", "width": 2.65, "height": 3.65, "depth": 0.56, "tiers": 5, "translation": [-3.42, 0.0, -5.02], "woodMaterial": "FrenchWalnutCase", "bookMaterial": "MoroccanLeatherTomes", "brassMaterial": "GildedVersaillesBrass"}),
+        ("object_add_bookshelf", {"name": "GrandBookshelf_Right", "width": 2.65, "height": 3.65, "depth": 0.56, "tiers": 5, "translation": [3.42, 0.0, -5.02], "woodMaterial": "FrenchWalnutCase", "bookMaterial": "MoroccanLeatherTomes", "brassMaterial": "GildedVersaillesBrass"}),
+        # V5.0 HERO 3: Versailles Grand Crystal & Gilt-Brass Chandelier suspended cleanly in frame!
+        ("object_add_chandelier", {"name": "VersaillesGrandChandelier", "radius": 1.24, "height": 2.55, "arms": 10, "segments": 24, "translation": [0.0, 2.98, -1.65], "brassMaterial": "GildedVersaillesBrass", "crystalMaterial": "BohemianLeadCrystal", "flameMaterial": "ChandelierCandleGlow"}),
+        # Foreground Storytelling: Steinway Concert Grand Piano + Emerald Velvet Lounge Chair + Marble Side Table & Crystal Goblet
+        ("object_add_grand_piano", {"name": "BallroomGrandPiano", "length": 2.25, "width": 1.48, "lidAngleDegrees": 36.0, "translation": [-2.25, 0.0, -0.75], "rotationDegrees": [0.0, 38.0, 0.0], "bodyMaterial": "SteinwayEbonyLacquer", "brassMaterial": "GildedVersaillesBrass", "keysMaterial": "CarraraHearthMarble"}),
+        ("object_add_midcentury_chair", {"name": "SalonVelvetChair", "translation": [2.25, 0.0, -1.20], "rotationDegrees": [0.0, -142.0, 0.0], "woodMaterial": "FrenchWalnutCase", "upholsteryMaterial": "EmeraldVelvetSalon"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "SideTableTop", "radius": 0.34, "height": 0.04, "segments": 32, "translation": [1.38, 0.66, -1.85], "material": "CarraraHearthMarble"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "SideTableStem", "radius": 0.045, "height": 0.64, "segments": 20, "translation": [1.38, 0.32, -1.85], "material": "GildedVersaillesBrass"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "SideTableBase", "radius": 0.22, "height": 0.04, "segments": 24, "translation": [1.38, 0.02, -1.85], "material": "GildedVersaillesBrass"}),
+        ("object_add_wine_glass", {"name": "SalonCrystalGoblet", "height": 0.24, "translation": [1.32, 0.68, -1.82], "material": "BohemianLeadCrystal"}),
+        ("object_add_pillar_candle", {"name": "TableCandle", "radius": 0.042, "height": 0.16, "translation": [1.48, 0.68, -1.90], "waxMaterial": "BeeswaxCandleSSS", "wickMaterial": "ForgedHearthIron", "flameMaterial": "ChandelierCandleGlow"}),
+        # Royal Versailles Lighting: Rich Warm Candlelit Chandelier + Blazing Hearth Firelight + Subtle Cool Moonlit Balcony Rim!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.02, 0.03, 0.06],
+            "exposureStops": -0.08,
+            "ambientIntensity": 0.10,
+            "hdriRotationDegrees": 45.0,
+            "hdriBackgroundBlur": 0.35,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "ChandelierWarmGlow", "kind": "point", "position": [0.0, 3.72, -1.65], "color": [1.0, 0.80, 0.48], "intensity": 48.0, "range": 14.0, "castsShadows": True}),
+        ("object_add_light", {"name": "HearthFireLight", "kind": "point", "position": [0.0, 0.62, -4.45], "color": [1.0, 0.45, 0.12], "intensity": 42.0, "range": 10.5, "castsShadows": True}),
+        ("object_add_light", {"name": "MoonlitWindowRim", "kind": "area", "position": [-5.2, 3.2, 1.4], "target": [0.8, 1.2, -3.5], "color": [0.32, 0.56, 1.0], "intensity": 13.5, "areaWidth": 2.4, "areaHeight": 3.4, "castsShadows": True}),
+        ("object_add_light", {"name": "SalonFillSoftbox", "kind": "area", "position": [4.2, 3.4, 3.6], "target": [-0.4, 1.6, -2.5], "color": [0.95, 0.84, 0.68], "intensity": 4.2, "areaWidth": 2.8, "areaHeight": 2.2, "castsShadows": False}),
+        # V5.1 Kodak 2383 Theatrical Color Grading + Subtle 35mm Grain + Silky 28-Tap Panavision Anamorphic Crystal Sparkle!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.14, "anamorphicGlare": 0.48, "chromaticAberration": 0.10, "vignetteIntensity": 0.28}),
+        ("object_add_camera", {"name": "BallroomHeroCam", "position": [0.58, 2.02, 5.15], "target": [0.0, 2.30, -3.2], "focalLengthMM": 24.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "BallroomHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 7.6, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("VersaillesCrystalBallroom", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1803,6 +1886,7 @@ if __name__ == "__main__":
         ("AlpineExpressViaduct", build_alpine_express_viaduct),
         ("SaharaOasisTwilight", build_sahara_oasis_twilight),
         ("CappadociaSunriseBalloons", build_cappadocia_sunrise_balloons),
+        ("VersaillesCrystalBallroom", build_versailles_crystal_ballroom),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1810,4 +1894,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.0 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.1 showcase example(s) successfully!")

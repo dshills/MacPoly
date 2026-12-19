@@ -1678,7 +1678,8 @@ kernel void pathtrace_resolve_srgb_kernel(
     texture2d<float, access::read> linearHDR [[texture(0)]],
     texture2d<float, access::write> outputSRGB [[texture(1)]]
 ) {
-    if (gid.x >= params.width || gid.y >= params.height) {
+    uint outW = params.width & 0xFFFFu;
+    if (gid.x >= outW || gid.y >= params.height) {
         return;
     }
 
@@ -1699,7 +1700,8 @@ kernel void pathtrace_resolve_srgb_kernel(
     float glareStrength = float((params.flags >> 8u) & 0xFFu) / 255.0f;
     float caStrength    = float((params.flags >> 16u) & 0xFFu) / 255.0f;
     float vigStrength   = float((params.flags >> 24u) & 0xFFu) / 255.0f;
-    int texW = int(params.width);
+    float grainStrength = float((params.width >> 24u) & 0xFFu) / 255.0f;
+    int texW = int(outW);
     int texH = int(params.height);
     float2 uv = (float2(gid) + 0.5f) / float2(max(float(texW), 1.0f), max(float(texH), 1.0f));
     if (caStrength > 0.002f && !transparentBg && texW > 2 && texH > 2) {
@@ -1718,13 +1720,13 @@ kernel void pathtrace_resolve_srgb_kernel(
     linearColor *= params.exposureLinear;
 
     if (glareStrength > 0.002f && texW > 4) {
-        // Silky-smooth continuous 24-tap horizontal Panavision anamorphic lens streak (zero stepping!)
+        // Silky-smooth contiguous 1px-stride 28-tap horizontal Panavision anamorphic lens streak (zero stepping or combing!)
         float3 streak = float3(0.0f);
         float weightSum = 0.0f;
-        for (int dx = 1; dx <= 24; ++dx) {
-            float w = exp(-float(dx) * 0.135f);
-            uint2 cL = uint2(uint(clamp(int(gid.x) - dx * 2, 0, texW - 1)), gid.y);
-            uint2 cR = uint2(uint(clamp(int(gid.x) + dx * 2, 0, texW - 1)), gid.y);
+        for (int dx = 1; dx <= 28; ++dx) {
+            float w = exp(-float(dx) * 0.105f);
+            uint2 cL = uint2(uint(clamp(int(gid.x) - dx, 0, texW - 1)), gid.y);
+            uint2 cR = uint2(uint(clamp(int(gid.x) + dx, 0, texW - 1)), gid.y);
             float3 sL = linearHDR.read(cL).rgb;
             float3 sR = linearHDR.read(cR).rgb;
             sL = all(isfinite(sL)) ? max(sL, float3(0.0f)) * params.exposureLinear : float3(0.0f);
@@ -1747,6 +1749,50 @@ kernel void pathtrace_resolve_srgb_kernel(
 
     uint toneMapperCode = (params.flags >> 3u) & 3u;
     float3 mapped = applyToneMap ? ptApplySelectedToneMap(linearColor, toneMapperCode) : saturate(linearColor);
+
+    // V5.1 Cinema Color Grading Look LUT & 35mm Filmic Grain (zero extra pass)
+    uint colorLookCode = (params.flags >> 5u) & 7u;
+    if (colorLookCode != 0u && applyToneMap) {
+        float lum = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+        if (colorLookCode == 1u) {
+            // Kodak 2383 theatrical print: cool teal deep shadows, golden-amber highlights, subtle cinema S-curve
+            float3 sCurve = mapped * mapped * (3.0f - 2.0f * mapped);
+            mapped = mix(mapped, sCurve, 0.28f);
+            float3 splitTint = mix(float3(0.91f, 1.01f, 1.10f), float3(1.08f, 1.01f, 0.90f), smoothstep(0.08f, 0.78f, lum));
+            mapped *= splitTint;
+            float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+            mapped = saturate(mix(float3(l2), mapped, 1.08f));
+        } else if (colorLookCode == 2u) {
+            // Silver Bleach Bypass: steep contrast, crushed shadows, 38% silver desaturation
+            float3 sCurve = mapped * mapped * (3.0f - 2.0f * mapped);
+            mapped = mix(mapped, sCurve, 0.55f);
+            float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+            mapped = saturate(mix(mapped, float3(l2) * float3(0.97f, 1.00f, 1.04f), 0.38f));
+        } else if (colorLookCode == 3u) {
+            // Cyber Noir: deep indigo-cyan shadows & fiery amber-magenta highlights
+            float3 splitTint = mix(float3(0.83f, 1.02f, 1.20f), float3(1.13f, 0.95f, 1.03f), smoothstep(0.10f, 0.75f, lum));
+            mapped = saturate(mapped * splitTint);
+            float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+            mapped = saturate(mix(float3(l2), mapped, 1.14f));
+        } else if (colorLookCode == 4u) {
+            // Vintage Sepia archival print: warm parchment split tone & velvet lifted blacks
+            float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+            float3 sepia = float3(l2 * 1.10f, l2 * 0.96f, l2 * 0.78f);
+            mapped = saturate(mix(mapped, sepia, 0.68f) + float3(0.014f, 0.010f, 0.006f));
+        }
+    }
+
+    if (grainStrength > 0.002f && !transparentBg) {
+        uint h1 = gid.x * 1664525u + gid.y * 1013904223u;
+        h1 = (h1 ^ (h1 >> 13u)) * 1274126177u;
+        uint h2 = (gid.x + 17u) * 2246822519u + (gid.y + 31u) * 3266489917u;
+        h2 = (h2 ^ (h2 >> 15u)) * 668265263u;
+        float triNoise = (float(h1 & 0xFFFFu) - float(h2 & 0xFFFFu)) * (1.0f / 65535.0f);
+        float lumG = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+        float midWeight = 4.0f * lumG * (1.0f - lumG) + 0.16f;
+        mapped = saturate(mapped + triNoise * (0.055f * grainStrength * midWeight));
+    }
+
     float3 finalRGB = encodeSRGB ? ptLinearToSRGB(mapped) : mapped;
 
     outputSRGB.write(float4(finalRGB, alpha), gid);

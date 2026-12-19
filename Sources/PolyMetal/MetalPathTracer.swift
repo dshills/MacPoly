@@ -556,7 +556,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             toneMapper: packet.environment.postProcess.toneMapper,
             anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
             chromaticAberration: packet.environment.postProcess.chromaticAberration,
-            vignetteIntensity: packet.environment.postProcess.vignetteIntensity
+            vignetteIntensity: packet.environment.postProcess.vignetteIntensity,
+            colorLook: packet.environment.postProcess.colorLook,
+            filmGrain: packet.environment.postProcess.filmGrain
         )
 
         postCmdBuf.commit()
@@ -1574,7 +1576,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         toneMapper: ToneMapperMode = .aces,
         anamorphicGlare: Double = 0.0,
         chromaticAberration: Double = 0.0,
-        vignetteIntensity: Double = 0.0
+        vignetteIntensity: Double = 0.0,
+        colorLook: ColorGradeLook = .neutral,
+        filmGrain: Double = 0.0
     ) {
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
         encoder.label = "MacPoly.PT.ResolveSRGB"
@@ -1585,15 +1589,18 @@ public final class MetalPathTracer: @unchecked Sendable {
         if applyToneMap { flags |= PTResolveUniforms.flagToneMap }
         if encodeSRGB { flags |= PTResolveUniforms.flagEncodeSRGB }
         flags |= ((toneMapper.shaderCode & 0x3) << 3)
+        flags |= ((colorLook.shaderCode & 0x7) << 5)
         let glareByte = UInt32(max(0.0, min(1.0, anamorphicGlare)) * 255.0 + 0.5)
         let caByte = UInt32(max(0.0, min(1.0, chromaticAberration)) * 255.0 + 0.5)
         let vigByte = UInt32(max(0.0, min(1.0, vignetteIntensity)) * 255.0 + 0.5)
+        let grainByte = UInt32(max(0.0, min(1.0, filmGrain)) * 255.0 + 0.5)
         flags |= ((glareByte & 0xFF) << 8)
         flags |= ((caByte & 0xFF) << 16)
         flags |= ((vigByte & 0xFF) << 24)
 
+        let packedWidth = (UInt32(outputSRGB.width) & 0xFFFF) | ((grainByte & 0xFF) << 24)
         var uniforms = PTResolveUniforms(
-            width: UInt32(outputSRGB.width),
+            width: packedWidth,
             height: UInt32(outputSRGB.height),
             exposureLinear: Float(exp2(exposureStops)),
             flags: flags

@@ -980,6 +980,8 @@ internal struct MCPToolRegistry: Sendable {
                     "toneMapper": MCPSchemaBuilder.string("V4.2 view transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
                     "anamorphicGlare": MCPSchemaBuilder.number("V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
                     "chromaticAberration": MCPSchemaBuilder.number("V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
+                    "colorLook": MCPSchemaBuilder.string("V5.1 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia"]),
+                    "filmGrain": MCPSchemaBuilder.number("V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
                 ]
             )
@@ -2059,6 +2061,42 @@ internal struct MCPToolRegistry: Sendable {
                     "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing candle flames).")
                 ]
             )
+        ),
+        // V5.1 Palace & Grand Library Architectural Generators (134 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_bookshelf",
+            description: "Add a watertight 3-slot Versailles / Victorian Grand Library Bookshelf resting on Y = 0, facing +Z (slot 0 = carved walnut cabinet frame, fluted pilasters, plinth, shelves & overhanging crown cornice; slot 1 = varied leather-bound book volumes; slot 2 = gilded brass rolling library ladder, rail & bookends).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Bookshelf width along X in meters (default 2.6)."),
+                    "height": MCPSchemaBuilder.number("Total height to cornice top in meters (default 3.2)."),
+                    "depth": MCPSchemaBuilder.number("Cabinet depth along Z in meters (default 0.54)."),
+                    "tiers": MCPSchemaBuilder.integer("Number of book shelf tiers (3..8, default 5)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved walnut cabinet frame)."),
+                    "bookMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (leather-bound book volumes)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (rolling brass ladder, rail & bookends).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_fireplace",
+            description: "Add a watertight 3-slot Carved Carrara Marble Palace Fireplace & Blazing Hearth resting on Y = 0, facing +Z (slot 0 = marble hearth slab, fluted Ionic jambs, keystone lintel, mantelshelf & overmantel frame; slot 1 = cast-iron fireback, forged grate, finial andirons & firewood logs; slot 2 = glowing ember bed & sculpted fire tongues).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Mantel surround width along X in meters (default 2.4)."),
+                    "height": MCPSchemaBuilder.number("Total height including overmantel in meters (default 2.6)."),
+                    "depth": MCPSchemaBuilder.number("Hearth & surround depth along Z in meters (default 0.72)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "marbleMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (sculpted marble surround & overmantel)."),
+                    "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cast-iron firebox, grate, andirons & logs)."),
+                    "fireMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing emissive embers & fire tongues).")
+                ]
+            )
         )
     ]
 
@@ -2276,6 +2314,10 @@ internal struct MCPToolRegistry: Sendable {
             // V5.0 Grand Aviation & Palace Atelier Generators (132 Native MCP Tools!)
             case "object_add_hot_air_balloon": return try await handleObjectAddHotAirBalloon(arguments)
             case "object_add_chandelier": return try await handleObjectAddChandelier(arguments)
+
+            // V5.1 Palace & Grand Library Architectural Generators (134 Native MCP Tools!)
+            case "object_add_bookshelf": return try await handleObjectAddBookshelf(arguments)
+            case "object_add_fireplace": return try await handleObjectAddFireplace(arguments)
 
             default:
                 return .error(
@@ -6396,6 +6438,13 @@ internal struct MCPToolRegistry: Sendable {
         }
         if let v = args["anamorphicGlare"]?.doubleValue { env.postProcess.anamorphicGlare = max(0.0, min(1.0, v)) }
         if let v = args["chromaticAberration"]?.doubleValue { env.postProcess.chromaticAberration = max(0.0, min(1.0, v)) }
+        if let lookStr = args["colorLook"]?.stringValue {
+            guard let parsedLook = ColorGradeLook(rawValue: lookStr) else {
+                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', or 'vintageSepia'.")
+            }
+            env.postProcess.colorLook = parsedLook
+        }
+        if let v = args["filmGrain"]?.doubleValue { env.postProcess.filmGrain = max(0.0, min(1.0, v)) }
         if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
 
         let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
@@ -6414,6 +6463,8 @@ internal struct MCPToolRegistry: Sendable {
             "toneMapper": .string(pp.toneMapper.rawValue),
             "anamorphicGlare": .double(pp.anamorphicGlare),
             "chromaticAberration": .double(pp.chromaticAberration),
+            "colorLook": .string(pp.colorLook.rawValue),
+            "filmGrain": .double(pp.filmGrain),
             "exposureStops": .double(env.exposureStops),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
@@ -9140,6 +9191,81 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Crystal Chandelier (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddBookshelf(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try PalaceAtelierGenerators.grandBookshelf(
+            width: args["width"]?.doubleValue ?? 2.6,
+            height: args["height"]?.doubleValue ?? 3.2,
+            depth: args["depth"]?.doubleValue ?? 0.54,
+            tiers: Int(args["tiers"]?.intValue ?? 5)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GrandBookshelf", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let bookSlot: MaterialID? = try args["bookMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, bookSlot, brassSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Grand Bookshelf (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddFireplace(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try PalaceAtelierGenerators.ornateFireplace(
+            width: args["width"]?.doubleValue ?? 2.4,
+            height: args["height"]?.doubleValue ?? 2.6,
+            depth: args["depth"]?.doubleValue ?? 0.72
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrnateFireplace", in: snapshot)
+        let marbleSlot: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let fireSlot: MaterialID? = try args["fireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [marbleSlot, ironSlot, fireSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Ornate Fireplace (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

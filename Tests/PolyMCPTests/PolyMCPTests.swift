@@ -1624,4 +1624,64 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(chandRes.isError, "object_add_chandelier failed: \(chandRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 132, "Expected 132+ native MCP tools in V5.0")
     }
+
+    func testV51_CinemaColorGradingAndPalaceAtelier() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let ppRes = try await callTool(server: server, name: "configure_post_process", arguments: [
+            "toneMapper": .string("agx"),
+            "colorLook": .string("kodak2383"),
+            "filmGrain": .double(0.18),
+            "anamorphicGlare": .double(0.42),
+            "vignetteIntensity": .double(0.18)
+        ])
+        XCTAssertFalse(ppRes.isError, "V5.1 configure_post_process failed: \(ppRes.parsedText ?? .null)")
+        XCTAssertEqual(ppRes.parsedText?["colorLook"]?.stringValue, "kodak2383")
+        XCTAssertEqual(ppRes.parsedText?["filmGrain"]?.doubleValue ?? 0.0, 0.18, accuracy: 1e-4)
+
+        let shelfRes = try await callTool(server: server, name: "object_add_bookshelf", arguments: [
+            "name": .string("VersaillesLibraryCase"),
+            "translation": .array([.double(-2.8), .double(0.0), .double(-3.0)])
+        ])
+        XCTAssertFalse(shelfRes.isError, "object_add_bookshelf failed: \(shelfRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(shelfRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let hearthRes = try await callTool(server: server, name: "object_add_fireplace", arguments: [
+            "name": .string("CarraraHearth"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-3.2)])
+        ])
+        XCTAssertFalse(hearthRes.isError, "object_add_fireplace failed: \(hearthRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(hearthRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("BallroomCam"),
+            "position": .array([.double(0.0), .double(1.8), .double(4.2)]),
+            "target": .array([.double(0.0), .double(1.4), .double(-3.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("BallroomCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V5.1 Kodak 2383 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+
+        // Verify .macpoly round-trip persistence of V5.1 colorLook + filmGrain
+        let tmpFile = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v51-\(UUID().uuidString).macpoly").path
+        defer { try? FileManager.default.removeItem(atPath: tmpFile) }
+        let saveRes = try await callTool(server: server, name: "scene_save", arguments: ["path": .string(tmpFile)])
+        XCTAssertFalse(saveRes.isError, "V5.1 scene_save failed: \(saveRes.parsedText ?? .null)")
+        let reopenHost = InMemoryMCPDocumentHost()
+        let reopenServer = MacPolyMCPServer(host: reopenHost)
+        let openRes = try await callTool(server: reopenServer, name: "scene_open", arguments: ["path": .string(tmpFile)])
+        XCTAssertFalse(openRes.isError, "V5.1 scene_open failed: \(openRes.parsedText ?? .null)")
+        let reopenedSnap = await reopenHost.readSnapshot()
+        XCTAssertEqual(reopenedSnap.environment.postProcess.colorLook, .kodak2383)
+        XCTAssertEqual(reopenedSnap.environment.postProcess.filmGrain, 0.18, accuracy: 1e-4)
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 134, "Expected 134+ native MCP tools in V5.1")
+    }
 }
