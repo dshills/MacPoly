@@ -1514,6 +1514,33 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["fromMaterial", "toMaterial"]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_chess_piece",
+            description: "Add a watertight, 3D-printable turned Staunton chess piece (king, queen, rook, bishop, knight, or pawn) resting cleanly on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "piece": MCPSchemaBuilder.string("Staunton piece kind.", enumValues: ["king", "queen", "rook", "bishop", "knight", "pawn"]),
+                    "height": MCPSchemaBuilder.number("Optional piece height in meters (defaults to tournament Staunton proportions)."),
+                    "segments": MCPSchemaBuilder.integer("Radial lathe segments (12..48, default 28)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ],
+                required: ["piece"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_add_chess_set",
+            description: "Add a complete inlaid 8×8 luxury chessboard and all 32 instanced Staunton chess pieces in a single atomic undoable transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "style": MCPSchemaBuilder.string("Material theme for board and pieces.", enumValues: ["classicMarbleWalnut", "luxuryGoldObsidian", "crystalIridescent"]),
+                    "boardSize": MCPSchemaBuilder.number("Playing surface width in meters (default 0.56)."),
+                    "midGamePose": MCPSchemaBuilder.boolean("True for dramatic mid-game center duel; false for opening rank setup (default true).")
+                ]
+            )
         )
     ]
 
@@ -1669,6 +1696,10 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_pendant_lamp": return try await handleObjectAddPendantLamp(arguments)
             case "scene_scatter_objects": return try await handleSceneScatterObjects(arguments)
             case "scene_batch_material_replace": return try await handleSceneBatchMaterialReplace(arguments)
+
+            // V3.5 Watertight Staunton Chess Piece & Luxury Chess Set Generators (102 Tools!)
+            case "object_add_chess_piece": return try await handleObjectAddChessPiece(arguments)
+            case "scene_add_chess_set": return try await handleSceneAddChessSet(arguments)
 
             default:
                 return .error(
@@ -7336,6 +7367,53 @@ internal struct MCPToolRegistry: Sendable {
             "toMaterial": .string(toMat.name),
             "replacedSlotCount": .int(Int64(cmds.count)),
             "affectedObjects": .array(affectedObjects.map { .string($0) }),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V3.5 Watertight Staunton Chess Piece & Luxury Chess Set Generators
+
+    private func handleObjectAddChessPiece(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let pieceStr = try requireString("piece", in: args)
+        guard let piece = ChessPieceKind(rawValue: pieceStr) else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Unknown chess piece '\(pieceStr)'. Use king, queen, rook, bishop, knight, or pawn.")
+        }
+        let mesh = try ChessAndPrecisionGenerators.chessPiece(
+            piece: piece,
+            height: args["height"]?.doubleValue,
+            segments: Int(args["segments"]?.intValue ?? 28)
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: "Staunton\(piece.rawValue.capitalized)",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Chess Piece"
+        )
+    }
+
+    private func handleSceneAddChessSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let styleStr = args["style"]?.stringValue ?? "luxuryGoldObsidian"
+        guard let style = ChessSetStyle(rawValue: styleStr) else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Unknown chess set style '\(styleStr)'.")
+        }
+        let boardSize = args["boardSize"]?.doubleValue ?? 0.56
+        let midGamePose = args["midGamePose"]?.boolValue ?? true
+        let (cmd, plan) = try ChessSetBuilder.makeAtomicCommand(
+            for: snapshot,
+            style: style,
+            boardSize: boardSize,
+            midGamePose: midGamePose
+        )
+        let (updated, _, _) = try await host.applyCommand(cmd, label: "Add Luxury Chess Set")
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "boardObjectID": .string(plan.boardObjectID.uuidString),
+            "pieceCount": .int(Int64(plan.pieceCount)),
+            "style": .string(style.rawValue),
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))

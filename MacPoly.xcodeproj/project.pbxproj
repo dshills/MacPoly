@@ -146,6 +146,7 @@
 		92BFCC6737C029C2D1B2A314 /* MacPolyUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DE6405FEE33884C570F3449 /* MacPolyUITests.swift */; };
 		935E16CB5121EF0134CB95A0 /* libPolyStorage.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 584EB3F1894CE16575658E62 /* libPolyStorage.a */; };
 		949F33B6CBB24DA574FAFB02 /* ViewportContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09F8DFA16B9C8C93A19C9EAD /* ViewportContainerView.swift */; };
+		94DA0000574EBC6BAE736C40 /* ChessAndPrecisionGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD8DD992DB4D6A4F80E46841 /* ChessAndPrecisionGenerators.swift */; };
 		953DD6730A8A4080CED1F5CB /* AnimationTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2772A24D857E7F58B156DF /* AnimationTypes.swift */; };
 		9545B71F4CF2A4FACFCD2A5C /* libPolyExchange.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0015875489DF905579CB2744 /* libPolyExchange.a */; };
 		95CBA68EA45711A096B93882 /* ArchitecturalBridgeGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E81A252ADC52ADE1DB1C0D /* ArchitecturalBridgeGenerator.swift */; };
@@ -1001,6 +1002,7 @@
 		A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphTypes.swift; sourceTree = "<group>"; };
 		AA154BC781378CD28E6BD3C4 /* StudioRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRootView.swift; sourceTree = "<group>"; };
 		AB03460C55E2C3B5E54FDF9B /* ExportCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCommand.swift; sourceTree = "<group>"; };
+		AD8DD992DB4D6A4F80E46841 /* ChessAndPrecisionGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChessAndPrecisionGenerators.swift; sourceTree = "<group>"; };
 		AE562B5EAD7E44A958DEF4C8 /* ValidateInspectCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidateInspectCommands.swift; sourceTree = "<group>"; };
 		AECD3D0F5ABBA1B049678823 /* ProductDesignGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductDesignGenerators.swift; sourceTree = "<group>"; };
 		AF945AB07EAD219B38C4DC1F /* Text3DGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Text3DGenerator.swift; sourceTree = "<group>"; };
@@ -1537,6 +1539,7 @@
 				79E81A252ADC52ADE1DB1C0D /* ArchitecturalBridgeGenerator.swift */,
 				1257412AD1362756F37319E7 /* ArchitecturalGenerators.swift */,
 				6ADD7AD472FCB1FE5537CF8F /* CharacterRigBuilder.swift */,
+				AD8DD992DB4D6A4F80E46841 /* ChessAndPrecisionGenerators.swift */,
 				6B948E0CF3A16950F6232714 /* CommandRegistry.swift */,
 				E01EF89908EE94D529959E5F /* Diagnostics.swift */,
 				01D5B0F81FC4D4627550BCCC /* DocumentModel.swift */,
@@ -2427,6 +2430,7 @@
 				95CBA68EA45711A096B93882 /* ArchitecturalBridgeGenerator.swift in Sources */,
 				270F6AF0EED567746B229C58 /* ArchitecturalGenerators.swift in Sources */,
 				D33AEAB14F60993183AA1694 /* CharacterRigBuilder.swift in Sources */,
+				94DA0000574EBC6BAE736C40 /* ChessAndPrecisionGenerators.swift in Sources */,
 				0466BD0927CED2985C0EEB29 /* CommandRegistry.swift in Sources */,
 				2CEC152C96D22608043F9765 /* Diagnostics.swift in Sources */,
 				0D5F0891CC144AC563D1AA76 /* DocumentModel.swift in Sources */,

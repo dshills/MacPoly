@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 100 tools — 100 Native MCP Tools Milestone!)
+        // tools/list (>= 102 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 100)
+        XCTAssertGreaterThanOrEqual(tools.count, 102)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1287,5 +1287,22 @@ final class PolyMCPTests: XCTestCase {
             "spp": .int(8)
         ])
         XCTAssertFalse(iridPT.isError, "V3.4 iridescence Path Tracer render failed: \(iridPT.parsedText ?? .null)")
+
+        // V3.5 Watertight Staunton Chess Pieces & Full Atomic Chess Set (102 Tools!)
+        let knightRes = try await callTool(server: server, name: "object_add_chess_piece", arguments: [
+            "piece": .string("knight"),
+            "name": .string("HeroKnight")
+        ])
+        XCTAssertFalse(knightRes.isError, "object_add_chess_piece failed: \(knightRes.parsedText ?? .null)")
+
+        let chessHost = InMemoryMCPDocumentHost()
+        let chessServer = MacPolyMCPServer(host: chessHost)
+        _ = try await callTool(server: chessServer, name: "scene_new", arguments: ["template": .string("empty"), "name": .string("ChessBoard")])
+        let setRes = try await callTool(server: chessServer, name: "scene_add_chess_set", arguments: [
+            "style": .string("luxuryGoldObsidian"),
+            "midGamePose": .bool(true)
+        ])
+        XCTAssertFalse(setRes.isError, "scene_add_chess_set failed: \(setRes.parsedText ?? .null)")
+        XCTAssertEqual(setRes.parsedText?["pieceCount"]?.intValue, 32)
     }
 }

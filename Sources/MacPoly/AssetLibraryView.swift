@@ -235,6 +235,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "GrandChessAtelier": ("Grand Chess Atelier", "18k Gold vs Anodized Titanium 32-piece Staunton duel & shallow bokeh"),
             "IridescentArtGallery": ("Iridescent Sculpture Gallery", "Thin-film Airy interference titanium monolith, soap-bubble spheres & pearl gem"),
             "MidCenturyLounge": ("Mid-Century Lounge", "Sculpted walnut & velvet lounge chairs, spun-brass pendant & crystal glasses"),
             "VenetianCanalBridge": ("Venetian Canal Twilight", "Arched stone bridge, lacquered gondola, glowing canal lamps & mist"),
@@ -273,7 +274,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

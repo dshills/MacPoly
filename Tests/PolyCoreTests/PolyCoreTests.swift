@@ -859,4 +859,26 @@ final class PolyCoreTests: XCTestCase {
         let lSlots = Set(lamp.faces.map(\.materialSlot))
         XCTAssertTrue(lSlots.contains(0) && lSlots.contains(1), "Pendant lamp must assign slot 0 (metal) and slot 1 (bulb)")
     }
+
+    func testV35StauntonChessPiecesAndLuxurySetWatertight() throws {
+        // Verify ALL 6 Staunton chess pieces are 100% watertight & rest cleanly on Y = 0
+        for piece in ChessPieceKind.allCases {
+            let mesh = try ChessAndPrecisionGenerators.chessPiece(piece: piece, segments: 20)
+            let rep = try mesh.inspect().get()
+            XCTAssertTrue(rep.isWatertight, "Staunton \(piece.rawValue) must be watertight (boundary=\(rep.boundaryEdges), nonManifold=\(rep.nonManifoldEdges))")
+            XCTAssertGreaterThan(rep.signedVolume, 1e-6)
+            XCTAssertEqual(mesh.bounds.min.y, 0.0, accuracy: 1e-4)
+        }
+
+        // Verify atomic 1-step creation + 1-step undo of full 8x8 inlaid board + 32 Staunton pieces
+        let doc = DocumentSnapshot.makeEmpty(name: "ChessTest")
+        let history = TransactionHistory(initialSnapshot: doc)
+        let hashBefore = history.currentSnapshot.semanticHash()
+        let (cmd, plan) = try ChessSetBuilder.makeAtomicCommand(for: history.currentSnapshot, style: .luxuryGoldObsidian, midGamePose: true)
+        XCTAssertEqual(plan.pieceCount, 32)
+        XCTAssertTrue(history.commit(command: cmd).isCommitted)
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
+    }
 }

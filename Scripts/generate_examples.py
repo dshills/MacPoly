@@ -699,6 +699,47 @@ def build_iridescent_art_gallery():
     run_mcp_session("IridescentArtGallery", calls)
 
 
+def build_grand_chess_atelier():
+    macpoly_path = os.path.join(EXAMPLES, "GrandChessAtelier.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "GrandChessAtelier.usdz")
+    png_path = os.path.join(EXAMPLES, "GrandChessAtelier.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "GrandChessAtelier"}),
+        # Complete 8x8 Marble/Obsidian Chessboard + 32 Brushed 18k Gold & Anodized Titanium Staunton Pieces!
+        ("scene_add_chess_set", {"style": "luxuryGoldObsidian", "boardSize": 0.64, "midGamePose": True}),
+        # Accent props beside the chessboard: fallen captured pawn + crystal wine glass + glowing bokeh embers!
+        ("material_create", {"name": "TableWalnut", "baseColor": [0.12, 0.065, 0.035, 1.0], "metallic": 0.0, "roughness": 0.24, "clearcoat": 0.65, "clearcoatRoughness": 0.08}),
+        ("material_create", {"name": "CrystalGobletGlass", "baseColor": [0.97, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 1.54, "dispersion": 0.45, "clearcoat": 1.0}),
+        ("material_create", {"name": "WarmCandleBokeh", "baseColor": [1.0, 0.78, 0.36, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [3.5, 1.9, 0.55]}),
+        ("object_add_primitive", {"kind": "plane", "name": "StudyTable", "size": 4.0, "translation": [0.0, -0.001, 0.0], "material": "TableWalnut"}),
+        # Fallen captured anodized black pawn resting dramatically on the walnut table beside the board
+        ("object_add_chess_piece", {"piece": "pawn", "name": "CapturedPawn", "height": 0.058, "translation": [0.43, 0.018, 0.16], "rotationDegrees": [90.0, 34.0, 12.0], "material": "ChessPiecesAnodized"}),
+        # Crystal Wine Glass perched on the table corner catching golden reflections
+        ("object_add_wine_glass", {"name": "AtelierWineGlass", "height": 0.22, "bowlRadius": 0.046, "stemHeight": 0.095, "footRadius": 0.038, "translation": [-0.46, 0.0, -0.22], "material": "CrystalGobletGlass"}),
+        # Warm glowing fireplace/candle orbs far behind the board for 7-blade cinema bokeh!
+        ("object_add_primitive", {"kind": "uvSphere", "name": "CandleBokeh1", "radius": 0.032, "translation": [-0.45, 0.28, -1.15], "material": "WarmCandleBokeh"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "CandleBokeh2", "radius": 0.028, "translation": [0.35, 0.34, -1.30], "material": "WarmCandleBokeh"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "CandleBokeh3", "radius": 0.025, "translation": [0.02, 0.42, -1.45], "material": "WarmCandleBokeh"}),
+        # Warm dramatic studio lighting + shallow f/2.0 cinema macro camera focused right on the Gold Queen & Obsidian Knight duel!
+        ("environment_set", {
+            "preset": "studio",
+            "backgroundColor": [0.03, 0.032, 0.042],
+            "exposureStops": -0.20,
+            "ambientIntensity": 0.22,
+            "hdriRotationDegrees": 35.0,
+            "hdriVisibleInBackground": False
+        }),
+        ("add_area_light", {"name": "KeySoftboxWarm", "position": [0.85, 0.72, 0.55], "target": [0.0, 0.06, 0.0], "width": 0.55, "height": 0.45, "color": [1.0, 0.86, 0.66], "intensity": 10.5, "castsShadows": True}),
+        ("add_area_light", {"name": "RimSoftboxCool", "position": [-0.90, 0.60, -0.65], "target": [0.0, 0.06, 0.0], "width": 0.60, "height": 0.45, "color": [0.64, 0.80, 1.0], "intensity": 7.5, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("object_add_camera", {"name": "ChessMacroCam", "position": [0.46, 0.28, 0.62], "target": [0.0, 0.075, -0.02], "focalLengthMM": 68.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ChessMacroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.0, "focusDistance": 0.78, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("GrandChessAtelier", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -716,6 +757,7 @@ if __name__ == "__main__":
         ("VenetianCanalBridge", build_venetian_canal_bridge),
         ("MidCenturyLounge", build_midcentury_lounge),
         ("IridescentArtGallery", build_iridescent_art_gallery),
+        ("GrandChessAtelier", build_grand_chess_atelier),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -723,4 +765,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.4 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.5 showcase example(s) successfully!")
