@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdio>
 #include <exception>
+#include <stdexcept>
 #include <map>
 #include <set>
 #include <string>
@@ -16,11 +17,125 @@
 #include <utility>
 #include <vector>
 
+// High-speed contiguous open-addressed uint64_t -> uint32_t hash table (zero per-node mallocs!)
+class PGFlatIDMap {
+public:
+    static constexpr uint64_t kEmptyKey = UINT64_MAX;
+    struct Entry {
+        uint64_t first{kEmptyKey};
+        uint32_t second{0};
+    };
+    using iterator = Entry*;
+    using const_iterator = const Entry*;
+
+    void clear() {
+        table_.clear();
+        mask_ = 0;
+        count_ = 0;
+    }
+
+    void reserve(size_t n) {
+        size_t need = 16;
+        size_t target = n * 2 + 4;
+        while (need < target) need <<= 1;
+        if (need > table_.size()) rehash(need);
+    }
+
+    size_t size() const { return count_; }
+    bool empty() const { return count_ == 0; }
+
+    iterator end() { return table_.data() + table_.size(); }
+    const_iterator end() const { return table_.data() + table_.size(); }
+
+    iterator find(uint64_t key) {
+        if (table_.empty() || key == kEmptyKey) return end();
+        size_t idx = hash64(key) & mask_;
+        while (true) {
+            uint64_t k = table_[idx].first;
+            if (k == key) return &table_[idx];
+            if (k == kEmptyKey) return end();
+            idx = (idx + 1) & mask_;
+        }
+    }
+
+    const_iterator find(uint64_t key) const {
+        if (table_.empty() || key == kEmptyKey) return end();
+        size_t idx = hash64(key) & mask_;
+        while (true) {
+            uint64_t k = table_[idx].first;
+            if (k == key) return &table_[idx];
+            if (k == kEmptyKey) return end();
+            idx = (idx + 1) & mask_;
+        }
+    }
+
+    size_t count(uint64_t key) const { return find(key) != end() ? 1 : 0; }
+
+    uint32_t& at(uint64_t key) {
+        auto it = find(key);
+        if (it == end()) throw std::out_of_range("PGFlatIDMap::at missing key");
+        return it->second;
+    }
+
+    const uint32_t& at(uint64_t key) const {
+        auto it = find(key);
+        if (it == end()) throw std::out_of_range("PGFlatIDMap::at missing key");
+        return it->second;
+    }
+
+    uint32_t& operator[](uint64_t key) {
+        if ((count_ + 1) * 10 >= table_.size() * 7) {
+            rehash(table_.empty() ? 16 : table_.size() * 2);
+        }
+        size_t idx = hash64(key) & mask_;
+        while (true) {
+            uint64_t k = table_[idx].first;
+            if (k == key) return table_[idx].second;
+            if (k == kEmptyKey) {
+                table_[idx].first = key;
+                table_[idx].second = 0;
+                ++count_;
+                return table_[idx].second;
+            }
+            idx = (idx + 1) & mask_;
+        }
+    }
+
+private:
+    static inline uint64_t hash64(uint64_t x) {
+        x ^= x >> 30;
+        x *= 0xbf58476d1ce4e5b9ULL;
+        x ^= x >> 27;
+        x *= 0x94d049bb133111ebULL;
+        x ^= x >> 31;
+        return x;
+    }
+
+    void rehash(size_t newCap) {
+        std::vector<Entry> old = std::move(table_);
+        table_.assign(newCap, Entry{kEmptyKey, 0});
+        mask_ = newCap - 1;
+        count_ = 0;
+        for (const auto& e : old) {
+            if (e.first != kEmptyKey) {
+                size_t idx = hash64(e.first) & mask_;
+                while (table_[idx].first != kEmptyKey) idx = (idx + 1) & mask_;
+                table_[idx] = e;
+                ++count_;
+            }
+        }
+    }
+
+    std::vector<Entry> table_;
+    size_t mask_{0};
+    size_t count_{0};
+};
+
 struct PGMeshDerivedTopology {
-    std::unordered_map<uint64_t, uint32_t> vertIndex;
-    std::unordered_map<uint64_t, uint32_t> edgeIndex;
-    std::unordered_map<uint64_t, uint32_t> faceIndex;
-    std::unordered_map<uint64_t, uint32_t> cornerIndex;
+    PGFlatIDMap vertIndex;
+    PGFlatIDMap edgeIndex;
+    PGFlatIDMap faceIndex;
+    PGFlatIDMap cornerIndex;
 
     std::vector<uint32_t> cornerVert; // flat corner -> vertex index cache (O(1) L1 access)
     std::vector<uint32_t> cornerFace;
@@ -46,10 +161,10 @@ struct PGMeshOpaque {
     // Shared immutable derived topology (zero-allocation clone for vertex/UV/flag edits!)
     std::shared_ptr<PGMeshDerivedTopology> sharedTopo;
 
-    std::unordered_map<uint64_t, uint32_t>& vertIndex;
-    std::unordered_map<uint64_t, uint32_t>& edgeIndex;
-    std::unordered_map<uint64_t, uint32_t>& faceIndex;
-    std::unordered_map<uint64_t, uint32_t>& cornerIndex;
+    PGFlatIDMap& vertIndex;
+    PGFlatIDMap& edgeIndex;
+    PGFlatIDMap& faceIndex;
+    PGFlatIDMap& cornerIndex;
 
     std::vector<uint32_t>& cornerVert;
     std::vector<uint32_t>& cornerFace;

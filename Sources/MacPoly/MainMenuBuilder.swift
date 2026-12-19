@@ -165,6 +165,8 @@ public enum MainMenuBuilder {
         menu.addItem(.separator())
         menu.addItem(withTitle: "Auto Studio Stage (Bright Product)", action: #selector(StudioWindowController.applyStudioStageBrightAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Auto Studio Stage (Dark Dramatic)", action: #selector(StudioWindowController.applyStudioStageDarkAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "360° Turntable Animation (Orbit Camera)", action: #selector(StudioWindowController.createTurntableOrbitAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "360° Turntable Animation (Spin Object)", action: #selector(StudioWindowController.createTurntableSpinAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Armature (2-Bone Rig)", action: #selector(StudioWindowController.addTwoBoneArmatureAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())

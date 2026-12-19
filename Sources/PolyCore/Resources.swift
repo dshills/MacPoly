@@ -97,7 +97,21 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
     }
 }
 
-// MARK: - Modifiers (GEO-03)
+// MARK: - Modifiers (GEO-03 & V2.3 Deformers)
+
+public enum SimpleDeformMode: String, CaseIterable, Codable, Sendable, Hashable {
+    case twist
+    case bend
+    case taper
+
+    public var displayName: String {
+        switch self {
+        case .twist: return "Twist"
+        case .bend: return "Bend"
+        case .taper: return "Taper"
+        }
+    }
+}
 
 public enum ModifierKind: Sendable, Hashable, Codable {
     case mirror(axis: Axis3D, weldCenter: Bool, weldTolerance: Double, bisect: Bool)
@@ -105,6 +119,10 @@ public enum ModifierKind: Sendable, Hashable, Codable {
     case bevel(width: Double, segments: Int, filter: BevelFilter, angleDegrees: Double)
     case solidify(thickness: Double, offset: Double, createRim: Bool)
     case subdivide(levels: Int, viewportLevels: Int?, preserveBoundaries: Bool)
+    /// V2.3 non-destructive Twist, Bend, or Taper deformer along an axis.
+    case simpleDeform(mode: SimpleDeformMode, axis: Axis3D, angleDegrees: Double, factor: Double)
+    /// V2.3 non-destructive procedural 3D fBM normal displacement.
+    case displace(strength: Double, scale: Double, octaves: Int, seed: UInt32)
 
     public var defaultName: String {
         switch self {
@@ -113,6 +131,8 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .bevel: return "Bevel"
         case .solidify: return "Solidify"
         case .subdivide: return "Subdivide"
+        case .simpleDeform(let mode, _, _, _): return mode.displayName
+        case .displace: return "Displace"
         }
     }
 }

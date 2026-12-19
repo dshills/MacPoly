@@ -1628,6 +1628,23 @@ public enum DocumentReducer {
             if let vp = viewportLevels, !(0...3).contains(vp) {
                 throw PolyCoreError.invalidOperation("Subdivide viewport levels must be in 0...3.")
             }
+        case .simpleDeform(_, _, let angleDegrees, let factor):
+            guard angleDegrees.isFinite, (-720.0...720.0).contains(angleDegrees) else {
+                throw PolyCoreError.invalidOperation("SimpleDeform angle must be finite in -720...720°.")
+            }
+            guard factor.isFinite, (-0.95...4.0).contains(factor) else {
+                throw PolyCoreError.invalidOperation("SimpleDeform taper factor must be finite in -0.95...4.0.")
+            }
+        case .displace(let strength, let scale, let octaves, _):
+            guard strength.isFinite, abs(strength) <= 20.0 else {
+                throw PolyCoreError.invalidOperation("Displace strength must be finite and within [-20, 20] m.")
+            }
+            guard scale.isFinite, scale > 1e-4, scale <= 1000.0 else {
+                throw PolyCoreError.invalidOperation("Displace noise scale must be finite in (1e-4, 1000].")
+            }
+            guard (1...8).contains(octaves) else {
+                throw PolyCoreError.invalidOperation("Displace octaves must be in 1...8.")
+            }
         }
     }
 

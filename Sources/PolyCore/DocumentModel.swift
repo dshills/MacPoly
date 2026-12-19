@@ -645,6 +645,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedTag("solidify"); feedDouble(thickness); feedDouble(offset); feedBool(rim)
                     case .subdivide(let levels, let vpLevels, let preserve):
                         feedTag("subdivide"); feedInt64(Int64(levels)); feedInt64(Int64(vpLevels ?? -1)); feedBool(preserve)
+                    case .simpleDeform(let mode, let axis, let angle, let factor):
+                        feedTag("simpleDeform"); feedString(mode.rawValue); feedString(axis.rawValue); feedDouble(angle); feedDouble(factor)
+                    case .displace(let strength, let scale, let octaves, let seed):
+                        feedTag("displace"); feedDouble(strength); feedDouble(scale); feedInt64(Int64(octaves)); feedInt64(Int64(seed))
                     }
                 }
             case .camera(let cam):

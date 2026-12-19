@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import simd
 import PolyCore
+import PolyGeometry
 
 // MARK: - Evaluation Quality (GEO-03)
 
@@ -228,6 +229,20 @@ public struct ModifierStackEvaluator: Sendable {
                 feedInt64(Int64(levels))
                 feedInt64(Int64(effectiveLevels))
                 feedBool(preserveBoundaries)
+
+            case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
+                feedTag("simpleDeform")
+                feedTag(mode.rawValue)
+                feedTag(axis.rawValue)
+                feedDouble(angleDegrees)
+                feedDouble(factor)
+
+            case .displace(let strength, let scale, let octaves, let seed):
+                feedTag("displace")
+                feedDouble(strength)
+                feedDouble(scale)
+                feedInt64(Int64(octaves))
+                feedInt64(Int64(seed))
             }
         }
 
@@ -618,6 +633,270 @@ public struct ModifierStackEvaluator: Sendable {
             case .failure(let err):
                 return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
             }
+
+        case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
+            guard angleDegrees.isFinite, factor.isFinite else {
+                return .failure(makeDiagnostic(
+                    modifier: modifier,
+                    code: "MOD_DEFORM_INVALID_PARAMS",
+                    message: "SimpleDeform modifier '\(modifier.name)' parameters must be finite.",
+                    suggestedAction: "Use finite angle and factor values."
+                ))
+            }
+            return applySimpleDeform(
+                mesh: mesh,
+                modifier: modifier,
+                mode: mode,
+                axis: axis,
+                angleDegrees: angleDegrees,
+                factor: factor
+            )
+
+        case .displace(let strength, let scale, let octaves, let seed):
+            guard strength.isFinite, scale.isFinite, scale > 1e-4, (1...8).contains(octaves) else {
+                return .failure(makeDiagnostic(
+                    modifier: modifier,
+                    code: "MOD_DISPLACE_INVALID_PARAMS",
+                    message: "Displace modifier '\(modifier.name)' requires finite strength, scale > 1e-4, and octaves in 1...8.",
+                    suggestedAction: "Adjust displacement strength, noise scale, or octaves."
+                ))
+            }
+            return applyNoiseDisplace(
+                mesh: mesh,
+                modifier: modifier,
+                strength: strength,
+                scale: scale,
+                octaves: octaves,
+                seed: seed
+            )
+        }
+    }
+
+    // MARK: - V2.3 Non-Destructive Deformer Evaluators
+
+    private static func applySimpleDeform(
+        mesh: MeshHandle,
+        modifier: ModifierSpec,
+        mode: SimpleDeformMode,
+        axis: Axis3D,
+        angleDegrees: Double,
+        factor: Double
+    ) -> StageOutcome {
+        let verts = mesh.vertices
+        guard !verts.isEmpty else { return .success(mesh: mesh, diagnostics: []) }
+        let b = mesh.bounds
+        guard b.isValid else { return .success(mesh: mesh, diagnostics: []) }
+
+        let center = (b.min + b.max) * 0.5
+        let extent = b.max - b.min
+
+        // Map local coordinates into (u, v, w) where w is along the deform axis
+        func toAxisFrame(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            switch axis {
+            case .x: return SIMD3<Double>(p.y - center.y, p.z - center.z, p.x - center.x)
+            case .y: return SIMD3<Double>(p.x - center.x, p.z - center.z, p.y - center.y)
+            case .z: return SIMD3<Double>(p.x - center.x, p.y - center.y, p.z - center.z)
+            }
+        }
+        func fromAxisFrame(_ q: SIMD3<Double>) -> SIMD3<Double> {
+            switch axis {
+            case .x: return SIMD3<Double>(q.z + center.x, q.x + center.y, q.y + center.z)
+            case .y: return SIMD3<Double>(q.x + center.x, q.z + center.y, q.y + center.z)
+            case .z: return SIMD3<Double>(q.x + center.x, q.y + center.y, q.z + center.z)
+            }
+        }
+
+        let span: Double
+        switch axis {
+        case .x: span = max(1e-5, extent.x)
+        case .y: span = max(1e-5, extent.y)
+        case .z: span = max(1e-5, extent.z)
+        }
+        let angleRad = angleDegrees * .pi / 180.0
+
+        var newPositions: [SIMD3<Double>] = []
+        newPositions.reserveCapacity(verts.count)
+
+        for v in verts {
+            let p = SIMD3<Double>(v.position.x, v.position.y, v.position.z)
+            let q = toAxisFrame(p) // q.z is in [-span/2, +span/2]
+            let t = q.z / span     // normalized in [-0.5, +0.5]
+            var dq = q
+
+            switch mode {
+            case .twist:
+                let theta = t * angleRad
+                let c = cos(theta), s = sin(theta)
+                dq = SIMD3<Double>(q.x * c - q.y * s, q.x * s + q.y * c, q.z)
+
+            case .bend:
+                if abs(angleRad) > 1e-6 {
+                    // Bend the axis (w) smoothly into a circular arc in the (u, w) plane
+                    let bendRadius = span / angleRad
+                    let theta = q.z / bendRadius
+                    let r = bendRadius - q.x
+                    let newU = bendRadius - r * cos(theta)
+                    let newW = r * sin(theta)
+                    dq = SIMD3<Double>(newU, q.y, newW)
+                }
+
+            case .taper:
+                // Linear scale along u and v as a function of normalized height (t + 0.5) in [0, 1]
+                let s = max(0.02, 1.0 + factor * (t + 0.5))
+                dq = SIMD3<Double>(q.x * s, q.y * s, q.z)
+            }
+            newPositions.append(fromAxisFrame(dq))
+        }
+
+        return rebuildDeformedMesh(baseMesh: mesh, newPositions: newPositions, modifier: modifier)
+    }
+
+    private static func applyNoiseDisplace(
+        mesh: MeshHandle,
+        modifier: ModifierSpec,
+        strength: Double,
+        scale: Double,
+        octaves: Int,
+        seed: UInt32
+    ) -> StageOutcome {
+        let verts = mesh.vertices
+        guard !verts.isEmpty, abs(strength) > 1e-9 else { return .success(mesh: mesh, diagnostics: []) }
+        let corners = mesh.corners
+        let faces = mesh.faces
+
+        var idToIdx: [UInt64: Int] = [:]
+        idToIdx.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { idToIdx[v.id] = i }
+
+        // Accumulate smooth area-weighted vertex normals
+        var normals = [SIMD3<Double>](repeating: .zero, count: verts.count)
+        for f in faces {
+            let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            guard let i0 = idToIdx[corners[start].vertexID],
+                  let i1 = idToIdx[corners[start + 1].vertexID],
+                  let i2 = idToIdx[corners[start + 2].vertexID] else { continue }
+            let p0 = SIMD3<Double>(verts[i0].position.x, verts[i0].position.y, verts[i0].position.z)
+            let p1 = SIMD3<Double>(verts[i1].position.x, verts[i1].position.y, verts[i1].position.z)
+            let p2 = SIMD3<Double>(verts[i2].position.x, verts[i2].position.y, verts[i2].position.z)
+            let fn = simd_cross(p1 - p0, p2 - p0)
+            for k in 0..<cnt {
+                if let vi = idToIdx[corners[start + k].vertexID] {
+                    normals[vi] += fn
+                }
+            }
+        }
+
+        func hash3(_ ix: Int, _ iy: Int, _ iz: Int, _ s: UInt32) -> Double {
+            var h = UInt64(bitPattern: Int64(ix)) &* 374761393
+            h &+= UInt64(bitPattern: Int64(iy)) &* 668265263
+            h &+= UInt64(bitPattern: Int64(iz)) &* 2147483647
+            h ^= UInt64(s) &* 1274126177
+            h = (h ^ (h >> 13)) &* 1274126177
+            h ^= (h >> 16)
+            return Double(h & 0xFFFFFF) / Double(0xFFFFFF)
+        }
+
+        func valueNoise3D(_ p: SIMD3<Double>, _ s: UInt32) -> Double {
+            let fx = floor(p.x), fy = floor(p.y), fz = floor(p.z)
+            let ix = Int(fx), iy = Int(fy), iz = Int(fz)
+            let tx = p.x - fx, ty = p.y - fy, tz = p.z - fz
+            let u = tx * tx * (3.0 - 2.0 * tx)
+            let v = ty * ty * (3.0 - 2.0 * ty)
+            let w = tz * tz * (3.0 - 2.0 * tz)
+
+            let c000 = hash3(ix, iy, iz, s), c100 = hash3(ix + 1, iy, iz, s)
+            let c010 = hash3(ix, iy + 1, iz, s), c110 = hash3(ix + 1, iy + 1, iz, s)
+            let c001 = hash3(ix, iy, iz + 1, s), c101 = hash3(ix + 1, iy, iz + 1, s)
+            let c011 = hash3(ix, iy + 1, iz + 1, s), c111 = hash3(ix + 1, iy + 1, iz + 1, s)
+
+            let x00 = c000 + (c100 - c000) * u
+            let x10 = c010 + (c110 - c010) * u
+            let x01 = c001 + (c101 - c001) * u
+            let x11 = c011 + (c111 - c011) * u
+            let y0 = x00 + (x10 - x00) * v
+            let y1 = x01 + (x11 - x01) * v
+            return (y0 + (y1 - y0) * w) * 2.0 - 1.0
+        }
+
+        func fbm(_ p: SIMD3<Double>) -> Double {
+            var sum = 0.0, amp = 0.5, freq = scale, norm = 0.0
+            for oct in 0..<octaves {
+                sum += valueNoise3D(p * freq, seed &+ UInt32(oct * 1013)) * amp
+                norm += amp
+                freq *= 2.02
+                amp *= 0.5
+            }
+            return norm > 0 ? sum / norm : 0.0
+        }
+
+        var newPositions: [SIMD3<Double>] = []
+        newPositions.reserveCapacity(verts.count)
+        for i in 0..<verts.count {
+            let p = SIMD3<Double>(verts[i].position.x, verts[i].position.y, verts[i].position.z)
+            let nLen = simd_length(normals[i])
+            let n = nLen > 1e-9 ? (normals[i] / nLen) : SIMD3<Double>(0, 1, 0)
+            let disp = fbm(p) * strength
+            newPositions.append(p + n * disp)
+        }
+        return rebuildDeformedMesh(baseMesh: mesh, newPositions: newPositions, modifier: modifier)
+    }
+
+    private static func rebuildDeformedMesh(
+        baseMesh: MeshHandle,
+        newPositions: [SIMD3<Double>],
+        modifier: ModifierSpec
+    ) -> StageOutcome {
+        let verts = baseMesh.vertices
+        let corners = baseMesh.corners
+        let faces = baseMesh.faces
+        var idToIdx: [UInt64: Int] = [:]
+        idToIdx.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { idToIdx[v.id] = i }
+
+        var faceCounts: [UInt32] = []
+        var faceIndices: [UInt32] = []
+        var cornerUVs: [SIMD2<Float>] = []
+        var faceSlots: [UInt32] = []
+        var hasUV = false
+        faceCounts.reserveCapacity(faces.count)
+        faceIndices.reserveCapacity(corners.count)
+        cornerUVs.reserveCapacity(corners.count)
+        faceSlots.reserveCapacity(faces.count)
+
+        // Emit triangles for faces that are quads/ngons so twisting/bending never fails planarity
+        for f in faces {
+            let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            for k in 1..<(cnt - 1) {
+                let c0 = corners[start]
+                let c1 = corners[start + k]
+                let c2 = corners[start + k + 1]
+                faceCounts.append(3)
+                faceSlots.append(f.materialSlot)
+                faceIndices.append(UInt32(idToIdx[c0.vertexID] ?? 0))
+                faceIndices.append(UInt32(idToIdx[c1.vertexID] ?? 0))
+                faceIndices.append(UInt32(idToIdx[c2.vertexID] ?? 0))
+                cornerUVs.append(SIMD2<Float>(c0.uv.x, c0.uv.y))
+                cornerUVs.append(SIMD2<Float>(c1.uv.x, c1.uv.y))
+                cornerUVs.append(SIMD2<Float>(c2.uv.x, c2.uv.y))
+                if (c0.flags & PG_CORNER_UNMAPPED_UV.rawValue) == 0 { hasUV = true }
+            }
+        }
+
+        switch MeshHandle.buildFromRaw(
+            id: baseMesh.meshID,
+            positions: newPositions,
+            faceCornerCounts: faceCounts,
+            faceVertexIndices: faceIndices,
+            cornerUVs: hasUV ? cornerUVs : nil,
+            faceMaterialSlots: faceSlots,
+            allowReadOnlyFallback: true
+        ) {
+        case .success(let built):
+            return .success(mesh: built.mesh, diagnostics: built.diagnostics)
+        case .failure(let err):
+            return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
         }
     }
 

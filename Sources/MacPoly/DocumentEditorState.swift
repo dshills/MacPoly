@@ -3909,4 +3909,24 @@ public final class DocumentEditorState {
             reportTransientError("Auto Studio Stage failed: \(error.localizedDescription)")
         }
     }
+
+    public func createTurntableAnimation(mode: TurntableMode = .orbitCamera, frameCount: Int = 72, fps: Int = 24) {
+        do {
+            let (cmd, plan) = try TurntableGenerator.makeAtomicCommand(
+                for: snapshot,
+                mode: mode,
+                targetObjectID: selection.activeObjectID,
+                frameCount: frameCount,
+                fps: fps
+            )
+            if commit(cmd) {
+                showTimeline = true
+                currentFrame = 0
+                statusBannerMessage = "Created 360° Turntable '\(plan.clip.name)' (\(frameCount) frames @ \(fps) fps)"
+                reevaluateScene()
+            }
+        } catch {
+            reportTransientError("Turntable creation failed: \(error.localizedDescription)")
+        }
+    }
 }

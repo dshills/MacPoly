@@ -341,14 +341,20 @@ internal struct MCPToolRegistry: Sendable {
         // 28-30: Modifiers
         MCPToolSchema(
             name: "modifier_add",
-            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide) to a mesh object.",
+            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace) to a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide"]),
+                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace"]),
                     "name": MCPSchemaBuilder.string("Optional custom modifier name."),
                     "enabled": MCPSchemaBuilder.boolean("Enable modifier immediately (default true)."),
-                    "axis": MCPSchemaBuilder.string("Mirror axis.", enumValues: ["x", "y", "z"]),
+                    "axis": MCPSchemaBuilder.string("Mirror / SimpleDeform axis.", enumValues: ["x", "y", "z"]),
+                    "deformMode": MCPSchemaBuilder.string("SimpleDeform mode.", enumValues: ["twist", "bend", "taper"]),
+                    "factor": MCPSchemaBuilder.number("SimpleDeform taper factor [-0.95..4.0] (default -0.45)."),
+                    "strength": MCPSchemaBuilder.number("Displace strength in meters (default 0.12)."),
+                    "noiseScale": MCPSchemaBuilder.number("Displace 3D fBM noise frequency scale (default 2.5)."),
+                    "octaves": MCPSchemaBuilder.integer("Displace noise octaves 1..8 (default 4)."),
+                    "seed": MCPSchemaBuilder.integer("Displace deterministic seed (default 421)."),
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: weld center seam vertices (default true)."),
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: center weld tolerance in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: bisect negative side before mirroring (default true)."),
@@ -1118,6 +1124,22 @@ internal struct MCPToolRegistry: Sendable {
                     "includeCyclorama": MCPSchemaBuilder.boolean("Show seamless curved cyclorama infinity backdrop (default true).")
                 ]
             )
+        ),
+        // V2.3 One-Click 360° Turntable Animation Generator
+        MCPToolSchema(
+            name: "animation_create_turntable",
+            description: "One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "mode": MCPSchemaBuilder.string("Turntable mode (default 'orbitCamera').", enumValues: ["orbitCamera", "spinObject"]),
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID when mode is 'spinObject'."),
+                    "frameCount": MCPSchemaBuilder.integer("Total loop frames 12..600 (default 72)."),
+                    "fps": MCPSchemaBuilder.integer("Clip frame rate (default 24)."),
+                    "elevationDegrees": MCPSchemaBuilder.number("Camera orbit elevation angle in degrees (default 18)."),
+                    "focalLengthMM": MCPSchemaBuilder.number("Orbital camera focal length in mm (default 50)."),
+                    "clipName": MCPSchemaBuilder.string("Animation clip name (default 'Turntable360').")
+                ]
+            )
         )
     ]
 
@@ -1229,6 +1251,9 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_gear": return try await handleObjectAddGear(arguments)
             case "object_add_helix": return try await handleObjectAddHelix(arguments)
             case "studio_stage_scene": return try await handleStudioStageScene(arguments)
+
+            // V2.3 360° Turntable Generator
+            case "animation_create_turntable": return try await handleAnimationCreateTurntable(arguments)
 
             default:
                 return .error(
@@ -2401,11 +2426,24 @@ internal struct MCPToolRegistry: Sendable {
             let vpLevels = args["viewportLevels"]?.intValue
             let preserve = args["preserveBoundaries"]?.boolValue ?? true
             modKind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve)
+        case "simpledeform", "simple_deform", "twist", "bend", "taper":
+            let modeStr = (args["deformMode"]?.stringValue ?? (kindStr == "twist" || kindStr == "bend" || kindStr == "taper" ? kindStr : "twist")).lowercased()
+            let mode = SimpleDeformMode(rawValue: modeStr) ?? .twist
+            let axis = parseAxis(args["axis"]?.stringValue ?? "y")
+            let angleDeg = args["angleDegrees"]?.doubleValue ?? (mode == .taper ? 0.0 : 90.0)
+            let factor = args["factor"]?.doubleValue ?? (mode == .taper ? -0.45 : 0.0)
+            modKind = .simpleDeform(mode: mode, axis: axis, angleDegrees: angleDeg, factor: factor)
+        case "displace":
+            let strength = args["strength"]?.doubleValue ?? 0.12
+            let scale = args["noiseScale"]?.doubleValue ?? args["scale"]?.doubleValue ?? 2.5
+            let octaves = max(1, min(8, args["octaves"]?.intValue ?? 4))
+            let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
+            modKind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
         default:
             throw MCPToolError(
                 code: "INVALID_MODIFIER_KIND",
                 message: "Unknown modifier kind '\(kindStr)'.",
-                suggestedAction: "Use mirror, array, bevel, solidify, or subdivide."
+                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, or displace."
             )
         }
 
@@ -5808,6 +5846,52 @@ internal struct MCPToolRegistry: Sendable {
             "cycloramaObjectID": .string(plan.cycloramaObject.id.uuidString),
             "lightIDs": .array(plan.lights.map { .string($0.id.uuidString) }),
             "replacedStageObjectCount": .int(Int64(plan.replacedObjectIDs.count)),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V2.3 One-Click 360° Turntable Animation Generator
+
+    private func handleAnimationCreateTurntable(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let modeStr = args["mode"]?.stringValue ?? "orbitCamera"
+        guard let mode = TurntableMode(rawValue: modeStr) else {
+            throw MCPToolError(
+                code: "INVALID_TURNTABLE_MODE",
+                message: "Unknown turntable mode '\(modeStr)'.",
+                suggestedAction: "Use 'orbitCamera' or 'spinObject'."
+            )
+        }
+        let targetObjID: ObjectID? = try args["object"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
+        let frameCount = args["frameCount"]?.intValue ?? 72
+        let fps = args["fps"]?.intValue ?? 24
+        let elevation = args["elevationDegrees"]?.doubleValue ?? 18.0
+        let focalLength = args["focalLengthMM"]?.doubleValue ?? 50.0
+        let clipName = args["clipName"]?.stringValue ?? "Turntable360"
+
+        let (cmd, plan) = try TurntableGenerator.makeAtomicCommand(
+            for: snapshot,
+            mode: mode,
+            targetObjectID: targetObjID,
+            frameCount: frameCount,
+            fps: fps,
+            elevationDegrees: elevation,
+            focalLengthMM: focalLength,
+            clipName: clipName
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(cmd, label: cmd.undoLabel)
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "mode": .string(mode.rawValue),
+            "clipID": .string(plan.clip.id.uuidString),
+            "clipName": .string(plan.clip.name),
+            "frameCount": .int(Int64(plan.frameCount)),
+            "fps": .int(Int64(plan.fps)),
+            "trackCount": .int(Int64(plan.clip.tracks.count)),
+            "cameraObjectID": plan.cameraObject.map { .string($0.id.uuidString) } ?? .null,
+            "subjectCenter": .from(plan.subjectCenter),
+            "orbitRadius": .double(plan.orbitRadius),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))

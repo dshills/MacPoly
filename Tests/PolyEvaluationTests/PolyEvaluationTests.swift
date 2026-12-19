@@ -787,4 +787,65 @@ final class PolyEvaluationTests: XCTestCase {
         XCTAssertGreaterThan(drape1.maxDisplacementMeters, 0.05, "Cloth must deform noticeably under gravity and wind")
         XCTAssertEqual(drape1.drapedMesh.contentHashHex, drape2.drapedMesh.contentHashHex, "XPBD cloth simulation must be bit-for-bit deterministic")
     }
+
+    func testV23SimpleDeformDisplaceModifiersAnd360Turntable() throws {
+        // 1. Subdivided cube deformed non-destructively with Twist, Bend, Taper, and Noise Displace
+        let baseCube = MeshHandle.cube(id: MeshID(), size: SIMD3<Double>(1.2, 2.4, 1.2))
+        let subMod = ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true))
+        let twistMod = ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 180.0, factor: 0.0))
+        let bendMod = ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 75.0, factor: 0.0))
+        let taperMod = ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.5))
+        let dispMod = ModifierSpec(kind: .displace(strength: 0.14, scale: 3.0, octaves: 4, seed: 421))
+
+        let subRes = ModifierStackEvaluator.evaluate(baseMesh: baseCube, modifiers: [subMod])
+        XCTAssertTrue(subRes.isValid)
+
+        let twistRes = ModifierStackEvaluator.evaluate(baseMesh: baseCube, modifiers: [subMod, twistMod])
+        XCTAssertTrue(twistRes.isValid)
+        XCTAssertNotEqual(twistRes.mesh.contentHashHex, subRes.mesh.contentHashHex)
+
+        let bendRes = ModifierStackEvaluator.evaluate(baseMesh: baseCube, modifiers: [subMod, bendMod])
+        XCTAssertTrue(bendRes.isValid)
+        XCTAssertGreaterThan(bendRes.mesh.bounds.max.x - bendRes.mesh.bounds.min.x, subRes.mesh.bounds.max.x - subRes.mesh.bounds.min.x)
+
+        let taperRes = ModifierStackEvaluator.evaluate(baseMesh: baseCube, modifiers: [subMod, taperMod])
+        XCTAssertTrue(taperRes.isValid)
+        XCTAssertNotEqual(taperRes.mesh.contentHashHex, subRes.mesh.contentHashHex)
+
+        let disp1 = ModifierStackEvaluator.evaluate(baseMesh: baseCube, modifiers: [subMod, dispMod])
+        let disp2 = ModifierStackEvaluator.evaluate(baseMesh: baseCube, modifiers: [subMod, dispMod])
+        XCTAssertTrue(disp1.isValid)
+        XCTAssertEqual(disp1.mesh.contentHashHex, disp2.mesh.contentHashHex, "Noise Displace must be bit-for-bit deterministic")
+        XCTAssertNotEqual(disp1.mesh.contentHashHex, subRes.mesh.contentHashHex)
+
+        // 2. 360° Turntable Animation Generator (Orbit Camera + Spin Object + Single-Step Undo)
+        let doc = DocumentSnapshot.makeDefault(name: "TurntableTest")
+        let history = TransactionHistory(initialSnapshot: doc)
+        let hashBefore = history.currentSnapshot.semanticHash()
+
+        let (orbitCmd, orbitPlan) = try TurntableGenerator.makeAtomicCommand(
+            for: history.currentSnapshot,
+            mode: .orbitCamera,
+            frameCount: 48,
+            fps: 24,
+            clipName: "Orbit360"
+        )
+        XCTAssertNotNil(orbitPlan.cameraObject)
+        XCTAssertEqual(orbitPlan.clip.tracks.count, 2)
+        XCTAssertTrue(history.commit(command: orbitCmd).isCommitted)
+
+        // Verify camera at frame 0 vs frame 24 (halfway around 180°) is on opposite side of subject
+        let eval = SceneEvaluator()
+        let p0 = eval.evaluate(snapshot: history.currentSnapshot, clipID: orbitPlan.clip.id, frame: 0, quality: .viewport)
+        let pHalf = eval.evaluate(snapshot: history.currentSnapshot, clipID: orbitPlan.clip.id, frame: 24, quality: .viewport)
+        let pLoop = eval.evaluate(snapshot: history.currentSnapshot, clipID: orbitPlan.clip.id, frame: 48, quality: .viewport)
+        let distHalf = simd_length(p0.activeCamera.position - pHalf.activeCamera.position)
+        let distLoop = simd_length(p0.activeCamera.position - pLoop.activeCamera.position)
+        XCTAssertGreaterThan(distHalf, orbitPlan.orbitRadius * 1.5, "Camera at frame N/2 must orbit to opposite side")
+        XCTAssertLessThan(distLoop, 1e-4, "Camera at terminal frame N must close the 360° loop cleanly")
+
+        // Single Undo restores exact initial snapshot
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
+    }
 }

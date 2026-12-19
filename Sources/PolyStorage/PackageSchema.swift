@@ -2024,6 +2024,18 @@ public enum PackageCodec {
                 obj["viewportLevels"] = .int64(Int64(vp))
             }
             obj["preserveBoundaries"] = .bool(preserveBoundaries)
+        case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
+            obj["type"] = .string("simpleDeform")
+            obj["deformMode"] = .string(mode.rawValue)
+            obj["axis"] = .string(axis.rawValue)
+            obj["angleDegrees"] = .double(angleDegrees)
+            obj["factor"] = .double(factor)
+        case .displace(let strength, let scale, let octaves, let seed):
+            obj["type"] = .string("displace")
+            obj["strength"] = .double(strength)
+            obj["noiseScale"] = .double(scale)
+            obj["octaves"] = .int64(Int64(octaves))
+            obj["seed"] = .int64(Int64(seed))
         }
         return .object(obj)
     }
@@ -2108,6 +2120,20 @@ public enum PackageCodec {
                 vpLevels = nil
             }
             kind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve)
+        case "simpleDeform":
+            guard let modeStr = obj["deformMode"]?.stringValue, let mode = SimpleDeformMode(rawValue: modeStr),
+                  let axisStr = obj["axis"]?.stringValue, let axis = Axis3D(rawValue: axisStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid simpleDeform modifier \(id.uuidString).")
+            }
+            let angleDeg = obj["angleDegrees"]?.doubleValue ?? 0.0
+            let factor = obj["factor"]?.doubleValue ?? 0.0
+            kind = .simpleDeform(mode: mode, axis: axis, angleDegrees: angleDeg, factor: factor)
+        case "displace":
+            let strength = obj["strength"]?.doubleValue ?? 0.1
+            let scale = obj["noiseScale"]?.doubleValue ?? 2.5
+            let octaves = max(1, min(8, obj["octaves"]?.intValue ?? 4))
+            let seed = UInt32(max(0, obj["seed"]?.intValue ?? 421))
+            kind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
         default:
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
         }

@@ -371,6 +371,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func addHelixAction(_ sender: Any?) { state.addHelixSpring() }
     @objc public func applyStudioStageBrightAction(_ sender: Any?) { state.applyAutoStudioStage(style: .brightProduct) }
     @objc public func applyStudioStageDarkAction(_ sender: Any?) { state.applyAutoStudioStage(style: .darkDramatic) }
+    @objc public func createTurntableOrbitAction(_ sender: Any?) { state.createTurntableAnimation(mode: .orbitCamera) }
+    @objc public func createTurntableSpinAction(_ sender: Any?) { state.createTurntableAnimation(mode: .spinObject) }
 
     // MARK: - Object / Mesh Actions
 

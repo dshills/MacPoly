@@ -490,6 +490,19 @@ public struct InspectorView: View {
                         Button("Subdivide") {
                             _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))))
                         }
+                        Divider()
+                        Button("Simple Deform (Twist)") {
+                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))))
+                        }
+                        Button("Simple Deform (Bend)") {
+                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 60.0, factor: 0.0))))
+                        }
+                        Button("Simple Deform (Taper)") {
+                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.45))))
+                        }
+                        Button("Noise Displace") {
+                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .displace(strength: 0.12, scale: 2.5, octaves: 4, seed: 421))))
+                        }
                     }
                     .controlSize(.small)
                     .accessibilityIdentifier("macpoly.inspector.addModifier")
@@ -716,6 +729,96 @@ public struct InspectorView: View {
                     _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
                 }
             ), in: 0...3)
+            .font(.caption)
+
+        case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
+            Picker("Mode", selection: Binding(
+                get: { mode },
+                set: { m in
+                    var copy = modifier
+                    copy.kind = .simpleDeform(mode: m, axis: axis, angleDegrees: angleDegrees, factor: factor)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            )) {
+                ForEach(SimpleDeformMode.allCases, id: \.self) { m in
+                    Text(m.displayName).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .font(.caption)
+
+            Picker("Axis", selection: Binding(
+                get: { axis },
+                set: { a in
+                    var copy = modifier
+                    copy.kind = .simpleDeform(mode: mode, axis: a, angleDegrees: angleDegrees, factor: factor)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            )) {
+                Text("X").tag(Axis3D.x)
+                Text("Y").tag(Axis3D.y)
+                Text("Z").tag(Axis3D.z)
+            }
+            .pickerStyle(.segmented)
+            .font(.caption)
+
+            if mode == .taper {
+                HStack {
+                    Text("Taper: \(String(format: "%.2f", factor))").font(.caption)
+                    Slider(value: Binding(
+                        get: { factor },
+                        set: { f in
+                            var copy = modifier
+                            copy.kind = .simpleDeform(mode: mode, axis: axis, angleDegrees: angleDegrees, factor: f)
+                            _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        }
+                    ), in: -0.9...2.0)
+                }
+            } else {
+                HStack {
+                    Text("Angle: \(Int(angleDegrees.rounded()))°").font(.caption)
+                    Slider(value: Binding(
+                        get: { angleDegrees },
+                        set: { deg in
+                            var copy = modifier
+                            copy.kind = .simpleDeform(mode: mode, axis: axis, angleDegrees: deg, factor: factor)
+                            _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                        }
+                    ), in: -360...360)
+                }
+            }
+
+        case .displace(let strength, let scale, let octaves, let seed):
+            HStack {
+                Text("Strength: \(String(format: "%.3f", strength))m").font(.caption)
+                Slider(value: Binding(
+                    get: { strength },
+                    set: { s in
+                        var copy = modifier
+                        copy.kind = .displace(strength: s, scale: scale, octaves: octaves, seed: seed)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: -1.0...1.0)
+            }
+            HStack {
+                Text("Scale: \(String(format: "%.2f", scale))").font(.caption)
+                Slider(value: Binding(
+                    get: { scale },
+                    set: { sc in
+                        var copy = modifier
+                        copy.kind = .displace(strength: strength, scale: sc, octaves: octaves, seed: seed)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.2...12.0)
+            }
+            Stepper("Octaves: \(octaves)", value: Binding(
+                get: { octaves },
+                set: { o in
+                    var copy = modifier
+                    copy.kind = .displace(strength: strength, scale: scale, octaves: o, seed: seed)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ), in: 1...6)
             .font(.caption)
         }
     }

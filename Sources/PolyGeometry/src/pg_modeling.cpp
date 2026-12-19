@@ -274,58 +274,61 @@ PGStatus pg_mesh_transform_vertices(
             }
         }
 
-        // Check if any affected non-triangle face became warped beyond tolerance
-        bool anyWarped = false;
+        // Check which affected non-triangle faces became warped beyond tolerance
+        std::unordered_set<uint32_t> warpedFaces;
         std::vector<PGVec3d> fPts;
         for (uint32_t fi : affectedFaces) {
             const auto& f = mesh->faces[fi];
             if (f.cornerCount <= 3) continue;
             fPts.resize(f.cornerCount);
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                uint32_t vi = mesh->vertIndex.at(mesh->corners[f.cornerStart + k].vertexID);
+                uint32_t vi = mesh->cornerVert[f.cornerStart + k];
                 fPts[k] = newVerts[vi].position;
             }
             PGVec3d fn = computeNewellNormal(fPts);
             if (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol)) {
-                anyWarped = true;
-                break;
+                warpedFaces.insert(fi);
+            }
+        }
+        bool anyWarped = !warpedFaces.empty();
+
+        // Fast O(affected) validation on all affected edges and non-warped affected faces
+        DiagBuilder db;
+        for (uint32_t ei : affectedEdges) {
+            const auto& e = mesh->edges[ei];
+            uint32_t v0i = mesh->vertIndex.at(e.v0);
+            uint32_t v1i = mesh->vertIndex.at(e.v1);
+            double d = dist(newVerts[v0i].position, newVerts[v1i].position);
+            if (d <= lenTol) {
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, d, lenTol, "Transform collapsed edge below length tolerance");
+                db.flush(outDiagnostics);
+                return PG_ERR_DEGENERATE_GEOMETRY;
+            }
+        }
+        for (uint32_t fi : affectedFaces) {
+            if (warpedFaces.count(fi)) continue;
+            const auto& f = mesh->faces[fi];
+            fPts.resize(f.cornerCount);
+            for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                uint32_t vi = mesh->cornerVert[f.cornerStart + k];
+                fPts[k] = newVerts[vi].position;
+            }
+            PGVec3d fn = computeNewellNormal(fPts);
+            double area = computePolygonArea(fPts, fn);
+            if (lengthSq(fn) < 0.5 || area <= areaTol) {
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Transform created zero-area face");
+                db.flush(outDiagnostics);
+                return PG_ERR_DEGENERATE_GEOMETRY;
+            }
+            if (f.cornerCount > 3 && isPolygonSelfCrossing2D(fPts, fn, lenTol)) {
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, 0.0, "Transform created self-crossing face outline");
+                db.flush(outDiagnostics);
+                return PG_ERR_DEGENERATE_GEOMETRY;
             }
         }
 
-        // Fast topology-preserving path when no polygon warped (O(moved) validation, no half-edge rebuild!)
+        // Fast topology-preserving path when no polygon warped (zero-rebuild shared topology clone!)
         if (!anyWarped) {
-            DiagBuilder db;
-            for (uint32_t ei : affectedEdges) {
-                const auto& e = mesh->edges[ei];
-                uint32_t v0i = mesh->vertIndex.at(e.v0);
-                uint32_t v1i = mesh->vertIndex.at(e.v1);
-                double d = dist(newVerts[v0i].position, newVerts[v1i].position);
-                if (d <= lenTol) {
-                    db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, d, lenTol, "Transform collapsed edge below length tolerance");
-                    db.flush(outDiagnostics);
-                    return PG_ERR_DEGENERATE_GEOMETRY;
-                }
-            }
-            for (uint32_t fi : affectedFaces) {
-                const auto& f = mesh->faces[fi];
-                fPts.resize(f.cornerCount);
-                for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    uint32_t vi = mesh->vertIndex.at(mesh->corners[f.cornerStart + k].vertexID);
-                    fPts[k] = newVerts[vi].position;
-                }
-                PGVec3d fn = computeNewellNormal(fPts);
-                double area = computePolygonArea(fPts, fn);
-                if (lengthSq(fn) < 0.5 || area <= areaTol) {
-                    db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Transform created zero-area face");
-                    db.flush(outDiagnostics);
-                    return PG_ERR_DEGENERATE_GEOMETRY;
-                }
-                if (f.cornerCount > 3 && isPolygonSelfCrossing2D(fPts, fn, lenTol)) {
-                    db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, 0.0, "Transform created self-crossing face outline");
-                    db.flush(outDiagnostics);
-                    return PG_ERR_DEGENERATE_GEOMETRY;
-                }
-            }
             PGMeshRef candidate = pg_mesh_clone(mesh);
             candidate->vertices = std::move(newVerts);
             candidate->cachedBounds.min = box.min;
@@ -336,6 +339,132 @@ PGStatus pg_mesh_transform_vertices(
             RemapBuilder rb;
             rb.flush(outRemap);
             return PG_OK;
+        }
+
+        // Fast local-split path when only a subset of faces warped (avoids O(N) FaceSpec/EdgeMap rebuild!)
+        {
+            bool canUseFastLocalSplit = true;
+            uint64_t nextID = mesh->nextID;
+            RemapBuilder remap;
+            std::vector<PGEdgeRecord> newEdges = mesh->edges;
+            std::vector<PGFaceRecord> outFaces;
+            std::vector<PGCornerRecord> outCorners;
+            outFaces.reserve(mesh->faces.size() + warpedFaces.size() * 2);
+            outCorners.reserve(mesh->corners.size() + warpedFaces.size() * 6);
+
+            auto existingEdgeConnects = [&](uint64_t va, uint64_t vb) -> bool {
+                auto it = mesh->vertIndex.find(va);
+                if (it == mesh->vertIndex.end()) return false;
+                uint32_t vi = it->second;
+                if (vi >= mesh->vertexEdges.size()) return false;
+                for (uint32_t ei : mesh->vertexEdges[vi]) {
+                    const auto& e = mesh->edges[ei];
+                    if ((e.v0 == va && e.v1 == vb) || (e.v0 == vb && e.v1 == va)) return true;
+                }
+                return false;
+            };
+
+            std::vector<std::array<uint32_t, 3>> localTris;
+            std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> localEdgeMap;
+
+            for (uint32_t fi = 0; fi < mesh->faces.size() && canUseFastLocalSplit; ++fi) {
+                const auto& f = mesh->faces[fi];
+                if (!warpedFaces.count(fi)) {
+                    PGFaceRecord nf = f;
+                    nf.cornerStart = static_cast<uint32_t>(outCorners.size());
+                    outFaces.push_back(nf);
+                    outCorners.insert(outCorners.end(),
+                                      mesh->corners.begin() + f.cornerStart,
+                                      mesh->corners.begin() + f.cornerStart + f.cornerCount);
+                    continue;
+                }
+
+                // Seed boundary edge IDs of this warped face
+                localEdgeMap.clear();
+                fPts.resize(f.cornerCount);
+                for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                    const auto& c0 = mesh->corners[f.cornerStart + k];
+                    const auto& c1 = mesh->corners[f.cornerStart + ((k + 1) % f.cornerCount)];
+                    localEdgeMap[EdgeKey(c0.vertexID, c1.vertexID)] = c0.edgeID;
+                    fPts[k] = newVerts[mesh->cornerVert[f.cornerStart + k]].position;
+                }
+                PGVec3d fn = computeNewellNormal(fPts);
+                triangulateFaceLocal(fPts, lengthSq(fn) > 0.5 ? fn : PGVec3d{0, 1, 0}, localTris);
+                if (localTris.empty()) {
+                    canUseFastLocalSplit = false;
+                    break;
+                }
+
+                remap.deletedFaces.push_back(f.id);
+                for (const auto& lt : localTris) {
+                    // Check triangle area and edges
+                    PGVec3d p0 = fPts[lt[0]], p1 = fPts[lt[1]], p2 = fPts[lt[2]];
+                    PGVec3d cr = cross(sub(p1, p0), sub(p2, p0));
+                    double triArea = 0.5 * length(cr);
+                    if (triArea <= areaTol) {
+                        canUseFastLocalSplit = false;
+                        break;
+                    }
+
+                    uint64_t newFID = nextID++;
+                    PGFaceRecord tf{};
+                    tf.id = newFID;
+                    tf.cornerStart = static_cast<uint32_t>(outCorners.size());
+                    tf.cornerCount = 3;
+                    tf.materialSlot = f.materialSlot;
+                    tf.flags = f.flags;
+
+                    for (int j = 0; j < 3; ++j) {
+                        const auto& srcC = mesh->corners[f.cornerStart + lt[j]];
+                        const auto& nxtC = mesh->corners[f.cornerStart + lt[(j + 1) % 3]];
+                        EdgeKey ek(srcC.vertexID, nxtC.vertexID);
+                        uint64_t eid = 0;
+                        auto eit = localEdgeMap.find(ek);
+                        if (eit != localEdgeMap.end()) {
+                            eid = eit->second;
+                        } else {
+                            // Brand-new internal diagonal: verify it doesn't collide with an existing edge elsewhere
+                            if (existingEdgeConnects(srcC.vertexID, nxtC.vertexID) ||
+                                dist(fPts[lt[j]], fPts[lt[(j + 1) % 3]]) <= lenTol) {
+                                canUseFastLocalSplit = false;
+                                break;
+                            }
+                            eid = nextID++;
+                            PGEdgeRecord ne{};
+                            ne.id = eid;
+                            ne.v0 = ek.a;
+                            ne.v1 = ek.b;
+                            ne.flags = 0;
+                            newEdges.push_back(ne);
+                            localEdgeMap[ek] = eid;
+                        }
+
+                        PGCornerRecord nc = srcC;
+                        nc.id = nextID++;
+                        nc.edgeID = eid;
+                        outCorners.push_back(nc);
+                    }
+                    if (!canUseFastLocalSplit) break;
+
+                    outFaces.push_back(tf);
+                    remap.faceRemaps.push_back({f.id, newFID});
+                    remap.createdFaces.push_back(newFID);
+                }
+            }
+
+            if (canUseFastLocalSplit) {
+                auto* candidate = new PGMeshOpaque();
+                std::memcpy(candidate->uuid, mesh->uuid, 16);
+                candidate->nextID = nextID;
+                candidate->vertices = std::move(newVerts);
+                candidate->edges = std::move(newEdges);
+                candidate->faces = std::move(outFaces);
+                candidate->corners = std::move(outCorners);
+                candidate->rebuildTopology();
+                *outMesh = candidate;
+                remap.flush(outRemap);
+                return PG_OK;
+            }
         }
 
         RemapBuilder remap;

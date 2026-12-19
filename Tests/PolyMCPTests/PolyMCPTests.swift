@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 76 tools)
+        // tools/list (>= 77 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 76)
+        XCTAssertGreaterThanOrEqual(tools.count, 77)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -950,5 +950,55 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(renderRes.isError, "Path-traced render of Auto Studio Stage failed: \(renderRes.parsedText ?? .null)")
         XCTAssertEqual(renderRes.parsedText?["camera"]?.stringValue, "StudioStage_HeroCamera")
+    }
+
+    func testV23_SimpleDeformDisplaceAnd360TurntableMCPTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // Subdivide + Twist + Displace the default Cube non-destructively
+        let subRes = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("Cube"),
+            "kind": .string("subdivide"),
+            "levels": .int(2)
+        ])
+        XCTAssertFalse(subRes.isError)
+
+        let twistRes = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("Cube"),
+            "kind": .string("simpleDeform"),
+            "deformMode": .string("twist"),
+            "axis": .string("y"),
+            "angleDegrees": .double(120.0)
+        ])
+        XCTAssertFalse(twistRes.isError, "simpleDeform twist failed: \(twistRes.parsedText ?? .null)")
+
+        let dispRes = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("Cube"),
+            "kind": .string("displace"),
+            "strength": .double(0.1),
+            "noiseScale": .double(2.8),
+            "octaves": .int(4)
+        ])
+        XCTAssertFalse(dispRes.isError, "displace failed: \(dispRes.parsedText ?? .null)")
+
+        // Bake stack cleanly via modifier_apply_through
+        let applyRes = try await callTool(server: server, name: "modifier_apply_through", arguments: [
+            "object": .string("Cube")
+        ])
+        XCTAssertFalse(applyRes.isError, "modifier_apply_through failed: \(applyRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(applyRes.parsedText?["faceCount"]?.intValue ?? 0, 100)
+
+        // Create 1-click 360° Turntable Orbit Camera clip
+        let ttRes = try await callTool(server: server, name: "animation_create_turntable", arguments: [
+            "mode": .string("orbitCamera"),
+            "frameCount": .int(36),
+            "fps": .int(24),
+            "clipName": .string("ProductSpin360")
+        ])
+        XCTAssertFalse(ttRes.isError, "animation_create_turntable failed: \(ttRes.parsedText ?? .null)")
+        XCTAssertEqual(ttRes.parsedText?["clipName"]?.stringValue, "ProductSpin360")
+        XCTAssertEqual(ttRes.parsedText?["trackCount"]?.intValue, 2)
+        XCTAssertNotNil(ttRes.parsedText?["cameraObjectID"]?.stringValue)
     }
 }
