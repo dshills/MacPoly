@@ -477,7 +477,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -3123,6 +3123,75 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["visible"]
             )
+        ),
+        // V7.2 Pastoral & Roman Wonders, Symmetric Boulevard Builder, Render Mode Comparator & 44-Shader / 14-HDRI Suite (208 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_tulip_bed",
+            description: "Create a raised multi-row Dutch tulip flower bed with loamy garden soil border, arching emerald leaves, slender stems & cup-shaped tulip blooms (3 material slots: 0=soil/border, 1=stems/leaves, 2=tulip petals).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default TulipFlowerBed)."),
+                    "width": MCPSchemaBuilder.number("Bed width in meters (default 3.2)."),
+                    "depth": MCPSchemaBuilder.number("Bed depth in meters (default 1.6)."),
+                    "rows": MCPSchemaBuilder.integer("Number of flower rows (2..6, default 3)."),
+                    "soilMaterial": MCPSchemaBuilder.string("Material for slot 0 (garden soil & edging)."),
+                    "stemMaterial": MCPSchemaBuilder.string("Material for slot 1 (emerald stems & leaves)."),
+                    "petalMaterial": MCPSchemaBuilder.string("Material for slot 2 (tulip petals)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_roman_aqueduct",
+            description: "Create a monumental two-tier Roman Pont-du-Gard arched stone aqueduct with piers, voussoir arch rings, mid-cornice walkway & upper specus water channel (3 material slots: 0=carved sandstone, 1=keystones/cornice, 2=flowing water).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default RomanAqueduct)."),
+                    "length": MCPSchemaBuilder.number("Total span length in meters (default 16.0)."),
+                    "height": MCPSchemaBuilder.number("Total height in meters (default 6.2)."),
+                    "arches": MCPSchemaBuilder.integer("Number of lower-tier grand arches (2..10, default 4)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (carved stone piers & spandrels)."),
+                    "trimMaterial": MCPSchemaBuilder.string("Material for slot 1 (keystones & cornice ledges)."),
+                    "waterMaterial": MCPSchemaBuilder.string("Material for slot 2 (top water channel)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_boulevard",
+            description: "Duplicate a source object symmetrically along BOTH sides of a central Z-axis promenade/boulevard (creating `pairs` left + right pairs with customizable spacing & mirror yaw) in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Source object name or UUID."),
+                    "pairs": MCPSchemaBuilder.integer("Number of left/right pairs to generate (1..24, default 4)."),
+                    "halfWidth": MCPSchemaBuilder.number("Lateral X offset from center axis in meters (default 4.5)."),
+                    "startZ": MCPSchemaBuilder.number("Starting Z coordinate (default 2.0)."),
+                    "stepZ": MCPSchemaBuilder.number("Z spacing step between pairs (default -3.2)."),
+                    "centerX": MCPSchemaBuilder.number("Optional center axis X coordinate (default 0.0)."),
+                    "y": MCPSchemaBuilder.number("Optional Y elevation override."),
+                    "faceInward": MCPSchemaBuilder.boolean("Rotate left/right copies by +/-90 deg to face the boulevard axis (default false)."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional prefix for created boulevard instances.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_compare_render_modes",
+            description: "Render the active camera in both Real-Time Metal Raster AND Hardware Ray-Traced Path Tracer 2.0 to an output directory, returning side-by-side PNG paths and wall-clock millisecond timings.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputDirectory": MCPSchemaBuilder.string("Directory path where raster.png and pathtracer.png will be saved."),
+                    "camera": MCPSchemaBuilder.string("Optional camera name or UUID."),
+                    "width": MCPSchemaBuilder.integer("Image width in pixels (default 480)."),
+                    "height": MCPSchemaBuilder.integer("Image height in pixels (default 300)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (default 16).")
+                ],
+                required: ["outputDirectory"]
+            )
         )
     ]
 
@@ -3454,6 +3523,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_crystal_fountain": return try await handleObjectAddCrystalFountain(arguments)
             case "scene_duplicate_along_line": return try await handleSceneDuplicateAlongLine(arguments)
             case "scene_batch_set_visibility": return try await handleSceneBatchSetVisibility(arguments)
+
+            // V7.2 Pastoral & Roman Wonders, Symmetric Boulevard Builder, Render Mode Comparator & 44-Shader / 14-HDRI Suite (208 Native MCP Tools!)
+            case "object_add_tulip_bed": return try await handleObjectAddTulipBed(arguments)
+            case "object_add_roman_aqueduct": return try await handleObjectAddRomanAqueduct(arguments)
+            case "scene_create_boulevard": return try await handleSceneCreateBoulevard(arguments)
+            case "scene_compare_render_modes": return try await handleSceneCompareRenderModes(arguments)
 
             default:
                 return .error(
@@ -4925,7 +5000,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, or transparent."
                 )
             }
             env.preset = preset
@@ -12966,7 +13041,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.1"),
+            "studioVersion": .string("MacPoly V7.2"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -13129,6 +13204,165 @@ internal struct MCPToolRegistry: Sendable {
             "updatedCount": .int(Int64(targetIDs.count)),
             "updatedObjects": .array(targetNames),
             "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V7.2 Pastoral & Roman Wonders, Symmetric Boulevard & Render Mode Comparator (208 Native MCP Tools!)
+
+    private func handleObjectAddTulipBed(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 3.2
+        let depth = args["depth"]?.doubleValue ?? 1.6
+        let rows = Int(args["rows"]?.intValue ?? 3)
+        let soilMat: MaterialID? = try args["soilMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let stemMat: MaterialID? = try args["stemMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let petalMat: MaterialID? = try args["petalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try PastoralWondersGenerators.tulipFlowerBed(width: width, depth: depth, rows: rows)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TulipFlowerBed", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [soilMat, stemMat, petalMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Tulip Flower Bed")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddRomanAqueduct(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let length = args["length"]?.doubleValue ?? 16.0
+        let height = args["height"]?.doubleValue ?? 6.2
+        let arches = Int(args["arches"]?.intValue ?? 4)
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let trimMat: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let waterMat: MaterialID? = try args["waterMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try PastoralWondersGenerators.romanAqueduct(length: length, height: height, arches: arches)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RomanAqueduct", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, trimMat, waterMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Roman Aqueduct")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateBoulevard(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let src = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let pairs = max(1, min(24, Int(args["pairs"]?.intValue ?? 4)))
+        let halfW = args["halfWidth"]?.doubleValue ?? 4.5
+        let startZ = args["startZ"]?.doubleValue ?? 2.0
+        let stepZ = args["stepZ"]?.doubleValue ?? -3.2
+        let centerX = args["centerX"]?.doubleValue ?? 0.0
+        let yPos = args["y"]?.doubleValue ?? src.transform.translation.y
+        let faceInward = args["faceInward"]?.boolValue ?? false
+        let prefix = args["namePrefix"]?.stringValue ?? "\(src.name)_Blvd"
+
+        var cmds: [DocumentCommand] = []
+        var createdNames: [JSONValue] = []
+        var usedNames = Set(snapshot.objects.values.map(\.name))
+
+        for i in 0..<pairs {
+            let z = startZ + Double(i) * stepZ
+            for side in [-1.0, 1.0] {
+                var t = src.transform
+                t.translation = SIMD3(centerX + side * halfW, yPos, z)
+                if faceInward {
+                    let yaw = (side < 0 ? Double.pi * 0.5 : -Double.pi * 0.5)
+                    t.rotation = Quatd(xyzw: SIMD4<Double>(0.0, sin(yaw * 0.5), 0.0, cos(yaw * 0.5))) * t.rotation
+                }
+                let sideTag = side < 0 ? "L" : "R"
+                var name = String(format: "%@_%@%02d", prefix, sideTag, i + 1)
+                var suffix = 1
+                while usedNames.contains(name) {
+                    name = String(format: "%@_%@%02d_%d", prefix, sideTag, i + 1, suffix)
+                    suffix += 1
+                }
+                usedNames.insert(name)
+                let dup = SceneObject(
+                    id: ObjectID(),
+                    name: name,
+                    collectionID: src.collectionID,
+                    parentID: src.parentID,
+                    transform: t,
+                    viewportVisible: src.viewportVisible,
+                    kind: src.kind
+                )
+                cmds.append(.addObject(object: dup, mesh: nil, meshName: nil))
+                createdNames.append(.string(name))
+            }
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Boulevard"), label: "Create Boulevard")
+        return .json(.object([
+            "sourceObject": .string(src.name),
+            "pairCount": .int(Int64(pairs)),
+            "createdCount": .int(Int64(createdNames.count)),
+            "createdObjects": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCompareRenderModes(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let outDir = try requireString("outputDirectory", in: args)
+        try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        let width = Int(args["width"]?.intValue ?? 480)
+        let height = Int(args["height"]?.intValue ?? 300)
+        let spp = Int(args["spp"]?.intValue ?? 16)
+        let rasterPath = (outDir as NSString).appendingPathComponent("compare_raster.png")
+        let ptPath = (outDir as NSString).appendingPathComponent("compare_pathtracer.png")
+
+        var baseArgs: [String: JSONValue] = [
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "includeBase64Image": .bool(false)
+        ]
+        if let cam = args["camera"] { baseArgs["camera"] = cam }
+
+        var rArgs = baseArgs
+        rArgs["engine"] = .string("raster")
+        rArgs["outputPath"] = .string(rasterPath)
+        let t0 = Date()
+        let rRes = try await handleRenderFrame(rArgs)
+        let rasterMs = Date().timeIntervalSince(t0) * 1000.0
+        if rRes.isError { return rRes }
+
+        var pArgs = baseArgs
+        pArgs["engine"] = .string("pathtracer")
+        pArgs["spp"] = .int(Int64(spp))
+        pArgs["denoise"] = .bool(true)
+        pArgs["outputPath"] = .string(ptPath)
+        let t1 = Date()
+        let pRes = try await handleRenderFrame(pArgs)
+        let ptMs = Date().timeIntervalSince(t1) * 1000.0
+        if pRes.isError { return pRes }
+
+        return .json(.object([
+            "rasterPath": .string(rasterPath),
+            "pathtracerPath": .string(ptPath),
+            "rasterTimeMs": .double(rasterMs),
+            "pathtracerTimeMs": .double(ptMs),
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "spp": .int(Int64(spp))
         ]))
     }
 

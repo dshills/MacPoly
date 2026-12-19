@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0046A9F8EB4264C899EC4E24 /* PastoralWondersGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5853C3F1F50B3759B193EC3A /* PastoralWondersGenerators.swift */; };
 		004F5F8FEE928EA4BB6209C9 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A0490441FA94D6F5EF0ACBB /* CoreGraphics.framework */; };
 		03728C9348DE1812C5AE2F5D /* RadialPieMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81DDA167F2B41786A4C68EA1 /* RadialPieMenuView.swift */; };
 		0454B47CBCACE20347EC81E7 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
@@ -985,6 +986,7 @@
 		560159E0B05CA21AA800393A /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
 		581441B2001DE55512201140 /* ParametricMeshGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParametricMeshGenerators.swift; sourceTree = "<group>"; };
 		584EB3F1894CE16575658E62 /* libPolyStorage.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPolyStorage.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		5853C3F1F50B3759B193EC3A /* PastoralWondersGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PastoralWondersGenerators.swift; sourceTree = "<group>"; };
 		5867A32B236A88FDFFD96788 /* MacPolyUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacPolyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		58E15BE11C2B8FE2844A8E7A /* NodeGraphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphTests.swift; sourceTree = "<group>"; };
 		5ACF95F631E1A1E36710B6C5 /* AnimationEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationEvaluator.swift; sourceTree = "<group>"; };
@@ -1647,6 +1649,7 @@
 				A1F73A64E94089ECEBFF9E12 /* OrbitalAerospaceGenerators.swift */,
 				79B6DC0CB1C93C62843F9961 /* PalaceAtelierGenerators.swift */,
 				581441B2001DE55512201140 /* ParametricMeshGenerators.swift */,
+				5853C3F1F50B3759B193EC3A /* PastoralWondersGenerators.swift */,
 				5BFE39023FBD79F431C3A0EE /* PolyCoreBootstrap.swift */,
 				5B40E14A443E3D16A1C5EE02 /* PrecisionStructuralGenerators.swift */,
 				AECD3D0F5ABBA1B049678823 /* ProductDesignGenerators.swift */,
@@ -2573,6 +2576,7 @@
 				F1C215BB27B67EBE354A3480 /* OrbitalAerospaceGenerators.swift in Sources */,
 				396F38B4EB7C9197A73C849B /* PalaceAtelierGenerators.swift in Sources */,
 				1F0C826E433479CBF3712D90 /* ParametricMeshGenerators.swift in Sources */,
+				0046A9F8EB4264C899EC4E24 /* PastoralWondersGenerators.swift in Sources */,
 				AD9B5FCE3403786B981E8CF0 /* PolyCoreBootstrap.swift in Sources */,
 				5E29F323955A8DFE20BBAFD5 /* PrecisionStructuralGenerators.swift in Sources */,
 				A1BC7047955A9966094EF538 /* ProductDesignGenerators.swift in Sources */,

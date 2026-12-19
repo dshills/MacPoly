@@ -1381,6 +1381,43 @@ static inline float3 applyProceduralSurfacePattern(
         float3 goldThread = float3(0.96f, 0.78f, 0.30f);
         baseColor = saturate(mix(indigoSilk, goldThread, goldMask));
         roughness = clamp(mix(0.42f, 0.16f, goldMask), 0.10f, 0.72f);
+    } else if (patternCode == 43u) {
+        // V7.2 43rd Built-In 3D Shader: Petra Nabataean Rose-Gold Desert Sandstone Strata & Carved Relief Bands!
+        float warp = procFBM3(p * 1.35f) * 0.55f;
+        float strata = sin((p.y * 6.5f + p.x * 0.45f) + warp * 4.2f);
+        float bandT = smoothstep(-0.85f, 0.85f, strata);
+        float fineSed = procNoise3(p * float3(3.0f, 18.0f, 3.0f));
+        float friezeY = abs(fract(p.y * 1.25f) - 0.5f);
+        float carvedBand = (1.0f - smoothstep(0.06f, 0.11f, friezeY)) * smoothstep(0.35f, 0.65f, sin((p.x + p.z) * 14.0f));
+        float3 roseSand = mix(baseColor, float3(0.84f, 0.48f, 0.34f), 0.55f);
+        float3 ochreSand = mix(baseColor * 0.72f, float3(0.76f, 0.56f, 0.32f), 0.50f);
+        float3 col = mix(ochreSand, roseSand, bandT) * (0.86f + 0.24f * fineSed);
+        baseColor = saturate(mix(col, col * 0.62f, carvedBand * 0.55f));
+        roughness = clamp(0.68f + (1.0f - fineSed) * 0.22f, 0.45f, 0.94f);
+    } else if (patternCode == 44u) {
+        // V7.2 44th Built-In 3D Shader (6th Self-Illuminated Shader!): Shimmering Tropical Lagoon Underwater Caustic Light Web!
+        float2 uvC = float2(p.x + p.y * 0.45f, p.z + p.y * 0.45f) * 2.1f;
+        float2 w1 = float2(sin(uvC.y * 2.3f + procNoise3(p * 1.4f) * 2.2f), cos(uvC.x * 2.1f - procNoise3(p * 1.6f) * 2.0f));
+        float2 q = uvC + w1 * 0.32f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 17.3f)), procHash3(float3(id.x, id.y, 43.9f)));
+                float d = length(nb + 0.18f + 0.64f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+            }
+        }
+        float causticWeb = pow(1.0f - smoothstep(0.01f, 0.16f, d2 - d1), 2.2f);
+        float shimmer = 0.72f + 0.28f * sin(p.x * 9.0f - p.z * 7.5f);
+        float3 lagoonBase = mix(float3(0.03f, 0.34f, 0.46f), baseColor, 0.55f);
+        float3 causticGlow = float3(0.32f, 0.98f, 0.94f);
+        baseColor = saturate(mix(lagoonBase, causticGlow, causticWeb * 0.85f));
+        roughness = clamp(0.05f + (1.0f - causticWeb) * 0.08f, 0.02f, 0.24f);
+        return causticGlow * (causticWeb * shimmer * 2.1f);
     }
     return float3(0.0f);
 }
@@ -1731,6 +1768,12 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float d1 = length(f1);
         float rv = (d1 < 0.50f && f1.y >= -0.02f) ? d1 : length(f0);
         return smoothstep(0.65f, 0.92f, 0.5f + 0.5f * cos(rv * 37.6991f));
+    } else if (patternCode == 43u) {
+        float warp = procNoise3(p * 1.4f) * 0.55f;
+        float strata = 0.5f + 0.5f * sin(p.y * 6.5f + warp * 4.2f);
+        return strata * 0.55f + procNoise3(p * 9.0f) * 0.45f;
+    } else if (patternCode == 44u) {
+        return 0.45f * sin(p.x * 3.1f + p.z * 2.4f) + 0.35f * sin(-p.x * 2.2f + p.z * 3.8f) + 0.20f * procNoise3(p * 5.0f);
     }
     return 0.0f;
 }
@@ -1796,6 +1839,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 40u) ? 0.008f :
                 (patternCode == 41u) ? 0.018f :
                 (patternCode == 42u) ? 0.014f :
+                (patternCode == 43u) ? 0.022f :
+                (patternCode == 44u) ? 0.018f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

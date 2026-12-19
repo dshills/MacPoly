@@ -3179,6 +3179,158 @@ def build_golden_gate_twilight_bay():
     run_mcp_session("GoldenGateTwilightBay", calls)
 
 
+def build_dutch_windmill_tulip_canals():
+    """Example 52 (V7.2): Dutch Windmill & Tulip Canals — 208 Native MCP Tools · 44 Built-In 3D Shaders · 14 Procedural HDRI Domes!
+    Showcases V7.2 `tropicalLagoon` (#13) 1024px azure cumulus sky, V7.1 `object_add_dutch_windmill`,
+    V7.2 Shader #44 `crystalWaterCaustics` (6th self-illuminated shader!) shimmering turquoise canal water,
+    V7.2 `object_add_roman_aqueduct` in V7.2 Shader #43 `sandstoneCarving`, and vibrant crimson/gold/violet
+    V7.2 `object_add_tulip_bed` fields arrayed symmetrically via V7.2 `scene_create_boulevard`!"""
+    macpoly_path = os.path.join(EXAMPLES, "DutchWindmillTulipCanals.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "DutchWindmillTulipCanals.usdz")
+    png_path = os.path.join(EXAMPLES, "DutchWindmillTulipCanals.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "DutchWindmillTulipCanals"}),
+        # V7.2 Shader #44 (6th Self-Illuminated Shader!): Lagoon Caustic Canal Water!
+        ("material_create", {"name": "CausticCanalWater", "baseColor": [0.03, 0.36, 0.48, 1.0], "metallic": 0.14, "roughness": 0.04, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "crystalWaterCaustics", "patternScale": 0.95}),
+        # V7.2 Shader #43: Petra Rose-Gold Carved Sandstone for the Roman Aqueduct!
+        ("material_create", {"name": "AqueductSandstone", "baseColor": [0.84, 0.56, 0.38, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "sandstoneCarving", "patternScale": 0.75}),
+        ("material_create", {"name": "AqueductKeystone", "baseColor": [0.90, 0.80, 0.64, 1.0], "metallic": 0.02, "roughness": 0.54, "surfacePattern": "brick", "patternScale": 1.1}),
+        # Dutch Windmill Materials: Thatched/Brick Smock Tower, Dark Timber Gallery, Crisp Linen Sails
+        ("material_create", {"name": "WindmillThatchBody", "baseColor": [0.56, 0.36, 0.22, 1.0], "metallic": 0.0, "roughness": 0.82, "surfacePattern": "wovenRattan", "patternScale": 1.8}),
+        ("material_create", {"name": "WindmillOakTimber", "baseColor": [0.22, 0.13, 0.07, 1.0], "metallic": 0.0, "roughness": 0.60, "surfacePattern": "stainedOakPlanks", "patternScale": 1.4}),
+        ("material_create", {"name": "WindmillLinenSail", "baseColor": [0.95, 0.92, 0.85, 1.0], "metallic": 0.0, "roughness": 0.52, "surfacePattern": "venetianPlaster", "patternScale": 1.2}),
+        # Pastoral Canal Banks, Rich Soil, Emerald Stems & Vibrant Crimson / Gold / Violet Tulips!
+        ("material_create", {"name": "DutchMeadowGrass", "baseColor": [0.18, 0.48, 0.14, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "emeraldMoss", "patternScale": 0.55}),
+        ("material_create", {"name": "CanalStoneWall", "baseColor": [0.44, 0.42, 0.38, 1.0], "metallic": 0.0, "roughness": 0.70, "surfacePattern": "cobblestone", "patternScale": 1.2}),
+        ("material_create", {"name": "GardenSoil", "baseColor": [0.18, 0.12, 0.08, 1.0], "metallic": 0.0, "roughness": 0.90}),
+        ("material_create", {"name": "TulipFoliage", "baseColor": [0.12, 0.48, 0.14, 1.0], "metallic": 0.0, "roughness": 0.52, "subsurface": 0.28, "subsurfaceColor": [0.35, 0.80, 0.20]}),
+        ("material_create", {"name": "TulipCrimson", "baseColor": [0.90, 0.08, 0.16, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.22}),
+        ("material_create", {"name": "TulipSunGold", "baseColor": [1.00, 0.80, 0.06, 1.0], "metallic": 0.0, "roughness": 0.28, "clearcoat": 0.22}),
+        ("material_create", {"name": "TulipRoyalViolet", "baseColor": [0.62, 0.16, 0.88, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.22}),
+
+        # Central Shimmering Caustic Canal + Flanking Emerald Meadow Banks
+        ("object_add_primitive", {"kind": "plane", "name": "TulipCanalWater", "size": 140.0, "translation": [0.0, 0.0, -18.0], "material": "CausticCanalWater"}),
+        ("object_add_primitive", {"kind": "cube", "name": "LeftCanalMeadow", "size": 1.0, "translation": [-14.0, -0.05, -8.0], "scale": [21.5, 0.65, 56.0], "material": "DutchMeadowGrass"}),
+        ("object_add_primitive", {"kind": "cube", "name": "RightCanalMeadow", "size": 1.0, "translation": [14.0, -0.05, -8.0], "scale": [21.5, 0.65, 56.0], "material": "DutchMeadowGrass"}),
+        ("object_add_primitive", {"kind": "cube", "name": "LeftCanalQuay", "size": 1.0, "translation": [-3.18, 0.02, -8.0], "scale": [0.32, 0.62, 56.0], "material": "CanalStoneWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "RightCanalQuay", "size": 1.0, "translation": [3.18, 0.02, -8.0], "scale": [0.32, 0.62, 56.0], "material": "CanalStoneWall"}),
+
+        # Rolling Emerald Countryside Hills framing the Valley Horizon behind the Roman Aqueduct
+        ("object_add_primitive", {"kind": "uvSphere", "name": "PastoralHillLeft", "radius": 1.0, "translation": [-26.0, -3.5, -40.0], "scale": [26.0, 9.5, 14.0], "material": "DutchMeadowGrass"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "PastoralHillCenter", "radius": 1.0, "translation": [2.0, -4.5, -45.0], "scale": [32.0, 8.8, 14.0], "material": "DutchMeadowGrass"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "PastoralHillRight", "radius": 1.0, "translation": [30.0, -3.2, -39.0], "scale": [25.0, 9.8, 14.0], "material": "DutchMeadowGrass"}),
+
+        # Hero Center-Left Landmark: V7.1 Dutch Smock Windmill overlooking the Canal!
+        ("object_add_dutch_windmill", {
+            "name": "KinderdijkWindmill",
+            "height": 7.2,
+            "sailSpan": 5.8,
+            "towerMaterial": "WindmillThatchBody",
+            "timberMaterial": "WindmillOakTimber",
+            "canvasMaterial": "WindmillLinenSail",
+            "translation": [-6.0, 0.25, -4.4],
+            "rotationDegrees": [0.0, 26.0, 0.0]
+        }),
+        # Companion Distant Windmill on the right horizon
+        ("object_add_dutch_windmill", {
+            "name": "DistantMeadowWindmill",
+            "height": 6.0,
+            "sailSpan": 4.8,
+            "towerMaterial": "WindmillThatchBody",
+            "timberMaterial": "WindmillOakTimber",
+            "canvasMaterial": "WindmillLinenSail",
+            "translation": [9.4, 0.25, -14.5],
+            "rotationDegrees": [0.0, -32.0, 0.0]
+        }),
+
+        # Monumental Mid-Background: V7.2 Two-Tier Roman Pont-du-Gard Aqueduct in Petra Carved Sandstone (#43)!
+        ("object_add_roman_aqueduct", {
+            "name": "ValleyRomanAqueduct",
+            "length": 28.0,
+            "height": 7.4,
+            "arches": 5,
+            "stoneMaterial": "AqueductSandstone",
+            "trimMaterial": "AqueductKeystone",
+            "waterMaterial": "CausticCanalWater",
+            "translation": [1.5, 0.0, -21.0],
+            "rotationDegrees": [0.0, -6.0, 0.0]
+        }),
+
+        # Charming Foreground Arched Canal Footbridge connecting the Tulip Banks
+        ("object_add_arched_bridge", {
+            "name": "CanalStoneBridge",
+            "span": 6.8,
+            "width": 1.85,
+            "archRise": 1.35,
+            "material": "AqueductKeystone",
+            "translation": [0.0, 0.16, -7.2],
+            "rotationDegrees": [0.0, 0.0, 0.0]
+        }),
+
+        # Vibrant Foreground & Midground Dutch Tulip Boulevards (Crimson, Sun-Gold & Royal-Violet Stripes) via V7.2 `scene_create_boulevard`!
+        ("object_add_tulip_bed", {
+            "name": "CrimsonTulipSource",
+            "width": 2.4,
+            "depth": 1.45,
+            "rows": 3,
+            "soilMaterial": "GardenSoil",
+            "stemMaterial": "TulipFoliage",
+            "petalMaterial": "TulipCrimson",
+            "translation": [-4.65, 0.26, 6.2]
+        }),
+        ("scene_create_boulevard", {"object": "CrimsonTulipSource", "pairs": 4, "halfWidth": 4.65, "startZ": 5.8, "stepZ": -2.4, "y": 0.26, "namePrefix": "CrimsonTulips"}),
+        ("object_add_tulip_bed", {
+            "name": "GoldTulipSource",
+            "width": 2.4,
+            "depth": 1.45,
+            "rows": 3,
+            "soilMaterial": "GardenSoil",
+            "stemMaterial": "TulipFoliage",
+            "petalMaterial": "TulipSunGold",
+            "translation": [7.35, 0.26, 6.2]
+        }),
+        ("scene_create_boulevard", {"object": "GoldTulipSource", "pairs": 4, "halfWidth": 7.35, "startZ": 5.8, "stepZ": -2.4, "y": 0.26, "namePrefix": "GoldTulips"}),
+        ("object_add_tulip_bed", {
+            "name": "VioletTulipSource",
+            "width": 2.4,
+            "depth": 1.45,
+            "rows": 3,
+            "soilMaterial": "GardenSoil",
+            "stemMaterial": "TulipFoliage",
+            "petalMaterial": "TulipRoyalViolet",
+            "translation": [10.05, 0.26, 6.2]
+        }),
+        ("scene_create_boulevard", {"object": "VioletTulipSource", "pairs": 3, "halfWidth": 10.05, "startZ": 5.8, "stepZ": -2.4, "y": 0.26, "namePrefix": "VioletTulips"}),
+
+        # V7.2 `tropicalLagoon` (#13) 1024x512 Sunlit Azure Cumulus Sky Dome!
+        ("environment_set", {
+            "preset": "tropicalLagoon",
+            "backgroundColor": [0.28, 0.66, 0.98],
+            "exposureStops": -0.45,
+            "ambientIntensity": 0.34,
+            "hdriRotationDegrees": -18.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "DutchMorningSun", "kind": "directional", "position": [18.0, 15.0, 10.0], "target": [-2.0, 2.5, -6.0], "color": [1.0, 0.93, 0.78], "intensity": 5.4, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "fujiVelvia", "filmGrain": 0.08, "anamorphicGlare": 0.26, "chromaticAberration": 0.05, "vignetteIntensity": 0.16}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.005,
+            "fogColor": [0.68, 0.84, 0.96],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.8,
+            "fogStartDistance": 18.0,
+            "fogMaxOpacity": 0.36
+        }),
+        ("object_add_camera", {"name": "DutchCanalCam", "position": [0.45, 2.95, 13.6], "target": [-0.55, 2.85, -9.5], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "DutchCanalCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 14.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("DutchWindmillTulipCanals", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3233,6 +3385,7 @@ if __name__ == "__main__":
         ("SwissAlpineChaletMotorcycle", build_swiss_alpine_chalet_motorcycle),
         ("TajMahalAlpenglowPalace", build_taj_mahal_alpenglow_palace),
         ("GoldenGateTwilightBay", build_golden_gate_twilight_bay),
+        ("DutchWindmillTulipCanals", build_dutch_windmill_tulip_canals),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3240,4 +3393,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.1 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.2 showcase example(s) successfully!")

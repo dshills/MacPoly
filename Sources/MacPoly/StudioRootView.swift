@@ -27,6 +27,7 @@ public struct StudioRootView: View {
     @State private var beautySnapBusy: Bool = false
     @State private var turntableSpinActive: Bool = false
     @State private var turntableSpinTask: Task<Void, Never>? = nil
+    @State private var cameraBookmarks: [Int: EditorCameraState] = [:]
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -501,6 +502,8 @@ public struct StudioRootView: View {
                     ("Emerald Canopy", EnvironmentPreset.emeraldForest),
                     ("Alpine Dawn", EnvironmentPreset.alpineDawn),
                     ("Imperial Dusk", EnvironmentPreset.imperialTwilight),
+                    ("Tropical Lagoon", EnvironmentPreset.tropicalLagoon),
+                    ("Cyber Storm", EnvironmentPreset.cyberRainStorm),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in
@@ -1096,6 +1099,41 @@ public struct StudioRootView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+            }
+
+            Divider()
+
+            // V7.2 1-Click Studio Camera Bookmarks (Slots 1-4: Save current angle or recall instantaneously!)
+            VStack(alignment: .leading, spacing: 5) {
+                Label("Camera Bookmarks (Click = Recall · Save)", systemImage: "bookmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 5) {
+                    ForEach(1...4, id: \.self) { slot in
+                        VStack(spacing: 3) {
+                            Button("Cam \(slot)") {
+                                if let saved = cameraBookmarks[slot] {
+                                    editorState.editorCamera = saved
+                                    editorState.reevaluateScene()
+                                } else {
+                                    cameraBookmarks[slot] = editorState.editorCamera
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(cameraBookmarks[slot] != nil ? .accentColor : .secondary)
+                            .controlSize(.mini)
+                            .help(cameraBookmarks[slot] != nil ? "Jump to saved Camera Bookmark \(slot)" : "Save current view into Camera Bookmark \(slot)")
+
+                            Button("Save") {
+                                cameraBookmarks[slot] = editorState.editorCamera
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
             }
 
             Divider()

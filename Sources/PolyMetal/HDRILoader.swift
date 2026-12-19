@@ -988,6 +988,62 @@ public enum HDRILoader {
                 let deepNadir = SIMD3<Float>(0.02, 0.02, 0.06)
                 return simd_mix(duskWater, deepNadir, SIMD3<Float>(repeating: gT))
             }
+
+        case .tropicalLagoon:
+            // V7.2 Sunlit Caribbean Azure & Turquoise Lagoon Sky with Luminous Cumulus Cloud Bands (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.36, 0.48, -0.80))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                let horizon = SIMD3<Float>(0.86, 1.06, 1.16)
+                let midSky  = SIMD3<Float>(0.28, 0.68, 1.08)
+                let zenith  = SIMD3<Float>(0.08, 0.34, 0.86)
+                var col = simd_mix(horizon, midSky, SIMD3<Float>(repeating: smoothstep(0.0, 0.28, y)))
+                col = simd_mix(col, zenith, SIMD3<Float>(repeating: smoothstep(0.24, 0.82, y)))
+                // Puffy sunlit trade-wind cumulus bands floating above horizon
+                let w1 = 0.5 + 0.5 * sin(az * 4.0 + y * 9.0 + sin(az * 9.0 - y * 6.0) * 1.2)
+                let w2 = 0.5 + 0.5 * sin(az * 11.0 - y * 15.0 + 1.4)
+                let puff = smoothstep(0.50, 0.88, w1 * 0.65 + w2 * 0.35)
+                let band = smoothstep(0.05, 0.16, y) * (1.0 - smoothstep(0.32, 0.58, y))
+                let cloudColor = simd_mix(SIMD3<Float>(1.15, 1.18, 1.22), SIMD3<Float>(1.45, 1.38, 1.22), SIMD3<Float>(repeating: pow(cosSun, 2.0)))
+                col = simd_mix(col, cloudColor, SIMD3<Float>(repeating: puff * band * 0.82))
+                // Crisp warm tropical sun & aureole
+                col += SIMD3<Float>(1.6, 1.35, 0.95) * (pow(cosSun, 12.0) * 0.95)
+                col += SIMD3<Float>(24.0, 22.0, 17.5) * smoothstep(0.9975, 0.9993, cosSun)
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                let shallowTurq = SIMD3<Float>(0.18, 0.62, 0.68)
+                let deepOcean   = SIMD3<Float>(0.03, 0.16, 0.28)
+                return simd_mix(shallowTurq, deepOcean, SIMD3<Float>(repeating: gT))
+            }
+
+        case .cyberRainStorm:
+            // V7.2 Electric Blade-Runner Violet-Indigo Storm Clouds with Neon Cyan/Magenta Horizon Lightning (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            if y >= 0.0 {
+                let neonHorizon = SIMD3<Float>(0.42, 0.12, 0.54)
+                let stormMid    = SIMD3<Float>(0.06, 0.08, 0.22)
+                let stormZenith = SIMD3<Float>(0.01, 0.02, 0.07)
+                var col = simd_mix(neonHorizon, stormMid, SIMD3<Float>(repeating: smoothstep(0.0, 0.26, y)))
+                col = simd_mix(col, stormZenith, SIMD3<Float>(repeating: smoothstep(0.22, 0.78, y)))
+                // Turbulent storm underbelly catching city cyan & magenta light pollution
+                let billow = 0.5 + 0.5 * sin(az * 7.0 + y * 16.0 + sin(az * 13.0 + y * 11.0) * 1.4)
+                let cloudDeck = smoothstep(0.06, 0.24, y) * (1.0 - smoothstep(0.35, 0.72, y))
+                let cyanGlow = SIMD3<Float>(0.06, 0.72, 0.95) * (pow(max(0.0, sin(az * 2.0 + 0.8)), 3.0) * billow * cloudDeck * 0.85)
+                let magGlow  = SIMD3<Float>(0.92, 0.12, 0.68) * (pow(max(0.0, cos(az * 2.0 - 0.5)), 3.0) * (1.0 - billow) * cloudDeck * 0.75)
+                col += cyanGlow + magGlow
+                // Sharp distant electric lightning flash fork
+                let boltAz = abs(az + 0.45 + 0.04 * sin(y * 38.0))
+                let bolt = exp(-boltAz * boltAz * 1800.0) * smoothstep(0.04, 0.14, y) * (1.0 - smoothstep(0.32, 0.48, y))
+                col += SIMD3<Float>(2.4, 4.8, 7.5) * bolt
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.50, -y)
+                let wetStreet = SIMD3<Float>(0.10, 0.12, 0.24)
+                let abyss     = SIMD3<Float>(0.01, 0.01, 0.03)
+                return simd_mix(wetStreet, abyss, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }

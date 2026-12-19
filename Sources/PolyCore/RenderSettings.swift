@@ -105,6 +105,10 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case alpineDawn
     /// V7.0 Royal Indigo & Burnished Copper Imperial Pagoda Dusk HDRI dome (1024x512 FP16).
     case imperialTwilight
+    /// V7.2 Sunlit Caribbean Turquoise-Azure Tropical Lagoon Sky with Luminous Cumulus Bands HDRI dome (1024x512 FP16).
+    case tropicalLagoon
+    /// V7.2 Electric Blade-Runner Violet-Indigo Cyber Rainstorm with Neon Cyan/Magenta Horizon Lightning HDRI dome (1024x512 FP16).
+    case cyberRainStorm
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

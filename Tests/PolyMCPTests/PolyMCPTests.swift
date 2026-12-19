@@ -2949,4 +2949,79 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.japaneseSeigaiha.shaderCode, 42)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 204, "Expected 204+ native MCP tools in MacPoly V7.1!")
     }
+
+    func testV72TulipBedAqueductBoulevardRenderCompareAnd14HDRIs() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matSand = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("PetraSandstone"),
+            "baseColor": .array([.double(0.82), .double(0.52), .double(0.36), .double(1.0)]),
+            "surfacePattern": .string("sandstoneCarving"),
+            "patternScale": .double(0.85)
+        ])
+        XCTAssertFalse(matSand.isError)
+
+        let matCaust = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("LagoonCausticWater"),
+            "baseColor": .array([.double(0.04), .double(0.46), .double(0.56), .double(1.0)]),
+            "surfacePattern": .string("crystalWaterCaustics"),
+            "patternScale": .double(0.65)
+        ])
+        XCTAssertFalse(matCaust.isError)
+
+        let tulipRes = try await callTool(server: server, name: "object_add_tulip_bed", arguments: [
+            "name": .string("CrimsonTulips"),
+            "width": .double(3.0),
+            "depth": .double(1.6),
+            "rows": .int(3)
+        ])
+        XCTAssertFalse(tulipRes.isError, "object_add_tulip_bed failed: \(tulipRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(tulipRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let aqRes = try await callTool(server: server, name: "object_add_roman_aqueduct", arguments: [
+            "name": .string("PontDuGard"),
+            "length": .double(14.0),
+            "height": .double(6.0),
+            "arches": .int(4),
+            "stoneMaterial": .string("PetraSandstone"),
+            "waterMaterial": .string("LagoonCausticWater"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-12.0)])
+        ])
+        XCTAssertFalse(aqRes.isError, "object_add_roman_aqueduct failed: \(aqRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(aqRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let blvdRes = try await callTool(server: server, name: "scene_create_boulevard", arguments: [
+            "object": .string("CrimsonTulips"),
+            "pairs": .int(3),
+            "halfWidth": .double(4.2),
+            "startZ": .double(2.0),
+            "stepZ": .double(-3.0),
+            "namePrefix": .string("CanalTulip")
+        ])
+        XCTAssertFalse(blvdRes.isError, "scene_create_boulevard failed: \(blvdRes.parsedText ?? .null)")
+        XCTAssertEqual(blvdRes.parsedText?["createdCount"]?.intValue, 6)
+
+        let envLagoon = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("tropicalLagoon"), "hdriVisibleInBackground": .bool(true)])
+        XCTAssertFalse(envLagoon.isError)
+        let envStorm = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("cyberRainStorm"), "hdriVisibleInBackground": .bool(true)])
+        XCTAssertFalse(envStorm.isError)
+        _ = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("tropicalLagoon"), "hdriVisibleInBackground": .bool(true)])
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly_v72_compare_\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: tmpDir) }
+        let cmpRes = try await callTool(server: server, name: "scene_compare_render_modes", arguments: [
+            "outputDirectory": .string(tmpDir),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(cmpRes.isError, "scene_compare_render_modes failed: \(cmpRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cmpRes.parsedText?["rasterPath"]?.stringValue ?? ""))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: cmpRes.parsedText?["pathtracerPath"]?.stringValue ?? ""))
+        XCTAssertEqual(ProceduralSurfacePattern.sandstoneCarving.shaderCode, 43)
+        XCTAssertEqual(ProceduralSurfacePattern.crystalWaterCaustics.shaderCode, 44)
+        XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 14)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 208, "Expected 208+ native MCP tools in MacPoly V7.2!")
+    }
 }

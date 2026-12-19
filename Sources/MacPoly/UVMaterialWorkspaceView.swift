@@ -917,6 +917,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case celestialLapisVault = "Lapis Starfield"
     case verdigrisPatinaCopper = "Verdigris Copper"
     case edoSeigaihaBrocade = "Edo Seigaiha Wave"
+    case petraCarvedSandstone = "Petra Sandstone"
+    case lagoonCausticWater = "Lagoon Caustics"
 
     public var id: String { rawValue }
 
@@ -973,6 +975,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .celestialLapisVault: return Color(red: 0.10, green: 0.18, blue: 0.56)
         case .verdigrisPatinaCopper: return Color(red: 0.24, green: 0.64, blue: 0.56)
         case .edoSeigaihaBrocade: return Color(red: 0.12, green: 0.22, blue: 0.48)
+        case .petraCarvedSandstone: return Color(red: 0.80, green: 0.50, blue: 0.36)
+        case .lagoonCausticWater: return Color(red: 0.16, green: 0.82, blue: 0.84)
         }
     }
 
@@ -1761,6 +1765,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.patternScale = 1.8
             copy.sheenColor = SIMD3<Double>(0.92, 0.78, 0.38)
             copy.sheenRoughness = 0.35
+            copy.doubleSided = false
+        case .petraCarvedSandstone:
+            copy.baseColorFactor = SIMD4<Double>(0.82, 0.52, 0.36, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.78
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .sandstoneCarving
+            copy.patternScale = 0.85
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .lagoonCausticWater:
+            copy.baseColorFactor = SIMD4<Double>(0.04, 0.46, 0.56, 1.0)
+            copy.metallicFactor = 0.08
+            copy.roughnessFactor = 0.06
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.333
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .crystalWaterCaustics
+            copy.patternScale = 0.65
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
             copy.doubleSided = false
         }
         return copy
