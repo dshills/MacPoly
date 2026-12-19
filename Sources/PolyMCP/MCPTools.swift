@@ -1615,6 +1615,40 @@ internal struct MCPToolRegistry: Sendable {
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
                 ]
             )
+        ),
+        // V3.9 Botanical Conservatory Generators (108 Tools!)
+        MCPToolSchema(
+            name: "object_add_fountain",
+            description: "Add a watertight 2-slot Classical Tiered Courtyard Fountain resting on Y = 0 (slot 0 = carved stone basin, baluster stem, tiered bowls & finial; slot 1 = still water pools & rising plume).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "basinRadius": MCPSchemaBuilder.number("Lower stone basin radius in meters (default 1.65)."),
+                    "height": MCPSchemaBuilder.number("Total stone fountain height in meters (default 2.35)."),
+                    "tiers": MCPSchemaBuilder.integer("Number of upper water bowl tiers (1..3, default 2)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (12..64, default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved marble/stone)."),
+                    "waterMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (reflective/refractive water).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_planter",
+            description: "Add a watertight 2-slot Neoclassical Botanical Planter Urn resting on Y = 0 (slot 0 = sculpted vessel & rolled lip; slot 1 = rich potting soil mound).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Outer rim radius in meters (default 0.52)."),
+                    "height": MCPSchemaBuilder.number("Planter height in meters (default 0.78)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (12..64, default 32)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "potMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (terracotta/marble/stone urn)."),
+                    "soilMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (potting soil).")
+                ]
+            )
         )
     ]
 
@@ -1782,6 +1816,10 @@ internal struct MCPToolRegistry: Sendable {
             // V3.7 Watertight Striped Coastal Lighthouse & Basalt Cliff Island Generators (106 Tools!)
             case "object_add_lighthouse": return try await handleObjectAddLighthouse(arguments)
             case "object_add_cliff_island": return try await handleObjectAddCliffIsland(arguments)
+
+            // V3.9 Watertight Botanical Conservatory Courtyard Generators (108 Tools!)
+            case "object_add_fountain": return try await handleObjectAddFountain(arguments)
+            case "object_add_planter": return try await handleObjectAddPlanter(arguments)
 
             default:
                 return .error(
@@ -7650,6 +7688,79 @@ internal struct MCPToolRegistry: Sendable {
             snapshot: snapshot,
             actionPrefix: "Add Cliff Island"
         )
+    }
+
+    private func handleObjectAddFountain(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try BotanicalConservatoryGenerators.tieredFountain(
+            basinRadius: args["basinRadius"]?.doubleValue ?? 1.65,
+            height: args["height"]?.doubleValue ?? 2.35,
+            tiers: Int(args["tiers"]?.intValue ?? 2),
+            segments: Int(args["segments"]?.intValue ?? 36)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TieredFountain", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let waterSlot: MaterialID? = try args["waterMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, waterSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Fountain (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPlanter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try BotanicalConservatoryGenerators.ornatePlanter(
+            radius: args["radius"]?.doubleValue ?? 0.52,
+            height: args["height"]?.doubleValue ?? 0.78,
+            segments: Int(args["segments"]?.intValue ?? 32)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrnatePlanter", in: snapshot)
+        let potSlot: MaterialID? = try args["potMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let soilSlot: MaterialID? = try args["soilMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [potSlot, soilSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Planter (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

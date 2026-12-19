@@ -955,6 +955,91 @@ def build_renaissance_cathedral():
     run_mcp_session("RenaissanceCathedral", calls)
 
 
+def build_botanical_conservatory():
+    macpoly_path = os.path.join(EXAMPLES, "BotanicalConservatory.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "BotanicalConservatory.usdz")
+    png_path = os.path.join(EXAMPLES, "BotanicalConservatory.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "BotanicalConservatory"}),
+        # Sunlit Victorian Botanical Conservatory PBR 2.0 + V3.9 Micro-Bumped 3D Procedural Materials
+        ("material_create", {"name": "ConservatoryTerrazzo", "baseColor": [0.85, 0.80, 0.72, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.55, "clearcoatRoughness": 0.07, "surfacePattern": "terrazzo", "patternScale": 1.45}),
+        ("material_create", {"name": "PromenadeChecker", "baseColor": [0.90, 0.88, 0.84, 1.0], "metallic": 0.0, "roughness": 0.06, "clearcoat": 0.90, "clearcoatRoughness": 0.03, "surfacePattern": "checker", "patternScale": 1.25}),
+        ("material_create", {"name": "FountainMarble", "baseColor": [0.92, 0.90, 0.86, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.45, "clearcoatRoughness": 0.08, "surfacePattern": "marble", "patternScale": 1.15}),
+        ("material_create", {"name": "GardenStoneWall", "baseColor": [0.68, 0.64, 0.58, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "marble", "patternScale": 0.65}),
+        ("material_create", {"name": "AquaFountainWater", "baseColor": [0.12, 0.62, 0.68, 1.0], "metallic": 0.02, "roughness": 0.02, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "transmission": 0.86, "ior": 1.333}),
+        ("material_create", {"name": "ConservatoryGlass", "baseColor": [0.88, 0.96, 0.95, 1.0], "metallic": 0.0, "roughness": 0.035, "clearcoat": 0.90, "transmission": 0.92, "ior": 1.50}),
+        ("material_create", {"name": "VerdigrisIron", "baseColor": [0.14, 0.34, 0.28, 1.0], "metallic": 0.84, "roughness": 0.28, "surfacePattern": "brushedMetal", "patternScale": 3.8}),
+        ("material_create", {"name": "TuscanTerracotta", "baseColor": [0.62, 0.24, 0.12, 1.0], "metallic": 0.0, "roughness": 0.58}),
+        ("material_create", {"name": "RichPottingSoil", "baseColor": [0.10, 0.065, 0.04, 1.0], "metallic": 0.0, "roughness": 0.94}),
+        ("material_create", {"name": "BotanicalBark", "baseColor": [0.24, 0.14, 0.075, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "woodGrain", "patternScale": 3.0}),
+        ("material_create", {"name": "EmeraldCanopy", "baseColor": [0.08, 0.36, 0.14, 1.0], "metallic": 0.0, "roughness": 0.54}),
+        ("material_create", {"name": "SpringFoliage", "baseColor": [0.20, 0.48, 0.15, 1.0], "metallic": 0.0, "roughness": 0.50}),
+        ("material_create", {"name": "LoungeTeak", "baseColor": [0.36, 0.19, 0.08, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.45, "surfacePattern": "woodGrain", "patternScale": 2.8}),
+        ("material_create", {"name": "SageVelvet", "baseColor": [0.14, 0.34, 0.24, 1.0], "metallic": 0.0, "roughness": 0.84}),
+        ("material_create", {"name": "WarmLanternBulb", "baseColor": [1.0, 0.86, 0.52, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.5, 2.7, 0.85]}),
+        # Terrazzo Rotunda Floor + Inlaid Checkerboard Marble Walkway + Lush Garden Backdrop Parapet
+        ("object_add_rounded_box", {"name": "RotundaFloor", "width": 22.0, "height": 0.20, "depth": 22.0, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, 0.0], "material": "ConservatoryTerrazzo"}),
+        ("object_add_rounded_box", {"name": "PromenadeWalkway", "width": 3.2, "height": 0.03, "depth": 14.0, "bevelRadius": 0.01, "segments": 2, "translation": [0.0, 0.015, 2.5], "material": "PromenadeChecker"}),
+        ("object_add_rounded_box", {"name": "GardenParapet_L", "width": 5.5, "height": 1.35, "depth": 0.42, "bevelRadius": 0.04, "segments": 2, "translation": [-5.8, 0.675, -5.8], "material": "GardenStoneWall"}),
+        ("object_add_rounded_box", {"name": "GardenParapet_R", "width": 5.5, "height": 1.35, "depth": 0.42, "bevelRadius": 0.04, "segments": 2, "translation": [5.8, 0.675, -5.8], "material": "GardenStoneWall"}),
+        # Scenic distant botanical garden trees beyond the conservatory archway
+        ("object_add_procedural_tree", {"name": "OuterGardenTree_L", "height": 5.2, "trunkRadius": 0.18, "branchDepth": 3, "seed": 701, "translation": [-4.5, 0.0, -9.2], "barkMaterial": "BotanicalBark", "foliageMaterial": "EmeraldCanopy"}),
+        ("object_add_procedural_tree", {"name": "OuterGardenTree_R", "height": 5.5, "trunkRadius": 0.18, "branchDepth": 3, "seed": 809, "translation": [4.8, 0.0, -9.6], "barkMaterial": "BotanicalBark", "foliageMaterial": "SpringFoliage"}),
+        ("object_add_procedural_tree", {"name": "OuterGardenTree_C", "height": 4.6, "trunkRadius": 0.15, "branchDepth": 3, "seed": 911, "translation": [0.4, 0.0, -11.5], "barkMaterial": "BotanicalBark", "foliageMaterial": "EmeraldCanopy"}),
+        # Monumental Centerpiece: 2-Tier Carrara Marble Courtyard Fountain with Aqua Water & Plume!
+        ("object_add_fountain", {"name": "GrandCourtyardFountain", "basinRadius": 1.62, "height": 2.40, "tiers": 2, "segments": 40, "translation": [0.0, 0.0, -0.85], "stoneMaterial": "FountainMarble", "waterMaterial": "AquaFountainWater"}),
+        # Soaring Crystal Geodesic Conservatory Glass Dome elevated atop the 4.2m fluted colonnade!
+        ("object_add_geodesic_dome", {"name": "GlassConservatoryDome", "radius": 6.4, "subdivisions": 2, "hemisphere": True, "wallThickness": 0.05, "translation": [0.0, 4.25, -1.2], "material": "ConservatoryGlass"}),
+        ("object_add_primitive", {"kind": "torus", "name": "DomeCorniceRing", "majorRadius": 6.4, "minorRadius": 0.12, "segments": 48, "translation": [0.0, 4.25, -1.2], "material": "VerdigrisIron"}),
+        # Classical Marble Conservatory Archway & Fluted Columns supporting the glass dome cornice
+        ("object_add_archway", {"name": "ConservatoryArch_Back", "style": "semicircular", "span": 6.2, "openingHeight": 4.25, "thickness": 0.50, "depth": 0.62, "segments": 32, "translation": [0.0, 0.0, -5.6], "material": "FountainMarble"}),
+        ("object_add_fluted_column", {"name": "RotundaCol_L1", "height": 4.25, "radius": 0.26, "flutes": 18, "translation": [-4.4, 0.0, -3.6], "material": "FountainMarble"}),
+        ("object_add_fluted_column", {"name": "RotundaCol_R1", "height": 4.25, "radius": 0.26, "flutes": 18, "translation": [4.4, 0.0, -3.6], "material": "FountainMarble"}),
+        ("object_add_fluted_column", {"name": "RotundaCol_L2", "height": 4.25, "radius": 0.26, "flutes": 18, "translation": [-5.2, 0.0, 0.5], "material": "FountainMarble"}),
+        ("object_add_fluted_column", {"name": "RotundaCol_R2", "height": 4.25, "radius": 0.26, "flutes": 18, "translation": [5.2, 0.0, 0.5], "material": "FountainMarble"}),
+        # Four Neoclassical Botanical Urn Planters with Thriving Branching Trees!
+        ("object_add_planter", {"name": "UrnPlanter_FL", "radius": 0.54, "height": 0.78, "segments": 32, "translation": [-3.05, 0.0, 1.35], "potMaterial": "TuscanTerracotta", "soilMaterial": "RichPottingSoil"}),
+        ("object_add_procedural_tree", {"name": "ConservatoryTree_FL", "height": 2.45, "trunkRadius": 0.08, "branchDepth": 3, "seed": 117, "translation": [-3.05, 0.70, 1.35], "barkMaterial": "BotanicalBark", "foliageMaterial": "EmeraldCanopy"}),
+        ("object_add_planter", {"name": "UrnPlanter_FR", "radius": 0.54, "height": 0.78, "segments": 32, "translation": [3.05, 0.0, 1.35], "potMaterial": "TuscanTerracotta", "soilMaterial": "RichPottingSoil"}),
+        ("object_add_procedural_tree", {"name": "ConservatoryTree_FR", "height": 2.40, "trunkRadius": 0.08, "branchDepth": 3, "seed": 233, "translation": [3.05, 0.70, 1.35], "barkMaterial": "BotanicalBark", "foliageMaterial": "SpringFoliage"}),
+        ("object_add_planter", {"name": "UrnPlanter_BL", "radius": 0.58, "height": 0.84, "segments": 32, "translation": [-3.25, 0.0, -3.55], "potMaterial": "FountainMarble", "soilMaterial": "RichPottingSoil"}),
+        ("object_add_procedural_tree", {"name": "ConservatoryTree_BL", "height": 2.85, "trunkRadius": 0.095, "branchDepth": 3, "seed": 319, "translation": [-3.25, 0.76, -3.55], "barkMaterial": "BotanicalBark", "foliageMaterial": "SpringFoliage"}),
+        ("object_add_planter", {"name": "UrnPlanter_BR", "radius": 0.58, "height": 0.84, "segments": 32, "translation": [3.25, 0.0, -3.55], "potMaterial": "FountainMarble", "soilMaterial": "RichPottingSoil"}),
+        ("object_add_procedural_tree", {"name": "ConservatoryTree_BR", "height": 2.80, "trunkRadius": 0.095, "branchDepth": 3, "seed": 411, "translation": [3.25, 0.76, -3.55], "barkMaterial": "BotanicalBark", "foliageMaterial": "EmeraldCanopy"}),
+        # Flanking Garden Teak & Sage Velvet Lounge Chairs + Verdigris Conservatory Lantern Posts
+        ("object_add_midcentury_chair", {"name": "GardenChair_L", "translation": [-2.70, 0.0, -0.85], "rotationDegrees": [0.0, 58.0, 0.0], "woodMaterial": "LoungeTeak", "upholsteryMaterial": "SageVelvet"}),
+        ("object_add_midcentury_chair", {"name": "GardenChair_R", "translation": [2.70, 0.0, -0.85], "rotationDegrees": [0.0, -58.0, 0.0], "woodMaterial": "LoungeTeak", "upholsteryMaterial": "SageVelvet"}),
+        ("object_add_lantern_post", {"name": "ConservatoryLamp_L", "height": 2.85, "baseRadius": 0.15, "armReach": 0.36, "translation": [-2.15, 0.0, -4.65], "ironMaterial": "VerdigrisIron", "glassMaterial": "WarmLanternBulb"}),
+        ("object_add_lantern_post", {"name": "ConservatoryLamp_R", "height": 2.85, "baseRadius": 0.15, "armReach": 0.36, "translation": [2.15, 0.0, -4.65], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "VerdigrisIron", "glassMaterial": "WarmLanternBulb"}),
+        # Warm Golden Afternoon Courtyard Sun + Delicate Botanical Mist
+        ("environment_set", {
+            "preset": "courtyard",
+            "backgroundColor": [0.40, 0.56, 0.76],
+            "exposureStops": -0.52,
+            "ambientIntensity": 0.30,
+            "hdriRotationDegrees": 38.0,
+            "hdriBackgroundBlur": 0.16,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "GoldenAfternoonSun", "kind": "directional", "position": [13.0, 9.5, 6.5], "target": [0.0, 1.0, -1.0], "color": [1.0, 0.89, 0.70], "intensity": 3.4, "castsShadows": True}),
+        ("add_area_light", {"name": "ZenithGlassFill", "position": [-3.0, 6.8, 2.5], "target": [0.0, 1.0, -0.8], "width": 3.5, "height": 2.5, "color": [0.76, 0.90, 1.0], "intensity": 3.2, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.014,
+            "fogColor": [0.68, 0.76, 0.78],
+            "fogHeightFalloff": 0.24,
+            "fogBaseHeight": 0.4,
+            "fogStartDistance": 7.5,
+            "fogMaxOpacity": 0.42
+        }),
+        ("object_add_camera", {"name": "ConservatoryHeroCam", "position": [0.60, 1.92, 5.65], "target": [0.0, 1.72, -1.4], "focalLengthMM": 24.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ConservatoryHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 3.8, "focusDistance": 6.6, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("BotanicalConservatory", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -976,6 +1061,7 @@ if __name__ == "__main__":
         ("ConcertGrandPiano", build_concert_grand_piano),
         ("CoastalLighthouseStorm", build_coastal_lighthouse_storm),
         ("RenaissanceCathedral", build_renaissance_cathedral),
+        ("BotanicalConservatory", build_botanical_conservatory),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -983,4 +1069,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.8 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.9 showcase example(s) successfully!")

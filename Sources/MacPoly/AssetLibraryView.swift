@@ -152,6 +152,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Coastal Lighthouse", subtitle: "Striped tower, gallery & glowing Fresnel beacon", icon: "light.beacon.max.fill", tint: .red) {
                 spawnMeshAsset(name: "CoastalLighthouse") { try CoastalLighthouseGenerator.lighthouseTower() }
             }
+            assetCard(title: "Courtyard Fountain", subtitle: "Tiered carved marble basin, bowls & water plume", icon: "drop.circle.fill", tint: .cyan) {
+                spawnMeshAsset(name: "TieredFountain") { try BotanicalConservatoryGenerators.tieredFountain() }
+            }
+            assetCard(title: "Botanical Urn Planter", subtitle: "Neoclassical rolled-lip urn + soil bed", icon: "leaf.circle.fill", tint: .green) {
+                spawnMeshAsset(name: "OrnatePlanter") { try BotanicalConservatoryGenerators.ornatePlanter() }
+            }
         }
     }
 
@@ -265,6 +271,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "BotanicalConservatory": ("Botanical Conservatory", "Sunlit glass geodesic dome, marble tiered fountain, urn trees & terrazzo floor"),
             "RenaissanceCathedral": ("Renaissance Cathedral", "3D procedural Carrara marble arches, checkered nave, walnut altar & spectral reliquary"),
             "CoastalLighthouseStorm": ("Coastal Lighthouse Twilight", "Striped beacon tower on basalt cliff, keeper cottage & blue-hour ocean mist"),
             "ConcertGrandPiano": ("Concert Grand Piano", "Lacquer Steinway-style grand piano, gold harp, keys & stage haze"),
@@ -307,7 +314,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

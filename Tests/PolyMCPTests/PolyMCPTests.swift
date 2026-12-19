@@ -1370,5 +1370,20 @@ final class PolyMCPTests: XCTestCase {
             "spp": .int(8)
         ])
         XCTAssertFalse(procPT.isError, "V3.8 procedural surface Path Tracer render failed: \(procPT.parsedText ?? .null)")
+
+        // V3.9 Botanical Conservatory Generators (108 Tools!) + 3D Procedural Micro-Bump Normals
+        let fountainRes = try await callTool(server: server, name: "object_add_fountain", arguments: [
+            "name": .string("CourtyardFountain"),
+            "basinRadius": .double(1.6),
+            "height": .double(2.4),
+            "tiers": .int(2)
+        ])
+        XCTAssertFalse(fountainRes.isError, "object_add_fountain failed: \(fountainRes.parsedText ?? .null)")
+        let planterRes = try await callTool(server: server, name: "object_add_planter", arguments: [
+            "name": .string("TerracottaUrn"),
+            "radius": .double(0.5),
+            "height": .double(0.75)
+        ])
+        XCTAssertFalse(planterRes.isError, "object_add_planter failed: \(planterRes.parsedText ?? .null)")
     }
 }

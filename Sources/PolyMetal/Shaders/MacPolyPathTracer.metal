@@ -598,6 +598,71 @@ static inline void ptApplyProceduralSurfacePattern(
     }
 }
 
+// V3.9 Analytical 3D Procedural Micro-Bump Height & Normal Perturbation (Path Tracer parity)
+static inline float ptProcPatternHeight(uint patternCode, float3 p) {
+    if (patternCode == 1u) {
+        float n = ptProcNoise3(p * 1.15f);
+        float v = pow(1.0f - abs(sin((p.x * 1.85f + p.y * 0.85f + p.z * 1.35f) + n * 4.5f)), 5.0f);
+        return -0.35f * v + 0.18f * ptProcNoise3(p * 4.2f);
+    } else if (patternCode == 2u) {
+        float warp = ptProcNoise3(p * float3(0.65f, 1.5f, 1.5f));
+        float rFrac = fract(length(p.yz + float2(warp * 0.45f, 0.0f)) * 4.0f + warp * 2.2f);
+        float grain = smoothstep(0.0f, 0.22f, rFrac) * (1.0f - smoothstep(0.72f, 1.0f, rFrac));
+        float fiber = ptProcNoise3(p * float3(1.8f, 18.0f, 18.0f));
+        return 0.55f * grain + 0.30f * fiber;
+    } else if (patternCode == 3u) {
+        float3 f = fract(p);
+        float edgeX = min(f.x, 1.0f - f.x);
+        float edgeZ = min(f.z, 1.0f - f.z);
+        float edgeY = min(f.y, 1.0f - f.y);
+        float eMin1 = min(edgeX, min(edgeY, edgeZ));
+        float eMax = max(edgeX, max(edgeY, edgeZ));
+        float eMid = edgeX + edgeY + edgeZ - eMin1 - eMax;
+        float groutDist = (eMin1 < 0.008f) ? eMid : eMin1;
+        return smoothstep(0.010f, 0.032f, groutDist);
+    } else if (patternCode == 4u) {
+        return ptProcNoise3(p * float3(0.7f, 24.0f, 24.0f)) * 0.65f
+             + ptProcNoise3(p * float3(2.1f, 52.0f, 52.0f) + float3(3.1f, 7.4f, 1.9f)) * 0.35f;
+    } else if (patternCode == 5u) {
+        return 0.45f * ptProcNoise3(p * 6.5f) + 0.25f * ptProcNoise3(p * 13.0f);
+    }
+    return 0.0f;
+}
+
+static inline float3 ptApplyProceduralSurfaceBump(
+    uint patternCode,
+    float scale,
+    float3 metricLocalPos,
+    float4x4 modelMatrix,
+    float3 N,
+    float3 Ng,
+    float3 V
+) {
+    if (patternCode == 0u) {
+        return N;
+    }
+    float s = clamp(scale, 0.05f, 100.0f);
+    float3 p = metricLocalPos * s + float3(0.0017f, 0.0031f, 0.0023f);
+    float eps = 0.008f;
+    float h0 = ptProcPatternHeight(patternCode, p);
+    float3 gradLocal = float3(
+        ptProcPatternHeight(patternCode, p + float3(eps, 0.0f, 0.0f)) - h0,
+        ptProcPatternHeight(patternCode, p + float3(0.0f, eps, 0.0f)) - h0,
+        ptProcPatternHeight(patternCode, p + float3(0.0f, 0.0f, eps)) - h0
+    ) / eps;
+    float3 r0 = ptSafeNormalize(modelMatrix[0].xyz, float3(1.0f, 0.0f, 0.0f));
+    float3 r1 = ptSafeNormalize(modelMatrix[1].xyz, float3(0.0f, 1.0f, 0.0f));
+    float3 r2 = ptSafeNormalize(modelMatrix[2].xyz, float3(0.0f, 0.0f, 1.0f));
+    float3 gradWorld = r0 * gradLocal.x + r1 * gradLocal.y + r2 * gradLocal.z;
+    float3 gradTangent = gradWorld - N * dot(gradWorld, N);
+    float amp = (patternCode == 3u) ? 0.014f :
+                (patternCode == 2u) ? 0.010f :
+                (patternCode == 4u) ? 0.006f :
+                (patternCode == 5u) ? 0.009f : 0.007f;
+    float3 bumped = ptSafeNormalize(N - gradTangent * amp, N);
+    return (dot(bumped, Ng) > 0.05f && dot(bumped, V) > 1e-4f) ? bumped : N;
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_kernel`)
 // ============================================================================
@@ -886,7 +951,9 @@ kernel void pathtrace_kernel(
                 length(inst.modelMatrix[1].xyz),
                 length(inst.modelMatrix[2].xyz)
             );
-            ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, localPos * objScale, baseColor, roughness);
+            float3 metricPos = localPos * objScale;
+            ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
+            N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
         }
 
         // Primary hit AOV recording
