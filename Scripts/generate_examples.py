@@ -2044,6 +2044,76 @@ def build_lunar_crater_outpost():
     run_mcp_session("LunarCraterOutpost", calls)
 
 
+def build_victorian_clocktower_fog():
+    macpoly_path = os.path.join(EXAMPLES, "VictorianClocktowerFog.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "VictorianClocktowerFog.usdz")
+    png_path = os.path.join(EXAMPLES, "VictorianClocktowerFog.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "VictorianClocktowerFog"}),
+        # V5.5 35th Flagship Showcase! Big Ben Clock Tower + 1920s Heritage Streetcar + V5.5 `scales` & `herringbone` Shaders + Wet Cobblestone Fog!
+        ("material_create", {"name": "WetVictorianCobbles", "baseColor": [0.16, 0.14, 0.12, 1.0], "metallic": 0.04, "roughness": 0.16, "clearcoat": 0.90, "clearcoatRoughness": 0.05, "surfacePattern": "herringbone", "patternScale": 1.85}),
+        ("material_create", {"name": "ThamesTwilightWater", "baseColor": [0.015, 0.035, 0.055, 1.0], "metallic": 0.10, "roughness": 0.025, "clearcoat": 1.0, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        ("material_create", {"name": "WestminsterLimestone", "baseColor": [0.46, 0.40, 0.32, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "brick", "patternScale": 0.75}),
+        ("material_create", {"name": "ScaledSlateTurret", "baseColor": [0.14, 0.24, 0.28, 1.0], "metallic": 0.18, "roughness": 0.24, "clearcoat": 0.65, "surfacePattern": "scales", "patternScale": 1.35}),
+        ("material_create", {"name": "VictorianGiltBronze", "baseColor": [0.22, 0.16, 0.08, 1.0], "metallic": 0.94, "roughness": 0.24, "surfacePattern": "hammeredMetal", "patternScale": 3.5}),
+        ("material_create", {"name": "IlluminatedClockDial", "baseColor": [1.0, 0.92, 0.72, 1.0], "metallic": 0.0, "roughness": 0.12, "emissive": [2.2, 1.68, 0.90]}),
+        ("material_create", {"name": "TramCrimsonEnamel", "baseColor": [0.58, 0.05, 0.07, 1.0], "metallic": 0.18, "roughness": 0.12, "clearcoat": 1.0, "clearcoatRoughness": 0.025}),
+        ("material_create", {"name": "TramPolishedTeak", "baseColor": [0.30, 0.15, 0.06, 1.0], "metallic": 0.0, "roughness": 0.22, "clearcoat": 0.65, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "TramEdisonGlow", "baseColor": [1.0, 0.84, 0.46, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [3.4, 2.2, 0.78]}),
+        ("material_create", {"name": "GasLampFlameGlow", "baseColor": [1.0, 0.88, 0.56, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [11.5, 7.6, 2.8]}),
+        ("material_create", {"name": "GaslampWroughtIron", "baseColor": [0.06, 0.07, 0.08, 1.0], "metallic": 0.82, "roughness": 0.36}),
+        ("material_create", {"name": "SteelTramRail", "baseColor": [0.72, 0.75, 0.80, 1.0], "metallic": 0.96, "roughness": 0.14}),
+        # Wet Rain-Slicked Victorian Herringbone Cobblestone Embankment + Steel Tram Rails + Thames River!
+        ("object_add_primitive", {"kind": "plane", "name": "ThamesRiver", "size": 160.0, "translation": [0.0, -0.35, -20.0], "material": "ThamesTwilightWater"}),
+        ("object_add_primitive", {"kind": "cube", "name": "EmbankmentBoulevard", "size": 1.0, "translation": [-1.2, -0.25, -4.0], "scale": [14.0, 0.50, 48.0], "material": "WetVictorianCobbles"}),
+        ("object_add_primitive", {"kind": "cube", "name": "EmbankmentParapet", "size": 1.0, "translation": [5.55, 0.45, -4.0], "scale": [0.50, 0.92, 46.0], "material": "WestminsterLimestone"}),
+        # Gleaming twin steel tram rails receding along the boulevard!
+        ("object_add_primitive", {"kind": "cube", "name": "TramRail_L", "size": 1.0, "translation": [-2.70, 0.015, -4.0], "scale": [0.08, 0.03, 44.0], "material": "SteelTramRail"}),
+        ("object_add_primitive", {"kind": "cube", "name": "TramRail_R", "size": 1.0, "translation": [-1.10, 0.015, -4.0], "scale": [0.08, 0.03, 44.0], "material": "SteelTramRail"}),
+        # V5.5 HERO 1: Soaring Elizabethan Gothic Grand Clock Tower with Crisp 10:10 Bronze Hands & Glowing Opal Dials!
+        ("object_add_clock_tower", {"name": "WestminsterClockTower", "width": 4.4, "height": 20.5, "translation": [2.2, 0.0, -14.5], "rotationDegrees": [0.0, -20.0, 0.0], "stoneMaterial": "WestminsterLimestone", "bronzeMaterial": "VictorianGiltBronze", "dialMaterial": "IlluminatedClockDial"}),
+        # Flanking Gothic Parliament Turrets with Ashlar Masonry & V5.5 `scales` Scalloped Slate Roof Spires!
+        ("object_add_castle_tower", {"name": "ParliamentTurret_L", "radius": 2.3, "height": 11.8, "hasSpireRoof": True, "segments": 32, "translation": [-7.4, 0.0, -17.5], "stoneMaterial": "WestminsterLimestone", "roofMaterial": "ScaledSlateTurret"}),
+        ("object_add_castle_tower", {"name": "ParliamentTurret_R", "radius": 2.1, "height": 10.6, "hasSpireRoof": True, "segments": 32, "translation": [8.6, 0.0, -19.5], "stoneMaterial": "WestminsterLimestone", "roofMaterial": "ScaledSlateTurret"}),
+        # V5.5 HERO 2: Crimson & Teak 1920s Heritage Electric Streetcar gliding along the wet tracks!
+        ("object_add_streetcar", {"name": "WestminsterTram28", "length": 7.6, "width": 2.25, "height": 3.3, "translation": [-1.90, 0.0, 1.8], "rotationDegrees": [0.0, 0.0, 0.0], "bodyMaterial": "TramCrimsonEnamel", "trimMaterial": "TramPolishedTeak", "glowMaterial": "TramEdisonGlow"}),
+        # Victorian Gaslight Lantern Posts lining the foggy boulevard!
+        ("object_add_lantern_post", {"name": "GasLamp_FG_R", "height": 3.4, "baseRadius": 0.16, "armReach": 0.42, "translation": [3.8, 0.0, 4.6], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "GaslampWroughtIron", "glassMaterial": "GasLampFlameGlow"}),
+        ("object_add_lantern_post", {"name": "GasLamp_Mid_R", "height": 3.4, "baseRadius": 0.16, "armReach": 0.42, "translation": [3.8, 0.0, -3.5], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "GaslampWroughtIron", "glassMaterial": "GasLampFlameGlow"}),
+        ("object_add_lantern_post", {"name": "GasLamp_FG_L", "height": 3.4, "baseRadius": 0.16, "armReach": 0.42, "translation": [-5.2, 0.0, -1.2], "ironMaterial": "GaslampWroughtIron", "glassMaterial": "GasLampFlameGlow"}),
+        # London Blue-Hour Twilight Sky + Golden Gaslight Pools + Volumetric Thames River Fog!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.05, 0.08, 0.14],
+            "exposureStops": -0.20,
+            "ambientIntensity": 0.20,
+            "hdriRotationDegrees": 215.0,
+            "hdriBackgroundBlur": 0.12,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "LondonDuskKey", "kind": "directional", "position": [-18.0, 14.0, -24.0], "target": [0.0, 6.0, -8.0], "color": [0.46, 0.64, 1.0], "intensity": 1.65, "castsShadows": True}),
+        ("object_add_light", {"name": "TramHeadlampSpot", "kind": "spot", "position": [-1.90, 1.38, 5.65], "target": [-1.90, 0.0, 13.5], "color": [1.0, 0.86, 0.54], "intensity": 90.0, "range": 16.0, "innerConeDegrees": 14.0, "outerConeDegrees": 36.0, "castsShadows": True}),
+        ("object_add_light", {"name": "GasLampGlow_1", "kind": "point", "position": [3.8, 3.15, 4.6], "color": [1.0, 0.72, 0.30], "intensity": 28.0, "range": 12.0, "castsShadows": False}),
+        ("object_add_light", {"name": "GasLampGlow_2", "kind": "point", "position": [3.8, 3.15, -3.5], "color": [1.0, 0.72, 0.30], "intensity": 24.0, "range": 12.0, "castsShadows": False}),
+        ("object_add_light", {"name": "ClockDialGlow", "kind": "point", "position": [2.2, 13.5, -11.5], "color": [1.0, 0.84, 0.48], "intensity": 55.0, "range": 18.0, "castsShadows": False}),
+        # V5.1 Kodak 2383 Cinema Grade + Silky Anamorphic Gaslamp Flares + London Twilight Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.14, "anamorphicGlare": 0.46, "chromaticAberration": 0.12, "vignetteIntensity": 0.28}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.015,
+            "fogColor": [0.16, 0.22, 0.32],
+            "fogHeightFalloff": 0.07,
+            "fogBaseHeight": 1.5,
+            "fogStartDistance": 8.5,
+            "fogMaxOpacity": 0.70
+        }),
+        ("object_add_camera", {"name": "LondonHeroCam", "position": [3.1, 2.55, 13.6], "target": [0.4, 8.6, -13.0], "focalLengthMM": 22.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "LondonHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 12.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("VictorianClocktowerFog", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2081,6 +2151,7 @@ if __name__ == "__main__":
         ("DeepSeaBathysphere", build_deep_sea_bathysphere),
         ("SamuraiDojoArmory", build_samurai_dojo_armory),
         ("LunarCraterOutpost", build_lunar_crater_outpost),
+        ("VictorianClocktowerFog", build_victorian_clocktower_fog),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2088,4 +2159,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.4 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.5 showcase example(s) successfully!")

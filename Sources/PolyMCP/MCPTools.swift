@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2223,6 +2223,40 @@ internal struct MCPToolRegistry: Sendable {
                     "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (forward LED floodlights & telemetry lenses).")
                 ]
             )
+        ),
+        // V5.5 Victorian Heritage & Grand Transit Generators (144 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_clock_tower",
+            description: "Add a watertight 3-slot Big Ben / Gothic Grand Clock Tower resting on Y = 0 (slot 0 = buttressed masonry shaft, clock gallery, belfry & pyramidal spire engineered for `brick`/`scales`; slot 1 = 4 gilded-bronze circular clock bezels, 12 hour markers, 10:10 clock hands & spire finial; slot 2 = 4 luminous backlit opal clock dials).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Tower shaft width along X and Z in meters (1.6..16, default 4.2)."),
+                    "height": MCPSchemaBuilder.number("Total tower height to spire finial in meters (6..60, default 22.0)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stone masonry shaft & spire)."),
+                    "bronzeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded clock bezels, hour markers, hands & finials)."),
+                    "dialMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (luminous backlit frosted-opal clock dials).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_streetcar",
+            description: "Add a watertight 3-slot 1920s Heritage Electric Streetcar / Tram resting on steel rail wheels at Y = 0, facing +Z (slot 0 = painted lower body apron, clerestory roof, cowcatcher & bogie rail wheels; slot 1 = teak window mullions, brass grab rails & trolley pantograph pole; slot 2 = warm vintage Edison cabin windows & blazing cyclops headlamps).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Tram body length along Z in meters (3.5..18, default 7.6)."),
+                    "width": MCPSchemaBuilder.number("Tram width along X in meters (1.4..4.5, default 2.25)."),
+                    "height": MCPSchemaBuilder.number("Clerestory roof height in meters (2.2..6, default 3.25)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (painted steel apron, roof & wheels)."),
+                    "trimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (teak mullions, brass rails & trolley pole)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm Edison cabin windows & cyclops headlamps).")
+                ]
+            )
         )
     ]
 
@@ -2458,6 +2492,10 @@ internal struct MCPToolRegistry: Sendable {
             // V5.4 Orbital Aerospace & Lunar Exploration Generators (142 Native MCP Tools!)
             case "object_add_satellite": return try await handleObjectAddSatellite(arguments)
             case "object_add_lunar_rover": return try await handleObjectAddLunarRover(arguments)
+
+            // V5.5 Victorian Heritage & Grand Transit Generators (144 Native MCP Tools!)
+            case "object_add_clock_tower": return try await handleObjectAddClockTower(arguments)
+            case "object_add_streetcar": return try await handleObjectAddStreetcar(arguments)
 
             default:
                 return .error(
@@ -3850,7 +3888,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -9738,6 +9776,79 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Lunar Rover (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddClockTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try VictorianHeritageGenerators.clockTower(
+            width: args["width"]?.doubleValue ?? 4.2,
+            height: args["height"]?.doubleValue ?? 22.0
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GrandClockTower", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let bronzeSlot: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let dialSlot: MaterialID? = try args["dialMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, bronzeSlot, dialSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Grand Clock Tower (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddStreetcar(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try VictorianHeritageGenerators.vintageStreetcar(
+            length: args["length"]?.doubleValue ?? 7.6,
+            width: args["width"]?.doubleValue ?? 2.25,
+            height: args["height"]?.doubleValue ?? 3.25
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageStreetcar", in: snapshot)
+        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let trimSlot: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, trimSlot, glowSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Vintage Streetcar (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

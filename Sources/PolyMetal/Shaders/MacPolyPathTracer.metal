@@ -811,6 +811,39 @@ static inline void ptApplyProceduralSurfacePattern(
         float3 goldTrace = float3(0.95f, 0.76f, 0.30f);
         baseColor = mix(substrate, goldTrace, copperMask);
         roughness = clamp(mix(max(roughness, 0.18f), 0.12f, copperMask), 0.05f, 0.90f);
+    } else if (patternCode == 14u) {
+        // V5.5 Overlapping Scalloped Fish-Scale / Slate-Roof Shingles / Dragon Armor
+        float2 uvS = float2((p.x + p.z) * 2.6f, p.y * 3.4f);
+        float row = floor(uvS.y);
+        float2 f0 = float2(fract(uvS.x + fmod(abs(row), 2.0f) * 0.5f) - 0.5f, fract(uvS.y));
+        float2 f1 = float2(fract(uvS.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f) - 0.5f, fract(uvS.y) - 1.0f);
+        float d0 = length(float2(f0.x * 1.15f, f0.y));
+        float d1 = length(float2(f1.x * 1.15f, f1.y + 0.55f));
+        bool useUpper = (d1 < 0.58f);
+        float dScale = useUpper ? d1 : d0;
+        float2 id = useUpper ? float2(floor(uvS.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f), row + 1.0f)
+                             : float2(floor(uvS.x + fmod(abs(row), 2.0f) * 0.5f), row);
+        float rim = smoothstep(0.46f, 0.58f, dScale);
+        float cellR = ptProcHash3(float3(id.x, id.y, 29.1f));
+        float3 scaleCol = saturate(baseColor * (0.76f + 0.44f * cellR));
+        baseColor = mix(scaleCol, scaleCol * 0.28f, rim * 0.85f);
+        roughness = clamp(roughness + rim * 0.20f + (cellR - 0.5f) * 0.08f, 0.05f, 0.92f);
+    } else if (patternCode == 15u) {
+        // V5.5 Parisian Oak Herringbone / Chevron Parquetry with alternating plank grain
+        float2 uvP = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 2.8f;
+        float2 diag = float2(uvP.x + uvP.y, uvP.x - uvP.y) * 0.7071f;
+        float2 cell = floor(diag);
+        float2 f = fract(diag);
+        float parity = fmod(abs(cell.x + cell.y), 2.0f);
+        float2 plankUV = (parity < 0.5f) ? float2(f.x * 3.0f, f.y) : float2(f.y * 3.0f, f.x);
+        float plankSub = floor(plankUV.x);
+        float2 pf = fract(plankUV);
+        float seam = 1.0f - smoothstep(0.02f, 0.06f, min(min(pf.x, 1.0f - pf.x), min(pf.y, 1.0f - pf.y)));
+        float plankRand = ptProcHash3(float3(cell.x * 3.0f + plankSub, cell.y, parity * 7.3f));
+        float grain = 0.88f + 0.22f * ptProcNoise3(float3(plankUV.y * 14.0f, plankUV.x * 2.2f, plankRand * 9.0f));
+        float3 woodCol = saturate(baseColor * (0.76f + 0.44f * plankRand) * grain);
+        baseColor = mix(woodCol, baseColor * 0.22f, seam * 0.85f);
+        roughness = clamp(mix(roughness + (plankRand - 0.5f) * 0.08f, 0.78f, seam), 0.06f, 0.92f);
     }
 }
 
@@ -936,6 +969,24 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float padDist = length(f - float2(0.5f, 0.5f));
         float viaRing = (h2 > 0.55f) ? ((1.0f - smoothstep(0.14f, 0.19f, padDist)) * smoothstep(0.055f, 0.085f, padDist)) : 0.0f;
         return saturate(max(traceMask, viaRing));
+    } else if (patternCode == 14u) {
+        float2 uvS = float2((p.x + p.z) * 2.6f, p.y * 3.4f);
+        float row = floor(uvS.y);
+        float2 f0 = float2(fract(uvS.x + fmod(abs(row), 2.0f) * 0.5f) - 0.5f, fract(uvS.y));
+        float2 f1 = float2(fract(uvS.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f) - 0.5f, fract(uvS.y) - 1.0f);
+        float d0 = length(float2(f0.x * 1.15f, f0.y));
+        float d1 = length(float2(f1.x * 1.15f, f1.y + 0.55f));
+        float dScale = (d1 < 0.58f) ? d1 : d0;
+        return 1.0f - smoothstep(0.42f, 0.58f, dScale);
+    } else if (patternCode == 15u) {
+        float2 uvP = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 2.8f;
+        float2 diag = float2(uvP.x + uvP.y, uvP.x - uvP.y) * 0.7071f;
+        float2 cell = floor(diag);
+        float2 f = fract(diag);
+        float parity = fmod(abs(cell.x + cell.y), 2.0f);
+        float2 plankUV = (parity < 0.5f) ? float2(f.x * 3.0f, f.y) : float2(f.y * 3.0f, f.x);
+        float2 pf = fract(plankUV);
+        return smoothstep(0.02f, 0.06f, min(min(pf.x, 1.0f - pf.x), min(pf.y, 1.0f - pf.y)));
     }
     return 0.0f;
 }
@@ -973,6 +1024,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 11u) ? 0.020f :
                 (patternCode == 12u) ? 0.011f :
                 (patternCode == 13u) ? 0.014f :
+                (patternCode == 14u) ? 0.020f :
+                (patternCode == 15u) ? 0.014f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

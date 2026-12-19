@@ -1830,4 +1830,52 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(ptRes.isError, "V5.4 circuitTrace + Orbital Aerospace Path Tracer render failed: \(ptRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 142, "Expected 142+ native MCP tools in V5.4!")
     }
+
+    func testV55_15ShadersAndVictorianHeritage() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        for pat in ["scales", "herringbone"] {
+            let pRes = try await callTool(server: server, name: "material_create", arguments: [
+                "name": .string("V55_\(pat)"),
+                "baseColor": .array([.double(0.32), .double(0.24), .double(0.18), .double(1.0)]),
+                "roughness": .double(0.24),
+                "surfacePattern": .string(pat),
+                "patternScale": .double(2.2)
+            ])
+            XCTAssertFalse(pRes.isError, "V5.5 material_create(\(pat)) failed: \(pRes.parsedText ?? .null)")
+            XCTAssertEqual(pRes.parsedText?["surfacePattern"]?.stringValue, pat)
+        }
+
+        let towerRes = try await callTool(server: server, name: "object_add_clock_tower", arguments: [
+            "name": .string("ElizabethClockTower"),
+            "stoneMaterial": .string("V55_scales")
+        ])
+        XCTAssertFalse(towerRes.isError, "object_add_clock_tower failed: \(towerRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(towerRes.parsedText?["faceCount"]?.intValue ?? 0, 400)
+
+        let tramRes = try await callTool(server: server, name: "object_add_streetcar", arguments: [
+            "name": .string("LisbonTram28"),
+            "translation": .array([.double(4.5), .double(0.0), .double(5.0)]),
+            "trimMaterial": .string("V55_herringbone")
+        ])
+        XCTAssertFalse(tramRes.isError, "object_add_streetcar failed: \(tramRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(tramRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("LondonCam"),
+            "position": .array([.double(6.0), .double(3.0), .double(16.0)]),
+            "target": .array([.double(0.0), .double(6.0), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("LondonCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V5.5 15-shader Victorian Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 144, "Expected 144+ native MCP tools in V5.5!")
+    }
 }
