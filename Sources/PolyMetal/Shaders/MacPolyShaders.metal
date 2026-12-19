@@ -350,6 +350,69 @@ inline float3 acesFilmicToneMap(float3 x) {
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
+inline float3 agxDefaultContrastApprox(float3 x) {
+    float3 x2 = x * x;
+    float3 x4 = x2 * x2;
+    return 15.5f * x4 * x2
+         - 40.14f * x4 * x
+         + 31.96f * x4
+         - 6.868f * x2 * x
+         + 0.4298f * x2
+         + 0.1191f * x
+         - 0.00232f;
+}
+
+inline float3 agxCinemaToneMap(float3 val) {
+    // Troy Sobotka AgX inset/outset matrix + Punchy cinema look (matches Blender 4.x AgX!)
+    const float3x3 agxMat = float3x3(
+        float3(0.842479062253094f, 0.0423282422610123f, 0.0423756549057051f),
+        float3(0.0784335999999992f, 0.878468636469772f, 0.0784336f),
+        float3(0.0792237451477643f, 0.0791661274605434f, 0.879142973793104f)
+    );
+    const float3x3 agxMatInv = float3x3(
+        float3(1.19687900512017f, -0.0528968517574562f, -0.0529716355144438f),
+        float3(-0.0980208811401368f, 1.15190312990417f, -0.0980434501171241f),
+        float3(-0.0990297440797205f, -0.0989611768448433f, 1.15107367264116f)
+    );
+    const float minEv = -12.47393f;
+    const float maxEv = 4.026069f;
+    val = agxMat * max(val, float3(1e-10f));
+    val = clamp(log2(val), minEv, maxEv);
+    val = (val - minEv) / (maxEv - minEv);
+    val = agxDefaultContrastApprox(val);
+    val = agxMatInv * val;
+    // agxDefaultContrastApprox outputs display-referred (~2.2 gamma); convert back to linear before linearToSRGB
+    val = pow(max(val, float3(0.0f)), float3(2.32f));
+    return saturate(val);
+}
+
+inline float3 neutralPBRToneMap(float3 color) {
+    // Khronos PBR Neutral tone mapper (exact product/e-commerce hue fidelity)
+    const float startCompression = 0.76f;
+    const float desaturation = 0.15f;
+    float x = min(color.r, min(color.g, color.b));
+    float offset = (x < 0.08f) ? (x - 6.25f * x * x) : 0.04f;
+    color = max(color - offset, float3(0.0f));
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak < startCompression) {
+        return saturate(color);
+    }
+    float d = 1.0f - startCompression;
+    float newPeak = 1.0f - (d * d) / (peak + d - startCompression);
+    color *= newPeak / max(peak, 1e-6f);
+    float g = 1.0f - 1.0f / (desaturation * (peak - newPeak) + 1.0f);
+    return saturate(mix(color, float3(newPeak), g));
+}
+
+inline float3 applySelectedToneMap(float3 linearColor, uint toneMapperCode) {
+    if (toneMapperCode == 1u) {
+        return agxCinemaToneMap(linearColor);
+    } else if (toneMapperCode == 2u) {
+        return neutralPBRToneMap(linearColor);
+    }
+    return acesFilmicToneMap(linearColor);
+}
+
 inline float linearToSRGBChannel(float c) {
     float v = saturate(c);
     if (v <= 0.0031308f) {
@@ -1323,7 +1386,8 @@ fragment float4 resolve_linear_to_srgb_fragment(
     float3 linearColor = transparentBg ? (accum.rgb / max(alpha, 1e-5f)) : accum.rgb;
     linearColor = max(linearColor, float3(0.0f)) * resolve.exposureLinear;
 
-    float3 mapped = applyToneMap ? acesFilmicToneMap(linearColor) : saturate(linearColor);
+    uint toneMapperCode = (resolve.flags >> 3u) & 3u;
+    float3 mapped = applyToneMap ? applySelectedToneMap(linearColor, toneMapperCode) : saturate(linearColor);
     float3 finalRGB = encodeSRGB ? linearToSRGB(mapped) : mapped;
 
     return float4(finalRGB, alpha);

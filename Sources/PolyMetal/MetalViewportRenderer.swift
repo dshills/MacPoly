@@ -469,7 +469,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 exposureStops: packet.environment.exposureStops,
                 transparentBackground: false,
                 applyToneMap: true,
-                encodeSRGB: true
+                encodeSRGB: true,
+                toneMapper: packet.environment.postProcess.toneMapper
             )
             encoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -484,7 +485,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 exposureStops: packet.environment.exposureStops,
                 transparentBackground: false,
                 applyToneMap: diagnosticMode == .none,
-                encodeSRGB: true
+                encodeSRGB: true,
+                toneMapper: packet.environment.postProcess.toneMapper
             )
         }
 
@@ -702,7 +704,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             exposureStops: packet.environment.exposureStops,
             transparentBackground: setup.frame.backgroundColor.w > 0.5,
             applyToneMap: true,
-            encodeSRGB: true
+            encodeSRGB: true,
+            toneMapper: packet.environment.postProcess.toneMapper
         )
 
         cmdBuf.commit()

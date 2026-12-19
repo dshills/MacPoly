@@ -594,7 +594,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         exposureStops: Double,
         transparentBackground: Bool,
         applyToneMap: Bool = true,
-        encodeSRGB: Bool = true
+        encodeSRGB: Bool = true,
+        toneMapper: ToneMapperMode = .aces
     ) {
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = outputTarget
@@ -609,6 +610,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if transparentBackground { flags |= ResolveUniforms.flagTransparentBackground }
         if applyToneMap { flags |= ResolveUniforms.flagApplyToneMap }
         if encodeSRGB { flags |= ResolveUniforms.flagEncodeSRGB }
+        flags |= ((toneMapper.shaderCode & 0x3) << 3)
 
         var uniforms = ResolveUniforms(
             exposureLinear: Float(exp2(exposureStops)),

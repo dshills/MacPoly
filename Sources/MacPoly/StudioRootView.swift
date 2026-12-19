@@ -972,6 +972,23 @@ public struct StudioRootView: View {
 
             Divider()
 
+            HStack {
+                Text("View Transform").font(.caption.weight(.semibold))
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { pp.toneMapper },
+                    set: { tm in updatePP { $0.toneMapper = tm } }
+                )) {
+                    Text("ACES").tag(ToneMapperMode.aces)
+                    Text("AgX").tag(ToneMapperMode.agx)
+                    Text("Neutral").tag(ToneMapperMode.neutral)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.mini)
+                .frame(width: 165)
+            }
+
             Toggle("Screen-Space Ambient Occlusion (SSAO)", isOn: Binding(
                 get: { pp.ssaoEnabled },
                 set: { v in updatePP { $0.ssaoEnabled = v } }

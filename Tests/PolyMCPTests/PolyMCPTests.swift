@@ -1429,5 +1429,30 @@ final class PolyMCPTests: XCTestCase {
             "spp": .int(8)
         ])
         XCTAssertFalse(sssPT.isError, "V4.1 SSS Path Tracer render failed: \(sssPT.parsedText ?? .null)")
+
+        // V4.2 AgX Cinema Filmic Tone Mapping + Concept Hypercar & Forged Alloy Wheel (114 Tools!)
+        let agxPP = try await callTool(server: server, name: "configure_post_process", arguments: [
+            "preset": .string("cinema"),
+            "toneMapper": .string("agx")
+        ])
+        XCTAssertFalse(agxPP.isError, "V4.2 configure_post_process(agx) failed: \(agxPP.parsedText ?? .null)")
+        XCTAssertEqual(agxPP.parsedText?["toneMapper"]?.stringValue, "agx")
+        let carRes = try await callTool(server: server, name: "object_add_concept_supercar", arguments: [
+            "name": .string("ApexHypercar")
+        ])
+        XCTAssertFalse(carRes.isError, "object_add_concept_supercar failed: \(carRes.parsedText ?? .null)")
+        let wheelRes = try await callTool(server: server, name: "object_add_alloy_wheel", arguments: [
+            "name": .string("ForgedWheel")
+        ])
+        XCTAssertFalse(wheelRes.isError, "object_add_alloy_wheel failed: \(wheelRes.parsedText ?? .null)")
+        let agxPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(agxPT.isError, "V4.2 AgX Path Tracer render failed: \(agxPT.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 114, "Expected 114+ native MCP tools in V4.2")
     }
 }

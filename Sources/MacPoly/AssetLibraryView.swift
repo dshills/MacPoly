@@ -170,6 +170,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Beeswax Candle", subtitle: "Melted wax cup, wick & glowing flame (SSS ready)", icon: "flame.fill", tint: .orange) {
                 spawnMeshAsset(name: "PillarCandle") { try SculpturalAtelierGenerators.pillarCandle() }
             }
+            assetCard(title: "Concept Hypercar", subtitle: "Lofted aerodynamic coupe, canopy, LEDs & GT wing", icon: "car.side.fill", tint: .red) {
+                spawnMeshAsset(name: "ConceptSupercar") { try AutomotiveDesignGenerators.conceptSupercar() }
+            }
+            assetCard(title: "Forged Alloy Wheel", subtitle: "Split-spoke brushed rim, tire & brake caliper", icon: "circle.circle.fill", tint: .gray) {
+                spawnMeshAsset(name: "AlloyWheel") { try AutomotiveDesignGenerators.alloyWheel() }
+            }
         }
     }
 
@@ -283,6 +289,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "HypercarStudioReveal": ("Hypercar Studio Reveal (AgX)", "AgX Cinema Filmic tone-mapped clearcoat concept hypercar, forged rims & softbox ribbons"),
             "JadeTeaCeremony": ("Jade Tea Ceremony (SSS)", "Backlit Subsurface Scattering Imperial Jade teapot, beeswax candles & 85mm bokeh"),
             "KyotoAutumnTemple": ("Kyoto Autumn Pagoda", "3-tier curved pagoda, lakeside Shinto torii gate, crimson maples & golden mist"),
             "BotanicalConservatory": ("Botanical Conservatory", "Sunlit glass geodesic dome, marble tiered fountain, urn trees & terrazzo floor"),
@@ -328,7 +335,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

@@ -977,6 +977,7 @@ internal struct MCPToolRegistry: Sendable {
                     "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
                     "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
                     "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
+                    "toneMapper": MCPSchemaBuilder.string("V4.2 view transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
                 ]
             )
@@ -1721,6 +1722,44 @@ internal struct MCPToolRegistry: Sendable {
                     "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (emissive teardrop flame).")
                 ]
             )
+        ),
+        // V4.2 Automotive Industrial Design Generators (114 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_concept_supercar",
+            description: "Add a watertight 4-slot Concept Electric Hypercar Coupe body aligned along +Z (slot 0 = clearcoat bodywork & GT wing, slot 1 = panoramic cockpit glass canopy, slot 2 = emissive front & rear LED lightbar blades, slot 3 = carbon-fiber aero splitter, skirts & diffuser).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Overall vehicle length along Z in meters (default 4.65)."),
+                    "width": MCPSchemaBuilder.number("Overall vehicle width along X in meters (default 2.04)."),
+                    "height": MCPSchemaBuilder.number("Overall roofline height in meters (default 1.16)."),
+                    "segments": MCPSchemaBuilder.integer("Longitudinal loft stations (14..40, default 26)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (metallic clearcoat car paint)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (tinted panoramic glass canopy)."),
+                    "ledMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (emissive LED signature lightbars)."),
+                    "carbonMaterial": MCPSchemaBuilder.string("Optional material for slot 3 (carbon-fiber aero trim).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_alloy_wheel",
+            description: "Add a watertight 3-slot Forged Performance Alloy Wheel & Tire resting on Y = 0 with axle along X (slot 0 = performance rubber tire, slot 1 = forged split-spoke alloy rim & hub, slot 2 = ventilated brake rotor & caliper).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Outer tire radius in meters (default 0.36)."),
+                    "width": MCPSchemaBuilder.number("Tire tread width along X in meters (default 0.28)."),
+                    "spokes": MCPSchemaBuilder.integer("Number of forged split-spoke pairs (5..12, default 5)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (16..48, default 32)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "tireMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (radial rubber tire)."),
+                    "rimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (forged brushed alloy rim)."),
+                    "brakeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (brake rotor & painted caliper).")
+                ]
+            )
         )
     ]
 
@@ -1900,6 +1939,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.1 Sculptural Tea Ceremony & SSS Generators (112 Tools!)
             case "object_add_ceramic_teapot": return try await handleObjectAddCeramicTeapot(arguments)
             case "object_add_pillar_candle": return try await handleObjectAddPillarCandle(arguments)
+
+            // V4.2 Automotive Industrial Design Generators (114 Tools!)
+            case "object_add_concept_supercar": return try await handleObjectAddConceptSupercar(arguments)
+            case "object_add_alloy_wheel": return try await handleObjectAddAlloyWheel(arguments)
 
             default:
                 return .error(
@@ -6012,6 +6055,12 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["bloomIntensity"]?.doubleValue { env.postProcess.bloomIntensity = max(0.0, min(2.0, v)) }
         if let v = args["fxaaEnabled"]?.boolValue { env.postProcess.fxaaEnabled = v }
         if let v = args["vignetteIntensity"]?.doubleValue { env.postProcess.vignetteIntensity = max(0.0, min(1.0, v)) }
+        if let tmStr = args["toneMapper"]?.stringValue?.lowercased() {
+            guard let parsedTM = ToneMapperMode(rawValue: tmStr) else {
+                throw MCPToolError(code: "INVALID_TONE_MAPPER", message: "Unknown toneMapper '\(tmStr)'.", suggestedAction: "Use 'aces', 'agx', or 'neutral'.")
+            }
+            env.postProcess.toneMapper = parsedTM
+        }
         if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
 
         let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
@@ -6027,6 +6076,7 @@ internal struct MCPToolRegistry: Sendable {
             "bloomIntensity": .double(pp.bloomIntensity),
             "fxaaEnabled": .bool(pp.fxaaEnabled),
             "vignetteIntensity": .double(pp.vignetteIntensity),
+            "toneMapper": .string(pp.toneMapper.rawValue),
             "exposureStops": .double(env.exposureStops),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
@@ -7987,6 +8037,83 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Pillar Candle (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddConceptSupercar(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try AutomotiveDesignGenerators.conceptSupercar(
+            length: args["length"]?.doubleValue ?? 4.65,
+            width: args["width"]?.doubleValue ?? 2.04,
+            height: args["height"]?.doubleValue ?? 1.16,
+            segments: Int(args["segments"]?.intValue ?? 26)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ConceptSupercar", in: snapshot)
+        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ledSlot: MaterialID? = try args["ledMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let carbonSlot: MaterialID? = try args["carbonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, glassSlot, ledSlot, carbonSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Concept Supercar (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddAlloyWheel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try AutomotiveDesignGenerators.alloyWheel(
+            radius: args["radius"]?.doubleValue ?? 0.36,
+            width: args["width"]?.doubleValue ?? 0.28,
+            spokes: Int(args["spokes"]?.intValue ?? 5),
+            segments: Int(args["segments"]?.intValue ?? 32)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AlloyWheel", in: snapshot)
+        let tireSlot: MaterialID? = try args["tireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let rimSlot: MaterialID? = try args["rimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brakeSlot: MaterialID? = try args["brakeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [tireSlot, rimSlot, brakeSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Alloy Wheel (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

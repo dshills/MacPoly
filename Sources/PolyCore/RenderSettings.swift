@@ -95,7 +95,33 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case courtyard
 }
 
-/// Real-time & offline cinematic post-processing parameters (V1.8).
+/// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.
+public enum ToneMapperMode: String, CaseIterable, Codable, Sendable, Hashable {
+    /// Narkowicz ACES Filmic (default for 100% backward compatibility).
+    case aces
+    /// Troy Sobotka AgX Cinema Filmic with Punchy look (graceful highlight roll-off, zero neon channel clipping).
+    case agx
+    /// Khronos PBR Neutral (exact e-commerce / product design hue fidelity).
+    case neutral
+
+    public var shaderCode: UInt32 {
+        switch self {
+        case .aces: return 0
+        case .agx: return 1
+        case .neutral: return 2
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .aces: return "ACES Filmic"
+        case .agx: return "AgX Cinema"
+        case .neutral: return "PBR Neutral"
+        }
+    }
+}
+
+/// Real-time & offline cinematic post-processing parameters (V1.8 / V4.2).
 /// Default values are disabled/neutral so v1.0–v1.7 deterministic calibration renders remain bit-for-bit identical.
 public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var ssaoEnabled: Bool
@@ -106,6 +132,8 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var bloomIntensity: Double
     public var fxaaEnabled: Bool
     public var vignetteIntensity: Double
+    /// V4.2 Active cinema view transform (default `.aces`).
+    public var toneMapper: ToneMapperMode
 
     public init(
         ssaoEnabled: Bool = false,
@@ -115,7 +143,8 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         bloomThreshold: Double = 1.0,
         bloomIntensity: Double = 0.28,
         fxaaEnabled: Bool = false,
-        vignetteIntensity: Double = 0.0
+        vignetteIntensity: Double = 0.0,
+        toneMapper: ToneMapperMode = .aces
     ) {
         self.ssaoEnabled = ssaoEnabled
         self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
@@ -125,6 +154,25 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.bloomIntensity = max(0.0, min(2.0, bloomIntensity))
         self.fxaaEnabled = fxaaEnabled
         self.vignetteIntensity = max(0.0, min(1.0, vignetteIntensity))
+        self.toneMapper = toneMapper
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity
+        case fxaaEnabled, vignetteIntensity, toneMapper
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ssaoEnabled = try c.decodeIfPresent(Bool.self, forKey: .ssaoEnabled) ?? false
+        ssaoIntensity = try c.decodeIfPresent(Double.self, forKey: .ssaoIntensity) ?? 0.65
+        ssaoRadius = try c.decodeIfPresent(Double.self, forKey: .ssaoRadius) ?? 0.45
+        bloomEnabled = try c.decodeIfPresent(Bool.self, forKey: .bloomEnabled) ?? false
+        bloomThreshold = try c.decodeIfPresent(Double.self, forKey: .bloomThreshold) ?? 1.0
+        bloomIntensity = try c.decodeIfPresent(Double.self, forKey: .bloomIntensity) ?? 0.28
+        fxaaEnabled = try c.decodeIfPresent(Bool.self, forKey: .fxaaEnabled) ?? false
+        vignetteIntensity = try c.decodeIfPresent(Double.self, forKey: .vignetteIntensity) ?? 0.0
+        toneMapper = try c.decodeIfPresent(ToneMapperMode.self, forKey: .toneMapper) ?? .aces
     }
 
     public static let studioCinema = PostProcessSettings(
@@ -135,11 +183,12 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         bloomThreshold: 1.0,
         bloomIntensity: 0.32,
         fxaaEnabled: true,
-        vignetteIntensity: 0.14
+        vignetteIntensity: 0.14,
+        toneMapper: .aces
     )
 
     public var isActive: Bool {
-        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5
+        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5 || toneMapper != .aces
     }
 }
 

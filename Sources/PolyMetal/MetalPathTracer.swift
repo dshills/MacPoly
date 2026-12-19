@@ -552,7 +552,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             exposureStops: packet.environment.exposureStops,
             transparentBackground: effectiveTransparent,
             applyToneMap: true,
-            encodeSRGB: true
+            encodeSRGB: true,
+            toneMapper: packet.environment.postProcess.toneMapper
         )
 
         postCmdBuf.commit()
@@ -1566,7 +1567,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         exposureStops: Double,
         transparentBackground: Bool,
         applyToneMap: Bool,
-        encodeSRGB: Bool
+        encodeSRGB: Bool,
+        toneMapper: ToneMapperMode = .aces
     ) {
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
         encoder.label = "MacPoly.PT.ResolveSRGB"
@@ -1576,6 +1578,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         if transparentBackground { flags |= PTResolveUniforms.flagTransparent }
         if applyToneMap { flags |= PTResolveUniforms.flagToneMap }
         if encodeSRGB { flags |= PTResolveUniforms.flagEncodeSRGB }
+        flags |= ((toneMapper.shaderCode & 0x3) << 3)
 
         var uniforms = PTResolveUniforms(
             width: UInt32(outputSRGB.width),

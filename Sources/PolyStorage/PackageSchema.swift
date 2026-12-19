@@ -1485,7 +1485,7 @@ public enum PackageCodec {
         }
         if snapshot.environment.postProcess != PostProcessSettings() {
             let pp = snapshot.environment.postProcess
-            envObj["postProcess"] = .object([
+            var ppDict: [String: CanonicalJSONValue] = [
                 "ssaoEnabled": .bool(pp.ssaoEnabled),
                 "ssaoIntensity": .double(pp.ssaoIntensity),
                 "ssaoRadius": .double(pp.ssaoRadius),
@@ -1494,7 +1494,11 @@ public enum PackageCodec {
                 "bloomIntensity": .double(pp.bloomIntensity),
                 "fxaaEnabled": .bool(pp.fxaaEnabled),
                 "vignetteIntensity": .double(pp.vignetteIntensity)
-            ])
+            ]
+            if pp.toneMapper != .aces {
+                ppDict["toneMapper"] = .string(pp.toneMapper.rawValue)
+            }
+            envObj["postProcess"] = .object(ppDict)
         }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
@@ -1963,6 +1967,7 @@ public enum PackageCodec {
 
         var postProcess = PostProcessSettings()
         if let ppObj = envObj["postProcess"]?.objectValue {
+            let tm: ToneMapperMode = ppObj["toneMapper"]?.stringValue.flatMap { ToneMapperMode(rawValue: $0) } ?? .aces
             postProcess = PostProcessSettings(
                 ssaoEnabled: ppObj["ssaoEnabled"]?.boolValue ?? false,
                 ssaoIntensity: ppObj["ssaoIntensity"]?.doubleValue ?? 0.65,
@@ -1971,7 +1976,8 @@ public enum PackageCodec {
                 bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
                 fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
-                vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0
+                vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
+                toneMapper: tm
             )
         }
 

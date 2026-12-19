@@ -1191,6 +1191,68 @@ def build_jade_tea_ceremony():
     run_mcp_session("JadeTeaCeremony", calls)
 
 
+def build_hypercar_studio_reveal():
+    macpoly_path = os.path.join(EXAMPLES, "HypercarStudioReveal.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "HypercarStudioReveal.usdz")
+    png_path = os.path.join(EXAMPLES, "HypercarStudioReveal.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "HypercarStudioReveal"}),
+        # Automotive Keynote Studio PBR 2.0 Materials + V4.2 AgX Cinema Filmic View Transform!
+        ("material_create", {"name": "LiquidCrimsonPaint", "baseColor": [0.68, 0.025, 0.035, 1.0], "metallic": 0.72, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.025}),
+        ("material_create", {"name": "TintedCanopyGlass", "baseColor": [0.03, 0.04, 0.06, 1.0], "metallic": 0.12, "roughness": 0.03, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
+        ("material_create", {"name": "ForgedCarbonAero", "baseColor": [0.045, 0.048, 0.054, 1.0], "metallic": 0.18, "roughness": 0.28, "clearcoat": 0.45, "surfacePattern": "checker", "patternScale": 24.0}),
+        ("material_create", {"name": "SignatureLEDBlade", "baseColor": [1.0, 0.96, 0.88, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [14.0, 12.5, 10.0]}),
+        ("material_create", {"name": "PerformanceTire", "baseColor": [0.035, 0.036, 0.040, 1.0], "metallic": 0.0, "roughness": 0.68}),
+        ("material_create", {"name": "ForgedBrushedRim", "baseColor": [0.84, 0.86, 0.90, 1.0], "metallic": 0.98, "roughness": 0.16, "surfacePattern": "brushedMetal", "patternScale": 6.5}),
+        ("material_create", {"name": "GoldBrakeCaliper", "baseColor": [0.96, 0.68, 0.16, 1.0], "metallic": 0.92, "roughness": 0.18, "clearcoat": 0.8}),
+        ("material_create", {"name": "StudioObsidianFloor", "baseColor": [0.04, 0.044, 0.052, 1.0], "metallic": 0.04, "roughness": 0.10, "clearcoat": 0.88, "clearcoatRoughness": 0.04, "surfacePattern": "marble", "patternScale": 0.65}),
+        ("material_create", {"name": "TurntableRimGlow", "baseColor": [0.22, 0.68, 1.0, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [2.2, 5.4, 9.0]}),
+        ("material_create", {"name": "SoftboxLightStrip", "baseColor": [1.0, 0.98, 0.95, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [7.5, 7.2, 6.8]}),
+        # Dark Mirror-Polished Reveal Stage + Circular Turntable Plinth with Cyan Halo Ring
+        ("object_add_rounded_box", {"name": "KeynoteStageFloor", "width": 24.0, "height": 0.20, "depth": 24.0, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, 0.0], "material": "StudioObsidianFloor"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RevealTurntable", "radius": 3.45, "height": 0.12, "segments": 64, "translation": [0.0, 0.06, 0.0], "material": "StudioObsidianFloor"}),
+        ("object_add_primitive", {"kind": "torus", "name": "TurntableNeonRing", "majorRadius": 3.48, "minorRadius": 0.028, "segments": 64, "translation": [0.0, 0.11, 0.0], "material": "TurntableRimGlow"}),
+        # Sculpted Liquid-Crimson Concept Hypercar resting on the turntable (rotated 3/4 hero angle)
+        ("object_add_concept_supercar", {"name": "ApexV12Hypercar", "length": 4.65, "width": 2.04, "height": 1.16, "segments": 28, "translation": [0.0, 0.12, 0.0], "bodyMaterial": "LiquidCrimsonPaint", "glassMaterial": "TintedCanopyGlass", "ledMaterial": "SignatureLEDBlade", "carbonMaterial": "ForgedCarbonAero"}),
+        # Four Forged Split-Spoke Alloy Wheels positioned cleanly inside the sculpted wheel arches!
+        ("object_add_alloy_wheel", {"name": "Wheel_FL", "radius": 0.365, "width": 0.28, "spokes": 5, "segments": 32, "translation": [ 0.90, 0.12,  1.29], "tireMaterial": "PerformanceTire", "rimMaterial": "ForgedBrushedRim", "brakeMaterial": "GoldBrakeCaliper"}),
+        ("object_add_alloy_wheel", {"name": "Wheel_FR", "radius": 0.365, "width": 0.28, "spokes": 5, "segments": 32, "translation": [-0.90, 0.12,  1.29], "tireMaterial": "PerformanceTire", "rimMaterial": "ForgedBrushedRim", "brakeMaterial": "GoldBrakeCaliper"}),
+        ("object_add_alloy_wheel", {"name": "Wheel_RL", "radius": 0.385, "width": 0.32, "spokes": 5, "segments": 32, "translation": [ 0.92, 0.12, -1.29], "tireMaterial": "PerformanceTire", "rimMaterial": "ForgedBrushedRim", "brakeMaterial": "GoldBrakeCaliper"}),
+        ("object_add_alloy_wheel", {"name": "Wheel_RR", "radius": 0.385, "width": 0.32, "spokes": 5, "segments": 32, "translation": [-0.92, 0.12, -1.29], "tireMaterial": "PerformanceTire", "rimMaterial": "ForgedBrushedRim", "brakeMaterial": "GoldBrakeCaliper"}),
+        # Overhead Architectural LED Light Ribbons (creating iconic studio specular stripes across the bodywork!)
+        ("object_add_rounded_box", {"name": "LightRibbon_Center", "width": 0.38, "height": 0.06, "depth": 6.8, "bevelRadius": 0.01, "segments": 2, "translation": [0.0, 3.65, 0.0], "material": "SoftboxLightStrip"}),
+        ("object_add_rounded_box", {"name": "LightRibbon_SideL", "width": 0.28, "height": 0.06, "depth": 6.2, "bevelRadius": 0.01, "segments": 2, "translation": [2.25, 3.25, 0.0], "rotationDegrees": [0.0, 0.0, -18.0], "material": "SoftboxLightStrip"}),
+        ("object_add_rounded_box", {"name": "LightRibbon_SideR", "width": 0.28, "height": 0.06, "depth": 6.2, "bevelRadius": 0.01, "segments": 2, "translation": [-2.25, 3.25, 0.0], "rotationDegrees": [0.0, 0.0, 18.0], "material": "SoftboxLightStrip"}),
+        # Dramatic Keynote Studio Lighting + V4.2 AgX Cinema Filmic View Transform!
+        ("environment_set", {
+            "preset": "keyFillRim",
+            "backgroundColor": [0.015, 0.018, 0.026],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.18,
+            "hdriRotationDegrees": 50.0,
+            "hdriBackgroundBlur": 0.30,
+            "hdriVisibleInBackground": False
+        }),
+        ("add_area_light", {"name": "OverheadKeyRibbon", "position": [0.4, 3.55, 0.4], "target": [0.0, 0.65, 0.0], "width": 1.6, "height": 5.2, "color": [1.0, 0.98, 0.95], "intensity": 9.5, "castsShadows": True}),
+        ("add_area_light", {"name": "FrontRimSoftbox", "position": [3.8, 1.75, 3.4], "target": [0.0, 0.60, 0.2], "width": 2.4, "height": 1.3, "color": [0.85, 0.92, 1.0], "intensity": 8.0, "castsShadows": True}),
+        ("add_area_light", {"name": "RearWarmAccent", "position": [-3.6, 1.65, -2.8], "target": [0.0, 0.65, -0.3], "width": 2.2, "height": 1.2, "color": [1.0, 0.72, 0.48], "intensity": 6.5, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.018,
+            "fogColor": [0.05, 0.07, 0.12],
+            "fogHeightFalloff": 0.22,
+            "fogBaseHeight": 0.2,
+            "fogStartDistance": 4.5,
+            "fogMaxOpacity": 0.45
+        }),
+        ("object_add_camera", {"name": "HypercarHeroCam", "position": [3.85, 1.32, 4.35], "target": [0.0, 0.58, 0.05], "focalLengthMM": 42.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "HypercarHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 3.2, "focusDistance": 5.65, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("HypercarStudioReveal", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1215,6 +1277,7 @@ if __name__ == "__main__":
         ("BotanicalConservatory", build_botanical_conservatory),
         ("KyotoAutumnTemple", build_kyoto_autumn_temple),
         ("JadeTeaCeremony", build_jade_tea_ceremony),
+        ("HypercarStudioReveal", build_hypercar_studio_reveal),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1222,4 +1285,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.1 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.2 showcase example(s) successfully!")

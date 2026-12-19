@@ -302,7 +302,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 exposureStops: packet.environment.exposureStops,
                 transparentBackground: effectiveTransparent,
                 applyToneMap: true,
-                encodeSRGB: true
+                encodeSRGB: true,
+                toneMapper: pp.toneMapper
             )
             sceneEncoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -317,7 +318,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 exposureStops: packet.environment.exposureStops,
                 transparentBackground: effectiveTransparent,
                 applyToneMap: true,
-                encodeSRGB: true
+                encodeSRGB: true,
+                toneMapper: pp.toneMapper
             )
         }
 
