@@ -256,13 +256,14 @@ public struct StudioRootView: View {
                     get: { editorState.shadingMode },
                     set: { editorState.shadingMode = $0; editorState.reevaluateScene() }
                 )) {
-                    Text("Wire").tag(ShadingMode.wireframe)
+                    Text("Wireframe").tag(ShadingMode.wireframe)
                     Text("Solid").tag(ShadingMode.solid)
                     Text("Material").tag(ShadingMode.materialPreview)
                     Text("Lit").tag(ShadingMode.sceneLit)
+                    Text("Path Traced").tag(ShadingMode.pathTraced)
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 210)
+                .frame(width: 320)
                 .controlSize(.small)
                 .accessibilityLabel("Viewport Shading Mode")
                 .accessibilityIdentifier("macpoly.toolbar.shadingPicker")

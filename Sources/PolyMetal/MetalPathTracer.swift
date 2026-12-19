@@ -1,0 +1,1701 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import Metal
+import os
+import simd
+import UniformTypeIdentifiers
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+
+// MARK: - Public Path Tracing Output & AOV Types
+
+/// Arbitrary Output Variables (AOVs) and 32-bit linear HDR pass emitted by `MetalPathTracer`.
+public struct PathTraceAOVBundle: Sendable {
+    public let albedoPNG: Data
+    public let normalPNG: Data
+    public let depthPNG: Data
+    public let linearHDRTIFF: Data
+
+    public init(albedoPNG: Data, normalPNG: Data, depthPNG: Data, linearHDRTIFF: Data) {
+        self.albedoPNG = albedoPNG
+        self.normalPNG = normalPNG
+        self.depthPNG = depthPNG
+        self.linearHDRTIFF = linearHDRTIFF
+    }
+}
+
+/// Complete output of a hardware Metal ray-traced path-tracing render.
+public struct PathTraceOutput: Sendable {
+    public let width: Int
+    public let height: Int
+    public let samplesRendered: Int
+    public let pngData: Data
+    public let rgba8SRGBBytes: [UInt8]
+    public let aovs: PathTraceAOVBundle?
+    public let renderTimeMilliseconds: Double
+    public let usedHardwareRayTracing: Bool
+
+    public init(
+        width: Int,
+        height: Int,
+        samplesRendered: Int,
+        pngData: Data,
+        rgba8SRGBBytes: [UInt8],
+        aovs: PathTraceAOVBundle?,
+        renderTimeMilliseconds: Double,
+        usedHardwareRayTracing: Bool
+    ) {
+        self.width = width
+        self.height = height
+        self.samplesRendered = samplesRendered
+        self.pngData = pngData
+        self.rgba8SRGBBytes = rgba8SRGBBytes
+        self.aovs = aovs
+        self.renderTimeMilliseconds = renderTimeMilliseconds
+        self.usedHardwareRayTracing = usedHardwareRayTracing
+    }
+}
+
+// MARK: - Internal GPU Structs (Exact MSL Alignment Matching MacPolyPathTracer.metal)
+
+internal struct PTVertex: Sendable {
+    var positionAndU: SIMD4<Float>
+    var normalAndV: SIMD4<Float>
+}
+
+internal struct PTSubmeshMeta: Sendable {
+    var vertexOffset: UInt32
+    var indexOffset: UInt32
+    var materialIndex: UInt32
+    var pad0: UInt32 = 0
+}
+
+internal struct PTInstanceMeta: Sendable {
+    var modelMatrix: simd_float4x4
+    var normalMatrixCol0: SIMD4<Float>
+    var normalMatrixCol1: SIMD4<Float>
+    var normalMatrixCol2: SIMD4<Float>
+    var submeshBaseIndex: UInt32
+    var submeshCount: UInt32
+    var flags: UInt32
+    var pad0: UInt32 = 0
+
+    static let flagNegativeScale: UInt32 = 1 << 0
+}
+
+internal struct PTMaterial: Sendable {
+    var baseColor: SIMD4<Float>
+    var emissiveAndCutoff: SIMD4<Float>
+    var pbrParams: SIMD4<Float>
+    var coatTransParams: SIMD4<Float>
+    var sheenParams: SIMD4<Float>
+}
+
+internal struct PTFrameUniforms: Sendable {
+    var invViewProjMatrix: simd_float4x4
+    var viewProjMatrix: simd_float4x4
+    var camRightAndLensRadius: SIMD4<Float>
+    var camUpAndFocusDistance: SIMD4<Float>
+    var camForwardAndOrthoFlag: SIMD4<Float>
+    var backgroundAndAlpha: SIMD4<Float>
+    var hdriParams: SIMD4<Float>
+    var width: UInt32
+    var height: UInt32
+    var sampleIndex: UInt32
+    var maxBounces: UInt32
+    var lightCount: UInt32
+    var hasGeometry: UInt32
+    var seed: UInt32
+    var pad0: UInt32 = 0
+}
+
+internal struct PTDenoiseUniforms: Sendable {
+    var width: UInt32
+    var height: UInt32
+    var stepSize: Int32
+    var passIndex: UInt32
+    var phiColor: Float
+    var phiNormal: Float
+    var phiDepth: Float
+    var phiAlbedo: Float
+}
+
+internal struct PTResolveUniforms: Sendable {
+    var width: UInt32
+    var height: UInt32
+    var exposureLinear: Float
+    var flags: UInt32
+
+    static let flagTransparent: UInt32 = 1 << 0
+    static let flagToneMap: UInt32 = 1 << 1
+    static let flagEncodeSRGB: UInt32 = 1 << 2
+}
+
+// MARK: - Hardware Metal Ray-Traced Path Tracer
+
+/// Apple Silicon hardware ray-traced path tracer with cached per-mesh BLAS,
+/// per-frame TLAS, PBR 2.0 BSDF importance sampling, Next Event Estimation,
+/// Edge-Avoiding À-Trous Wavelet Denoiser, and Linear HDR / AOV pass export.
+public final class MetalPathTracer: @unchecked Sendable {
+    public let device: any MTLDevice
+    public let commandQueue: any MTLCommandQueue
+    public let resourceCache: GPUResourceCache
+
+    private let pathTracePipeline: any MTLComputePipelineState
+    private let denoisePipeline: any MTLComputePipelineState
+    private let resolvePipeline: any MTLComputePipelineState
+    private let depthProjectPipeline: any MTLRenderPipelineState
+    private let depthAlwaysWriteState: any MTLDepthStencilState
+
+    private let dummyBLAS: any MTLAccelerationStructure
+    private let dummyTLAS: any MTLAccelerationStructure
+
+    private struct CachedBLASEntry: @unchecked Sendable {
+        let blas: any MTLAccelerationStructure
+        let submeshes: [GPUSubmeshRange]
+        let vertices: [PTVertex]
+        let indices: [UInt32]
+        var lastAccess: UInt64
+    }
+
+    private struct BLASCacheState: @unchecked Sendable {
+        var entries: [String: CachedBLASEntry] = [:]
+        var accessClock: UInt64 = 0
+        let maxEntries: Int = 256
+    }
+
+    private let blasLock = OSAllocatedUnfairLock(initialState: BLASCacheState())
+
+    /// Prepared GPU scene buffers and TLAS for a single `RenderPacket`.
+    internal final class PreparedScene: @unchecked Sendable {
+        let tlas: any MTLAccelerationStructure
+        let referencedBLASes: [any MTLAccelerationStructure]
+        let vertexBuffer: any MTLBuffer
+        let indexBuffer: any MTLBuffer
+        let submeshBuffer: any MTLBuffer
+        let instanceBuffer: any MTLBuffer
+        let materialBuffer: any MTLBuffer
+        let lightBuffer: any MTLBuffer
+        let lightCount: UInt32
+        let hasGeometry: Bool
+        let hdriTexture: any MTLTexture
+
+        init(
+            tlas: any MTLAccelerationStructure,
+            referencedBLASes: [any MTLAccelerationStructure],
+            vertexBuffer: any MTLBuffer,
+            indexBuffer: any MTLBuffer,
+            submeshBuffer: any MTLBuffer,
+            instanceBuffer: any MTLBuffer,
+            materialBuffer: any MTLBuffer,
+            lightBuffer: any MTLBuffer,
+            lightCount: UInt32,
+            hasGeometry: Bool,
+            hdriTexture: any MTLTexture
+        ) {
+            self.tlas = tlas
+            self.referencedBLASes = referencedBLASes
+            self.vertexBuffer = vertexBuffer
+            self.indexBuffer = indexBuffer
+            self.submeshBuffer = submeshBuffer
+            self.instanceBuffer = instanceBuffer
+            self.materialBuffer = materialBuffer
+            self.lightBuffer = lightBuffer
+            self.lightCount = lightCount
+            self.hasGeometry = hasGeometry
+            self.hdriTexture = hdriTexture
+        }
+    }
+
+    /// Persistent progressive viewport path-tracing state owned by `MetalViewportRenderer`.
+    internal final class ProgressiveViewportState: @unchecked Sendable {
+        var accumBeauty: (any MTLTexture)?
+        var denoiseA: (any MTLTexture)?
+        var denoiseB: (any MTLTexture)?
+        var aovAlbedo: (any MTLTexture)?
+        var aovNormal: (any MTLTexture)?
+        var aovDepth: (any MTLTexture)?
+        var width: Int = 0
+        var height: Int = 0
+        var sampleCount: Int = 0
+
+        var lastPacketSerial: UInt64 = .max
+        var lastCameraSignature: UInt64 = 0
+        var preparedScene: PreparedScene?
+
+        func resetAccumulation() {
+            sampleCount = 0
+        }
+
+        func invalidateScene() {
+            preparedScene = nil
+            lastPacketSerial = .max
+            sampleCount = 0
+        }
+
+        func releaseTextures() {
+            accumBeauty = nil
+            denoiseA = nil
+            denoiseB = nil
+            aovAlbedo = nil
+            aovNormal = nil
+            aovDepth = nil
+            width = 0
+            height = 0
+            sampleCount = 0
+        }
+    }
+
+    // MARK: - Support Check & Initialization
+
+    public static func isSupported(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) -> Bool {
+        device?.supportsRaytracing ?? false
+    }
+
+    public var supportsHardwareRayTracing: Bool {
+        device.supportsRaytracing
+    }
+
+    public init(
+        device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(),
+        resourceCache: GPUResourceCache? = nil
+    ) throws {
+        guard let dev = device else {
+            throw PolyMetalError.noMetalDevice
+        }
+        guard dev.supportsRaytracing else {
+            throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
+        }
+        guard let queue = dev.makeCommandQueue() else {
+            throw PolyMetalError.commandQueueCreationFailed
+        }
+        let cache = try resourceCache ?? GPUResourceCache(device: dev)
+
+        // Compile MSL 3.1 path tracer shader library at runtime
+        let library = try Self.compilePathTracerLibrary(device: dev)
+
+        guard let ptFn = library.makeFunction(name: "pathtrace_kernel") else {
+            throw PolyMetalError.shaderFunctionNotFound("pathtrace_kernel")
+        }
+        guard let denoiseFn = library.makeFunction(name: "atrous_denoise_kernel") else {
+            throw PolyMetalError.shaderFunctionNotFound("atrous_denoise_kernel")
+        }
+        guard let resolveFn = library.makeFunction(name: "pathtrace_resolve_srgb_kernel") else {
+            throw PolyMetalError.shaderFunctionNotFound("pathtrace_resolve_srgb_kernel")
+        }
+        guard let depthVFn = library.makeFunction(name: "pathtrace_depth_vertex") else {
+            throw PolyMetalError.shaderFunctionNotFound("pathtrace_depth_vertex")
+        }
+        guard let depthFFn = library.makeFunction(name: "pathtrace_depth_fragment") else {
+            throw PolyMetalError.shaderFunctionNotFound("pathtrace_depth_fragment")
+        }
+
+        do {
+            self.pathTracePipeline = try dev.makeComputePipelineState(function: ptFn)
+            self.denoisePipeline = try dev.makeComputePipelineState(function: denoiseFn)
+            self.resolvePipeline = try dev.makeComputePipelineState(function: resolveFn)
+        } catch {
+            throw PolyMetalError.pipelineCreationFailed("PathTracer compute pipeline: \(error.localizedDescription)")
+        }
+
+        let depthPipeDesc = MTLRenderPipelineDescriptor()
+        depthPipeDesc.label = "MacPoly.PathTracer.DepthProject"
+        depthPipeDesc.vertexFunction = depthVFn
+        depthPipeDesc.fragmentFunction = depthFFn
+        depthPipeDesc.depthAttachmentPixelFormat = .depth32Float
+        do {
+            self.depthProjectPipeline = try dev.makeRenderPipelineState(descriptor: depthPipeDesc)
+        } catch {
+            throw PolyMetalError.pipelineCreationFailed("PathTracer depth projection pipeline: \(error.localizedDescription)")
+        }
+
+        let dsDesc = MTLDepthStencilDescriptor()
+        dsDesc.depthCompareFunction = .always
+        dsDesc.isDepthWriteEnabled = true
+        guard let dsState = dev.makeDepthStencilState(descriptor: dsDesc) else {
+            throw PolyMetalError.pipelineCreationFailed("PathTracer DepthStencil")
+        }
+        self.depthAlwaysWriteState = dsState
+
+        self.device = dev
+        self.commandQueue = queue
+        self.resourceCache = cache
+
+        // Build minimal dummy BLAS/TLAS for safe binding on empty scenes
+        let (dBLAS, dTLAS) = try Self.buildDummyAccelerationStructures(device: dev, queue: queue)
+        self.dummyBLAS = dBLAS
+        self.dummyTLAS = dTLAS
+    }
+
+    private static func compilePathTracerLibrary(device: any MTLDevice) throws -> any MTLLibrary {
+        let opts = MTLCompileOptions()
+        opts.languageVersion = .version3_1
+        opts.mathMode = .safe
+
+        // Try Bundle.main shader file first, falling back to canonical embedded MSL 3.1 source
+        let bundleCandidates: [URL?] = [
+            Bundle.main.url(forResource: "MacPolyPathTracer", withExtension: "metal", subdirectory: "Shaders"),
+            Bundle.main.url(forResource: "MacPolyPathTracer", withExtension: "metal")
+        ]
+        for candidate in bundleCandidates {
+            if let url = candidate,
+               let source = try? String(contentsOf: url, encoding: .utf8),
+               !source.isEmpty,
+               let lib = try? device.makeLibrary(source: source, options: opts),
+               lib.makeFunction(name: "pathtrace_kernel") != nil,
+               lib.makeFunction(name: "atrous_denoise_kernel") != nil,
+               lib.makeFunction(name: "pathtrace_resolve_srgb_kernel") != nil {
+                return lib
+            }
+        }
+
+        do {
+            return try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL, options: opts)
+        } catch {
+            throw PolyMetalError.shaderLibraryCompilationFailed("MacPolyPathTracer: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Offscreen Hardware Ray-Traced Frame Render
+
+    public func renderFrame(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        settings: PathTracerSettings = PathTracerSettings(),
+        transparentBackground: Bool = false,
+        forRender: Bool = true
+    ) throws -> PathTraceOutput {
+        guard device.supportsRaytracing else {
+            throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
+        }
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw PolyMetalError.invalidDimensions(width: width, height: height)
+        }
+
+        let startTime = CFAbsoluteTimeGetCurrent()
+        let spp = max(1, min(4096, settings.samplesPerPixel))
+        let maxBounces = max(1, min(16, settings.maxBounces))
+        let effectiveTransparent = transparentBackground || (packet.environment.preset == .transparent && forRender)
+
+        let prepared = try prepareScene(packet: packet, forRender: forRender)
+        let storage: MTLStorageMode = settings.enableAOVExport ? .shared : .private
+
+        let accumBeauty = try makeTexture(
+            pixelFormat: .rgba32Float,
+            width: width,
+            height: height,
+            usage: [.shaderRead, .shaderWrite],
+            storage: storage,
+            label: "MacPoly.PT.AccumBeauty"
+        )
+        let aovAlbedo = try makeTexture(
+            pixelFormat: .rgba16Float,
+            width: width,
+            height: height,
+            usage: [.shaderRead, .shaderWrite],
+            storage: storage,
+            label: "MacPoly.PT.AOV.Albedo"
+        )
+        let aovNormal = try makeTexture(
+            pixelFormat: .rgba16Float,
+            width: width,
+            height: height,
+            usage: [.shaderRead, .shaderWrite],
+            storage: storage,
+            label: "MacPoly.PT.AOV.Normal"
+        )
+        let aovDepth = try makeTexture(
+            pixelFormat: .r32Float,
+            width: width,
+            height: height,
+            usage: [.shaderRead, .shaderWrite],
+            storage: storage,
+            label: "MacPoly.PT.AOV.Depth"
+        )
+        let outRGBA8 = try makeTexture(
+            pixelFormat: .rgba8Unorm,
+            width: width,
+            height: height,
+            usage: [.shaderWrite, .shaderRead],
+            storage: .shared,
+            label: "MacPoly.PT.OutRGBA8"
+        )
+
+        var frameUniforms = buildFrameUniforms(
+            packet: packet,
+            prepared: prepared,
+            width: width,
+            height: height,
+            maxBounces: maxBounces,
+            apertureFStop: settings.apertureFStop,
+            focusDistance: settings.focusDistance,
+            transparentBackground: effectiveTransparent,
+            seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x9E37_79B9)
+        )
+
+        // Batch SPP dispatches across multiple command buffers to prevent macOS GPU watchdog timeouts
+        let pixelCount = max(width * height, 1)
+        let batchSize = max(1, min(16, (512 * 512) / pixelCount))
+        var sampleIdx = 0
+        while sampleIdx < spp {
+            let batchEnd = min(sampleIdx + batchSize, spp)
+            guard let cmdBuf = commandQueue.makeCommandBuffer() else {
+                throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
+            }
+            cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd)"
+
+            for s in sampleIdx..<batchEnd {
+                frameUniforms.sampleIndex = UInt32(s)
+                encodePathTraceSample(
+                    commandBuffer: cmdBuf,
+                    prepared: prepared,
+                    frameUniforms: frameUniforms,
+                    accumBeauty: accumBeauty,
+                    aovAlbedo: aovAlbedo,
+                    aovNormal: aovNormal,
+                    aovDepth: aovDepth
+                )
+            }
+
+            cmdBuf.commit()
+            cmdBuf.waitUntilCompleted()
+            if cmdBuf.status != .completed {
+                let detail = cmdBuf.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
+                throw PolyMetalError.commandExecutionFailed(detail)
+            }
+            sampleIdx = batchEnd
+        }
+
+        // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
+        let finalLinearBeauty: any MTLTexture
+        guard let postCmdBuf = commandQueue.makeCommandBuffer() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for denoise/resolve.")
+        }
+        postCmdBuf.label = "MacPoly.PT.DenoiseAndResolve"
+
+        if settings.enableDenoiser {
+            let denoiseA = try makeTexture(
+                pixelFormat: .rgba32Float,
+                width: width,
+                height: height,
+                usage: [.shaderRead, .shaderWrite],
+                storage: storage,
+                label: "MacPoly.PT.DenoiseA"
+            )
+            let denoiseB = try makeTexture(
+                pixelFormat: .rgba32Float,
+                width: width,
+                height: height,
+                usage: [.shaderRead, .shaderWrite],
+                storage: .private,
+                label: "MacPoly.PT.DenoiseB"
+            )
+            finalLinearBeauty = encodeAtrousDenoiser(
+                commandBuffer: postCmdBuf,
+                inputBeauty: accumBeauty,
+                pingTexture: denoiseA,
+                pongTexture: denoiseB,
+                aovAlbedo: aovAlbedo,
+                aovNormal: aovNormal,
+                aovDepth: aovDepth,
+                stepSizes: [1, 2, 4, 8, 16]
+            )
+        } else {
+            finalLinearBeauty = accumBeauty
+        }
+
+        encodeResolveSRGB(
+            commandBuffer: postCmdBuf,
+            linearBeauty: finalLinearBeauty,
+            outputSRGB: outRGBA8,
+            exposureStops: packet.environment.exposureStops,
+            transparentBackground: effectiveTransparent,
+            applyToneMap: true,
+            encodeSRGB: true
+        )
+
+        postCmdBuf.commit()
+        postCmdBuf.waitUntilCompleted()
+        if postCmdBuf.status != .completed {
+            let detail = postCmdBuf.error?.localizedDescription ?? "Path tracer post-process failed"
+            throw PolyMetalError.commandExecutionFailed(detail)
+        }
+
+        // Read back resolved 8-bit sRGB RGBA bytes and encode color-tagged PNG
+        var rgba8 = [UInt8](repeating: 0, count: width * height * 4)
+        rgba8.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                outRGBA8.getBytes(base, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            }
+        }
+        let pngData = try OffscreenRenderer.encodeSRGBPNG(
+            rgba8Bytes: rgba8,
+            width: width,
+            height: height,
+            transparentBackground: effectiveTransparent
+        )
+
+        // Optional AOV Bundle (Albedo PNG, Normal PNG, Depth PNG, 32-bit Linear Float RGBA TIFF)
+        let aovBundle: PathTraceAOVBundle?
+        if settings.enableAOVExport {
+            aovBundle = try encodeAOVBundle(
+                linearBeautyTexture: finalLinearBeauty,
+                albedoTexture: aovAlbedo,
+                normalTexture: aovNormal,
+                depthTexture: aovDepth,
+                width: width,
+                height: height,
+                transparentBackground: effectiveTransparent
+            )
+        } else {
+            aovBundle = nil
+        }
+
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        return PathTraceOutput(
+            width: width,
+            height: height,
+            samplesRendered: spp,
+            pngData: pngData,
+            rgba8SRGBBytes: rgba8,
+            aovs: aovBundle,
+            renderTimeMilliseconds: elapsedMs,
+            usedHardwareRayTracing: true
+        )
+    }
+
+    // MARK: - Progressive Viewport Integration Helper
+
+    /// Encodes 1 progressive path-traced sample + 3-pass fast À-Trous denoiser + overlay depth projection
+    /// into `commandBuffer`, returning the denoised linear HDR texture and updated sample count.
+    internal func encodeProgressiveViewportStep(
+        commandBuffer: any MTLCommandBuffer,
+        state: ProgressiveViewportState,
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        depthTarget: any MTLTexture,
+        maxBounces: Int = 5
+    ) throws -> (linearTexture: any MTLTexture, sampleCount: Int) {
+        let camSig = Self.cameraSignature(packet.activeCamera)
+        let sizeChanged = (state.width != width || state.height != height || state.accumBeauty == nil)
+        let sceneChanged = (state.lastPacketSerial != packet.packetSerial || state.preparedScene == nil)
+        let cameraChanged = (state.lastCameraSignature != camSig)
+
+        if sizeChanged {
+            state.accumBeauty = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.Accum")
+            state.denoiseA = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.DenoiseA")
+            state.denoiseB = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.DenoiseB")
+            state.aovAlbedo = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.Albedo")
+            state.aovNormal = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.Normal")
+            state.aovDepth = try makeTexture(pixelFormat: .r32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.Depth")
+            state.width = width
+            state.height = height
+            state.sampleCount = 0
+        }
+
+        if sceneChanged || cameraChanged {
+            // Camera-relative TLAS depends on cameraPositionWorld as well as scene packet
+            state.preparedScene = try prepareScene(packet: packet, forRender: false)
+            state.lastPacketSerial = packet.packetSerial
+            state.lastCameraSignature = camSig
+            state.sampleCount = 0
+        }
+
+        guard let prepared = state.preparedScene,
+              let accumBeauty = state.accumBeauty,
+              let denoiseA = state.denoiseA,
+              let denoiseB = state.denoiseB,
+              let aovAlbedo = state.aovAlbedo,
+              let aovNormal = state.aovNormal,
+              let aovDepth = state.aovDepth else {
+            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+        }
+
+        var frameUniforms = buildFrameUniforms(
+            packet: packet,
+            prepared: prepared,
+            width: width,
+            height: height,
+            maxBounces: maxBounces,
+            apertureFStop: 0.0,
+            focusDistance: 6.0,
+            transparentBackground: false,
+            seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x517C_C1B7)
+        )
+        frameUniforms.sampleIndex = UInt32(state.sampleCount)
+
+        encodePathTraceSample(
+            commandBuffer: commandBuffer,
+            prepared: prepared,
+            frameUniforms: frameUniforms,
+            accumBeauty: accumBeauty,
+            aovAlbedo: aovAlbedo,
+            aovNormal: aovNormal,
+            aovDepth: aovDepth
+        )
+
+        // 3-pass fast À-Trous denoiser (step sizes 1, 2, 4) for clean live viewport preview
+        let denoised = encodeAtrousDenoiser(
+            commandBuffer: commandBuffer,
+            inputBeauty: accumBeauty,
+            pingTexture: denoiseA,
+            pongTexture: denoiseB,
+            aovAlbedo: aovAlbedo,
+            aovNormal: aovNormal,
+            aovDepth: aovDepth,
+            stepSizes: [1, 2, 4]
+        )
+
+        // Project Linear Depth AOV -> Metal NDC depth for crisp depth-tested editor overlays
+        encodeDepthProjection(
+            commandBuffer: commandBuffer,
+            frameUniforms: frameUniforms,
+            aovDepth: aovDepth,
+            depthTarget: depthTarget
+        )
+
+        state.sampleCount += 1
+        return (denoised, state.sampleCount)
+    }
+
+    private static func cameraSignature(_ cam: EvaluatedCamera) -> UInt64 {
+        var hasher = Hasher()
+        hasher.combine(cam.position.x.bitPattern)
+        hasher.combine(cam.position.y.bitPattern)
+        hasher.combine(cam.position.z.bitPattern)
+        let vp = cam.viewProjMatrix
+        hasher.combine(vp.columns.0.x.bitPattern)
+        hasher.combine(vp.columns.0.y.bitPattern)
+        hasher.combine(vp.columns.0.z.bitPattern)
+        hasher.combine(vp.columns.0.w.bitPattern)
+        hasher.combine(vp.columns.1.x.bitPattern)
+        hasher.combine(vp.columns.1.y.bitPattern)
+        hasher.combine(vp.columns.1.z.bitPattern)
+        hasher.combine(vp.columns.1.w.bitPattern)
+        hasher.combine(vp.columns.2.x.bitPattern)
+        hasher.combine(vp.columns.2.y.bitPattern)
+        hasher.combine(vp.columns.2.z.bitPattern)
+        hasher.combine(vp.columns.2.w.bitPattern)
+        hasher.combine(vp.columns.3.x.bitPattern)
+        hasher.combine(vp.columns.3.y.bitPattern)
+        hasher.combine(vp.columns.3.z.bitPattern)
+        hasher.combine(vp.columns.3.w.bitPattern)
+        return UInt64(bitPattern: Int64(hasher.finalize()))
+    }
+
+    // MARK: - BLAS Cache & TLAS / Scene Buffer Builder
+
+    private func cachedOrBuildBLAS(for evalMesh: EvaluatedRenderMesh) throws -> CachedBLASEntry? {
+        let key = evalMesh.evaluatedMeshHash
+        let existing: CachedBLASEntry? = blasLock.withLock { state in
+            if var entry = state.entries[key] {
+                state.accessClock &+= 1
+                entry.lastAccess = state.accessClock
+                state.entries[key] = entry
+                return entry
+            }
+            return nil
+        }
+        if let existing {
+            return existing
+        }
+
+        guard let gpuMesh = resourceCache.meshBuffers(for: evalMesh),
+              let indexBuffer = gpuMesh.indexBuffer,
+              gpuMesh.vertexCount > 0,
+              gpuMesh.indexCount >= 3 else {
+            return nil
+        }
+
+        let validSubmeshes = gpuMesh.submeshes.filter { $0.indexCount >= 3 }
+        guard !validSubmeshes.isEmpty else { return nil }
+
+        // Build hardware BLAS with one triangle geometry descriptor per valid submesh
+        var geomDescriptors: [MTLAccelerationStructureTriangleGeometryDescriptor] = []
+        geomDescriptors.reserveCapacity(validSubmeshes.count)
+        for sm in validSubmeshes {
+            let geom = MTLAccelerationStructureTriangleGeometryDescriptor()
+            geom.vertexBuffer = gpuMesh.vertexBuffer
+            geom.vertexBufferOffset = 0
+            geom.vertexFormat = .float3
+            geom.vertexStride = MemoryLayout<PGDisplayVertex>.stride
+            geom.indexBuffer = indexBuffer
+            geom.indexBufferOffset = sm.indexOffset * MemoryLayout<UInt32>.stride
+            geom.indexType = .uint32
+            geom.triangleCount = sm.indexCount / 3
+            geom.opaque = true
+            geomDescriptors.append(geom)
+        }
+
+        let blasDesc = MTLPrimitiveAccelerationStructureDescriptor()
+        blasDesc.geometryDescriptors = geomDescriptors
+
+        let sizes = device.accelerationStructureSizes(descriptor: blasDesc)
+        guard let blas = device.makeAccelerationStructure(size: max(sizes.accelerationStructureSize, 256)),
+              let scratch = device.makeBuffer(length: max(sizes.buildScratchBufferSize, 256), options: .storageModePrivate),
+              let cmdBuf = commandQueue.makeCommandBuffer(),
+              let accelEncoder = cmdBuf.makeAccelerationStructureCommandEncoder() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate Metal BLAS for mesh \(key.prefix(8)).")
+        }
+        blas.label = "MacPoly.PT.BLAS.\(key.prefix(8))"
+        accelEncoder.label = "MacPoly.PT.BuildBLAS"
+        accelEncoder.build(accelerationStructure: blas, descriptor: blasDesc, scratchBuffer: scratch, scratchBufferOffset: 0)
+        accelEncoder.endEncoding()
+
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        if cmdBuf.status != .completed {
+            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "BLAS build failed")
+        }
+
+        // Pack compact 32-byte PTVertex & UInt32 indices once per unique mesh hash
+        let dm = evalMesh.displayMesh
+        let rawVerts = dm.vertices
+        var ptVertices: [PTVertex] = []
+        ptVertices.reserveCapacity(rawVerts.count)
+        for v in rawVerts {
+            ptVertices.append(PTVertex(
+                positionAndU: SIMD4<Float>(v.position.x, v.position.y, v.position.z, v.uv.x),
+                normalAndV: SIMD4<Float>(v.normal.x, v.normal.y, v.normal.z, v.uv.y)
+            ))
+        }
+        let ptIndices = Array(dm.indices)
+
+        let entry = CachedBLASEntry(
+            blas: blas,
+            submeshes: validSubmeshes,
+            vertices: ptVertices,
+            indices: ptIndices,
+            lastAccess: 0
+        )
+
+        blasLock.withLock { state in
+            state.accessClock &+= 1
+            var stored = entry
+            stored.lastAccess = state.accessClock
+            state.entries[key] = stored
+            if state.entries.count > state.maxEntries {
+                let oldest = state.entries.min { $0.value.lastAccess < $1.value.lastAccess }?.key
+                if let oldest, oldest != key {
+                    state.entries.removeValue(forKey: oldest)
+                }
+            }
+        }
+
+        return entry
+    }
+
+    private func prepareScene(packet: RenderPacket, forRender: Bool) throws -> PreparedScene {
+        let hdriTex = resourceCache.hdriTexture(for: packet.environment, images: packet.images)
+
+        // Resolve scene lights (preserving ray-traced shadows for ALL light kinds)
+        let lights = buildLights(packet: packet, forRender: forRender)
+        let lightBuffer = try makeSharedBuffer(array: lights.isEmpty ? [LightUniform()] : lights, label: "MacPoly.PT.Lights")
+
+        // Gather visible instances and deduplicate BLAS/geometry per evaluatedMeshHash
+        var blasIndexByHash: [String: Int] = [:]
+        var referencedBLASes: [any MTLAccelerationStructure] = []
+        var meshOffsetsByHash: [String: (vertexOffset: UInt32, indexOffset: UInt32, submeshes: [GPUSubmeshRange])] = [:]
+
+        var flatVertices: [PTVertex] = []
+        var flatIndices: [UInt32] = []
+        var flatSubmeshes: [PTSubmeshMeta] = []
+        var flatInstances: [PTInstanceMeta] = []
+        var flatMaterials: [PTMaterial] = []
+        var materialIndexByID: [MaterialID: UInt32] = [:]
+        var defaultMaterialIndex: UInt32? = nil
+        var tlasDescriptors: [MTLAccelerationStructureInstanceDescriptor] = []
+
+        func materialIndex(for instance: RenderInstance, slot: UInt32) -> UInt32 {
+            let slotIdx = Int(slot)
+            if slotIdx >= 0 && slotIdx < instance.materialSlots.count,
+               let matID = instance.materialSlots[slotIdx],
+               let mat = packet.materials[matID] {
+                if let existing = materialIndexByID[matID] {
+                    return existing
+                }
+                let newIdx = UInt32(flatMaterials.count)
+                flatMaterials.append(Self.packMaterial(mat))
+                materialIndexByID[matID] = newIdx
+                return newIdx
+            }
+            if let defIdx = defaultMaterialIndex {
+                return defIdx
+            }
+            let newIdx = UInt32(flatMaterials.count)
+            flatMaterials.append(Self.packMaterial(MaterialResource(name: "Default")))
+            defaultMaterialIndex = newIdx
+            return newIdx
+        }
+
+        for instance in packet.instances {
+            let visible = forRender ? instance.renderVisible : instance.viewportVisible
+            guard visible else { continue }
+            guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
+            guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh) else { continue }
+
+            let meshHash = evalMesh.evaluatedMeshHash
+            let blasIndex: Int
+            let meshOffsets: (vertexOffset: UInt32, indexOffset: UInt32, submeshes: [GPUSubmeshRange])
+
+            if let existingIdx = blasIndexByHash[meshHash], let existingOff = meshOffsetsByHash[meshHash] {
+                blasIndex = existingIdx
+                meshOffsets = existingOff
+            } else {
+                blasIndex = referencedBLASes.count
+                referencedBLASes.append(blasEntry.blas)
+                blasIndexByHash[meshHash] = blasIndex
+
+                let vOff = UInt32(flatVertices.count)
+                let iOff = UInt32(flatIndices.count)
+                flatVertices.append(contentsOf: blasEntry.vertices)
+                flatIndices.append(contentsOf: blasEntry.indices)
+
+                meshOffsets = (vOff, iOff, blasEntry.submeshes)
+                meshOffsetsByHash[meshHash] = meshOffsets
+            }
+
+            let submeshBaseIndex = UInt32(flatSubmeshes.count)
+            for sm in meshOffsets.submeshes {
+                let matIdx = materialIndex(for: instance, slot: sm.materialSlot)
+                flatSubmeshes.append(PTSubmeshMeta(
+                    vertexOffset: meshOffsets.vertexOffset,
+                    indexOffset: meshOffsets.indexOffset + UInt32(sm.indexOffset),
+                    materialIndex: matIdx
+                ))
+            }
+
+            let m = instance.cameraRelativeModelMatrix
+            let nm = instance.normalMatrix
+            flatInstances.append(PTInstanceMeta(
+                modelMatrix: m,
+                normalMatrixCol0: SIMD4<Float>(nm.columns.0, 0.0),
+                normalMatrixCol1: SIMD4<Float>(nm.columns.1, 0.0),
+                normalMatrixCol2: SIMD4<Float>(nm.columns.2, 0.0),
+                submeshBaseIndex: submeshBaseIndex,
+                submeshCount: UInt32(meshOffsets.submeshes.count),
+                flags: instance.hasNegativeScale ? PTInstanceMeta.flagNegativeScale : 0
+            ))
+
+            var instDesc = MTLAccelerationStructureInstanceDescriptor()
+            instDesc.accelerationStructureIndex = UInt32(blasIndex)
+            instDesc.intersectionFunctionTableOffset = 0
+            instDesc.mask = 0xFF
+            instDesc.options = .opaque
+            instDesc.transformationMatrix = MTLPackedFloat4x3(columns: (
+                MTLPackedFloat3Make(m.columns.0.x, m.columns.0.y, m.columns.0.z),
+                MTLPackedFloat3Make(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                MTLPackedFloat3Make(m.columns.2.x, m.columns.2.y, m.columns.2.z),
+                MTLPackedFloat3Make(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            ))
+            tlasDescriptors.append(instDesc)
+        }
+
+        // Empty scene fallback
+        let hasGeometry = !tlasDescriptors.isEmpty
+        let tlas: any MTLAccelerationStructure
+        let boundBLASes: [any MTLAccelerationStructure]
+
+        if hasGeometry {
+            let instDescBuffer = try makeSharedBuffer(array: tlasDescriptors, label: "MacPoly.PT.TLASInstances")
+            let tlasDesc = MTLInstanceAccelerationStructureDescriptor()
+            tlasDesc.instancedAccelerationStructures = referencedBLASes
+            tlasDesc.instanceCount = tlasDescriptors.count
+            tlasDesc.instanceDescriptorBuffer = instDescBuffer
+            tlasDesc.instanceDescriptorStride = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
+
+            let tlasSizes = device.accelerationStructureSizes(descriptor: tlasDesc)
+            guard let builtTLAS = device.makeAccelerationStructure(size: max(tlasSizes.accelerationStructureSize, 256)),
+                  let scratch = device.makeBuffer(length: max(tlasSizes.buildScratchBufferSize, 256), options: .storageModePrivate),
+                  let cmdBuf = commandQueue.makeCommandBuffer(),
+                  let accelEncoder = cmdBuf.makeAccelerationStructureCommandEncoder() else {
+                throw PolyMetalError.commandExecutionFailed("Failed to allocate Metal TLAS.")
+            }
+            builtTLAS.label = "MacPoly.PT.TLAS"
+            accelEncoder.label = "MacPoly.PT.BuildTLAS"
+            accelEncoder.build(accelerationStructure: builtTLAS, descriptor: tlasDesc, scratchBuffer: scratch, scratchBufferOffset: 0)
+            accelEncoder.endEncoding()
+            cmdBuf.commit()
+            cmdBuf.waitUntilCompleted()
+            if cmdBuf.status != .completed {
+                throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "TLAS build failed")
+            }
+
+            tlas = builtTLAS
+            boundBLASes = referencedBLASes
+        } else {
+            tlas = dummyTLAS
+            boundBLASes = [dummyBLAS]
+        }
+
+        let vertexBuffer = try makeSharedBuffer(
+            array: flatVertices.isEmpty ? [PTVertex(positionAndU: .zero, normalAndV: SIMD4<Float>(0, 1, 0, 0))] : flatVertices,
+            label: "MacPoly.PT.Vertices"
+        )
+        let indexBuffer = try makeSharedBuffer(
+            array: flatIndices.isEmpty ? [UInt32(0), 0, 0] : flatIndices,
+            label: "MacPoly.PT.Indices"
+        )
+        let submeshBuffer = try makeSharedBuffer(
+            array: flatSubmeshes.isEmpty ? [PTSubmeshMeta(vertexOffset: 0, indexOffset: 0, materialIndex: 0)] : flatSubmeshes,
+            label: "MacPoly.PT.Submeshes"
+        )
+        let instanceBuffer = try makeSharedBuffer(
+            array: flatInstances.isEmpty ? [PTInstanceMeta(modelMatrix: matrix_identity_float4x4, normalMatrixCol0: SIMD4<Float>(1, 0, 0, 0), normalMatrixCol1: SIMD4<Float>(0, 1, 0, 0), normalMatrixCol2: SIMD4<Float>(0, 0, 1, 0), submeshBaseIndex: 0, submeshCount: 1, flags: 0)] : flatInstances,
+            label: "MacPoly.PT.Instances"
+        )
+        let materialBuffer = try makeSharedBuffer(
+            array: flatMaterials.isEmpty ? [Self.packMaterial(MaterialResource(name: "Default"))] : flatMaterials,
+            label: "MacPoly.PT.Materials"
+        )
+
+        return PreparedScene(
+            tlas: tlas,
+            referencedBLASes: boundBLASes,
+            vertexBuffer: vertexBuffer,
+            indexBuffer: indexBuffer,
+            submeshBuffer: submeshBuffer,
+            instanceBuffer: instanceBuffer,
+            materialBuffer: materialBuffer,
+            lightBuffer: lightBuffer,
+            lightCount: UInt32(lights.count),
+            hasGeometry: hasGeometry,
+            hdriTexture: hdriTex
+        )
+    }
+
+    private static func packMaterial(_ mat: MaterialResource) -> PTMaterial {
+        let cutoff: Float
+        if case .mask(let c) = mat.alphaMode {
+            cutoff = Float(c)
+        } else {
+            cutoff = 0.5
+        }
+        return PTMaterial(
+            baseColor: SIMD4<Float>(
+                Float(mat.baseColorFactor.x),
+                Float(mat.baseColorFactor.y),
+                Float(mat.baseColorFactor.z),
+                Float(mat.baseColorFactor.w)
+            ),
+            emissiveAndCutoff: SIMD4<Float>(
+                Float(mat.emissiveFactor.x),
+                Float(mat.emissiveFactor.y),
+                Float(mat.emissiveFactor.z),
+                cutoff
+            ),
+            pbrParams: SIMD4<Float>(
+                Float(mat.metallicFactor),
+                Float(mat.roughnessFactor),
+                Float(mat.occlusionStrength),
+                mat.doubleSided ? 1.0 : 0.0
+            ),
+            coatTransParams: SIMD4<Float>(
+                Float(mat.clearcoatFactor),
+                Float(mat.clearcoatRoughness),
+                Float(mat.transmissionFactor),
+                Float(mat.ior)
+            ),
+            sheenParams: SIMD4<Float>(
+                Float(mat.sheenColor.x),
+                Float(mat.sheenColor.y),
+                Float(mat.sheenColor.z),
+                Float(mat.sheenRoughness)
+            )
+        )
+    }
+
+    private func buildLights(packet: RenderPacket, forRender: Bool) -> [LightUniform] {
+        let env = packet.environment
+        var gpuLights: [LightUniform] = []
+        gpuLights.reserveCapacity(ShaderConstants.maxLights)
+
+        if env.studioPreviewOverride {
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(-0.45, -0.75, -0.48)),
+                range: 0,
+                color: SIMD3<Float>(1.0, 0.98, 0.96),
+                intensity: 4.5,
+                castsShadows: true
+            ))
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(0.75, -0.30, -0.40)),
+                range: 0,
+                color: SIMD3<Float>(0.85, 0.92, 1.0),
+                intensity: 1.6,
+                castsShadows: true
+            ))
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(0.10, -0.35, 0.93)),
+                range: 0,
+                color: SIMD3<Float>(0.95, 0.97, 1.0),
+                intensity: 1.8,
+                castsShadows: true
+            ))
+            return gpuLights
+        }
+
+        for light in packet.lights {
+            let visible = forRender ? light.renderVisible : light.viewportVisible
+            guard visible, light.intensity > 0.0 else { continue }
+            guard gpuLights.count < ShaderConstants.maxLights else { break }
+
+            let kindCode: UInt32
+            switch light.kind {
+            case .directional: kindCode = 0
+            case .point: kindCode = 1
+            case .spot: kindCode = 2
+            }
+
+            gpuLights.append(LightUniform(
+                position: light.cameraRelativePosition,
+                kind: kindCode,
+                direction: SIMD3<Float>(
+                    Float(light.worldDirection.x),
+                    Float(light.worldDirection.y),
+                    Float(light.worldDirection.z)
+                ),
+                range: Float(light.range ?? 0.0),
+                color: SIMD3<Float>(
+                    Float(light.linearColor.x),
+                    Float(light.linearColor.y),
+                    Float(light.linearColor.z)
+                ),
+                intensity: Float(light.intensity),
+                innerCos: Float(light.innerCosine),
+                outerCos: Float(light.outerCosine),
+                castsShadows: light.castsShadows
+            ))
+        }
+
+        if gpuLights.isEmpty && env.preset == .keyFillRim {
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(-0.5, -0.75, -0.45)),
+                range: 0,
+                color: SIMD3<Float>(1.0, 0.97, 0.93),
+                intensity: 4.5,
+                castsShadows: true
+            ))
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(0.7, -0.25, -0.5)),
+                range: 0,
+                color: SIMD3<Float>(0.80, 0.88, 1.0),
+                intensity: 1.4,
+                castsShadows: true
+            ))
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(0.0, -0.4, 0.92)),
+                range: 0,
+                color: SIMD3<Float>(1.0, 0.99, 0.96),
+                intensity: 1.6,
+                castsShadows: true
+            ))
+        }
+
+        return gpuLights
+    }
+
+    private func buildFrameUniforms(
+        packet: RenderPacket,
+        prepared: PreparedScene,
+        width: Int,
+        height: Int,
+        maxBounces: Int,
+        apertureFStop: Double,
+        focusDistance: Double,
+        transparentBackground: Bool,
+        seed: UInt32
+    ) -> PTFrameUniforms {
+        // Exact double-precision inverse of camera-relative viewProjMatrix
+        var shiftToWorld = matrix_identity_double4x4
+        let camPos = packet.cameraPositionWorld
+        shiftToWorld.columns.3 = SIMD4<Double>(camPos.x, camPos.y, camPos.z, 1.0)
+        let crViewProjDouble = packet.activeCamera.projMatrix * (packet.activeCamera.viewMatrix * shiftToWorld)
+        let crInvVPDouble = crViewProjDouble.inverse
+        let invViewProjFloat: simd_float4x4 = crInvVPDouble.isFinite
+            ? simd_float4x4(columns: (
+                SIMD4<Float>(Float(crInvVPDouble.columns.0.x), Float(crInvVPDouble.columns.0.y), Float(crInvVPDouble.columns.0.z), Float(crInvVPDouble.columns.0.w)),
+                SIMD4<Float>(Float(crInvVPDouble.columns.1.x), Float(crInvVPDouble.columns.1.y), Float(crInvVPDouble.columns.1.z), Float(crInvVPDouble.columns.1.w)),
+                SIMD4<Float>(Float(crInvVPDouble.columns.2.x), Float(crInvVPDouble.columns.2.y), Float(crInvVPDouble.columns.2.z), Float(crInvVPDouble.columns.2.w)),
+                SIMD4<Float>(Float(crInvVPDouble.columns.3.x), Float(crInvVPDouble.columns.3.y), Float(crInvVPDouble.columns.3.z), Float(crInvVPDouble.columns.3.w))
+            ))
+            : matrix_identity_float4x4
+
+        let fwdRaw = SIMD3<Float>(
+            Float(packet.activeCamera.forward.x),
+            Float(packet.activeCamera.forward.y),
+            Float(packet.activeCamera.forward.z)
+        )
+        let upRaw = SIMD3<Float>(
+            Float(packet.activeCamera.up.x),
+            Float(packet.activeCamera.up.y),
+            Float(packet.activeCamera.up.z)
+        )
+        let camForward = simd_length_squared(fwdRaw) > 1e-8 ? simd_normalize(fwdRaw) : SIMD3<Float>(0, 0, -1)
+        let rightRaw = simd_cross(camForward, upRaw)
+        let camRight = simd_length_squared(rightRaw) > 1e-8 ? simd_normalize(rightRaw) : SIMD3<Float>(1, 0, 0)
+        let camUp = simd_normalize(simd_cross(camRight, camForward))
+
+        let isOrtho = packet.activeCamera.orthoWidth != nil
+        let focalLengthMM = packet.activeCamera.focalLengthMM ?? 36.0
+        let lensRadius: Float = (!isOrtho && apertureFStop > 0.0)
+            ? Float(0.5 * (focalLengthMM * 0.001) / apertureFStop)
+            : 0.0
+
+        let env = packet.environment
+        let bgRGB = transparentBackground
+            ? SIMD3<Float>.zero
+            : SIMD3<Float>(Float(env.backgroundColor.x), Float(env.backgroundColor.y), Float(env.backgroundColor.z))
+        let hdriRot = Float(env.hdriRotationDegrees * .pi / 180.0)
+        let hdriVisible: Float = (!transparentBackground && env.hdriVisibleInBackground) ? 1.0 : 0.0
+        let ambientIntensity = Float(max(0.0, env.ambientIntensity))
+        let exposureLinear = Float(exp2(env.exposureStops))
+
+        return PTFrameUniforms(
+            invViewProjMatrix: invViewProjFloat,
+            viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
+            camRightAndLensRadius: SIMD4<Float>(camRight, lensRadius),
+            camUpAndFocusDistance: SIMD4<Float>(camUp, Float(max(focusDistance, 0.05))),
+            camForwardAndOrthoFlag: SIMD4<Float>(camForward, isOrtho ? 1.0 : 0.0),
+            backgroundAndAlpha: SIMD4<Float>(bgRGB, transparentBackground ? 1.0 : 0.0),
+            hdriParams: SIMD4<Float>(hdriRot, hdriVisible, ambientIntensity, exposureLinear),
+            width: UInt32(width),
+            height: UInt32(height),
+            sampleIndex: 0,
+            maxBounces: UInt32(maxBounces),
+            lightCount: prepared.lightCount,
+            hasGeometry: prepared.hasGeometry ? 1 : 0,
+            seed: seed
+        )
+    }
+
+    // MARK: - Compute & Depth Projection Encoders
+
+    private func encodePathTraceSample(
+        commandBuffer: any MTLCommandBuffer,
+        prepared: PreparedScene,
+        frameUniforms: PTFrameUniforms,
+        accumBeauty: any MTLTexture,
+        aovAlbedo: any MTLTexture,
+        aovNormal: any MTLTexture,
+        aovDepth: any MTLTexture
+    ) {
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+        encoder.label = "MacPoly.PT.TraceSample.\(frameUniforms.sampleIndex)"
+        encoder.setComputePipelineState(pathTracePipeline)
+
+        // Ensure all instanced BLASes referenced by the TLAS are resident for GPU ray tracing
+        if !prepared.referencedBLASes.isEmpty {
+            encoder.useResources(prepared.referencedBLASes, usage: .read)
+        }
+
+        var params = frameUniforms
+        encoder.setBytes(&params, length: MemoryLayout<PTFrameUniforms>.stride, index: 0)
+        encoder.setAccelerationStructure(prepared.tlas, bufferIndex: 1)
+        encoder.setBuffer(prepared.vertexBuffer, offset: 0, index: 2)
+        encoder.setBuffer(prepared.indexBuffer, offset: 0, index: 3)
+        encoder.setBuffer(prepared.submeshBuffer, offset: 0, index: 4)
+        encoder.setBuffer(prepared.instanceBuffer, offset: 0, index: 5)
+        encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
+        encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
+
+        encoder.setTexture(accumBeauty, index: 0)
+        encoder.setTexture(aovAlbedo, index: 1)
+        encoder.setTexture(aovNormal, index: 2)
+        encoder.setTexture(aovDepth, index: 3)
+        encoder.setTexture(prepared.hdriTexture, index: 4)
+        encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
+
+        let tg = MTLSize(width: 8, height: 8, depth: 1)
+        let grid = MTLSize(width: Int(frameUniforms.width), height: Int(frameUniforms.height), depth: 1)
+        encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
+        encoder.endEncoding()
+    }
+
+    private func encodeAtrousDenoiser(
+        commandBuffer: any MTLCommandBuffer,
+        inputBeauty: any MTLTexture,
+        pingTexture: any MTLTexture,
+        pongTexture: any MTLTexture,
+        aovAlbedo: any MTLTexture,
+        aovNormal: any MTLTexture,
+        aovDepth: any MTLTexture,
+        stepSizes: [Int32]
+    ) -> any MTLTexture {
+        let width = inputBeauty.width
+        let height = inputBeauty.height
+        var currentInput: any MTLTexture = inputBeauty
+        var currentOutput: any MTLTexture = pingTexture
+
+        for (passIdx, step) in stepSizes.enumerated() {
+            if passIdx == 0 {
+                currentInput = inputBeauty
+                currentOutput = pingTexture
+            } else if passIdx % 2 == 1 {
+                currentInput = pingTexture
+                currentOutput = pongTexture
+            } else {
+                currentInput = pongTexture
+                currentOutput = pingTexture
+            }
+
+            guard let encoder = commandBuffer.makeComputeCommandEncoder() else { break }
+            encoder.label = "MacPoly.PT.AtrousDenoise.Step\(step)"
+            encoder.setComputePipelineState(denoisePipeline)
+
+            // Gently tighten color edge-stopping at coarser wavelet scales to preserve lighting edges
+            let phiColor: Float = 2.6 * pow(0.85, Float(passIdx))
+            var uniforms = PTDenoiseUniforms(
+                width: UInt32(width),
+                height: UInt32(height),
+                stepSize: step,
+                passIndex: UInt32(passIdx),
+                phiColor: phiColor,
+                phiNormal: 64.0,
+                phiDepth: 1.5,
+                phiAlbedo: 0.20
+            )
+            encoder.setBytes(&uniforms, length: MemoryLayout<PTDenoiseUniforms>.stride, index: 0)
+            encoder.setTexture(currentInput, index: 0)
+            encoder.setTexture(aovAlbedo, index: 1)
+            encoder.setTexture(aovNormal, index: 2)
+            encoder.setTexture(aovDepth, index: 3)
+            encoder.setTexture(currentOutput, index: 4)
+
+            let tg = MTLSize(width: 8, height: 8, depth: 1)
+            let grid = MTLSize(width: width, height: height, depth: 1)
+            encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
+            encoder.endEncoding()
+        }
+
+        return currentOutput
+    }
+
+    private func encodeResolveSRGB(
+        commandBuffer: any MTLCommandBuffer,
+        linearBeauty: any MTLTexture,
+        outputSRGB: any MTLTexture,
+        exposureStops: Double,
+        transparentBackground: Bool,
+        applyToneMap: Bool,
+        encodeSRGB: Bool
+    ) {
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+        encoder.label = "MacPoly.PT.ResolveSRGB"
+        encoder.setComputePipelineState(resolvePipeline)
+
+        var flags: UInt32 = 0
+        if transparentBackground { flags |= PTResolveUniforms.flagTransparent }
+        if applyToneMap { flags |= PTResolveUniforms.flagToneMap }
+        if encodeSRGB { flags |= PTResolveUniforms.flagEncodeSRGB }
+
+        var uniforms = PTResolveUniforms(
+            width: UInt32(outputSRGB.width),
+            height: UInt32(outputSRGB.height),
+            exposureLinear: Float(exp2(exposureStops)),
+            flags: flags
+        )
+        encoder.setBytes(&uniforms, length: MemoryLayout<PTResolveUniforms>.stride, index: 0)
+        encoder.setTexture(linearBeauty, index: 0)
+        encoder.setTexture(outputSRGB, index: 1)
+
+        let tg = MTLSize(width: 8, height: 8, depth: 1)
+        let grid = MTLSize(width: outputSRGB.width, height: outputSRGB.height, depth: 1)
+        encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
+        encoder.endEncoding()
+    }
+
+    private func encodeDepthProjection(
+        commandBuffer: any MTLCommandBuffer,
+        frameUniforms: PTFrameUniforms,
+        aovDepth: any MTLTexture,
+        depthTarget: any MTLTexture
+    ) {
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.depthAttachment.texture = depthTarget
+        passDesc.depthAttachment.loadAction = .clear
+        passDesc.depthAttachment.storeAction = .store
+        passDesc.depthAttachment.clearDepth = 1.0
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        encoder.label = "MacPoly.PT.DepthProject"
+        encoder.setRenderPipelineState(depthProjectPipeline)
+        encoder.setDepthStencilState(depthAlwaysWriteState)
+        encoder.setCullMode(.none)
+
+        var params = frameUniforms
+        encoder.setFragmentBytes(&params, length: MemoryLayout<PTFrameUniforms>.stride, index: 0)
+        encoder.setFragmentTexture(aovDepth, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    // MARK: - AOV & 32-bit Linear Float HDR TIFF Encoding
+
+    private func encodeAOVBundle(
+        linearBeautyTexture: any MTLTexture,
+        albedoTexture: any MTLTexture,
+        normalTexture: any MTLTexture,
+        depthTexture: any MTLTexture,
+        width: Int,
+        height: Int,
+        transparentBackground: Bool
+    ) throws -> PathTraceAOVBundle {
+        let pixelCount = width * height
+        let region = MTLRegionMake2D(0, 0, width, height)
+
+        // 1. Albedo AOV PNG (linear -> sRGB 8-bit)
+        var albedoHalf = [Float16](repeating: 0, count: pixelCount * 4)
+        albedoHalf.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                albedoTexture.getBytes(base, bytesPerRow: width * 8, from: region, mipmapLevel: 0)
+            }
+        }
+        var albedoRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
+        for i in 0..<pixelCount {
+            let b = i * 4
+            albedoRGBA8[b + 0] = Self.linearToSRGBUInt8(Float(albedoHalf[b + 0]))
+            albedoRGBA8[b + 1] = Self.linearToSRGBUInt8(Float(albedoHalf[b + 1]))
+            albedoRGBA8[b + 2] = Self.linearToSRGBUInt8(Float(albedoHalf[b + 2]))
+            albedoRGBA8[b + 3] = 255
+        }
+        let albedoPNG = try OffscreenRenderer.encodeSRGBPNG(
+            rgba8Bytes: albedoRGBA8,
+            width: width,
+            height: height,
+            transparentBackground: false
+        )
+
+        // 2. World Normal AOV PNG (world normal [-1, 1] -> [0, 255], miss -> black)
+        var normalHalf = [Float16](repeating: 0, count: pixelCount * 4)
+        normalHalf.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                normalTexture.getBytes(base, bytesPerRow: width * 8, from: region, mipmapLevel: 0)
+            }
+        }
+        var normalRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
+        for i in 0..<pixelCount {
+            let b = i * 4
+            let hitFlag = Float(normalHalf[b + 3])
+            if hitFlag > 0.5 {
+                let nRaw = SIMD3<Float>(Float(normalHalf[b + 0]), Float(normalHalf[b + 1]), Float(normalHalf[b + 2]))
+                let n = simd_length_squared(nRaw) > 1e-8 ? simd_normalize(nRaw) : SIMD3<Float>(0, 1, 0)
+                normalRGBA8[b + 0] = Self.unitToUInt8(n.x * 0.5 + 0.5)
+                normalRGBA8[b + 1] = Self.unitToUInt8(n.y * 0.5 + 0.5)
+                normalRGBA8[b + 2] = Self.unitToUInt8(n.z * 0.5 + 0.5)
+            } else {
+                normalRGBA8[b + 0] = 0
+                normalRGBA8[b + 1] = 0
+                normalRGBA8[b + 2] = 0
+            }
+            normalRGBA8[b + 3] = 255
+        }
+        let normalPNG = try OffscreenRenderer.encodeSRGBPNG(
+            rgba8Bytes: normalRGBA8,
+            width: width,
+            height: height,
+            transparentBackground: false
+        )
+
+        // 3. Linear Depth AOV PNG (normalized monotonic depth: bright near, dark far, 0 on miss)
+        var depthFloats = [Float](repeating: 0, count: pixelCount)
+        depthFloats.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                depthTexture.getBytes(base, bytesPerRow: width * MemoryLayout<Float>.stride, from: region, mipmapLevel: 0)
+            }
+        }
+        var minDepth: Float = .greatestFiniteMagnitude
+        var maxDepth: Float = 0.0
+        for d in depthFloats where d.isFinite && d > 1e-5 {
+            if d < minDepth { minDepth = d }
+            if d > maxDepth { maxDepth = d }
+        }
+        let hasValidDepth = minDepth <= maxDepth && maxDepth > 1e-5
+        let nearRef = hasValidDepth ? (minDepth * 0.9) : 0.0
+        let farRef = hasValidDepth ? max(maxDepth * 1.05, nearRef + 0.1) : 1.0
+        let depthSpan = max(farRef - nearRef, 1e-4)
+
+        var depthRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
+        for i in 0..<pixelCount {
+            let b = i * 4
+            let d = depthFloats[i]
+            let g: UInt8
+            if hasValidDepth && d.isFinite && d > 1e-5 {
+                let t = 1.0 - min(max((d - nearRef) / depthSpan, 0.0), 1.0)
+                g = Self.unitToUInt8(t)
+            } else {
+                g = 0
+            }
+            depthRGBA8[b + 0] = g
+            depthRGBA8[b + 1] = g
+            depthRGBA8[b + 2] = g
+            depthRGBA8[b + 3] = 255
+        }
+        let depthPNG = try OffscreenRenderer.encodeSRGBPNG(
+            rgba8Bytes: depthRGBA8,
+            width: width,
+            height: height,
+            transparentBackground: false
+        )
+
+        // 4. 32-bit Float Linear HDR RGBA TIFF (UTType.tiff + CGColorSpace.linearSRGB)
+        var linearFloatRGBA = [Float](repeating: 0, count: pixelCount * 4)
+        linearFloatRGBA.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                linearBeautyTexture.getBytes(
+                    base,
+                    bytesPerRow: width * 4 * MemoryLayout<Float>.stride,
+                    from: region,
+                    mipmapLevel: 0
+                )
+            }
+        }
+        for i in 0..<pixelCount {
+            let b = i * 4
+            var r = linearFloatRGBA[b + 0]
+            var g = linearFloatRGBA[b + 1]
+            var bl = linearFloatRGBA[b + 2]
+            var a = transparentBackground ? min(max(linearFloatRGBA[b + 3], 0.0), 1.0) : 1.0
+            if !r.isFinite || r < 0.0 { r = 0.0 }
+            if !g.isFinite || g < 0.0 { g = 0.0 }
+            if !bl.isFinite || bl < 0.0 { bl = 0.0 }
+            if !a.isFinite { a = transparentBackground ? 0.0 : 1.0 }
+            if transparentBackground && a > 1e-5 {
+                r /= a
+                g /= a
+                bl /= a
+            } else if transparentBackground && a <= 1e-5 {
+                r = 0.0
+                g = 0.0
+                bl = 0.0
+                a = 0.0
+            }
+            linearFloatRGBA[b + 0] = r
+            linearFloatRGBA[b + 1] = g
+            linearFloatRGBA[b + 2] = bl
+            linearFloatRGBA[b + 3] = a
+        }
+        let linearHDRTIFF = try Self.encodeLinearHDR32FloatTIFF(
+            floatRGBA: linearFloatRGBA,
+            width: width,
+            height: height
+        )
+
+        return PathTraceAOVBundle(
+            albedoPNG: albedoPNG,
+            normalPNG: normalPNG,
+            depthPNG: depthPNG,
+            linearHDRTIFF: linearHDRTIFF
+        )
+    }
+
+    public static func encodeLinearHDR32FloatTIFF(
+        floatRGBA: [Float],
+        width: Int,
+        height: Int
+    ) throws -> Data {
+        guard width > 0, height > 0, floatRGBA.count == width * height * 4 else {
+            throw PolyMetalError.imageEncodingFailed("Linear HDR float buffer size mismatch for \(width)x\(height).")
+        }
+        guard let linearSpace = CGColorSpace(name: CGColorSpace.linearSRGB) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to create linearSRGB CGColorSpace.")
+        }
+
+        let bytesPerRow = width * 4 * MemoryLayout<Float>.stride
+        let rawData: Data = floatRGBA.withUnsafeBytes { Data($0) }
+        let bitmapInfo = CGBitmapInfo(
+            rawValue: CGImageAlphaInfo.last.rawValue
+                | CGBitmapInfo.floatComponents.rawValue
+                | CGImageByteOrderInfo.order32Host.rawValue
+        )
+
+        guard let provider = CGDataProvider(data: rawData as CFData),
+              let cgImage = CGImage(
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 32,
+                  bitsPerPixel: 128,
+                  bytesPerRow: bytesPerRow,
+                  space: linearSpace,
+                  bitmapInfo: bitmapInfo,
+                  provider: provider,
+                  decode: nil,
+                  shouldInterpolate: false,
+                  intent: .defaultIntent
+              ) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to construct 32-bit float linear CGImage.")
+        }
+
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            mutableData as CFMutableData,
+            UTType.tiff.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to create TIFF CGImageDestination.")
+        }
+
+        // Uncompressed IEEE 754 32-bit float TIFF for lossless linear HDR pipeline compatibility
+        let tiffDict: [CFString: Any] = [
+            kCGImagePropertyTIFFCompression: 1
+        ]
+        let properties: [CFString: Any] = [
+            kCGImagePropertyTIFFDictionary: tiffDict
+        ]
+
+        CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to finalize 32-bit float linear HDR TIFF.")
+        }
+        return mutableData as Data
+    }
+
+    private static func linearToSRGBUInt8(_ c: Float) -> UInt8 {
+        let v = c.isFinite ? min(max(c, 0.0), 1.0) : 0.0
+        let srgb: Float = (v <= 0.0031308) ? (v * 12.92) : (1.055 * pow(v, 1.0 / 2.4) - 0.055)
+        return unitToUInt8(srgb)
+    }
+
+    private static func unitToUInt8(_ v: Float) -> UInt8 {
+        let clamped = v.isFinite ? min(max(v, 0.0), 1.0) : 0.0
+        return UInt8(min(255, max(0, Int((clamped * 255.0).rounded()))))
+    }
+
+    // MARK: - Low-Level Metal Resource Helpers
+
+    private func makeTexture(
+        pixelFormat: MTLPixelFormat,
+        width: Int,
+        height: Int,
+        usage: MTLTextureUsage,
+        storage: MTLStorageMode,
+        label: String
+    ) throws -> any MTLTexture {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: pixelFormat,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        desc.usage = usage
+        desc.storageMode = storage
+        guard let tex = device.makeTexture(descriptor: desc) else {
+            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+        }
+        tex.label = label
+        return tex
+    }
+
+    private func makeSharedBuffer<T>(array: [T], label: String) throws -> any MTLBuffer {
+        let byteLen = max(array.count * MemoryLayout<T>.stride, 16)
+        guard let buf = device.makeBuffer(length: byteLen, options: .storageModeShared) else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate Metal buffer '\(label)' (\(byteLen) bytes).")
+        }
+        buf.label = label
+        if !array.isEmpty {
+            array.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    buf.contents().copyMemory(from: base, byteCount: raw.count)
+                }
+            }
+        }
+        return buf
+    }
+
+    private static func buildDummyAccelerationStructures(
+        device: any MTLDevice,
+        queue: any MTLCommandQueue
+    ) throws -> (any MTLAccelerationStructure, any MTLAccelerationStructure) {
+        let verts: [SIMD3<Float>] = [
+            SIMD3<Float>(0, 0, 0),
+            SIMD3<Float>(0, 0, 0),
+            SIMD3<Float>(0, 0, 0)
+        ]
+        guard let vBuf = device.makeBuffer(
+            bytes: verts,
+            length: verts.count * MemoryLayout<SIMD3<Float>>.stride,
+            options: .storageModeShared
+        ) else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate dummy ray tracing vertex buffer.")
+        }
+
+        let geom = MTLAccelerationStructureTriangleGeometryDescriptor()
+        geom.vertexBuffer = vBuf
+        geom.vertexFormat = .float3
+        geom.vertexStride = MemoryLayout<SIMD3<Float>>.stride
+        geom.triangleCount = 1
+        geom.opaque = true
+
+        let blasDesc = MTLPrimitiveAccelerationStructureDescriptor()
+        blasDesc.geometryDescriptors = [geom]
+        let blasSizes = device.accelerationStructureSizes(descriptor: blasDesc)
+
+        guard let blas = device.makeAccelerationStructure(size: max(blasSizes.accelerationStructureSize, 256)),
+              let blasScratch = device.makeBuffer(length: max(blasSizes.buildScratchBufferSize, 256), options: .storageModePrivate) else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate dummy BLAS.")
+        }
+        blas.label = "MacPoly.PT.DummyBLAS"
+
+        var instDesc = MTLAccelerationStructureInstanceDescriptor()
+        instDesc.accelerationStructureIndex = 0
+        instDesc.mask = 0x00 // Never intersected
+        instDesc.options = .opaque
+        instDesc.transformationMatrix = MTLPackedFloat4x3(columns: (
+            MTLPackedFloat3Make(1, 0, 0),
+            MTLPackedFloat3Make(0, 1, 0),
+            MTLPackedFloat3Make(0, 0, 1),
+            MTLPackedFloat3Make(0, 0, 0)
+        ))
+        guard let instBuf = device.makeBuffer(
+            bytes: &instDesc,
+            length: MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride,
+            options: .storageModeShared
+        ) else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate dummy TLAS instance buffer.")
+        }
+
+        let tlasDesc = MTLInstanceAccelerationStructureDescriptor()
+        tlasDesc.instancedAccelerationStructures = [blas]
+        tlasDesc.instanceCount = 1
+        tlasDesc.instanceDescriptorBuffer = instBuf
+        tlasDesc.instanceDescriptorStride = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
+        let tlasSizes = device.accelerationStructureSizes(descriptor: tlasDesc)
+
+        guard let tlas = device.makeAccelerationStructure(size: max(tlasSizes.accelerationStructureSize, 256)),
+              let tlasScratch = device.makeBuffer(length: max(tlasSizes.buildScratchBufferSize, 256), options: .storageModePrivate),
+              let cmdBuf = queue.makeCommandBuffer(),
+              let accel = cmdBuf.makeAccelerationStructureCommandEncoder() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate dummy TLAS.")
+        }
+        tlas.label = "MacPoly.PT.DummyTLAS"
+
+        accel.build(accelerationStructure: blas, descriptor: blasDesc, scratchBuffer: blasScratch, scratchBufferOffset: 0)
+        accel.build(accelerationStructure: tlas, descriptor: tlasDesc, scratchBuffer: tlasScratch, scratchBufferOffset: 0)
+        accel.endEncoding()
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        if cmdBuf.status != .completed {
+            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Dummy acceleration structure build failed")
+        }
+
+        return (blas, tlas)
+    }
+}

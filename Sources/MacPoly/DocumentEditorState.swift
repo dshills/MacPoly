@@ -141,6 +141,9 @@ public final class DocumentEditorState {
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
+    public var pathTraceSampleCount: Int = 0
+    public var renderEngine: RenderEngineKind = .raster
+    public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
     public var snapSettings: SnapSettings = SnapSettings()

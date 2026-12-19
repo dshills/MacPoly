@@ -138,6 +138,13 @@ public struct RadialPieMenuView: View {
                     isActive: editorState.shadingMode == .sceneLit
                 ),
                 PieMenuSlice(
+                    id: "obj.pathTraced",
+                    title: "Path Traced",
+                    systemImage: "rays",
+                    shortcutBadge: "5",
+                    isActive: editorState.shadingMode == .pathTraced
+                ),
+                PieMenuSlice(
                     id: "obj.addCube",
                     title: "Add Cube",
                     systemImage: "plus.square.on.square",
@@ -356,6 +363,9 @@ public struct RadialPieMenuView: View {
             editorState.reevaluateScene()
         case "obj.sceneLit":
             editorState.shadingMode = .sceneLit
+            editorState.reevaluateScene()
+        case "obj.pathTraced":
+            editorState.shadingMode = .pathTraced
             editorState.reevaluateScene()
         case "obj.addCube":
             let defaultMat = editorState.snapshot.materials.keys.sorted().first

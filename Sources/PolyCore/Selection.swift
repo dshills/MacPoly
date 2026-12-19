@@ -48,6 +48,7 @@ public enum ShadingMode: String, CaseIterable, Codable, Sendable, Hashable {
     case solid
     case materialPreview
     case sceneLit
+    case pathTraced
 }
 
 public struct SelectionState: Sendable, Hashable, Codable {

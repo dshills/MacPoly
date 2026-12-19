@@ -241,9 +241,57 @@ internal enum RenderCommand {
             return .deviceOrRenderFailure
         }
 
-        let backend: MetalFrameRenderBackend
+        let isSingleFrame: Bool
+        let singleFrameIndex: Int?
+        switch options.frameSelection {
+        case .single(let f):
+            isSingleFrame = true
+            singleFrameIndex = f
+        case .range:
+            isSingleFrame = false
+            singleFrameIndex = nil
+        }
+
+        let capturedPathTraceOutput = OSAllocatedUnfairLock<PathTraceOutput?>(initialState: nil)
+        let backend: any FrameRenderBackend
         do {
-            backend = try MetalFrameRenderBackend()
+            switch options.engine {
+            case .raster:
+                backend = try MetalFrameRenderBackend()
+            case .pathTracer:
+                let wantsAOVs = isSingleFrame && options.aovDirectoryPath != nil
+                let ptSettings = PathTracerSettings(
+                    samplesPerPixel: options.pathTracerSPP,
+                    maxBounces: options.pathTracerBounces,
+                    enableDenoiser: options.pathTracerDenoise,
+                    apertureFStop: options.pathTracerApertureFStop,
+                    focusDistance: options.pathTracerFocusDistance,
+                    enableAOVExport: wantsAOVs
+                )
+                backend = try PathTracedFrameRenderBackend(
+                    settings: ptSettings,
+                    onOutput: { output in
+                        capturedPathTraceOutput.withLock { $0 = output }
+                    }
+                )
+            }
+        } catch RenderJobError.noMetalDevice {
+            let env = CLIEnvelope(
+                command: .render,
+                status: .error,
+                exitCode: .deviceOrRenderFailure,
+                documentHash: documentHash,
+                errors: [
+                    CLIDiagnostic(
+                        code: "render.no_metal_device",
+                        severity: .error,
+                        message: "No usable Metal GPU device is available for rendering.",
+                        suggestedAction: "Run 'macpoly render' on a Mac with an active Metal GPU."
+                    )
+                ]
+            )
+            CLIIO.emitEnvelope(env, jsonMode: options.json)
+            return .deviceOrRenderFailure
         } catch {
             let env = CLIEnvelope(
                 command: .render,
@@ -254,7 +302,7 @@ internal enum RenderCommand {
                     CLIDiagnostic(
                         code: "render.device_init_failed",
                         severity: .error,
-                        message: "Failed to initialize Metal offscreen renderer: \(error.localizedDescription)",
+                        message: "Failed to initialize Metal \(options.engine == .pathTracer ? "path tracer" : "offscreen renderer"): \(error.localizedDescription)",
                         suggestedAction: "Verify GPU availability and macOS Metal runtime support."
                     )
                 ]
@@ -848,12 +896,66 @@ internal enum RenderCommand {
             }
         }
 
-        // 11. Build output records (verified PNGs + manifest) and result payload
-        let outputs = collectRenderOutputs(
+        // 11. Build output records (verified PNGs + optional AOVs + manifest) and result payload
+        var outputs = collectRenderOutputs(
             progress: progress,
             target: outputTarget,
             userOutputPath: options.outputPath
         )
+
+        let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
+        var writtenAOVPaths: [String: String]? = nil
+        if progress.state == .completed,
+           options.engine == .pathTracer,
+           isSingleFrame,
+           let aovDirPath = options.aovDirectoryPath,
+           let aovs = lastPTOutput?.aovs {
+            let aovDirURL = URL(fileURLWithPath: aovDirPath, isDirectory: true)
+            do {
+                let written = try PathTracedFrameRenderBackend.writeAOVBundle(aovs, to: aovDirURL)
+                var displayMap: [String: String] = [:]
+                let orderedEntries: [(key: String, filename: String, kind: CLIOutputKind, data: Data)] = [
+                    ("albedo", "albedo.png", .png, aovs.albedoPNG),
+                    ("normal", "normal.png", .png, aovs.normalPNG),
+                    ("depth", "depth.png", .png, aovs.depthPNG),
+                    ("linearHDR", "beauty-linear.tiff", .tiff, aovs.linearHDRTIFF)
+                ]
+                for entry in orderedEntries {
+                    if written[entry.key] != nil {
+                        let displayPath = (aovDirPath as NSString).appendingPathComponent(entry.filename)
+                        displayMap[entry.key] = displayPath
+                        outputs.append(CLIOutputRecord(
+                            path: displayPath,
+                            kind: entry.kind,
+                            bytes: entry.data.count,
+                            sha256: CLIIO.sha256Hex(entry.data),
+                            frame: singleFrameIndex
+                        ))
+                    }
+                }
+                writtenAOVPaths = displayMap
+            } catch {
+                let env = CLIEnvelope(
+                    command: .render,
+                    status: .error,
+                    exitCode: .ioOrPermission,
+                    documentHash: documentHash,
+                    outputs: outputs,
+                    warnings: [],
+                    errors: [
+                        CLIDiagnostic(
+                            code: "io.aov_write_failed",
+                            severity: .error,
+                            message: "Failed to write path tracer AOV passes to '\(aovDirPath)': \(error.localizedDescription)",
+                            suggestedAction: "Verify directory permissions and disk space for '--aov-dir'."
+                        )
+                    ],
+                    result: nil
+                )
+                CLIIO.emitEnvelope(env, jsonMode: options.json)
+                return .ioOrPermission
+            }
+        }
 
         let framesReused = progress.skippedVerifiedFrames
         let framesRendered = max(0, progress.completedFrames - framesReused)
@@ -875,8 +977,10 @@ internal enum RenderCommand {
             manifestDisplayPath = nil
         }
 
+        let engineLabel: String? = (options.engine == .pathTracer) ? "pathtracer" : nil
         let resultPayload = RenderResultPayload(
             mode: outputTarget.isSequence ? "sequence" : "single",
+            engine: engineLabel,
             cameraID: preflight.resolvedCameraID?.uuidString,
             cameraName: preflight.resolvedCameraName,
             clipID: preflight.resolvedClipID?.uuidString,
@@ -884,6 +988,9 @@ internal enum RenderCommand {
             width: effectiveSettings.width,
             height: effectiveSettings.height,
             samples: effectiveSettings.samplesPerPixel,
+            samplesRendered: lastPTOutput?.samplesRendered,
+            usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
+            aovPaths: writtenAOVPaths,
             transparentBackground: effectiveSettings.transparentBackground,
             framesRendered: framesRendered,
             framesReused: framesReused,
@@ -916,7 +1023,12 @@ internal enum RenderCommand {
                 result: .render(resultPayload)
             )
             CLIIO.emitEnvelope(env, jsonMode: options.json) {
-                "RENDERED \(resultPayload.mode): \(options.outputPath) (rendered=\(framesRendered), reused=\(framesReused), \(effectiveSettings.width)x\(effectiveSettings.height) @ \(effectiveSettings.samplesPerPixel)x, elapsed=\(String(format: "%.2f", progress.elapsedSeconds))s)"
+                if options.engine == .pathTracer {
+                    let spp = lastPTOutput?.samplesRendered ?? options.pathTracerSPP
+                    let aovNote = writtenAOVPaths != nil ? ", aovs=\(options.aovDirectoryPath ?? "")" : ""
+                    return "RENDERED \(resultPayload.mode) [pathtracer]: \(options.outputPath) (rendered=\(framesRendered), reused=\(framesReused), \(effectiveSettings.width)x\(effectiveSettings.height) @ \(spp) spp\(aovNote), elapsed=\(String(format: "%.2f", progress.elapsedSeconds))s)"
+                }
+                return "RENDERED \(resultPayload.mode): \(options.outputPath) (rendered=\(framesRendered), reused=\(framesReused), \(effectiveSettings.width)x\(effectiveSettings.height) @ \(effectiveSettings.samplesPerPixel)x, elapsed=\(String(format: "%.2f", progress.elapsedSeconds))s)"
             }
             return .ok
 

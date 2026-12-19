@@ -47,8 +47,19 @@ public struct RenderWorkspaceView: View {
                         .foregroundStyle(.orange)
                 }
 
-                GroupBox("Resolution & Sampling (REND-02)") {
+                GroupBox("Render Engine & Sampling (REND-02 / V1.4)") {
                     VStack(alignment: .leading, spacing: 8) {
+                        Picker("Render Engine", selection: $editorState.renderEngine) {
+                            ForEach(RenderEngineKind.allCases, id: \.self) { kind in
+                                Text(kind.displayName).tag(kind)
+                            }
+                        }
+                        .controlSize(.small)
+                        .accessibilityLabel("Render Engine")
+                        .accessibilityIdentifier("macpoly.render.enginePicker")
+
+                        Divider()
+
                         HStack(spacing: 6) {
                             Button("1080p (1920×1080)") {
                                 var next = settings; next.width = 1920; next.height = 1080
@@ -90,19 +101,98 @@ public struct RenderWorkspaceView: View {
                             .accessibilityIdentifier("macpoly.render.heightField")
                         }
 
-                        Picker("Spatial Samples", selection: Binding(
-                            get: { settings.samplesPerPixel },
-                            set: { s in
-                                var next = settings; next.samplesPerPixel = s
-                                _ = editorState.commit(.updateRenderSettings(next))
+                        if editorState.renderEngine == .raster {
+                            Picker("Spatial Samples", selection: Binding(
+                                get: { settings.samplesPerPixel },
+                                set: { s in
+                                    var next = settings; next.samplesPerPixel = s
+                                    _ = editorState.commit(.updateRenderSettings(next))
+                                }
+                            )) {
+                                Text("1× (Fast)").tag(1)
+                                Text("4× Rotated Grid (Full)").tag(4)
                             }
-                        )) {
-                            Text("1× (Fast)").tag(1)
-                            Text("4× Rotated Grid (Full)").tag(4)
+                            .pickerStyle(.segmented)
+                            .controlSize(.small)
+                            .accessibilityIdentifier("macpoly.render.samplesPicker")
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack {
+                                        Text("Samples Per Pixel (SPP)").font(.caption)
+                                        Spacer()
+                                        Text("\(editorState.pathTracerSettings.samplesPerPixel) spp")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Slider(
+                                        value: Binding(
+                                            get: { Double(min(max(editorState.pathTracerSettings.samplesPerPixel, 8), 256)) },
+                                            set: { editorState.pathTracerSettings.samplesPerPixel = max(8, min(256, Int($0.rounded()))) }
+                                        ),
+                                        in: 8...256,
+                                        step: 8
+                                    )
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Path Tracer Samples Per Pixel")
+                                    .accessibilityIdentifier("macpoly.render.pathTracer.sppSlider")
+                                }
+
+                                Stepper(
+                                    value: Binding(
+                                        get: { min(max(editorState.pathTracerSettings.maxBounces, 1), 12) },
+                                        set: { editorState.pathTracerSettings.maxBounces = max(1, min(12, $0)) }
+                                    ),
+                                    in: 1...12
+                                ) {
+                                    HStack {
+                                        Text("Max Bounces").font(.caption)
+                                        Spacer()
+                                        Text("\(editorState.pathTracerSettings.maxBounces)")
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .controlSize(.small)
+                                .accessibilityIdentifier("macpoly.render.pathTracer.bouncesStepper")
+
+                                Toggle("À-Trous Wavelet Denoiser", isOn: $editorState.pathTracerSettings.enableDenoiser)
+                                    .font(.caption)
+                                    .accessibilityIdentifier("macpoly.render.pathTracer.denoiserToggle")
+
+                                Divider()
+
+                                Text("Thin-Lens Depth of Field (0 = Sharp Pinhole)")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+
+                                HStack {
+                                    Text("f-stop").font(.caption)
+                                    TextField("f-stop", value: Binding(
+                                        get: { editorState.pathTracerSettings.apertureFStop },
+                                        set: { editorState.pathTracerSettings.apertureFStop = max(0.0, $0) }
+                                    ), format: .number.precision(.fractionLength(0...2)))
+                                    .textFieldStyle(.roundedBorder)
+                                    .controlSize(.small)
+                                    .accessibilityIdentifier("macpoly.render.pathTracer.fStopField")
+
+                                    Text("Focus (m)").font(.caption)
+                                    TextField("Focus", value: Binding(
+                                        get: { editorState.pathTracerSettings.focusDistance },
+                                        set: { editorState.pathTracerSettings.focusDistance = max(0.05, $0) }
+                                    ), format: .number.precision(.fractionLength(0...2)))
+                                    .textFieldStyle(.roundedBorder)
+                                    .controlSize(.small)
+                                    .accessibilityIdentifier("macpoly.render.pathTracer.focusDistanceField")
+                                }
+
+                                Toggle("Export AOV Passes + 32-bit Linear HDR TIFF", isOn: $editorState.pathTracerSettings.enableAOVExport)
+                                    .font(.caption)
+                                    .help("Saves albedo.png, normal.png, depth.png, and beauty-linear.tiff into a sibling folder for single-frame renders.")
+                                    .accessibilityIdentifier("macpoly.render.pathTracer.aovExportToggle")
+                            }
+                            .accessibilityIdentifier("macpoly.render.pathTracerControls")
                         }
-                        .pickerStyle(.segmented)
-                        .controlSize(.small)
-                        .accessibilityIdentifier("macpoly.render.samplesPicker")
 
                         Toggle("Transparent Background (Straight Alpha PNG)", isOn: Binding(
                             get: { settings.transparentBackground },
@@ -144,7 +234,11 @@ public struct RenderWorkspaceView: View {
                         }
                         .controlSize(.small)
 
-                        Text("Pipeline: Full-quality Metal raster PBR (color-tagged 8-bit sRGB PNG). Approximate environment reflections & single-directional shadow map; path tracing is deferred beyond 1.0.")
+                        Text(
+                            editorState.renderEngine == .pathTracer
+                                ? "Pipeline: Hardware Metal ray-traced path tracer (PBR GGX, global illumination, soft shadows, thin-lens DoF, À-Trous denoiser, and optional AOV/32-bit HDR TIFF export)."
+                                : "Pipeline: Full-quality Metal raster PBR (color-tagged 8-bit sRGB PNG) with real-time IBL & directional shadow map."
+                        )
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
@@ -400,6 +494,9 @@ public struct RenderWorkspaceView: View {
         let start = min(rangeStart, rangeEnd)
         let end = max(rangeStart, rangeEnd)
 
+        let engine = editorState.renderEngine
+        let ptSettings = editorState.pathTracerSettings
+
         Task {
             do {
                 _ = try await jobManager.submitMovieExport(
@@ -410,9 +507,11 @@ public struct RenderWorkspaceView: View {
                     fps: fps,
                     format: chosenFormat,
                     outputURL: url,
-                    overwrite: true
+                    overwrite: true,
+                    engine: engine,
+                    pathTracerSettings: ptSettings
                 )
-                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName))."
+                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine.displayName))."
             } catch {
                 submissionFeedback = error.localizedDescription
             }
@@ -466,10 +565,28 @@ public struct RenderWorkspaceView: View {
             target: .singleFrame(frame: editorState.currentFrame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
+        let engine = editorState.renderEngine
+        let ptSettings = editorState.pathTracerSettings
+        let aovDir: URL? = (engine == .pathTracer && ptSettings.enableAOVExport)
+            ? url.deletingLastPathComponent().appendingPathComponent(
+                "\(url.deletingPathExtension().lastPathComponent)-AOVs",
+                isDirectory: true
+            )
+            : nil
+
         Task {
             do {
-                _ = try await jobManager.submit(request)
-                submissionFeedback = "Submitted frame \(editorState.currentFrame) to \(url.lastPathComponent)."
+                _ = try await jobManager.submit(
+                    request,
+                    engine: engine,
+                    pathTracerSettings: ptSettings,
+                    aovDirectory: aovDir
+                )
+                if let aovDir {
+                    submissionFeedback = "Submitted path-traced frame \(editorState.currentFrame) to \(url.lastPathComponent) (+ AOVs in \(aovDir.lastPathComponent)/)."
+                } else {
+                    submissionFeedback = "Submitted frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine.displayName))."
+                }
             } catch {
                 submissionFeedback = error.localizedDescription
             }
@@ -494,10 +611,19 @@ public struct RenderWorkspaceView: View {
             ),
             collisionPolicy: collisionPolicy
         )
+        let engine = editorState.renderEngine
+        var ptSettings = editorState.pathTracerSettings
+        ptSettings.enableAOVExport = false
+
         Task {
             do {
-                _ = try await jobManager.submit(request)
-                submissionFeedback = "Submitted sequence \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent)."
+                _ = try await jobManager.submit(
+                    request,
+                    engine: engine,
+                    pathTracerSettings: ptSettings,
+                    aovDirectory: nil
+                )
+                submissionFeedback = "Submitted sequence \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine.displayName))."
             } catch {
                 submissionFeedback = error.localizedDescription
             }

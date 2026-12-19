@@ -359,6 +359,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func shadingSolidAction(_ sender: Any?) { state.shadingMode = .solid; state.reevaluateScene() }
     @objc public func shadingMaterialAction(_ sender: Any?) { state.shadingMode = .materialPreview; state.reevaluateScene() }
     @objc public func shadingLitAction(_ sender: Any?) { state.shadingMode = .sceneLit; state.reevaluateScene() }
+    @objc public func shadingPathTracedAction(_ sender: Any?) { state.shadingMode = .pathTraced; state.reevaluateScene() }
     @objc public func toggleXRayAction(_ sender: Any?) { state.xRayEnabled.toggle(); state.reevaluateScene() }
     @objc public func toggleViewportOnlyAction(_ sender: Any?) { state.viewportOnly.toggle() }
     @objc public func toggleDiagnosticsPanelAction(_ sender: Any?) {

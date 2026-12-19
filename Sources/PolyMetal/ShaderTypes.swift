@@ -16,6 +16,7 @@ public enum PolyMetalError: Error, Sendable, Equatable, LocalizedError {
     case commandExecutionFailed(String)
     case imageEncodingFailed(String)
     case blockingSceneErrors([String])
+    case unsupportedFeature(String)
 
     public var errorDescription: String? {
         switch self {
@@ -41,6 +42,8 @@ public enum PolyMetalError: Error, Sendable, Equatable, LocalizedError {
             return "Failed to encode sRGB PNG output: \(detail)"
         case .blockingSceneErrors(let messages):
             return "Scene contains blocking evaluation errors: \(messages.joined(separator: "; "))"
+        case .unsupportedFeature(let detail):
+            return "Unsupported GPU feature: \(detail)"
         }
     }
 }

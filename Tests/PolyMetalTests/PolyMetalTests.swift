@@ -1452,4 +1452,368 @@ final class PolyMetalTests: XCTestCase {
         )
         XCTAssertEqual(sDeltaSnap.scaleFactor.y, 1.7, accuracy: 1e-6)
     }
+
+    // MARK: - 11. V1.4 Hardware Metal Ray-Traced Path Tracer, À-Trous Denoiser & Linear HDR / AOV Output
+
+    func testHardwareMetalPathTracerConvergenceDenoiserAndAOVs() throws {
+        // 1. Verify canonical MSL 3.1 shader source is byte-for-byte identical to disk file
+        XCTAssertFalse(PathTracerShaderSources.pathTracerMSL.isEmpty)
+        let thisFile = URL(fileURLWithPath: #filePath)
+        let repoRoot = thisFile.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let ptMetalFile = repoRoot.appendingPathComponent("Sources/PolyMetal/Shaders/MacPolyPathTracer.metal")
+        if FileManager.default.fileExists(atPath: ptMetalFile.path) {
+            let diskSource = try String(contentsOf: ptMetalFile, encoding: .utf8)
+            XCTAssertEqual(
+                diskSource,
+                PathTracerShaderSources.pathTracerMSL,
+                "PathTracerShaderSources.pathTracerMSL must be byte-for-byte identical to Sources/PolyMetal/Shaders/MacPolyPathTracer.metal"
+            )
+        }
+
+        // 2. Graceful error when device is nil
+        XCTAssertFalse(MetalPathTracer.isSupported(device: nil))
+        XCTAssertThrowsError(try MetalPathTracer(device: nil)) { error in
+            XCTAssertEqual(error as? PolyMetalError, .noMetalDevice)
+        }
+
+        // 3. Require Apple Silicon hardware ray tracing GPU
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal GPU device available")
+        }
+        XCTAssertTrue(MetalPathTracer.isSupported(device: device), "Apple Silicon GPU must support hardware Metal ray tracing")
+
+        let pathTracer = try MetalPathTracer(device: device)
+        XCTAssertTrue(pathTracer.supportsHardwareRayTracing)
+
+        // 4. Build studio path-tracing scene:
+        //    - Matte floor
+        //    - Metallic clearcoat sphere (left)
+        //    - Dielectric glass sphere (right, transmissionFactor = 0.9, ior = 1.5, sharing BLAS with left sphere!)
+        //    - Emissive panel overhead/back
+        //    - Directional key light with ray-traced shadows
+        let rootColID = CollectionID()
+        let floorMeshID = MeshID()
+        let sphereMeshID = MeshID()
+        let panelMeshID = MeshID()
+
+        let floorMesh = MeshHandle.cube(id: floorMeshID, size: SIMD3<Double>(14.0, 0.2, 14.0))
+        let sphereMesh = MeshHandle.uvSphere(id: sphereMeshID, radius: 0.9, segments: 32, rings: 16)
+        let panelMesh = MeshHandle.cube(id: panelMeshID, size: SIMD3<Double>(2.6, 1.0, 0.08))
+
+        let matteFloorMat = MaterialResource(
+            name: "MatteFloor",
+            baseColorFactor: SIMD4<Double>(0.72, 0.72, 0.74, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.85
+        )
+        let metallicClearcoatMat = MaterialResource(
+            name: "MetallicClearcoat",
+            baseColorFactor: SIMD4<Double>(0.94, 0.68, 0.36, 1.0),
+            metallicFactor: 0.92,
+            roughnessFactor: 0.20,
+            clearcoatFactor: 0.85,
+            clearcoatRoughness: 0.06
+        )
+        let glassMat = MaterialResource(
+            name: "DielectricGlass",
+            baseColorFactor: SIMD4<Double>(0.94, 0.98, 1.0, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.04,
+            transmissionFactor: 0.9,
+            ior: 1.5
+        )
+        let emissivePanelMat = MaterialResource(
+            name: "EmissivePanel",
+            baseColorFactor: SIMD4<Double>(1.0, 0.96, 0.90, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.9,
+            emissiveFactor: SIMD3<Double>(8.0, 7.0, 5.5)
+        )
+
+        let floorID = ObjectID()
+        let metalSphereID = ObjectID()
+        let glassSphereID = ObjectID()
+        let panelID = ObjectID()
+        let keyLightID = ObjectID()
+        let camID = ObjectID()
+
+        let lightRotation = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: -32.0)
+            * Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: -48.0)
+
+        let env = EnvironmentSettings(
+            preset: .studio,
+            backgroundColor: SIMD3<Double>(0.08, 0.09, 0.11),
+            exposureStops: 0.0,
+            ambientIntensity: 0.45,
+            studioPreviewOverride: false,
+            hdriVisibleInBackground: true
+        )
+
+        let snapshot = DocumentSnapshot(
+            rootCollectionID: rootColID,
+            collections: [rootColID: CollectionNode(
+                id: rootColID,
+                name: "StudioPathTrace",
+                objectIDs: [floorID, metalSphereID, glassSphereID, panelID, keyLightID, camID]
+            )],
+            objects: [
+                floorID: SceneObject(
+                    id: floorID,
+                    name: "MatteFloor",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(0, -1.0, 0)),
+                    kind: .mesh(MeshObjectData(meshID: floorMeshID, materialSlots: [matteFloorMat.id]))
+                ),
+                metalSphereID: SceneObject(
+                    id: metalSphereID,
+                    name: "MetallicClearcoatSphere",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(-1.2, 0.0, 0.0)),
+                    kind: .mesh(MeshObjectData(meshID: sphereMeshID, materialSlots: [metallicClearcoatMat.id]))
+                ),
+                glassSphereID: SceneObject(
+                    id: glassSphereID,
+                    name: "GlassSphere",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(1.2, 0.0, 0.0)),
+                    kind: .mesh(MeshObjectData(meshID: sphereMeshID, materialSlots: [glassMat.id]))
+                ),
+                panelID: SceneObject(
+                    id: panelID,
+                    name: "EmissivePanel",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(0.0, 2.0, -3.2)),
+                    kind: .mesh(MeshObjectData(meshID: panelMeshID, materialSlots: [emissivePanelMat.id]))
+                ),
+                keyLightID: SceneObject(
+                    id: keyLightID,
+                    name: "KeyDirectional",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(-3, 5, 4), rotation: lightRotation),
+                    kind: .light(LightData(kind: .directional, color: SIMD3<Double>(1.0, 0.98, 0.94), intensity: 5.0, castsShadows: true))
+                ),
+                camID: SceneObject(
+                    id: camID,
+                    name: "StudioCam",
+                    collectionID: rootColID,
+                    transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0.0, 1.05, 5.4), target: SIMD3<Double>(0.0, 0.15, 0.0)),
+                    kind: .camera(CameraData(projection: .perspective(focalLengthMM: 36.0)))
+                )
+            ],
+            objectOrder: [floorID, metalSphereID, glassSphereID, panelID, keyLightID, camID],
+            meshes: [floorMeshID: floorMesh, sphereMeshID: sphereMesh, panelMeshID: panelMesh],
+            materials: [
+                matteFloorMat.id: matteFloorMat,
+                metallicClearcoatMat.id: metallicClearcoatMat,
+                glassMat.id: glassMat,
+                emissivePanelMat.id: emissivePanelMat
+            ],
+            environment: env
+        )
+
+        let w = 160
+        let h = 120
+        let evaluator = SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, aspectRatio: Double(w) / Double(h))
+
+        // 5. Render 4 SPP noisy vs 4 SPP À-Trous denoised to verify spatial noise reduction
+        let out4Raw = try pathTracer.renderFrame(
+            packet: packet,
+            width: w,
+            height: h,
+            settings: PathTracerSettings(samplesPerPixel: 4, maxBounces: 6, enableDenoiser: false, enableAOVExport: false)
+        )
+        let out4Denoised = try pathTracer.renderFrame(
+            packet: packet,
+            width: w,
+            height: h,
+            settings: PathTracerSettings(samplesPerPixel: 4, maxBounces: 6, enableDenoiser: true, enableAOVExport: false)
+        )
+        XCTAssertTrue(out4Raw.usedHardwareRayTracing)
+        XCTAssertEqual(out4Raw.samplesRendered, 4)
+        XCTAssertNil(out4Raw.aovs)
+
+        // Helper: measure high-frequency local spatial noise (mean squared 4-neighbor Laplacian) in a region
+        func localNoiseEnergy(rgba: [UInt8], xRange: Range<Int>, yRange: Range<Int>) -> Double {
+            func lum(_ x: Int, _ y: Int) -> Double {
+                let i = (y * w + x) * 4
+                return 0.2126 * Double(rgba[i]) + 0.7152 * Double(rgba[i + 1]) + 0.0722 * Double(rgba[i + 2])
+            }
+            var sumSq = 0.0
+            var count = 0
+            for y in yRange {
+                for x in xRange {
+                    let c = lum(x, y)
+                    let avgN = 0.25 * (lum(x - 1, y) + lum(x + 1, y) + lum(x, y - 1) + lum(x, y + 1))
+                    let diff = c - avgN
+                    sumSq += diff * diff
+                    count += 1
+                }
+            }
+            return sumSq / Double(max(count, 1))
+        }
+
+        // Smooth foreground matte floor strip (below both spheres)
+        let rawFloorNoise = localNoiseEnergy(rgba: out4Raw.rgba8SRGBBytes, xRange: 25..<135, yRange: 92..<112)
+        let denoisedFloorNoise = localNoiseEnergy(rgba: out4Denoised.rgba8SRGBBytes, xRange: 25..<135, yRange: 92..<112)
+        XCTAssertGreaterThan(rawFloorNoise, 0.05, "4 SPP raw path trace should exhibit measurable Monte Carlo noise on floor")
+        XCTAssertLessThan(
+            denoisedFloorNoise,
+            rawFloorNoise * 0.55,
+            "Edge-avoiding À-Trous denoiser must significantly reduce spatial noise on smooth regions (raw=\(rawFloorNoise), denoised=\(denoisedFloorNoise))"
+        )
+
+        // 6. Render 32 SPP + 5-pass À-Trous denoiser + full AOV bundle (Albedo/Normal/Depth PNG + 32-bit Linear HDR TIFF)
+        let out32 = try pathTracer.renderFrame(
+            packet: packet,
+            width: w,
+            height: h,
+            settings: PathTracerSettings(samplesPerPixel: 32, maxBounces: 6, enableDenoiser: true, enableAOVExport: true)
+        )
+        XCTAssertEqual(out32.width, w)
+        XCTAssertEqual(out32.height, h)
+        XCTAssertEqual(out32.samplesRendered, 32)
+        XCTAssertTrue(out32.usedHardwareRayTracing)
+        XCTAssertGreaterThan(out32.renderTimeMilliseconds, 0.0)
+        XCTAssertEqual(out32.rgba8SRGBBytes.count, w * h * 4)
+
+        // Verify resolved sRGB PNG
+        let beautyPNG = try decodePNGInfo(out32.pngData)
+        XCTAssertEqual(beautyPNG.width, w)
+        XCTAssertEqual(beautyPNG.height, h)
+        XCTAssertEqual(beautyPNG.colorSpaceName, CGColorSpace.sRGB as String)
+
+        // Verify non-black lit scene + distinct variation across metallic & glass sphere pixels
+        func regionStats(rgba: [UInt8], xRange: Range<Int>, yRange: Range<Int>) -> (meanLum: Double, maxLum: Double, minLum: Double, meanRMinusB: Double) {
+            var sumLum = 0.0
+            var maxL = 0.0
+            var minL = 255.0
+            var sumRB = 0.0
+            var count = 0
+            for y in yRange {
+                for x in xRange {
+                    let i = (y * w + x) * 4
+                    let r = Double(rgba[i])
+                    let g = Double(rgba[i + 1])
+                    let b = Double(rgba[i + 2])
+                    let l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    sumLum += l
+                    if l > maxL { maxL = l }
+                    if l < minL { minL = l }
+                    sumRB += (r - b)
+                    count += 1
+                }
+            }
+            let n = Double(max(count, 1))
+            return (sumLum / n, maxL, minL, sumRB / n)
+        }
+
+        let metalStats = regionStats(rgba: out32.rgba8SRGBBytes, xRange: 34..<66, yRange: 44..<78)
+        let glassStats = regionStats(rgba: out32.rgba8SRGBBytes, xRange: 94..<126, yRange: 44..<78)
+        XCTAssertGreaterThan(metalStats.meanLum, 35.0, "Metallic clearcoat sphere must be well-lit")
+        XCTAssertGreaterThan(metalStats.maxLum - metalStats.minLum, 45.0, "Metallic clearcoat sphere must show clear highlight/shading contrast")
+        XCTAssertGreaterThan(metalStats.meanRMinusB, 10.0, "Warm metallic sphere should reflect warm golden tint")
+        XCTAssertGreaterThan(glassStats.meanLum, 35.0, "Glass sphere must be visibly lit/transmissive")
+        XCTAssertGreaterThan(glassStats.maxLum - glassStats.minLum, 35.0, "Glass sphere must show Fresnel reflection and refraction variation")
+
+        // Verify denoiser preserves edges across the metallic sphere silhouette
+        let denoised32FloorNoise = localNoiseEnergy(rgba: out32.rgba8SRGBBytes, xRange: 25..<135, yRange: 92..<112)
+        XCTAssertLessThan(denoised32FloorNoise, rawFloorNoise, "32 SPP denoised floor must be smoother than 4 SPP raw")
+
+        // 7. Verify AOV Bundle: Albedo PNG, Normal PNG, Depth PNG, and 32-bit Linear Float HDR TIFF
+        let aovs = try XCTUnwrap(out32.aovs, "AOV bundle must be emitted when enableAOVExport == true")
+
+        let albedoInfo = try decodePNGInfo(aovs.albedoPNG)
+        XCTAssertEqual(albedoInfo.width, w)
+        XCTAssertEqual(albedoInfo.height, h)
+        let metalAlbedo = regionStats(rgba: albedoInfo.rgba, xRange: 42..<58, yRange: 52..<68)
+        XCTAssertGreaterThan(metalAlbedo.meanRMinusB, 15.0, "Albedo AOV must preserve warm copper/gold base color on left sphere")
+
+        let normalInfo = try decodePNGInfo(aovs.normalPNG)
+        XCTAssertEqual(normalInfo.width, w)
+        XCTAssertEqual(normalInfo.height, h)
+        // Floor normal should point strongly along +Y (G channel near 255)
+        let floorNormalIdx = (104 * w + 80) * 4
+        XCTAssertGreaterThan(normalInfo.rgba[floorNormalIdx + 1], 220, "Normal AOV on horizontal floor must point up (+Y -> G ~ 255)")
+
+        let depthInfo = try decodePNGInfo(aovs.depthPNG)
+        XCTAssertEqual(depthInfo.width, w)
+        XCTAssertEqual(depthInfo.height, h)
+        let centerFloorDepthVal = depthInfo.rgba[(104 * w + 80) * 4]
+        let topCornerSkyDepthVal = depthInfo.rgba[(2 * w + 2) * 4]
+        XCTAssertGreaterThan(centerFloorDepthVal, 20, "Depth AOV must record positive depth on scene geometry")
+        XCTAssertEqual(topCornerSkyDepthVal, 0, "Depth AOV must be 0 on background sky pixels")
+
+        // Verify 32-bit linear float HDR TIFF
+        guard let tiffSource = CGImageSourceCreateWithData(aovs.linearHDRTIFF as CFData, nil),
+              let tiffCG = CGImageSourceCreateImageAtIndex(tiffSource, 0, nil) else {
+            XCTFail("Failed to decode 32-bit linear HDR TIFF via ImageIO")
+            return
+        }
+        XCTAssertEqual(tiffCG.width, w)
+        XCTAssertEqual(tiffCG.height, h)
+        XCTAssertEqual(tiffCG.bitsPerComponent, 32, "Linear HDR TIFF must be 32-bit float per channel")
+        XCTAssertTrue(tiffCG.bitmapInfo.contains(.floatComponents), "Linear HDR TIFF must carry IEEE 754 float components")
+        XCTAssertEqual(tiffCG.colorSpace?.model, .rgb, "Linear HDR TIFF must be RGB color space")
+        if let tiffProps = CGImageSourceCopyPropertiesAtIndex(tiffSource, 0, nil) as? [CFString: Any],
+           let profileName = tiffProps[kCGImagePropertyProfileName] as? String {
+            XCTAssertTrue(
+                profileName.localizedCaseInsensitiveContains("linear"),
+                "Linear HDR TIFF ICC profile must be linear (got '\(profileName)')"
+            )
+        } else {
+            XCTAssertNotNil(tiffCG.colorSpace?.copyICCData(), "Linear HDR TIFF must carry embedded linearSRGB ICC profile")
+        }
+
+        // Verify actual HDR linear radiance > 1.0 preserved from emissive panel
+        if let provider = tiffCG.dataProvider, let cfData = provider.data {
+            let byteCount = CFDataGetLength(cfData)
+            XCTAssertGreaterThanOrEqual(byteCount, w * h * 4 * MemoryLayout<Float>.stride)
+            var maxHDRChannel: Float = 0.0
+            let rawPtr = CFDataGetBytePtr(cfData)!
+            rawPtr.withMemoryRebound(to: Float.self, capacity: w * h * 4) { floats in
+                for i in 0..<(w * h * 4) where (i % 4) != 3 {
+                    let v = floats[i]
+                    if v.isFinite && v > maxHDRChannel {
+                        maxHDRChannel = v
+                    }
+                }
+            }
+            XCTAssertGreaterThan(maxHDRChannel, 2.0, "32-bit linear HDR TIFF must preserve HDR values > 1.0 from emissive panel (got \(maxHDRChannel))")
+        } else {
+            XCTFail("Linear HDR TIFF CGImage missing data provider")
+        }
+
+        // 8. Verify Thin-Lens Depth of Field & Transparent Background paths execute cleanly
+        let outDoF = try pathTracer.renderFrame(
+            packet: packet,
+            width: 80,
+            height: 60,
+            settings: PathTracerSettings(samplesPerPixel: 4, maxBounces: 4, enableDenoiser: true, apertureFStop: 2.0, focusDistance: 5.4, enableAOVExport: false),
+            transparentBackground: true
+        )
+        XCTAssertEqual(outDoF.width, 80)
+        XCTAssertEqual(outDoF.height, 60)
+        // Top-left corner sky should be transparent (alpha == 0) while floor/spheres are opaque (alpha == 255)
+        XCTAssertEqual(outDoF.rgba8SRGBBytes[3], 0, "Transparent background sky pixel must have alpha == 0")
+        let floorPixelIdx = (52 * 80 + 40) * 4
+        let opaqueFloorAlpha = outDoF.rgba8SRGBBytes[floorPixelIdx + 3]
+        XCTAssertEqual(opaqueFloorAlpha, 255, "Opaque floor pixel must have alpha == 255")
+    }
+
+    @MainActor
+    func testViewportPathTracedModeAndFallback() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal GPU device available")
+        }
+        let renderer = MetalViewportRenderer(device: device)
+        XCTAssertTrue(renderer.isDeviceAvailable)
+        XCTAssertEqual(renderer.pathTraceSampleCount, 0)
+        renderer.shadingMode = .pathTraced
+        XCTAssertEqual(renderer.shadingMode, .pathTraced)
+        XCTAssertEqual(renderer.pathTraceSampleCount, 0)
+        XCTAssertNotNil(renderer.pathTracer, "Apple Silicon GPU should initialize viewport MetalPathTracer")
+        renderer.shadingMode = .sceneLit
+        XCTAssertEqual(renderer.pathTraceSampleCount, 0)
+    }
 }

@@ -36,6 +36,10 @@ public final class ViewportMTKView: MTKView {
     private var lastHoverPoint: NSPoint? = nil
     private var trackingAreaRef: NSTrackingArea?
 
+    // V1.4 Progressive Path Tracing display timer (~30 Hz up to 64 spp, stops cleanly when converged)
+    private static let maxProgressivePathTraceSamples: Int = 64
+    private var pathTraceTimerTask: Task<Void, Never>?
+
     public init(editorState: DocumentEditorState) {
         self.editorState = editorState
         let device: (any MTLDevice)?
@@ -94,8 +98,82 @@ public final class ViewportMTKView: MTKView {
         renderer.overlayContext = editorState.buildOverlayContext()
         renderer.currentPacket = editorState.currentPacket
         renderer.requestRedraw()
+        let sampleCount = (editorState.shadingMode == .pathTraced) ? renderer.pathTraceSampleCount : 0
+        if editorState.pathTraceSampleCount != sampleCount {
+            editorState.pathTraceSampleCount = sampleCount
+        }
+        updateProgressivePathTraceTimer()
         editorState.updateViewportDiagnostics(renderer.diagnostics())
         updateAccessibilityDescription()
+    }
+
+    private func updateProgressivePathTraceTimer() {
+        guard editorState.shadingMode == .pathTraced,
+              renderer.isDeviceAvailable,
+              window != nil,
+              MetalPathTracer.isSupported(device: renderer.device) else {
+            stopProgressivePathTraceTimer()
+            if editorState.shadingMode != .pathTraced && editorState.pathTraceSampleCount != 0 {
+                editorState.pathTraceSampleCount = 0
+            }
+            return
+        }
+
+        let currentSamples = renderer.pathTraceSampleCount
+        if editorState.pathTraceSampleCount != currentSamples {
+            editorState.pathTraceSampleCount = currentSamples
+        }
+        if currentSamples >= Self.maxProgressivePathTraceSamples {
+            stopProgressivePathTraceTimer()
+            return
+        }
+        guard pathTraceTimerTask == nil else { return }
+
+        pathTraceTimerTask = Task { @MainActor [weak self] in
+            var zeroSampleTicks = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 33_333_333)
+                guard !Task.isCancelled, let self else { break }
+                guard self.editorState.shadingMode == .pathTraced,
+                      self.renderer.isDeviceAvailable,
+                      self.window != nil else {
+                    self.stopProgressivePathTraceTimer()
+                    break
+                }
+                let samples = self.renderer.pathTraceSampleCount
+                if self.editorState.pathTraceSampleCount != samples {
+                    self.editorState.pathTraceSampleCount = samples
+                }
+                if samples >= Self.maxProgressivePathTraceSamples {
+                    self.stopProgressivePathTraceTimer()
+                    break
+                }
+                if samples == 0 {
+                    zeroSampleTicks += 1
+                    if zeroSampleTicks > 150 {
+                        self.stopProgressivePathTraceTimer()
+                        break
+                    }
+                } else {
+                    zeroSampleTicks = 0
+                }
+                self.renderer.requestRedraw()
+            }
+        }
+    }
+
+    private func stopProgressivePathTraceTimer() {
+        pathTraceTimerTask?.cancel()
+        pathTraceTimerTask = nil
+    }
+
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            stopProgressivePathTraceTimer()
+        } else {
+            updateProgressivePathTraceTimer()
+        }
     }
 
     private func updateAccessibilityDescription() {
@@ -851,6 +929,7 @@ public final class ViewportMTKView: MTKView {
             case "2": editorState.closePieMenu(); editorState.shadingMode = .solid; editorState.reevaluateScene(); return true
             case "3": editorState.closePieMenu(); editorState.shadingMode = .materialPreview; editorState.reevaluateScene(); return true
             case "4": editorState.closePieMenu(); editorState.shadingMode = .sceneLit; editorState.reevaluateScene(); return true
+            case "5": editorState.closePieMenu(); editorState.shadingMode = .pathTraced; editorState.reevaluateScene(); return true
             case "a":
                 editorState.closePieMenu()
                 let defaultMat = editorState.snapshot.materials.keys.sorted().first

@@ -91,6 +91,19 @@ public struct ViewportContainerView: View {
                                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
                         }
 
+                        if editorState.shadingMode == .pathTraced {
+                            Label("Path Traced · \(editorState.pathTraceSampleCount) spp", systemImage: "rays")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.45), lineWidth: 0.75))
+                                .help("Progressive Hardware Metal Path Tracing (converges at 64 spp)")
+                                .accessibilityLabel("Path Traced, \(editorState.pathTraceSampleCount) samples per pixel")
+                                .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
+                        }
+
                         if editorState.xRayEnabled {
                             Label("X-Ray", systemImage: "square.on.square.dashed")
                                 .font(.caption.weight(.semibold))

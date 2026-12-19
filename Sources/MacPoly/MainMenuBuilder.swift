@@ -229,6 +229,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Solid Shading", action: #selector(StudioWindowController.shadingSolidAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Material Studio Preview", action: #selector(StudioWindowController.shadingMaterialAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Scene-Lit Shading", action: #selector(StudioWindowController.shadingLitAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Path Traced Shading", action: #selector(StudioWindowController.shadingPathTracedAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
 
         let xray = NSMenuItem(title: "Toggle X-Ray", action: #selector(StudioWindowController.toggleXRayAction(_:)), keyEquivalent: "z")

@@ -510,15 +510,22 @@ internal struct MCPToolRegistry: Sendable {
         // 39-43: Visual Feedback, Rendering & Exchange
         MCPToolSchema(
             name: "render_frame",
-            description: "Render a full-quality Metal PBR frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.",
+            description: "Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512)."),
                 "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512)."),
-                "samples": MCPSchemaBuilder.integer("Spatial supersampling count: 1 or 4 (default 1)."),
+                "samples": MCPSchemaBuilder.integer("Raster spatial supersampling count: 1 or 4 (default 1)."),
                 "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
                 "clip": MCPSchemaBuilder.string("Optional clip name or UUID."),
                 "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
-                "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
+                "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).", enumValues: ["raster", "pathtracer"]),
+                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096, default 32)."),
+                "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
+                "denoise": MCPSchemaBuilder.boolean("Enable À-Trous wavelet denoiser for path tracer (default true)."),
+                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0)."),
+                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters (default 6.0)."),
+                "aovDir": MCPSchemaBuilder.string("Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent alpha background (default false)."),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default true).")
@@ -2356,6 +2363,129 @@ internal struct MCPToolRegistry: Sendable {
         let clipID: ClipID? = try args["clip"]?.stringValue.map { try resolveClip($0, in: snapshot).id }
         let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
 
+        let resolvedEngine: RenderEngineKind
+        if let rawEngine = args["engine"]?.stringValue {
+            switch rawEngine.lowercased() {
+            case "raster":
+                resolvedEngine = .raster
+            case "pathtracer", "path_tracer", "path-tracer":
+                resolvedEngine = .pathTracer
+            default:
+                throw MCPToolError(
+                    code: "INVALID_RENDER_ENGINE",
+                    message: "Unknown engine '\(rawEngine)'.",
+                    suggestedAction: "Use 'raster' or 'pathtracer'."
+                )
+            }
+        } else if shadingMode == .pathTraced {
+            resolvedEngine = .pathTracer
+        } else {
+            resolvedEngine = .raster
+        }
+
+        if resolvedEngine == .pathTracer {
+            let spp = args["spp"]?.intValue ?? 32
+            guard (1...4096).contains(spp) else {
+                throw MCPToolError(
+                    code: "INVALID_SPP",
+                    message: "Path tracer spp \(spp) must be between 1 and 4096."
+                )
+            }
+            let bounces = args["bounces"]?.intValue ?? 6
+            guard (1...16).contains(bounces) else {
+                throw MCPToolError(
+                    code: "INVALID_BOUNCES",
+                    message: "Path tracer bounces \(bounces) must be between 1 and 16."
+                )
+            }
+            let denoise = args["denoise"]?.boolValue ?? true
+            let apertureFStop = args["apertureFStop"]?.doubleValue ?? 0.0
+            guard apertureFStop.isFinite && apertureFStop >= 0.0 else {
+                throw MCPToolError(
+                    code: "INVALID_APERTURE_FSTOP",
+                    message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole)."
+                )
+            }
+            let focusDistance = args["focusDistance"]?.doubleValue ?? 6.0
+            guard focusDistance.isFinite && focusDistance > 0.0 else {
+                throw MCPToolError(
+                    code: "INVALID_FOCUS_DISTANCE",
+                    message: "focusDistance must be finite and > 0 meters."
+                )
+            }
+            let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
+
+            let ptSettings = PathTracerSettings(
+                samplesPerPixel: spp,
+                maxBounces: bounces,
+                enableDenoiser: denoise,
+                apertureFStop: apertureFStop,
+                focusDistance: max(0.05, focusDistance),
+                enableAOVExport: aovDirPath != nil
+            )
+
+            let output = try renderEngine.renderPathTracedFrame(
+                snapshot: snapshot,
+                clipID: clipID,
+                frame: frame,
+                cameraObjectID: cameraID,
+                width: width,
+                height: height,
+                pathTracerSettings: ptSettings,
+                transparent: transparent
+            )
+
+            var savedPath: String? = nil
+            if let outPath = args["outputPath"]?.stringValue, !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let outURL = resolvePathURL(outPath)
+                try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try output.pngData.write(to: outURL, options: .atomic)
+                savedPath = outURL.path
+            }
+
+            var aovPathsJSON: [String: JSONValue] = [:]
+            if let aovDirPath, let aovs = output.aovs {
+                let aovDirURL = resolvePathURL(aovDirPath)
+                let written = try PathTracedFrameRenderBackend.writeAOVBundle(aovs, to: aovDirURL)
+                for (key, url) in written {
+                    aovPathsJSON[key] = .string(url.path)
+                }
+            }
+
+            var meta: [String: JSONValue] = [
+                "engine": .string("pathtracer"),
+                "width": .int(Int64(output.width)),
+                "height": .int(Int64(output.height)),
+                "samples": .int(Int64(output.samplesRendered)),
+                "samplesRendered": .int(Int64(output.samplesRendered)),
+                "usedHardwareRayTracing": .bool(output.usedHardwareRayTracing),
+                "bounces": .int(Int64(ptSettings.maxBounces)),
+                "denoise": .bool(ptSettings.enableDenoiser),
+                "apertureFStop": .double(ptSettings.apertureFStop),
+                "focusDistance": .double(ptSettings.focusDistance),
+                "frame": .int(Int64(frame)),
+                "shadingMode": .string(ShadingMode.pathTraced.rawValue),
+                "transparent": .bool(output.transparent),
+                "camera": .string(output.cameraName),
+                "renderTimeMs": .double(output.renderTimeMs),
+                "byteCount": .int(Int64(output.pngData.count)),
+                "visibleTriangles": .int(Int64(output.visibleTriangles)),
+                "sceneBounds": .from(output.sceneBounds),
+                "aovPaths": .object(aovPathsJSON)
+            ]
+            if let savedPath {
+                meta["outputPath"] = .string(savedPath)
+            }
+
+            var extra: [MCPContent] = []
+            if includeBase64 {
+                extra.append(.image(base64Data: output.pngData.base64EncodedString(), mimeType: "image/png"))
+            }
+            return .json(.object(meta), extraContent: extra)
+        }
+
+        let rasterShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
         let output = try renderEngine.renderFrame(
             snapshot: snapshot,
             clipID: clipID,
@@ -2364,7 +2494,7 @@ internal struct MCPToolRegistry: Sendable {
             width: width,
             height: height,
             samples: samples,
-            shadingMode: shadingMode,
+            shadingMode: rasterShading,
             transparent: transparent
         )
 
@@ -2377,9 +2507,12 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         var meta: [String: JSONValue] = [
+            "engine": .string("raster"),
             "width": .int(Int64(output.width)),
             "height": .int(Int64(output.height)),
             "samples": .int(Int64(output.samples)),
+            "samplesRendered": .int(Int64(output.samples)),
+            "usedHardwareRayTracing": .bool(false),
             "frame": .int(Int64(frame)),
             "shadingMode": .string(output.shadingMode.rawValue),
             "transparent": .bool(output.transparent),
@@ -2387,7 +2520,8 @@ internal struct MCPToolRegistry: Sendable {
             "renderTimeMs": .double(output.renderTimeMs),
             "byteCount": .int(Int64(output.pngData.count)),
             "visibleTriangles": .int(Int64(output.visibleTriangles)),
-            "sceneBounds": .from(output.sceneBounds)
+            "sceneBounds": .from(output.sceneBounds),
+            "aovPaths": .object([:])
         ]
         if let savedPath {
             meta["outputPath"] = .string(savedPath)
@@ -3256,7 +3390,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(
                 code: "INVALID_SHADING_MODE",
                 message: "Unknown shadingMode '\(raw)'.",
-                suggestedAction: "Use wireframe, solid, materialPreview, or sceneLit."
+                suggestedAction: "Use wireframe, solid, materialPreview, sceneLit, or pathTraced."
             )
         }
         return mode

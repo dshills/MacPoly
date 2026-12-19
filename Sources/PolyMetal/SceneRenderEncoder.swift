@@ -135,7 +135,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
 
             // Key/fill/rim preset provides studio lighting when the scene defines no lights
-            if gpuLights.isEmpty && env.preset == .keyFillRim && shadingMode == .sceneLit {
+            if gpuLights.isEmpty && env.preset == .keyFillRim && (shadingMode == .sceneLit || shadingMode == .pathTraced) {
                 gpuLights.append(LightUniform(
                     position: .zero,
                     kind: 0,
@@ -212,7 +212,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let jitterNdcY = (-jitterPixels.y * 2.0) / Float(max(height, 1))
 
         // Directional shadow matrix in camera-relative coordinates
-        let enableShadows = (shadingMode == .sceneLit) && (diagnosticMode == .none) && (shadowLightDir != nil)
+        let enableShadows = (shadingMode == .sceneLit || shadingMode == .pathTraced) && (diagnosticMode == .none) && (shadowLightDir != nil)
         let lightViewProj: simd_float4x4
         if let dir = shadowLightDir, enableShadows {
             lightViewProj = Self.computeDirectionalShadowMatrix(
@@ -229,7 +229,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         case .wireframe: shadingCode = 0
         case .solid: shadingCode = 1
         case .materialPreview: shadingCode = 2
-        case .sceneLit: shadingCode = 3
+        case .sceneLit, .pathTraced: shadingCode = 3
         }
 
         var frameFlags: UInt32 = 0
@@ -429,7 +429,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if !transparentBg &&
             frame.hdriVisibleInBackground > 0.5 &&
             frame.diagnosticMode == 0 &&
-            (shadingMode == .sceneLit || shadingMode == .materialPreview) {
+            (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced) {
             encoder.setRenderPipelineState(pipelines.skyboxHDRPipeline)
             encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
             encoder.setCullMode(.none)

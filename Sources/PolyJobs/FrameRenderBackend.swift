@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Metal
 import os
 import simd
 import PolyCore
@@ -75,6 +76,112 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
                 throw error
             }
         }
+    }
+}
+
+// MARK: - Production Hardware Metal Path Tracer Backend (V1.4)
+
+/// Production ray-traced GPU backend backed by `PolyMetal.MetalPathTracer`.
+public final class PathTracedFrameRenderBackend: FrameRenderBackend {
+    public static let defaultRendererBuild = "MacPoly-PathTracer-1.4.0"
+
+    public let rendererBuild: String
+    public let pathTracerSettings: PathTracerSettings
+    private let tracerLock: OSAllocatedUnfairLock<MetalPathTracer>
+    private let onOutput: (@Sendable (PathTraceOutput) -> Void)?
+
+    public init(
+        pathTracer: MetalPathTracer? = nil,
+        settings: PathTracerSettings = PathTracerSettings(),
+        rendererBuild: String = PathTracedFrameRenderBackend.defaultRendererBuild,
+        onOutput: (@Sendable (PathTraceOutput) -> Void)? = nil
+    ) throws {
+        self.rendererBuild = rendererBuild
+        self.pathTracerSettings = settings
+        self.onOutput = onOutput
+        if let pathTracer {
+            self.tracerLock = OSAllocatedUnfairLock(initialState: pathTracer)
+        } else {
+            guard let device = MTLCreateSystemDefaultDevice() else {
+                throw RenderJobError.noMetalDevice
+            }
+            guard MetalPathTracer.isSupported(device: device) else {
+                throw RenderJobError.gpuRenderFailure(
+                    frame: 0,
+                    message: "Metal hardware path tracing is not supported on GPU '\(device.name)'."
+                )
+            }
+            do {
+                let created = try MetalPathTracer(device: device)
+                self.tracerLock = OSAllocatedUnfairLock(initialState: created)
+            } catch PolyMetalError.noMetalDevice {
+                throw RenderJobError.noMetalDevice
+            } catch let jobErr as RenderJobError {
+                throw jobErr
+            } catch {
+                throw RenderJobError.gpuRenderFailure(frame: 0, message: error.localizedDescription)
+            }
+        }
+    }
+
+    public var supportsHardwareRayTracing: Bool {
+        tracerLock.withLock { $0.supportsHardwareRayTracing }
+    }
+
+    public func renderFrame(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool
+    ) throws -> Data {
+        _ = samplesPerPixel
+        let output = try tracerLock.withLock { tracer -> PathTraceOutput in
+            do {
+                return try tracer.renderFrame(
+                    packet: packet,
+                    width: width,
+                    height: height,
+                    settings: pathTracerSettings,
+                    transparentBackground: transparentBackground,
+                    forRender: true
+                )
+            } catch PolyMetalError.noMetalDevice {
+                throw RenderJobError.noMetalDevice
+            } catch let jobErr as RenderJobError {
+                throw jobErr
+            } catch {
+                let frameIndex = TimeClock.nearestFrame(forTicks: packet.evaluatedTick, fps: 24)
+                throw RenderJobError.gpuRenderFailure(frame: frameIndex, message: error.localizedDescription)
+            }
+        }
+        onOutput?(output)
+        return output.pngData
+    }
+
+    /// Atomically writes an AOV + 32-bit linear HDR TIFF bundle into `directoryURL`.
+    @discardableResult
+    public static func writeAOVBundle(
+        _ aovs: PathTraceAOVBundle,
+        to directoryURL: URL
+    ) throws -> [String: URL] {
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        let albedoURL = directoryURL.appendingPathComponent("albedo.png", isDirectory: false)
+        let normalURL = directoryURL.appendingPathComponent("normal.png", isDirectory: false)
+        let depthURL = directoryURL.appendingPathComponent("depth.png", isDirectory: false)
+        let linearHDRURL = directoryURL.appendingPathComponent("beauty-linear.tiff", isDirectory: false)
+
+        try aovs.albedoPNG.write(to: albedoURL, options: .atomic)
+        try aovs.normalPNG.write(to: normalURL, options: .atomic)
+        try aovs.depthPNG.write(to: depthURL, options: .atomic)
+        try aovs.linearHDRTIFF.write(to: linearHDRURL, options: .atomic)
+
+        return [
+            "albedo": albedoURL,
+            "normal": normalURL,
+            "depth": depthURL,
+            "linearHDR": linearHDRURL
+        ]
     }
 }
 

@@ -53,6 +53,7 @@ internal enum CLIOutputKind: String, Sendable, Codable {
     case glb
     case obj
     case png
+    case tiff
     case renderManifest
     case mp4
     case mov
@@ -400,6 +401,7 @@ internal struct ExportResultPayload: Sendable, Codable, Equatable {
 internal struct RenderResultPayload: Sendable, Codable, Equatable {
     let kind: String
     let mode: String
+    let engine: String?
     let cameraID: String?
     let cameraName: String?
     let clipID: String?
@@ -407,6 +409,9 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
     let width: Int
     let height: Int
     let samples: Int
+    let samplesRendered: Int?
+    let usedHardwareRayTracing: Bool?
+    let aovPaths: [String: String]?
     let transparentBackground: Bool
     let framesRendered: Int
     let framesReused: Int
@@ -416,6 +421,7 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
 
     init(
         mode: String,
+        engine: String? = nil,
         cameraID: String?,
         cameraName: String?,
         clipID: String?,
@@ -423,6 +429,9 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         width: Int,
         height: Int,
         samples: Int,
+        samplesRendered: Int? = nil,
+        usedHardwareRayTracing: Bool? = nil,
+        aovPaths: [String: String]? = nil,
         transparentBackground: Bool,
         framesRendered: Int,
         framesReused: Int,
@@ -432,6 +441,7 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
     ) {
         self.kind = "render"
         self.mode = mode
+        self.engine = engine
         self.cameraID = cameraID
         self.cameraName = cameraName
         self.clipID = clipID
@@ -439,6 +449,9 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         self.width = width
         self.height = height
         self.samples = samples
+        self.samplesRendered = samplesRendered
+        self.usedHardwareRayTracing = usedHardwareRayTracing
+        self.aovPaths = aovPaths
         self.transparentBackground = transparentBackground
         self.framesRendered = max(0, framesRendered)
         self.framesReused = max(0, framesReused)
@@ -450,6 +463,7 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case kind
         case mode
+        case engine
         case cameraID
         case cameraName
         case clipID
@@ -457,6 +471,9 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         case width
         case height
         case samples
+        case samplesRendered
+        case usedHardwareRayTracing
+        case aovPaths
         case transparentBackground
         case framesRendered
         case framesReused
@@ -469,6 +486,7 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(kind, forKey: .kind)
         try container.encode(mode, forKey: .mode)
+        if let engine { try container.encode(engine, forKey: .engine) }
         if let cameraID { try container.encode(cameraID, forKey: .cameraID) } else { try container.encodeNil(forKey: .cameraID) }
         if let cameraName { try container.encode(cameraName, forKey: .cameraName) } else { try container.encodeNil(forKey: .cameraName) }
         if let clipID { try container.encode(clipID, forKey: .clipID) } else { try container.encodeNil(forKey: .clipID) }
@@ -476,6 +494,9 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         try container.encode(width, forKey: .width)
         try container.encode(height, forKey: .height)
         try container.encode(samples, forKey: .samples)
+        if let samplesRendered { try container.encode(samplesRendered, forKey: .samplesRendered) }
+        if let usedHardwareRayTracing { try container.encode(usedHardwareRayTracing, forKey: .usedHardwareRayTracing) }
+        if let aovPaths { try container.encode(aovPaths, forKey: .aovPaths) }
         try container.encode(transparentBackground, forKey: .transparentBackground)
         try container.encode(framesRendered, forKey: .framesRendered)
         try container.encode(framesReused, forKey: .framesReused)

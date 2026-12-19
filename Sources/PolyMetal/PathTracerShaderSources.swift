@@ -1,0 +1,1010 @@
+import Foundation
+
+/// Embedded canonical Metal Shading Language 3.1 source kept byte-for-byte identical to
+/// `Sources/PolyMetal/Shaders/MacPolyPathTracer.metal`.
+/// Ensures `MacPoly.app`, standalone `macpoly` CLI, and all XCTest bundles always
+/// compile hardware ray-tracing shaders natively via `MTLDevice.makeLibrary(source:options:)`.
+public enum PathTracerShaderSources {
+    public static let pathTracerMSL: String = #"""
+#include <metal_stdlib>
+#include <metal_raytracing>
+using namespace metal;
+using namespace metal::raytracing;
+
+// ============================================================================
+// MacPoly V1.4 Hardware Ray-Traced Path Tracer & À-Trous Wavelet Denoiser (MSL 3.1)
+// Shared canonical source for MetalPathTracer and progressive viewport mode.
+// ============================================================================
+
+constant float kPTPi = 3.14159265358979323846f;
+constant float kPTInvPi = 0.31830988618379067154f;
+constant float kPTFireflyMax = 25.0f;
+
+// Packed vertex (32 bytes, 16-byte aligned)
+struct PTVertex {
+    float4 positionAndU; // xyz = local position, w = uv.x
+    float4 normalAndV;   // xyz = local normal,   w = uv.y
+};
+
+// Per-(instance, submesh) metadata (16 bytes)
+struct PTSubmeshMeta {
+    uint vertexOffset;
+    uint indexOffset;
+    uint materialIndex;
+    uint pad0;
+};
+
+// Per-TLAS-instance metadata (128 bytes)
+struct PTInstanceMeta {
+    float4x4 modelMatrix;
+    float4 normalMatrixCol0;
+    float4 normalMatrixCol1;
+    float4 normalMatrixCol2;
+    uint submeshBaseIndex;
+    uint submeshCount;
+    uint flags; // bit0 = hasNegativeScale
+    uint pad0;
+};
+
+// Packed PBR 2.0 material (80 bytes)
+struct PTMaterial {
+    float4 baseColor;         // rgb = linear base color, a = alpha
+    float4 emissiveAndCutoff; // rgb = linear emissive, w = alphaCutoff
+    float4 pbrParams;         // x = metallic, y = roughness, z = occlusionStrength, w = flags
+    float4 coatTransParams;   // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
+    float4 sheenParams;       // rgb = sheenColor, w = sheenRoughness
+};
+
+// Matches LightUniform in ShaderTypes.swift (64 bytes)
+struct PTLightUniform {
+    float4 positionAndKind;   // xyz = camera-relative pos, w = kind (0=dir, 1=point, 2=spot)
+    float4 directionAndRange; // xyz = normalized world travel dir, w = range (<= 0 infinite)
+    float4 colorAndIntensity; // rgb = linear color, w = intensity
+    float4 spotParams;        // x = innerCos, y = outerCos, z = castsShadows, w = 0
+};
+
+// Path tracer frame uniforms (240 bytes)
+struct PTFrameUniforms {
+    float4x4 invViewProjMatrix;
+    float4x4 viewProjMatrix;
+    float4 camRightAndLensRadius;  // xyz = camRight, w = lensRadius (meters)
+    float4 camUpAndFocusDistance;  // xyz = camUp,    w = focusDistance (meters)
+    float4 camForwardAndOrthoFlag; // xyz = camForward, w = isOrthographic (0/1)
+    float4 backgroundAndAlpha;     // rgb = linear bg color, w = transparentBackground (0/1)
+    float4 hdriParams;             // x = rotationRadians, y = hdriVisibleInBackground (0/1), z = ambientIntensity, w = exposureLinear
+    uint width;
+    uint height;
+    uint sampleIndex;
+    uint maxBounces;
+    uint lightCount;
+    uint hasGeometry;
+    uint seed;
+    uint pad0;
+};
+
+// Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
+struct PTDenoiseUniforms {
+    uint width;
+    uint height;
+    int stepSize;
+    uint passIndex;
+    float phiColor;
+    float phiNormal;
+    float phiDepth;
+    float phiAlbedo;
+};
+
+// Linear HDR -> sRGB compute resolve uniforms (16 bytes)
+struct PTResolveUniforms {
+    uint width;
+    uint height;
+    float exposureLinear;
+    uint flags; // bit0 = transparentBackground, bit1 = applyToneMap, bit2 = encodeSRGB
+};
+
+constant uint kPTInstFlagNegativeScale = 1u << 0;
+constant uint kPTResolveTransparent    = 1u << 0;
+constant uint kPTResolveToneMap        = 1u << 1;
+constant uint kPTResolveEncodeSRGB     = 1u << 2;
+
+// ============================================================================
+// Math, RNG, Stratification & Color Helpers
+// ============================================================================
+
+inline float3 ptSafeNormalize(float3 v, float3 fallback) {
+    float lenSq = dot(v, v);
+    if (lenSq > 1e-12f && isfinite(lenSq)) {
+        return v * rsqrt(lenSq);
+    }
+    return fallback;
+}
+
+inline void ptMakeOrthoBasis(float3 n, thread float3& t, thread float3& b) {
+    float3 up = (abs(n.y) < 0.99f) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    t = ptSafeNormalize(cross(up, n), float3(1.0f, 0.0f, 0.0f));
+    b = cross(n, t);
+}
+
+inline float ptLuminance(float3 c) {
+    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+}
+
+inline uint pcgHash(uint v) {
+    uint state = v * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+inline float rngNextFloat(thread uint& state) {
+    state = pcgHash(state);
+    return float(state & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+// Cranley-Patterson rotated R2 quasirandom 2D sequence for low-discrepancy subpixel stratification
+inline float2 stratifiedSubpixelJitter(uint2 gid, uint sampleIndex, uint seed) {
+    uint pixelHash = pcgHash(gid.x * 1973u + gid.y * 9277u + seed * 26699u + 911u);
+    float2 shift = float2(
+        float(pixelHash & 0xFFFFu) * (1.0f / 65536.0f),
+        float((pixelHash >> 16u) & 0xFFFFu) * (1.0f / 65536.0f)
+    );
+    // R2 generalized golden ratio constants
+    const float a1 = 0.7548776662466927f;
+    const float a2 = 0.5698402909980532f;
+    float n = float(sampleIndex + 1u);
+    return fract(shift + float2(n * a1, n * a2));
+}
+
+// Shirley-Chiu concentric unit disk sampling for thin-lens DoF
+inline float2 sampleConcentricDisk(float u1, float u2) {
+    float sx = 2.0f * u1 - 1.0f;
+    float sy = 2.0f * u2 - 1.0f;
+    if (sx == 0.0f && sy == 0.0f) {
+        return float2(0.0f);
+    }
+    float r, theta;
+    if (abs(sx) > abs(sy)) {
+        r = sx;
+        theta = (kPTPi * 0.25f) * (sy / sx);
+    } else {
+        r = sy;
+        theta = (kPTPi * 0.5f) - (kPTPi * 0.25f) * (sx / sy);
+    }
+    return r * float2(cos(theta), sin(theta));
+}
+
+// Equirectangular HDRI sampling (exact match to MacPolyShaders.metal)
+inline float3 sample_hdri_equirect(
+    texture2d<float, access::sample> hdriTex,
+    sampler hdriSampler,
+    float3 dir,
+    float rotationRadians
+) {
+    float3 d = ptSafeNormalize(dir, float3(0.0f, 1.0f, 0.0f));
+    float c = cos(rotationRadians);
+    float s = sin(rotationRadians);
+    float3 r = float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+    float phi = atan2(r.z, r.x);
+    float u = phi * (0.5f * kPTInvPi) + 0.5f;
+    float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
+    float3 col = hdriTex.sample(hdriSampler, float2(u, v), level(0.0f)).rgb;
+    return all(isfinite(col)) ? max(col, float3(0.0f)) : float3(0.0f);
+}
+
+// ============================================================================
+// Physically Based BRDF & Importance Sampling Helpers (GGX VNDF + Clearcoat + Glass + Sheen)
+// ============================================================================
+
+inline float3 ptFresnelSchlick(float cosTheta, float3 F0) {
+    float x = saturate(1.0f - cosTheta);
+    float x2 = x * x;
+    return F0 + (1.0f - F0) * (x2 * x2 * x);
+}
+
+inline float ptFresnelSchlickScalar(float cosTheta, float F0) {
+    float x = saturate(1.0f - cosTheta);
+    float x2 = x * x;
+    return F0 + (1.0f - F0) * (x2 * x2 * x);
+}
+
+inline float ptDistributionGGX(float NdotH, float alpha) {
+    float a2 = alpha * alpha;
+    float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
+    return a2 / max(kPTPi * denom * denom, 1e-7f);
+}
+
+inline float ptSmithLambdaGGX(float NdotX, float alpha) {
+    float a2 = alpha * alpha;
+    float cos2 = max(NdotX * NdotX, 1e-6f);
+    float tan2 = max(1.0f - cos2, 0.0f) / cos2;
+    return 0.5f * (sqrt(1.0f + a2 * tan2) - 1.0f);
+}
+
+inline float ptSmithG2GGX(float NdotV, float NdotL, float alpha) {
+    return 1.0f / max(1.0f + ptSmithLambdaGGX(NdotV, alpha) + ptSmithLambdaGGX(NdotL, alpha), 1e-6f);
+}
+
+inline float ptGGXG2OverG1(float NdotV, float NdotL, float alpha) {
+    float lv = ptSmithLambdaGGX(NdotV, alpha);
+    float ll = ptSmithLambdaGGX(NdotL, alpha);
+    return (1.0f + lv) / max(1.0f + lv + ll, 1e-6f);
+}
+
+inline float ptDistributionCharlie(float NdotH, float roughness) {
+    float alpha = max(roughness * roughness, 0.005f);
+    float invR = 1.0f / alpha;
+    float cos2h = NdotH * NdotH;
+    float sin2h = max(1.0f - cos2h, 0.0078125f);
+    return (2.0f + invR) * pow(sin2h, invR * 0.5f) / (2.0f * kPTPi);
+}
+
+inline float ptVisibilityAshikhmin(float NdotV, float NdotL) {
+    return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
+}
+
+// Heitz 2018 GGX Visible Normal Distribution Function (VNDF) importance sampling in tangent space (Z = normal)
+inline float3 sampleGGXVNDF(float3 Ve, float alpha, float u1, float u2) {
+    float3 Vh = ptSafeNormalize(float3(alpha * Ve.x, alpha * Ve.y, max(Ve.z, 1e-5f)), float3(0.0f, 0.0f, 1.0f));
+    float lensq = Vh.x * Vh.x + Vh.y * Vh.y;
+    float3 T1 = (lensq > 1e-7f) ? float3(-Vh.y, Vh.x, 0.0f) * rsqrt(lensq) : float3(1.0f, 0.0f, 0.0f);
+    float3 T2 = cross(Vh, T1);
+
+    float r = sqrt(saturate(u1));
+    float phi = 2.0f * kPTPi * u2;
+    float t1 = r * cos(phi);
+    float t2 = r * sin(phi);
+    float s = 0.5f * (1.0f + Vh.z);
+    t2 = (1.0f - s) * sqrt(max(1.0f - t1 * t1, 0.0f)) + s * t2;
+
+    float3 Nh = t1 * T1 + t2 * T2 + sqrt(max(0.0f, 1.0f - t1 * t1 - t2 * t2)) * Vh;
+    return ptSafeNormalize(float3(alpha * Nh.x, alpha * Nh.y, max(0.0f, Nh.z)), float3(0.0f, 0.0f, 1.0f));
+}
+
+// Cosine-weighted hemisphere sampling around local +Z
+inline float3 sampleCosineHemisphere(float u1, float u2) {
+    float r = sqrt(saturate(u1));
+    float phi = 2.0f * kPTPi * u2;
+    float x = r * cos(phi);
+    float y = r * sin(phi);
+    float z = sqrt(max(0.0f, 1.0f - u1));
+    return float3(x, y, z);
+}
+
+// Evaluate direct PBR 2.0 BRDF * NdotL for Next Event Estimation (NEE)
+inline float3 evaluateDirectBRDF(
+    float3 N,
+    float3 V,
+    float3 L,
+    float3 baseColor,
+    float metallic,
+    float roughness,
+    float clearcoatFactor,
+    float clearcoatRoughness,
+    float transmissionFactor,
+    float ior,
+    float3 sheenColor,
+    float sheenRoughness
+) {
+    float NdotV = max(dot(N, V), 1e-4f);
+    float NdotL = max(dot(N, L), 0.0f);
+    if (NdotL <= 1e-5f) {
+        return float3(0.0f);
+    }
+
+    float3 H = ptSafeNormalize(V + L, N);
+    float NdotH = max(dot(N, H), 0.0f);
+    float HdotV = max(dot(H, V), 0.0f);
+
+    float alpha = max(roughness * roughness, 0.0025f);
+    float f0Dielectric = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+    float3 F0 = mix(float3(f0Dielectric), baseColor, metallic);
+
+    float D = ptDistributionGGX(NdotH, alpha);
+    float G = ptSmithG2GGX(NdotV, NdotL, alpha);
+    float3 F = ptFresnelSchlick(HdotV, F0);
+
+    float3 kD = (1.0f - F) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    float3 diffuse = (kD * baseColor) * kPTInvPi;
+    float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
+    float3 brdf = diffuse + specular;
+
+    float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+    if (sheenMax > 1e-5f) {
+        float Dsh = ptDistributionCharlie(NdotH, sheenRoughness);
+        float Vsh = ptVisibilityAshikhmin(NdotV, NdotL);
+        float3 sheenLobe = sheenColor * (Dsh * Vsh);
+        float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+        brdf = brdf * sheenScale + sheenLobe;
+    }
+
+    float3 contrib = brdf * NdotL;
+
+    if (clearcoatFactor > 1e-5f) {
+        float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
+        float Fc = ptFresnelSchlickScalar(HdotV, 0.04f) * clearcoatFactor;
+        float Dc = ptDistributionGGX(NdotH, alphaCC);
+        float Gc = ptSmithG2GGX(NdotV, NdotL, alphaCC);
+        float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV * NdotL, 1e-5f);
+        contrib = contrib * (1.0f - Fc) + float3(ccSpec) * NdotL;
+    }
+
+    return contrib;
+}
+
+inline float3 ptAcesFilmicToneMap(float3 x) {
+    const float a = 2.51f;
+    const float b = 0.03f;
+    const float c = 2.43f;
+    const float d = 0.59f;
+    const float e = 0.14f;
+    return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
+}
+
+inline float ptLinearToSRGBChannel(float c) {
+    float v = saturate(c);
+    if (v <= 0.0031308f) {
+        return v * 12.92f;
+    }
+    return 1.055f * pow(v, 1.0f / 2.4f) - 0.055f;
+}
+
+inline float3 ptLinearToSRGB(float3 c) {
+    return float3(
+        ptLinearToSRGBChannel(c.x),
+        ptLinearToSRGBChannel(c.y),
+        ptLinearToSRGBChannel(c.z)
+    );
+}
+
+// ============================================================================
+// Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_kernel`)
+// ============================================================================
+
+kernel void pathtrace_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    instance_acceleration_structure tlas [[buffer(1)]],
+    device const PTVertex* vertices [[buffer(2)]],
+    device const uint* indices [[buffer(3)]],
+    device const PTSubmeshMeta* submeshes [[buffer(4)]],
+    device const PTInstanceMeta* instances [[buffer(5)]],
+    device const PTMaterial* materials [[buffer(6)]],
+    device const PTLightUniform* lights [[buffer(7)]],
+    texture2d<float, access::read_write> accumBeauty [[texture(0)]],
+    texture2d<float, access::read_write> aovAlbedo [[texture(1)]],
+    texture2d<float, access::read_write> aovNormal [[texture(2)]],
+    texture2d<float, access::read_write> aovDepth [[texture(3)]],
+    texture2d<float, access::sample> hdriTex [[texture(4)]],
+    sampler hdriSampler [[sampler(0)]]
+) {
+    if (gid.x >= params.width || gid.y >= params.height) {
+        return;
+    }
+
+    uint rng = pcgHash(gid.x + gid.y * 4099u + params.sampleIndex * 104729u + params.seed * 65537u + 17u);
+
+    // 1. Primary camera ray generation with stratified subpixel jitter + thin-lens DoF
+    float2 jitter = stratifiedSubpixelJitter(gid, params.sampleIndex, params.seed);
+    float2 uv = (float2(gid) + jitter) / float2(float(params.width), float(params.height));
+    float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
+
+    float4 nearH = params.invViewProjMatrix * float4(ndc, 0.0f, 1.0f);
+    float4 farH  = params.invViewProjMatrix * float4(ndc, 1.0f, 1.0f);
+    float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
+    float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
+
+    bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
+    float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+    float3 rayOrigin = isOrtho ? pNear : float3(0.0f);
+
+    float lensRadius = params.camRightAndLensRadius.w;
+    if (!isOrtho && lensRadius > 1e-6f) {
+        float3 camRight = params.camRightAndLensRadius.xyz;
+        float3 camUp = params.camUpAndFocusDistance.xyz;
+        float3 camForward = params.camForwardAndOrthoFlag.xyz;
+        float focusDist = params.camUpAndFocusDistance.w;
+        float cosView = max(dot(rayDir, camForward), 1e-4f);
+        float3 focusPoint = rayOrigin + rayDir * (focusDist / cosView);
+        float2 disk = sampleConcentricDisk(rngNextFloat(rng), rngNextFloat(rng)) * lensRadius;
+        rayOrigin += camRight * disk.x + camUp * disk.y;
+        rayDir = ptSafeNormalize(focusPoint - rayOrigin, rayDir);
+    }
+
+    bool transparentBg = (params.backgroundAndAlpha.w > 0.5f);
+    bool hdriVisible = (params.hdriParams.y > 0.5f);
+    float hdriRot = params.hdriParams.x;
+    float ambientIntensity = params.hdriParams.z;
+
+    float3 radiance = float3(0.0f);
+    float3 throughput = float3(1.0f);
+    float alpha = 1.0f;
+
+    float3 primaryAlbedo = float3(0.0f);
+    float4 primaryNormal = float4(0.0f); // xyz = world normal, w = 1 if primary hit
+    float primaryDepth = 0.0f;
+
+    intersector<triangle_data, instancing> inter;
+    inter.assume_geometry_type(geometry_type::triangle);
+    inter.force_opacity(forced_opacity::opaque);
+    inter.accept_any_intersection(false);
+
+    intersector<triangle_data, instancing> shadowInter;
+    shadowInter.assume_geometry_type(geometry_type::triangle);
+    shadowInter.force_opacity(forced_opacity::opaque);
+    shadowInter.accept_any_intersection(true);
+
+    uint maxBounces = clamp(params.maxBounces, 1u, 16u);
+
+    for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
+        bool didHit = false;
+        intersector<triangle_data, instancing>::result_type hit;
+
+        if (params.hasGeometry != 0u) {
+            ray r;
+            r.origin = rayOrigin;
+            r.direction = rayDir;
+            r.min_distance = (bounce == 0u) ? 1e-4f : 1e-3f;
+            r.max_distance = 1e6f;
+            hit = inter.intersect(r, tlas, 0xFFu);
+            didHit = (hit.type == intersection_type::triangle);
+        }
+
+        if (!didHit) {
+            if (bounce == 0u) {
+                if (transparentBg) {
+                    alpha = 0.0f;
+                    primaryAlbedo = float3(0.0f);
+                } else if (hdriVisible) {
+                    float3 sky = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
+                    radiance += throughput * sky;
+                    primaryAlbedo = saturate(sky);
+                } else {
+                    radiance += throughput * params.backgroundAndAlpha.rgb;
+                    primaryAlbedo = saturate(params.backgroundAndAlpha.rgb);
+                }
+                primaryNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
+                primaryDepth = 0.0f;
+            } else {
+                float envScale = max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
+                float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) * envScale;
+                radiance += throughput * envCol;
+            }
+            break;
+        }
+
+        // Fetch hit instance, submesh, triangle vertices, and material
+        PTInstanceMeta inst = instances[hit.instance_id];
+        uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
+        PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + geomIdx];
+        PTMaterial mat = materials[sm.materialIndex];
+
+        uint triBase = sm.indexOffset + hit.primitive_id * 3u;
+        uint i0 = indices[triBase + 0u];
+        uint i1 = indices[triBase + 1u];
+        uint i2 = indices[triBase + 2u];
+
+        PTVertex v0 = vertices[sm.vertexOffset + i0];
+        PTVertex v1 = vertices[sm.vertexOffset + i1];
+        PTVertex v2 = vertices[sm.vertexOffset + i2];
+
+        float2 bary = hit.triangle_barycentric_coord;
+        float w0 = max(0.0f, 1.0f - bary.x - bary.y);
+        float w1 = bary.x;
+        float w2 = bary.y;
+
+        float3 localPos = v0.positionAndU.xyz * w0 + v1.positionAndU.xyz * w1 + v2.positionAndU.xyz * w2;
+        float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * w1 + v2.normalAndV.xyz   * w2;
+
+        float3 worldP = (inst.modelMatrix * float4(localPos, 1.0f)).xyz;
+
+        // Geometric normal in world/camera-relative space
+        float3 p0w = (inst.modelMatrix * float4(v0.positionAndU.xyz, 1.0f)).xyz;
+        float3 p1w = (inst.modelMatrix * float4(v1.positionAndU.xyz, 1.0f)).xyz;
+        float3 p2w = (inst.modelMatrix * float4(v2.positionAndU.xyz, 1.0f)).xyz;
+        float3 geomN = ptSafeNormalize(cross(p1w - p0w, p2w - p0w), float3(0.0f, 1.0f, 0.0f));
+        if ((inst.flags & kPTInstFlagNegativeScale) != 0u) {
+            geomN = -geomN;
+        }
+
+        float3x3 normalMat = float3x3(
+            inst.normalMatrixCol0.xyz,
+            inst.normalMatrixCol1.xyz,
+            inst.normalMatrixCol2.xyz
+        );
+        float3 smoothN = ptSafeNormalize(normalMat * localN, geomN);
+
+        bool frontFace = (dot(rayDir, geomN) < 0.0f);
+        float3 Ng = frontFace ? geomN : -geomN;
+        float3 N = (dot(smoothN, Ng) >= 0.0f) ? smoothN : -smoothN;
+        float3 V = -rayDir;
+        if (dot(N, V) < 1e-4f) {
+            N = Ng;
+        }
+
+        float3 baseColor = saturate(mat.baseColor.rgb);
+        float3 emissive = max(mat.emissiveAndCutoff.rgb, float3(0.0f));
+        float metallic = saturate(mat.pbrParams.x);
+        float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
+        float clearcoat = saturate(mat.coatTransParams.x);
+        float clearcoatRoughness = clamp(mat.coatTransParams.y, 0.02f, 1.0f);
+        float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic);
+        float ior = max(mat.coatTransParams.w, 1.01f);
+        float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
+        float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
+
+        // Primary hit AOV recording
+        if (bounce == 0u) {
+            primaryAlbedo = max(baseColor, saturate(emissive));
+            primaryNormal = float4(N, 1.0f);
+            primaryDepth = hit.distance;
+        }
+
+        // Beer-Lambert absorption when traveling inside a transmissive dielectric medium
+        if (!frontFace && transmission > 1e-3f) {
+            float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
+            throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
+        }
+
+        // Emissive contribution
+        if (any(emissive > float3(0.0f))) {
+            radiance += throughput * emissive;
+        }
+
+        // Next Event Estimation (NEE): Direct Lighting + Hardware Shadow Rays
+        float3 shadowOrigin = worldP + Ng * max(1e-3f, hit.distance * 1e-4f);
+        bool allowNEE = frontFace && (transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
+        if (allowNEE && params.lightCount > 0u) {
+            for (uint li = 0u; li < params.lightCount; ++li) {
+                PTLightUniform light = lights[li];
+                uint kind = uint(light.positionAndKind.w + 0.5f);
+                float3 lightColor = light.colorAndIntensity.rgb;
+                float intensity = light.colorAndIntensity.w;
+                if (intensity <= 0.0f) {
+                    continue;
+                }
+
+                float3 L;
+                float attenuation = 1.0f;
+                float shadowMaxDist = 1e5f;
+
+                if (kind == 0u) {
+                    L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+                } else {
+                    float3 toLight = light.positionAndKind.xyz - worldP;
+                    float distSq = max(dot(toLight, toLight), 1e-4f);
+                    float dist = sqrt(distSq);
+                    L = toLight / dist;
+                    shadowMaxDist = max(dist - 2e-3f, 1e-3f);
+                    attenuation = 1.0f / distSq;
+
+                    float range = light.directionAndRange.w;
+                    if (range > 0.0f) {
+                        float ratio = dist / range;
+                        float r2 = ratio * ratio;
+                        float w = saturate(1.0f - r2 * r2);
+                        attenuation *= w * w;
+                    }
+                    if (kind == 2u) {
+                        float3 spotDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                        float cosAngle = dot(-L, spotDir);
+                        float innerCos = light.spotParams.x;
+                        float outerCos = light.spotParams.y;
+                        float cone = (innerCos > outerCos + 1e-5f)
+                            ? smoothstep(outerCos, innerCos, cosAngle)
+                            : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
+                        attenuation *= cone;
+                    }
+                }
+
+                float NdotL = dot(N, L);
+                if (NdotL <= 1e-4f || attenuation <= 1e-6f) {
+                    continue;
+                }
+
+                bool occluded = false;
+                if (light.spotParams.z > 0.5f) {
+                    ray sRay;
+                    sRay.origin = shadowOrigin;
+                    sRay.direction = L;
+                    sRay.min_distance = 1e-3f;
+                    sRay.max_distance = shadowMaxDist;
+                    auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
+                    occluded = (sHit.type != intersection_type::none);
+                }
+
+                if (!occluded) {
+                    float3 brdfNdotL = evaluateDirectBRDF(
+                        N, V, L,
+                        baseColor, metallic, roughness,
+                        clearcoat, clearcoatRoughness,
+                        transmission, ior,
+                        sheenColor, sheenRoughness
+                    );
+                    radiance += throughput * brdfNdotL * lightColor * (intensity * attenuation);
+                }
+            }
+        }
+
+        // BSDF Importance Sampling for next path vertex
+        float3 T, B;
+        ptMakeOrthoBasis(N, T, B);
+        float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
+
+        float NdotV = max(dot(N, V), 1e-4f);
+        float f0Dielectric = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
+        float3 F0 = mix(float3(f0Dielectric), baseColor, metallic);
+
+        float FcCoat = (frontFace && clearcoat > 1e-4f)
+            ? (ptFresnelSchlickScalar(NdotV, 0.04f) * clearcoat)
+            : 0.0f;
+        float pCoat = clamp(FcCoat, 0.0f, 0.85f);
+
+        float uLobe = rngNextFloat(rng);
+        float u1 = rngNextFloat(rng);
+        float u2 = rngNextFloat(rng);
+
+        float3 nextDir;
+        float3 nextOrigin = worldP + Ng * max(1e-3f, hit.distance * 1e-4f);
+
+        if (uLobe < pCoat) {
+            // 1. Clearcoat GGX VNDF reflection lobe
+            float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
+            float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
+            float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+            nextDir = reflect(-V, H);
+            float NdotL = dot(N, nextDir);
+            if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
+                break;
+            }
+            float VdotH = max(dot(V, H), 0.0f);
+            float FcH = ptFresnelSchlickScalar(VdotH, 0.04f) * clearcoat;
+            float gRatio = ptGGXG2OverG1(NdotV, NdotL, alphaCC);
+            throughput *= (FcH * gRatio) / max(pCoat, 1e-4f);
+        } else {
+            // Remaining probability mass after clearcoat
+            float invBaseProb = 1.0f / max(1.0f - pCoat, 1e-4f);
+            float baseAtten = (1.0f - FcCoat) * invBaseProb;
+            float uBase = (uLobe - pCoat) * invBaseProb;
+
+            if (transmission > 1e-3f && uBase < transmission) {
+                // 2. Dielectric glass refraction / reflection (Snell's law + Schlick Fresnel + TIR)
+                float alphaG = max(roughness * roughness, 0.001f);
+                float3 H;
+                if (roughness < 0.04f) {
+                    H = N;
+                } else {
+                    float3 Hlocal = sampleGGXVNDF(Ve, alphaG, u1, u2);
+                    H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                }
+
+                float eta = frontFace ? (1.0f / ior) : ior;
+                float cosI = clamp(dot(V, H), 0.0f, 1.0f);
+                float sin2T = eta * eta * max(0.0f, 1.0f - cosI * cosI);
+                float Fr = ptFresnelSchlickScalar(cosI, f0Dielectric);
+
+                bool tir = (sin2T >= 1.0f);
+                if (tir || rngNextFloat(rng) < Fr) {
+                    nextDir = reflect(-V, H);
+                    if (dot(Ng, nextDir) <= 0.0f) {
+                        nextDir = reflect(-V, Ng);
+                    }
+                    throughput *= baseAtten / max(transmission, 1e-4f);
+                } else {
+                    nextDir = refract(-V, H, eta);
+                    if (dot(nextDir, nextDir) < 1e-6f) {
+                        nextDir = reflect(-V, Ng);
+                    } else {
+                        nextDir = ptSafeNormalize(nextDir, -Ng);
+                        // Step across the surface into the interior or back out into air
+                        nextOrigin = worldP - Ng * max(1.5e-3f, hit.distance * 1.5e-4f);
+                        float3 tint = frontFace ? mix(float3(1.0f), baseColor, 0.35f) : float3(1.0f);
+                        throughput *= tint * (baseAtten / max(transmission, 1e-4f));
+                    }
+                }
+            } else {
+                // 3. Opaque base layer: GGX VNDF specular vs Cosine-weighted diffuse + sheen
+                float pOpaque = max(1.0f - transmission, 1e-4f);
+                float uOpaque = saturate((uBase - transmission) / pOpaque);
+                float opaqueWeight = baseAtten / pOpaque;
+
+                float3 Fview = ptFresnelSchlick(NdotV, F0);
+                float specW = max(ptLuminance(Fview), 1e-4f);
+                float diffW = (1.0f - metallic) * max(ptLuminance(baseColor * (1.0f - Fview)), 1e-4f);
+                float pSpec = (metallic > 0.99f) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
+
+                if (uOpaque < pSpec) {
+                    // GGX VNDF microfacet specular reflection
+                    float alpha = max(roughness * roughness, 0.0025f);
+                    float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
+                    float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                    nextDir = reflect(-V, H);
+                    float NdotL = dot(N, nextDir);
+                    if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
+                        break;
+                    }
+                    float VdotH = max(dot(V, H), 0.0f);
+                    float3 Fh = ptFresnelSchlick(VdotH, F0);
+                    float gRatio = ptGGXG2OverG1(NdotV, NdotL, alpha);
+                    throughput *= (Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
+                } else {
+                    // Cosine-weighted Lambertian diffuse + grazing sheen
+                    float3 Llocal = sampleCosineHemisphere(u1, u2);
+                    nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
+                    if (dot(Ng, nextDir) <= 0.0f) {
+                        nextDir = ptSafeNormalize(nextDir + Ng * (0.05f - dot(Ng, nextDir)), Ng);
+                    }
+                    float3 H = ptSafeNormalize(V + nextDir, N);
+                    float VdotH = max(dot(V, H), 0.0f);
+                    float3 kD = (1.0f - ptFresnelSchlick(VdotH, F0)) * (1.0f - metallic);
+                    float3 diffColor = kD * baseColor;
+
+                    float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+                    if (sheenMax > 1e-5f) {
+                        float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+                        diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
+                    }
+                    throughput *= diffColor * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
+                }
+            }
+        }
+
+        // Guard against numerical instability
+        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= 1e-5f) {
+            break;
+        }
+
+        // Russian Roulette termination after bounce 3
+        if (bounce >= 3u) {
+            float pSurvive = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05f, 0.95f);
+            if (rngNextFloat(rng) > pSurvive) {
+                break;
+            }
+            throughput /= pSurvive;
+        }
+
+        rayOrigin = nextOrigin;
+        rayDir = nextDir;
+    }
+
+    // Smooth firefly clamp & NaN sanitization
+    if (!all(isfinite(radiance))) {
+        radiance = float3(0.0f);
+    } else {
+        radiance = max(radiance, float3(0.0f));
+        float maxC = max(radiance.r, max(radiance.g, radiance.b));
+        if (maxC > kPTFireflyMax) {
+            radiance *= (kPTFireflyMax / maxC);
+        }
+    }
+
+    // Progressive running average accumulation into RGBA32Float beauty & AOV textures
+    float4 sampleBeauty = float4(radiance, alpha);
+    if (params.sampleIndex == 0u) {
+        accumBeauty.write(sampleBeauty, gid);
+        aovAlbedo.write(float4(primaryAlbedo, 1.0f), gid);
+        aovNormal.write(primaryNormal, gid);
+        aovDepth.write(float4(primaryDepth, 0.0f, 0.0f, 1.0f), gid);
+    } else {
+        float w = 1.0f / float(params.sampleIndex + 1u);
+        float4 prevBeauty = accumBeauty.read(gid);
+        accumBeauty.write(mix(prevBeauty, sampleBeauty, w), gid);
+
+        float4 prevAlbedo = aovAlbedo.read(gid);
+        aovAlbedo.write(mix(prevAlbedo, float4(primaryAlbedo, 1.0f), w), gid);
+
+        float4 prevNorm = aovNormal.read(gid);
+        float4 blendedNorm = mix(prevNorm, primaryNormal, w);
+        aovNormal.write(blendedNorm, gid);
+
+        float prevDepth = aovDepth.read(gid).r;
+        aovDepth.write(float4(mix(prevDepth, primaryDepth, w), 0.0f, 0.0f, 1.0f), gid);
+    }
+}
+
+// ============================================================================
+// Compute Kernel 2: Edge-Avoiding À-Trous Wavelet Denoiser (`atrous_denoise_kernel`)
+// 5x5 B3-spline kernel guided by luminance variance, Albedo, World Normal & Linear Depth AOVs
+// ============================================================================
+
+kernel void atrous_denoise_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PTDenoiseUniforms& params [[buffer(0)]],
+    texture2d<float, access::read> inputColor [[texture(0)]],
+    texture2d<float, access::read> aovAlbedo [[texture(1)]],
+    texture2d<float, access::read> aovNormal [[texture(2)]],
+    texture2d<float, access::read> aovDepth [[texture(3)]],
+    texture2d<float, access::write> outputColor [[texture(4)]]
+) {
+    if (gid.x >= params.width || gid.y >= params.height) {
+        return;
+    }
+
+    float4 centerVal = inputColor.read(gid);
+    float4 centerNormRaw = aovNormal.read(gid);
+    bool centerHit = (centerNormRaw.w > 0.5f);
+
+    // Leave pure background sky/transparent pixels crisp and untouched
+    if (!centerHit) {
+        outputColor.write(centerVal, gid);
+        return;
+    }
+
+    float3 centerColor = centerVal.rgb;
+    float centerLum = ptLuminance(centerColor);
+    float3 centerAlbedo = aovAlbedo.read(gid).rgb;
+    float3 centerN = ptSafeNormalize(centerNormRaw.xyz, float3(0.0f, 1.0f, 0.0f));
+    float centerDepth = aovDepth.read(gid).r;
+
+    // Estimate local 3x3 luminance variance on matching-surface neighbors
+    float lumSum = 0.0f;
+    float lumSqSum = 0.0f;
+    float lumCount = 0.0f;
+    int maxX = int(params.width) - 1;
+    int maxY = int(params.height) - 1;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            uint2 q = uint2(clamp(int(gid.x) + dx, 0, maxX), clamp(int(gid.y) + dy, 0, maxY));
+            if (aovNormal.read(q).w > 0.5f) {
+                float l = ptLuminance(inputColor.read(q).rgb);
+                lumSum += l;
+                lumSqSum += l * l;
+                lumCount += 1.0f;
+            }
+        }
+    }
+    float meanLum = lumSum / max(lumCount, 1.0f);
+    float localVar = max(lumSqSum / max(lumCount, 1.0f) - meanLum * meanLum, 0.0f);
+    float sigmaLum = max(params.phiColor * (sqrt(localVar) + 0.08f * max(centerLum, 0.15f)), 0.06f);
+
+    // 5x5 B3-spline separable kernel weights: [1/16, 1/4, 3/8, 1/4, 1/16]
+    const float h[5] = { 0.0625f, 0.25f, 0.375f, 0.25f, 0.0625f };
+    int step = max(params.stepSize, 1);
+    float depthScale = max(centerDepth * 0.06f * float(step) + 0.025f, 1e-4f);
+
+    float3 sumColor = float3(0.0f);
+    float sumAlpha = 0.0f;
+    float sumWeight = 0.0f;
+
+    for (int ky = -2; ky <= 2; ++ky) {
+        int sy = clamp(int(gid.y) + ky * step, 0, maxY);
+        float wy = h[ky + 2];
+
+        for (int kx = -2; kx <= 2; ++kx) {
+            int sx = clamp(int(gid.x) + kx * step, 0, maxX);
+            uint2 q = uint2(sx, sy);
+
+            float4 qNormRaw = aovNormal.read(q);
+            if (qNormRaw.w <= 0.5f) {
+                continue;
+            }
+
+            float4 qVal = inputColor.read(q);
+            float3 qColor = qVal.rgb;
+            float qLum = ptLuminance(qColor);
+            float3 qAlbedo = aovAlbedo.read(q).rgb;
+            float3 qN = ptSafeNormalize(qNormRaw.xyz, centerN);
+            float qDepth = aovDepth.read(q).r;
+
+            // Edge-stopping weights: Luminance, Albedo, World Normal, Linear Depth
+            float dLum = abs(centerLum - qLum) / sigmaLum;
+            float wLum = exp(-dLum * dLum * 0.5f);
+
+            float3 dAlbVec = centerAlbedo - qAlbedo;
+            float dAlbSq = dot(dAlbVec, dAlbVec);
+            float wAlb = exp(-dAlbSq / max(2.0f * params.phiAlbedo * params.phiAlbedo, 1e-5f));
+
+            float nDot = max(dot(centerN, qN), 0.0f);
+            float wNorm = pow(nDot, params.phiNormal);
+
+            float dDepth = abs(centerDepth - qDepth) / (depthScale * max(params.phiDepth, 1e-3f));
+            float wDepth = exp(-dDepth * dDepth * 0.5f);
+
+            float w = (wy * h[kx + 2]) * wLum * wAlb * wNorm * wDepth;
+            sumColor += qColor * w;
+            sumAlpha += qVal.a * w;
+            sumWeight += w;
+        }
+    }
+
+    if (sumWeight > 1e-6f) {
+        outputColor.write(float4(sumColor / sumWeight, sumAlpha / sumWeight), gid);
+    } else {
+        outputColor.write(centerVal, gid);
+    }
+}
+
+// ============================================================================
+// Compute Kernel 3: Linear HDR -> Exposure -> ACES Filmic -> sRGB Resolve
+// ============================================================================
+
+kernel void pathtrace_resolve_srgb_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PTResolveUniforms& params [[buffer(0)]],
+    texture2d<float, access::read> linearHDR [[texture(0)]],
+    texture2d<float, access::write> outputSRGB [[texture(1)]]
+) {
+    if (gid.x >= params.width || gid.y >= params.height) {
+        return;
+    }
+
+    float4 accum = linearHDR.read(gid);
+    bool transparentBg = ((params.flags & kPTResolveTransparent) != 0u);
+    bool applyToneMap  = ((params.flags & kPTResolveToneMap) != 0u);
+    bool encodeSRGB    = ((params.flags & kPTResolveEncodeSRGB) != 0u);
+
+    float alpha = transparentBg ? saturate(accum.a) : 1.0f;
+    if (transparentBg && alpha <= 1e-5f) {
+        outputSRGB.write(float4(0.0f, 0.0f, 0.0f, 0.0f), gid);
+        return;
+    }
+
+    float3 linearColor = transparentBg ? (accum.rgb / max(alpha, 1e-5f)) : accum.rgb;
+    linearColor = all(isfinite(linearColor)) ? max(linearColor, float3(0.0f)) : float3(0.0f);
+    linearColor *= params.exposureLinear;
+
+    float3 mapped = applyToneMap ? ptAcesFilmicToneMap(linearColor) : saturate(linearColor);
+    float3 finalRGB = encodeSRGB ? ptLinearToSRGB(mapped) : mapped;
+
+    outputSRGB.write(float4(finalRGB, alpha), gid);
+}
+
+// ============================================================================
+// Viewport Overlay Depth Projection Helper (Converts Linear Depth AOV -> NDC Depth)
+// ============================================================================
+
+struct PTDepthVaryings {
+    float4 position [[position]];
+    float2 ndc;
+};
+
+struct PTDepthOut {
+    float depth [[depth(any)]];
+};
+
+vertex PTDepthVaryings pathtrace_depth_vertex(uint vid [[vertex_id]]) {
+    float2 positions[3] = {
+        float2(-1.0f, -1.0f),
+        float2( 3.0f, -1.0f),
+        float2(-1.0f,  3.0f)
+    };
+    PTDepthVaryings out;
+    out.position = float4(positions[vid], 0.0f, 1.0f);
+    out.ndc = positions[vid];
+    return out;
+}
+
+fragment PTDepthOut pathtrace_depth_fragment(
+    PTDepthVaryings in [[stage_in]],
+    constant PTFrameUniforms& params [[buffer(0)]],
+    texture2d<float, access::read> aovDepth [[texture(0)]]
+) {
+    PTDepthOut out;
+    uint2 coord = uint2(in.position.xy);
+    if (coord.x >= params.width || coord.y >= params.height) {
+        out.depth = 1.0f;
+        return out;
+    }
+
+    float linearDist = aovDepth.read(coord).r;
+    if (linearDist <= 1e-5f || !isfinite(linearDist)) {
+        out.depth = 1.0f;
+        return out;
+    }
+
+    float4 nearH = params.invViewProjMatrix * float4(in.ndc, 0.0f, 1.0f);
+    float4 farH  = params.invViewProjMatrix * float4(in.ndc, 1.0f, 1.0f);
+    float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
+    float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
+    bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
+    float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+    float3 rayOrigin = isOrtho ? pNear : float3(0.0f);
+
+    float3 hitPos = rayOrigin + rayDir * linearDist;
+    float4 clipPos = params.viewProjMatrix * float4(hitPos, 1.0f);
+    float ndcZ = (abs(clipPos.w) > 1e-6f) ? (clipPos.z / clipPos.w) : 1.0f;
+    out.depth = saturate(ndcZ);
+    return out;
+}
+
+"""#
+}

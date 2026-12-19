@@ -12,6 +12,7 @@ import PolyMetal
 internal final class MCPRenderEngine: Sendable {
     let evaluator: SceneEvaluator
     private let rendererLock = OSAllocatedUnfairLock<OffscreenRenderer?>(initialState: nil)
+    private let pathTracerLock = OSAllocatedUnfairLock<MetalPathTracer?>(initialState: nil)
 
     init(evaluator: SceneEvaluator = SceneEvaluator()) {
         self.evaluator = evaluator
@@ -27,6 +28,26 @@ internal final class MCPRenderEngine: Sendable {
                 cached = renderer
             }
             return try body(renderer)
+        }
+    }
+
+    private func withPathTracer<T>(_ body: (MetalPathTracer) throws -> T) throws -> T {
+        try pathTracerLock.withLockUnchecked { cached in
+            let tracer: MetalPathTracer
+            if let existing = cached {
+                tracer = existing
+            } else {
+                guard MetalPathTracer.isSupported() else {
+                    throw MCPToolError(
+                        code: "PATHTRACER_UNSUPPORTED",
+                        message: "Hardware Metal path tracing is not supported on this GPU device.",
+                        suggestedAction: "Use engine: 'raster' on GPUs without Metal ray tracing support."
+                    )
+                }
+                tracer = try MetalPathTracer()
+                cached = tracer
+            }
+            return try body(tracer)
         }
     }
 
@@ -75,11 +96,12 @@ internal final class MCPRenderEngine: Sendable {
             aspectRatio: settings.aspectRatio
         )
 
+        let effectiveShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
         let output = try withRenderer { renderer in
             try renderer.renderFrame(
                 packet: packet,
                 settings: settings,
-                shadingMode: shadingMode,
+                shadingMode: effectiveShading,
                 rejectBlockingErrors: false
             )
         }
@@ -95,6 +117,81 @@ internal final class MCPRenderEngine: Sendable {
             renderTimeMs: output.renderTimeMilliseconds,
             visibleTriangles: packet.stats.visibleTriangleCount,
             sceneBounds: packet.sceneBounds
+        )
+    }
+
+    // MARK: - Single Frame Hardware Path Traced Render (V1.4)
+
+    struct PathTracedFrameOutput: Sendable {
+        let pngData: Data
+        let width: Int
+        let height: Int
+        let samplesRendered: Int
+        let usedHardwareRayTracing: Bool
+        let transparent: Bool
+        let cameraName: String
+        let renderTimeMs: Double
+        let visibleTriangles: Int
+        let sceneBounds: BoundingBox3d
+        let aovs: PathTraceAOVBundle?
+    }
+
+    func renderPathTracedFrame(
+        snapshot: DocumentSnapshot,
+        clipID: ClipID?,
+        frame: Int,
+        cameraObjectID: ObjectID?,
+        width: Int,
+        height: Int,
+        pathTracerSettings: PathTracerSettings,
+        transparent: Bool
+    ) throws -> PathTracedFrameOutput {
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
+            throw MCPToolError(
+                code: "INVALID_DIMENSIONS",
+                message: "Render width \(width) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+            )
+        }
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw MCPToolError(
+                code: "INVALID_DIMENSIONS",
+                message: "Render height \(height) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+            )
+        }
+
+        let aspect = Double(max(width, 1)) / Double(max(height, 1))
+        let packet = evaluator.evaluate(
+            snapshot: snapshot,
+            clipID: clipID,
+            frame: frame,
+            quality: .full,
+            cameraObjectID: cameraObjectID,
+            aspectRatio: aspect
+        )
+
+        let output = try withPathTracer { tracer in
+            try tracer.renderFrame(
+                packet: packet,
+                width: width,
+                height: height,
+                settings: pathTracerSettings,
+                transparentBackground: transparent,
+                forRender: true
+            )
+        }
+
+        return PathTracedFrameOutput(
+            pngData: output.pngData,
+            width: output.width,
+            height: output.height,
+            samplesRendered: output.samplesRendered,
+            usedHardwareRayTracing: output.usedHardwareRayTracing,
+            transparent: transparent,
+            cameraName: packet.activeCamera.name,
+            renderTimeMs: output.renderTimeMilliseconds,
+            visibleTriangles: packet.stats.visibleTriangleCount,
+            sceneBounds: packet.sceneBounds,
+            aovs: output.aovs
         )
     }
 
@@ -241,6 +338,7 @@ internal final class MCPRenderEngine: Sendable {
         var renderedQuads: [(spec: ViewSpec, rgba: [UInt8])] = []
         renderedQuads.reserveCapacity(4)
 
+        let effectiveShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
         try withRenderer { renderer in
             for spec in views {
                 let packet = evaluator.evaluate(
@@ -257,7 +355,7 @@ internal final class MCPRenderEngine: Sendable {
                     height: quadH,
                     samplesPerPixel: effectiveSamples,
                     transparentBackground: false,
-                    shadingMode: shadingMode,
+                    shadingMode: effectiveShading,
                     forRender: true
                 )
                 renderedQuads.append((spec, rgba))

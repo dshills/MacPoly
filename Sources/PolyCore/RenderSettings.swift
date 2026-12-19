@@ -178,6 +178,44 @@ public enum MovieOutputFormat: String, CaseIterable, Codable, Sendable, Hashable
     }
 }
 
+public enum RenderEngineKind: String, CaseIterable, Codable, Sendable, Hashable {
+    case raster
+    case pathTracer
+
+    public var displayName: String {
+        switch self {
+        case .raster: return "Metal Raster (Real-Time)"
+        case .pathTracer: return "Metal Path Tracer (Ray Traced)"
+        }
+    }
+}
+
+public struct PathTracerSettings: Sendable, Hashable, Codable {
+    public var samplesPerPixel: Int
+    public var maxBounces: Int
+    public var enableDenoiser: Bool
+    /// Thin-lens aperture f-stop (0 = sharp pinhole; e.g. 2.8 = shallow DoF).
+    public var apertureFStop: Double
+    public var focusDistance: Double
+    public var enableAOVExport: Bool
+
+    public init(
+        samplesPerPixel: Int = 32,
+        maxBounces: Int = 6,
+        enableDenoiser: Bool = true,
+        apertureFStop: Double = 0.0,
+        focusDistance: Double = 6.0,
+        enableAOVExport: Bool = false
+    ) {
+        self.samplesPerPixel = max(1, min(4096, samplesPerPixel))
+        self.maxBounces = max(1, min(16, maxBounces))
+        self.enableDenoiser = enableDenoiser
+        self.apertureFStop = max(0.0, apertureFStop)
+        self.focusDistance = max(0.05, focusDistance)
+        self.enableAOVExport = enableAOVExport
+    }
+}
+
 public struct RenderSettings: Sendable, Hashable, Codable {
     public static let minDimension: Int = 16
     public static let maxDimension: Int = 4096

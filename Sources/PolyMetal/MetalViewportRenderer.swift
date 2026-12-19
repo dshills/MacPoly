@@ -88,9 +88,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var pipelines: PipelineCatalog?
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
+    public private(set) var pathTracer: MetalPathTracer?
+    private var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
 
     public private(set) var isDeviceAvailable: Bool = false
     public private(set) var deviceFailureMessage: String?
+
+    /// Number of progressive samples accumulated for the current viewport camera/scene in `.pathTraced` mode.
+    public private(set) var pathTraceSampleCount: Int = 0
+    /// Target progressive sample count before idle viewport path tracing pauses refinement.
+    public var maxViewportPathTraceSamples: Int = 64
 
     private weak var attachedView: MTKView?
     private let inFlightSemaphore = DispatchSemaphore(value: maxInFlightFrames)
@@ -119,7 +126,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public var shadingMode: ShadingMode = .solid {
         didSet {
-            if shadingMode != oldValue { requestRedraw() }
+            if shadingMode != oldValue {
+                pathTraceViewportState.resetAccumulation()
+                pathTraceSampleCount = 0
+                requestRedraw()
+            }
         }
     }
 
@@ -169,6 +180,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public func configureWithDevice(_ newDevice: (any MTLDevice)?, bundle: Bundle = .main) -> Bool {
         releaseRenderTargets()
         cachedPickSnapshot = nil
+        pathTraceViewportState.invalidateScene()
+        pathTraceViewportState.releaseTextures()
+        pathTraceSampleCount = 0
 
         guard let dev = newDevice else {
             self.device = nil
@@ -176,6 +190,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.pipelines = nil
             self.resourceCache = nil
             self.sceneEncoder = nil
+            self.pathTracer = nil
             self.isDeviceAvailable = false
             self.deviceFailureMessage = PolyMetalError.noMetalDevice.localizedDescription
             onDeviceStateChanged?(false, deviceFailureMessage)
@@ -189,12 +204,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             let catalog = try PipelineCatalog(device: dev, bundle: bundle)
             let cache = try GPUResourceCache(device: dev)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
+            let tracer: MetalPathTracer? = MetalPathTracer.isSupported(device: dev)
+                ? (try? MetalPathTracer(device: dev, resourceCache: cache))
+                : nil
 
             self.device = dev
             self.commandQueue = queue
             self.pipelines = catalog
             self.resourceCache = cache
             self.sceneEncoder = encoder
+            self.pathTracer = tracer
             self.isDeviceAvailable = true
             self.deviceFailureMessage = nil
             if let view = attachedView {
@@ -209,6 +228,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.pipelines = nil
             self.resourceCache = nil
             self.sceneEncoder = nil
+            self.pathTracer = nil
             self.isDeviceAvailable = false
             self.deviceFailureMessage = error.localizedDescription
             onDeviceStateChanged?(false, deviceFailureMessage)
@@ -220,11 +240,15 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public func handleDeviceLoss(reason: String = "Metal GPU device became unavailable.") {
         releaseRenderTargets()
         cachedPickSnapshot = nil
+        pathTraceViewportState.invalidateScene()
+        pathTraceViewportState.releaseTextures()
+        pathTraceSampleCount = 0
         device = nil
         commandQueue = nil
         pipelines = nil
         resourceCache = nil
         sceneEncoder = nil
+        pathTracer = nil
         isDeviceAvailable = false
         deviceFailureMessage = "\(reason) Menus, Save Copy, and recovery remain available."
         onDeviceStateChanged?(false, deviceFailureMessage)
@@ -283,6 +307,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
         updateViewportMetrics(from: view, overrideDrawableSize: size)
         invalidatePickCache()
+        pathTraceViewportState.resetAccumulation()
+        pathTraceSampleCount = 0
         requestRedraw()
     }
 
@@ -338,11 +364,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             _ = timingBox.recordPresentation(timestamp: presentedDrawable.presentedTime)
         }
 
+        let usePathTracing = (shadingMode == .pathTraced) &&
+            (diagnosticMode == .none) &&
+            MetalPathTracer.isSupported(device: dev) &&
+            (pathTracer != nil)
+        let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
+
         let setup = encoder.buildLightingAndFrame(
             packet: packet,
             width: drawableW,
             height: drawableH,
-            shadingMode: shadingMode,
+            shadingMode: effectiveRasterMode,
             diagnosticMode: diagnosticMode,
             transparentBackground: false,
             xRay: xRayEnabled,
@@ -351,36 +383,57 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             highContrast: overlayContext.highContrast
         )
 
-        // 1. Directional Shadow Map
-        if setup.hasShadowLight, let shadowTex = ensureShadowMap(device: dev) {
-            encoder.encodeShadowPass(
+        var metrics = SceneRenderEncoder.PassMetrics()
+        var resolvedLinearSource: any MTLTexture = hdrTex
+
+        if usePathTracing, let tracer = pathTracer,
+           let ptResult = try? tracer.encodeProgressiveViewportStep(
+               commandBuffer: cmdBuf,
+               state: pathTraceViewportState,
+               packet: packet,
+               width: drawableW,
+               height: drawableH,
+               depthTarget: depthTex
+           ) {
+            resolvedLinearSource = ptResult.linearTexture
+            pathTraceSampleCount = ptResult.sampleCount
+            metrics.drawCalls = 1
+            metrics.triangleCount = packet.stats.visibleTriangleCount
+        } else {
+            if shadingMode != .pathTraced {
+                pathTraceSampleCount = 0
+            }
+            // 1. Directional Shadow Map
+            if setup.hasShadowLight, let shadowTex = ensureShadowMap(device: dev) {
+                encoder.encodeShadowPass(
+                    commandBuffer: cmdBuf,
+                    packet: packet,
+                    frameUniforms: setup.frame,
+                    shadowMap: shadowTex,
+                    forRender: false
+                )
+            }
+
+            // 2. Main Linear HDR Scene Pass
+            metrics = encoder.encodeScenePass(
                 commandBuffer: cmdBuf,
                 packet: packet,
                 frameUniforms: setup.frame,
-                shadowMap: shadowTex,
-                forRender: false
+                lights: setup.lights,
+                colorTarget: hdrTex,
+                depthTarget: depthTex,
+                shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
+                shadingMode: effectiveRasterMode,
+                xRay: xRayEnabled,
+                forRender: false,
+                includeSelectionTint: true
             )
         }
-
-        // 2. Main Linear HDR Scene Pass
-        let metrics = encoder.encodeScenePass(
-            commandBuffer: cmdBuf,
-            packet: packet,
-            frameUniforms: setup.frame,
-            lights: setup.lights,
-            colorTarget: hdrTex,
-            depthTarget: depthTex,
-            shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
-            shadingMode: shadingMode,
-            xRay: xRayEnabled,
-            forRender: false,
-            includeSelectionTint: true
-        )
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm)
         encoder.encodeResolvePass(
             commandBuffer: cmdBuf,
-            linearSource: hdrTex,
+            linearSource: resolvedLinearSource,
             outputTarget: drawable.texture,
             exposureStops: packet.environment.exposureStops,
             transparentBackground: false,
@@ -411,6 +464,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             triangleCount: metrics.triangleCount,
             milliseconds: frameMs
         )
+
+        // Continue progressive viewport accumulation while refining below target SPP
+        if usePathTracing && pathTraceSampleCount < max(1, maxViewportPathTraceSamples) {
+            Task { @MainActor [weak self] in
+                guard let self, self.shadingMode == .pathTraced else { return }
+                self.requestRedraw()
+            }
+        }
 
         Self.signposter.endInterval("ViewportFrame", state)
     }
@@ -740,6 +801,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         shadowMapTexture = nil
         pickIDTexture = nil
         pickDepthTexture = nil
+        pathTraceViewportState.releaseTextures()
         cachedTargetWidth = 0
         cachedTargetHeight = 0
     }

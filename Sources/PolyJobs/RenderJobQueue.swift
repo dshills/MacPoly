@@ -45,6 +45,7 @@ public actor RenderJobQueue {
         let id: RenderJobID
         let request: RenderJobRequest
         let preflight: RenderPreflightSummary
+        let backend: any FrameRenderBackend
         let cancellationToken: RenderCancellationToken
         var progress: RenderJobProgress
         var task: Task<Void, Never>?
@@ -89,13 +90,18 @@ public actor RenderJobQueue {
     /// Runs preflight validation off the actor and enqueues the frozen render job if valid.
     /// Throws immediately on missing assets, invalid camera/clip/range/dimensions, collisions,
     /// stale resume manifests, insufficient disk space, blocking evaluation errors, or missing Metal device.
-    public func submit(_ request: RenderJobRequest) async throws -> RenderJobID {
+    public func submit(
+        _ request: RenderJobRequest,
+        backend backendOverride: (any FrameRenderBackend)? = nil
+    ) async throws -> RenderJobID {
         let fs = self.fileSystem
         let eval = self.evaluator
 
         // Resolve/validate backend availability without holding the actor across Metal shader compile.
         let resolvedBackend: any FrameRenderBackend
-        if let existing = cachedBackend {
+        if let backendOverride {
+            resolvedBackend = backendOverride
+        } else if let existing = cachedBackend {
             resolvedBackend = existing
         } else {
             let provider = self.backendProvider
@@ -141,6 +147,7 @@ public actor RenderJobQueue {
             id: jobID,
             request: request,
             preflight: preflight,
+            backend: resolvedBackend,
             cancellationToken: RenderCancellationToken(),
             progress: initialProgress,
             task: nil
@@ -151,8 +158,6 @@ public actor RenderJobQueue {
         pendingQueue.append(jobID)
         broadcaster.yield(initialProgress)
 
-        // Ensure backend is retained for worker execution
-        _ = resolvedBackend
         pumpQueue()
         return jobID
     }
@@ -249,7 +254,7 @@ public actor RenderJobQueue {
         while runningJobIDs.count < maxConcurrentJobs && !pendingQueue.isEmpty {
             let nextID = pendingQueue.removeFirst()
             guard var record = jobs[nextID], !record.progress.state.isTerminal else { continue }
-            guard let backend = cachedBackend else { continue }
+            let backend = record.backend
 
             runningJobIDs.insert(nextID)
             record.progress.state = .running

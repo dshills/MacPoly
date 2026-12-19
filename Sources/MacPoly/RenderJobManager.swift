@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import PolyCore
 import PolyJobs
+import PolyMetal
 
 // MARK: - Movie Export Progress State (V1.1)
 
@@ -130,10 +131,56 @@ public final class RenderJobManager {
     }
 
     @discardableResult
-    public func submit(_ request: RenderJobRequest) async throws -> RenderJobID {
+    public func submit(
+        _ request: RenderJobRequest,
+        engine: RenderEngineKind = .raster,
+        pathTracerSettings: PathTracerSettings = PathTracerSettings(),
+        aovDirectory: URL? = nil
+    ) async throws -> RenderJobID {
         lastSubmissionError = nil
         do {
-            let jobID = try await queue.submit(request)
+            let effectiveRequest: RenderJobRequest
+            let backendOverride: (any FrameRenderBackend)?
+
+            switch engine {
+            case .raster:
+                effectiveRequest = request
+                backendOverride = nil
+            case .pathTracer:
+                let shouldWriteAOVs = pathTracerSettings.enableAOVExport && aovDirectory != nil
+                var effectivePT = pathTracerSettings
+                effectivePT.enableAOVExport = shouldWriteAOVs
+                let targetAOVDir = shouldWriteAOVs ? aovDirectory : nil
+                let aovCallback: (@Sendable (PathTraceOutput) -> Void)?
+                if let dirURL = targetAOVDir {
+                    aovCallback = { output in
+                        if let aovs = output.aovs {
+                            _ = try? PathTracedFrameRenderBackend.writeAOVBundle(aovs, to: dirURL)
+                        }
+                    }
+                } else {
+                    aovCallback = nil
+                }
+                let ptBackend = try await Task.detached(priority: .userInitiated) {
+                    try PathTracedFrameRenderBackend(
+                        settings: effectivePT,
+                        onOutput: aovCallback
+                    )
+                }.value
+                effectiveRequest = RenderJobRequest(
+                    snapshot: request.snapshot,
+                    cameraID: request.cameraID,
+                    clipID: request.clipID,
+                    settings: request.settings,
+                    target: request.target,
+                    collisionPolicy: request.collisionPolicy,
+                    rendererBuild: ptBackend.rendererBuild,
+                    documentName: request.documentName
+                )
+                backendOverride = ptBackend
+            }
+
+            let jobID = try await queue.submit(effectiveRequest, backend: backendOverride)
             let snapshotList = await queue.allJobs()
             self.jobs = snapshotList.reversed()
             return jobID
@@ -170,7 +217,9 @@ public final class RenderJobManager {
         fps: Int,
         format: MovieOutputFormat,
         outputURL: URL,
-        overwrite: Bool = true
+        overwrite: Bool = true,
+        engine: RenderEngineKind = .raster,
+        pathTracerSettings: PathTracerSettings = PathTracerSettings()
     ) async throws -> UUID {
         let exportID = UUID()
         let lowFrame = min(startFrame, endFrame)
@@ -194,9 +243,17 @@ public final class RenderJobManager {
             documentName: "\(snapshot.name) → \(outputURL.lastPathComponent)"
         )
 
+        var moviePTSettings = pathTracerSettings
+        moviePTSettings.enableAOVExport = false
+
         let renderJobID: RenderJobID
         do {
-            renderJobID = try await submit(request)
+            renderJobID = try await submit(
+                request,
+                engine: engine,
+                pathTracerSettings: moviePTSettings,
+                aovDirectory: nil
+            )
         } catch {
             try? FileManager.default.removeItem(at: stagingDir)
             throw error

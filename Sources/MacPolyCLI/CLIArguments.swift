@@ -73,6 +73,13 @@ internal struct RenderOptions: Sendable, Equatable {
     let resume: Bool
     let overwrite: Bool
     let prefix: String?
+    let engine: RenderEngineKind
+    let pathTracerSPP: Int
+    let pathTracerBounces: Int
+    let pathTracerDenoise: Bool
+    let pathTracerApertureFStop: Double
+    let pathTracerFocusDistance: Double
+    let aovDirectoryPath: String?
     let json: Bool
 }
 
@@ -490,6 +497,13 @@ internal enum CLIArgumentParser {
         var resume = false
         var overwrite = false
         var prefix: String?
+        var engine: RenderEngineKind = .raster
+        var pathTracerSPP: Int = 32
+        var pathTracerBounces: Int = 6
+        var pathTracerDenoise: Bool = true
+        var pathTracerApertureFStop: Double = 0.0
+        var pathTracerFocusDistance: Double = 6.0
+        var aovDirectoryPath: String?
         var json = false
         var stopFlags = false
 
@@ -631,6 +645,90 @@ internal enum CLIArgumentParser {
                 case "--prefix":
                     prefix = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
 
+                case "--engine":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    switch val.lowercased() {
+                    case "raster":
+                        engine = .raster
+                    case "pathtracer", "path_tracer", "path-tracer":
+                        engine = .pathTracer
+                    default:
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_engine",
+                            message: "Unsupported render engine '\(val)'. Expected 'raster' or 'pathtracer'.",
+                            suggestedAction: "Pass '--engine raster' or '--engine pathtracer'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+
+                case "--spp":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Int(val), (1...4096).contains(parsed) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_spp",
+                            message: "Invalid '--spp' value '\(val)'. Expected integer in 1...4096.",
+                            suggestedAction: "Specify '--spp' between 1 and 4096 (e.g. '--spp 32').",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerSPP = parsed
+
+                case "--bounces":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Int(val), (1...16).contains(parsed) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_bounces",
+                            message: "Invalid '--bounces' value '\(val)'. Expected integer in 1...16.",
+                            suggestedAction: "Specify '--bounces' between 1 and 16 (e.g. '--bounces 6').",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerBounces = parsed
+
+                case "--no-denoise":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--no-denoise' does not take a value.",
+                            suggestedAction: "Pass '--no-denoise' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerDenoise = false
+
+                case "--dof-fstop":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Double(val), parsed.isFinite, parsed >= 0.0 else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_dof_fstop",
+                            message: "Invalid '--dof-fstop' value '\(val)'. Expected a non-negative number (0 = pinhole).",
+                            suggestedAction: "Specify a non-negative f-stop such as '--dof-fstop 2.8' or '0'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerApertureFStop = parsed
+
+                case "--focus-distance":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Double(val), parsed.isFinite, parsed > 0.0 else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_focus_distance",
+                            message: "Invalid '--focus-distance' value '\(val)'. Expected a positive distance in meters.",
+                            suggestedAction: "Specify a positive focus distance in meters such as '--focus-distance 6.0'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerFocusDistance = max(0.05, parsed)
+
+                case "--aov-dir":
+                    aovDirectoryPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
                 case "--json":
                     guard inlineValue == nil else {
                         throw CLIUsageError(
@@ -751,6 +849,13 @@ internal enum CLIArgumentParser {
             resume: resume,
             overwrite: overwrite,
             prefix: prefix,
+            engine: engine,
+            pathTracerSPP: pathTracerSPP,
+            pathTracerBounces: pathTracerBounces,
+            pathTracerDenoise: pathTracerDenoise,
+            pathTracerApertureFStop: pathTracerApertureFStop,
+            pathTracerFocusDistance: pathTracerFocusDistance,
+            aovDirectoryPath: aovDirectoryPath,
             json: json
         )
     }
@@ -945,30 +1050,40 @@ internal enum CLIArgumentParser {
             return """
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
                    (--frame <N> | --range <start:end>) --output <path>
-                   [--format <png|mp4|hevc|prores|prores4444>]
+                   [--engine <raster|pathtracer>] [--format <png|mp4|hevc|prores|prores4444>]
                    [--camera <name|uuid>] [--width <W>] [--height <H>] [--samples <1|4>]
+                   [--spp <N>] [--bounces <N>] [--no-denoise]
+                   [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
                    [--transparent] [--resume | --overwrite] [--prefix <name>] [--json]
 
             Renders a single color-tagged 8-bit sRGB PNG, numbered PNG sequence, or native
-            MP4 (H.264/HEVC) / QuickTime ProRes (.mov) movie using the identical full-quality
-            offscreen Metal pipeline as MacPoly.
+            MP4 (H.264/HEVC) / QuickTime ProRes (.mov) movie using the Metal raster PBR
+            pipeline or the hardware-accelerated Metal Path Tracer.
 
             Options:
-              --clip <name|uuid>      Animation clip by unique name or UUID.
-              --frame <N>             Render single frame N to --output PNG file.
-              --range <start:end>     Render inclusive frame range to PNG directory or movie file.
-              --output <path>         Output PNG file (--frame), PNG directory, or movie file (.mp4/.mov).
-              --format <fmt>          Output format: png (default), mp4, hevc, prores, prores4444.
-              --camera <name|uuid>    Shot camera by unique name or UUID (default: active camera).
-              --width <W>             Output width in pixels (16...4096).
-              --height <H>            Output height in pixels (16...4096).
-              --samples <1|4>         Spatial sampling count (1 or 4).
-              --transparent           Render with straight-alpha transparent background.
-              --resume                Skip manifest-verified frames (mutually exclusive with --overwrite).
-              --overwrite             Replace existing outputs (mutually exclusive with --resume).
-              --prefix <name>         Filename prefix for sequence frames.
-              --json                  Emit structured JSON envelope on stdout (progress goes to stderr).
-              -h, --help              Show this help message.
+              --clip <name|uuid>        Animation clip by unique name or UUID.
+              --frame <N>               Render single frame N to --output PNG file.
+              --range <start:end>       Render inclusive frame range to PNG directory or movie file.
+              --output <path>           Output PNG file (--frame), PNG directory, or movie file (.mp4/.mov).
+              --engine <engine>         Render engine: raster (default) or pathtracer.
+              --format <fmt>            Output format: png (default), mp4, hevc, prores, prores4444.
+              --camera <name|uuid>      Shot camera by unique name or UUID (default: active camera).
+              --width <W>               Output width in pixels (16...4096).
+              --height <H>              Output height in pixels (16...4096).
+              --samples <1|4>           Raster spatial sampling count (1 or 4).
+              --spp <N>                 Path tracer samples per pixel (1...4096, default: 32).
+              --bounces <N>             Path tracer maximum light bounces (1...16, default: 6).
+              --no-denoise              Disable À-Trous wavelet denoiser for path tracer.
+              --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: 0).
+              --focus-distance <m>      Thin-lens focus distance in meters (default: 6.0).
+              --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,
+                                        normal.png, depth.png, beauty-linear.tiff) into <dir>.
+              --transparent             Render with straight-alpha transparent background.
+              --resume                  Skip manifest-verified frames (mutually exclusive with --overwrite).
+              --overwrite               Replace existing outputs (mutually exclusive with --resume).
+              --prefix <name>           Filename prefix for sequence frames.
+              --json                    Emit structured JSON envelope on stdout (progress goes to stderr).
+              -h, --help                Show this help message.
             """
         case "benchmark":
             return """
