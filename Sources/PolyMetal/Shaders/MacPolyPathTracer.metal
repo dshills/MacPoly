@@ -45,6 +45,7 @@ struct PTMaterial {
     float4 pbrParams;                // x = metallic, y = roughness, z = occlusionStrength, w = normalScale
     float4 coatTransParams;          // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
     float4 sheenParams;              // rgb = sheenColor, w = sheenRoughness
+    float4 subsurfaceColorAndFactor; // V4.1 rgb = linear SSS tint, w = subsurfaceFactor [0..1]
     int    baseColorTexIndex;        // -1 = untextured, >= 0 = slice in baseColorArray
     int    normalTexIndex;           // -1 = untextured, >= 0 = slice in normalArray
     int    metallicRoughnessTexIndex;// -1 = untextured, >= 0 = slice in metallicRoughnessArray
@@ -942,6 +943,8 @@ kernel void pathtrace_kernel(
         float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
         float iridFactor = saturate(mat.iridescenceFactor);
         float iridThicknessNM = clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f);
+        float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission);
+        float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
 
         uint ptPatternCode = (mat.materialFlags >> 8u) & 7u;
         if (ptPatternCode != 0u) {
@@ -963,10 +966,13 @@ kernel void pathtrace_kernel(
             primaryDepth = hit.distance;
         }
 
-        // Beer-Lambert absorption when traveling inside a transmissive dielectric medium
+        // Beer-Lambert absorption when traveling inside a transmissive dielectric or SSS medium
         if (!frontFace && transmission > 1e-3f) {
             float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
             throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
+        } else if (!frontFace && sssFactor > 1e-3f) {
+            float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
+            throughput *= exp(-sigmaS * max(hit.distance, 0.0f));
         }
 
         // V2.9 Physically-Based Analytical Exponential Height Fog & Aerial Perspective
@@ -1063,7 +1069,19 @@ kernel void pathtrace_kernel(
                 }
 
                 float NdotL = dot(N, L);
-                if (NdotL <= 1e-4f || attenuation <= 1e-6f) {
+                if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f)) {
+                    continue;
+                }
+
+                // V4.1 Backlit Subsurface Scattering NEE (thin rim & translucent volume direct glow)
+                if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
+                    float3 Hback = ptSafeNormalize(L + N * 0.35f, L);
+                    float backGlow = pow(saturate(dot(V, -Hback)), 2.5f) * sssFactor * 0.65f;
+                    float wrap = sssFactor * 0.65f;
+                    float wrapDiff = saturate((NdotL + wrap) / (1.0f + wrap));
+                    float termGlow = pow(saturate(1.0f - abs(NdotL)), 2.0f) * wrapDiff * 0.30f;
+                    float3 sssContrib = (sssColor * backGlow + sssColor * baseColor * termGlow) / kPTPi;
+                    radiance += throughput * sssContrib * lightColor * (intensity * attenuation);
                     continue;
                 }
 
@@ -1243,23 +1261,35 @@ kernel void pathtrace_kernel(
                     float gRatio = ptGGXG2OverG1(NdotV, NdotL, alpha);
                     throughput *= (Fh * gRatio) * (opaqueWeight / max(pSpec, 1e-4f));
                 } else {
-                    // Cosine-weighted Lambertian diffuse + grazing sheen
+                    // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
-                    nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
-                    if (dot(Ng, nextDir) <= 0.0f) {
-                        nextDir = ptSafeNormalize(nextDir + Ng * (0.05f - dot(Ng, nextDir)), Ng);
-                    }
-                    float3 H = ptSafeNormalize(V + nextDir, N);
-                    float VdotH = max(dot(V, H), 0.0f);
-                    float3 kD = (1.0f - ptFresnelSchlick(VdotH, F0)) * (1.0f - metallic);
-                    float3 diffColor = kD * baseColor;
+                    float pSSS = sssFactor * 0.46f;
+                    if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
+                        // Scatter transmitted subsurface ray through opposite hemisphere into/out of translucent volume
+                        nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
+                        if (dot(Ng, nextDir) >= 0.0f) {
+                            nextDir = ptSafeNormalize(nextDir - Ng * (0.05f + dot(Ng, nextDir)), -Ng);
+                        }
+                        nextOrigin = worldP - Ng * max(1.5e-3f, hit.distance * 1.5e-4f);
+                        float3 sssTint = frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f);
+                        throughput *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
+                    } else {
+                        nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
+                        if (dot(Ng, nextDir) <= 0.0f) {
+                            nextDir = ptSafeNormalize(nextDir + Ng * (0.05f - dot(Ng, nextDir)), Ng);
+                        }
+                        float3 H = ptSafeNormalize(V + nextDir, N);
+                        float VdotH = max(dot(V, H), 0.0f);
+                        float3 kD = (1.0f - ptFresnelSchlick(VdotH, F0)) * (1.0f - metallic);
+                        float3 diffColor = kD * baseColor;
 
-                    float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
-                    if (sheenMax > 1e-5f) {
-                        float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-                        diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
+                        float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+                        if (sheenMax > 1e-5f) {
+                            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+                            diffColor = diffColor * sheenScale + sheenColor * (0.25f + 0.5f * pow(1.0f - NdotV, 2.0f));
+                        }
+                        throughput *= diffColor * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     }
-                    throughput *= diffColor * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                 }
             }
         }

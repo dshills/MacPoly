@@ -452,6 +452,8 @@ internal struct MCPToolRegistry: Sendable {
                     enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
+                "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
+                "subsurfaceColor": MCPSchemaBuilder.vec3("V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22])."),
                 "emissive": MCPSchemaBuilder.vec3("Linear RGB emissive radiance [r,g,b]."),
                 "doubleSided": MCPSchemaBuilder.boolean("Render both sides of faces (default false).")
             ])
@@ -1685,6 +1687,40 @@ internal struct MCPToolRegistry: Sendable {
                     "capMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (black kasagi cap, plaque & stone bases).")
                 ]
             )
+        ),
+        // V4.1 Sculptural Tea Ceremony & Subsurface-Scattering Showcase Generators (112 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_ceramic_teapot",
+            description: "Add a watertight 2-slot Artisanal Ceramic / Jade Teapot resting on Y = 0 with bulbous body, S-curved spout, arched handle (slot 0), and domed lid with pearl finial knob (slot 1).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "bodyRadius": MCPSchemaBuilder.number("Teapot belly radius in meters (default 0.52)."),
+                    "height": MCPSchemaBuilder.number("Teapot vessel height in meters (default 0.72)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (14..64, default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (vessel body, spout & handle)."),
+                    "lidMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (domed lid & finial knob).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_pillar_candle",
+            description: "Add a watertight 3-slot Sculpted Melted-Top Pillar Candle resting on Y = 0 (slot 0 = beeswax body, slot 1 = braided wick, slot 2 = teardrop glowing candle flame).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Wax pillar radius in meters (default 0.16)."),
+                    "height": MCPSchemaBuilder.number("Wax pillar height in meters (default 0.52)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (12..48, default 28)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "waxMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (subsurface-scattering beeswax)."),
+                    "wickMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (braided cotton wick)."),
+                    "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (emissive teardrop flame).")
+                ]
+            )
         )
     ]
 
@@ -1860,6 +1896,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.0 Traditional East-Asian Architectural Generators (110 Tools!)
             case "object_add_pagoda_roof": return try await handleObjectAddPagodaRoof(arguments)
             case "object_add_torii_gate": return try await handleObjectAddToriiGate(arguments)
+
+            // V4.1 Sculptural Tea Ceremony & SSS Generators (112 Tools!)
+            case "object_add_ceramic_teapot": return try await handleObjectAddCeramicTeapot(arguments)
+            case "object_add_pillar_candle": return try await handleObjectAddPillarCandle(arguments)
 
             default:
                 return .error(
@@ -2130,6 +2170,8 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
                 "surfacePattern": .string(mat.surfacePattern.rawValue),
                 "patternScale": .double(mat.patternScale),
+                "subsurface": .double(mat.subsurfaceFactor),
+                "subsurfaceColor": .from(mat.subsurfaceColor),
                 "emissive": .from(mat.emissiveFactor)
             ])
         }
@@ -3258,6 +3300,12 @@ internal struct MCPToolRegistry: Sendable {
         if let patScale = args["patternScale"]?.doubleValue {
             mat.patternScale = min(max(patScale, 0.05), 100.0)
         }
+        if let sss = args["subsurface"]?.doubleValue {
+            mat.subsurfaceFactor = min(max(sss, 0.0), 1.0)
+        }
+        if let sssCol = args["subsurfaceColor"]?.vec3Value {
+            mat.subsurfaceColor = sssCol
+        }
         if let em = args["emissive"]?.vec3Value {
             mat.emissiveFactor = em
         }
@@ -3281,6 +3329,8 @@ internal struct MCPToolRegistry: Sendable {
             "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
             "surfacePattern": .string(mat.surfacePattern.rawValue),
             "patternScale": .double(mat.patternScale),
+            "subsurface": .double(mat.subsurfaceFactor),
+            "subsurfaceColor": .from(mat.subsurfaceColor),
             "emissive": .from(mat.emissiveFactor)
         ]))
     }
@@ -7864,6 +7914,79 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Torii Gate (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddCeramicTeapot(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try SculpturalAtelierGenerators.ceramicTeapot(
+            bodyRadius: args["bodyRadius"]?.doubleValue ?? 0.52,
+            height: args["height"]?.doubleValue ?? 0.72,
+            segments: Int(args["segments"]?.intValue ?? 36)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CeramicTeapot", in: snapshot)
+        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lidSlot: MaterialID? = try (args["lidMaterial"]?.stringValue ?? args["bodyMaterial"]?.stringValue).map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, lidSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Ceramic Teapot (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPillarCandle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try SculpturalAtelierGenerators.pillarCandle(
+            radius: args["radius"]?.doubleValue ?? 0.16,
+            height: args["height"]?.doubleValue ?? 0.52,
+            segments: Int(args["segments"]?.intValue ?? 28)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PillarCandle", in: snapshot)
+        let waxSlot: MaterialID? = try args["waxMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let wickSlot: MaterialID? = try args["wickMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let flameSlot: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [waxSlot, wickSlot, flameSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Pillar Candle (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

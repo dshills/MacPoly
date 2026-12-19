@@ -490,7 +490,7 @@ public struct InstanceUniforms: Sendable {
     }
 }
 
-/// Per-material PBR 2.0 uniforms (96 bytes).
+/// Per-material PBR 2.0 uniforms (112 bytes).
 public struct MaterialUniforms: Sendable {
     public var baseColorFactor: SIMD4<Float>
     /// rgb = linear emissive factor, w = alphaCutoff.
@@ -501,6 +501,8 @@ public struct MaterialUniforms: Sendable {
     public var clearcoatTransmissionParams: SIMD4<Float>
     /// xyz = sheenColor, w = sheenRoughness.
     public var sheenColorAndRoughness: SIMD4<Float>
+    /// V4.1 rgb = linear subsurface scatter tint, w = subsurfaceFactor in [0, 1].
+    public var subsurfaceColorAndFactor: SIMD4<Float>
     public var flags: UInt32
     /// V3.4 physical thin-film iridescence strength in [0, 1].
     public var iridescenceFactor: Float
@@ -535,6 +537,8 @@ public struct MaterialUniforms: Sendable {
         iridescenceFactor: Float = 0.0,
         iridescenceThicknessNM: Float = 420.0,
         patternScale: Float = 2.5,
+        subsurfaceColor: SIMD3<Float> = SIMD3<Float>(1.0, 0.42, 0.22),
+        subsurfaceFactor: Float = 0.0,
         flags: UInt32 = 0
     ) {
         self.baseColorFactor = baseColorFactor
@@ -542,6 +546,7 @@ public struct MaterialUniforms: Sendable {
         self.pbrParams = SIMD4<Float>(metallicFactor, roughnessFactor, normalScale, occlusionStrength)
         self.clearcoatTransmissionParams = SIMD4<Float>(clearcoatFactor, clearcoatRoughness, transmissionFactor, ior)
         self.sheenColorAndRoughness = SIMD4<Float>(sheenColor, sheenRoughness)
+        self.subsurfaceColorAndFactor = SIMD4<Float>(subsurfaceColor, subsurfaceFactor)
         self.flags = flags
         self.iridescenceFactor = iridescenceFactor
         self.iridescenceThicknessNM = iridescenceThicknessNM

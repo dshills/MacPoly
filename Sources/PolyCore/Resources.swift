@@ -276,6 +276,10 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var surfacePattern: ProceduralSurfacePattern
     /// V3.8 Spatial frequency multiplier for `surfacePattern` (default 2.5).
     public var patternScale: Double
+    /// V4.1 Physically-based Subsurface Scattering (SSS) strength in [0, 1] (jade, wax, alabaster, porcelain, foliage).
+    public var subsurfaceFactor: Double
+    /// V4.1 Linear RGB subsurface scatter tint color (default warm beeswax/jade scatter).
+    public var subsurfaceColor: SIMD3<Double>
     /// Optional procedural shader node graph (V1.6 / Track C).
     public var shaderGraph: ShaderNodeGraph?
 
@@ -306,6 +310,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         iridescenceThicknessNM: Double = 420.0,
         surfacePattern: ProceduralSurfacePattern = .none,
         patternScale: Double = 2.5,
+        subsurfaceFactor: Double = 0.0,
+        subsurfaceColor: SIMD3<Double> = SIMD3<Double>(1.0, 0.42, 0.22),
         shaderGraph: ShaderNodeGraph? = nil
     ) {
         self.id = id
@@ -334,12 +340,15 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         self.iridescenceThicknessNM = min(max(iridescenceThicknessNM, 100.0), 1200.0)
         self.surfacePattern = surfacePattern
         self.patternScale = max(0.05, min(100.0, patternScale))
+        self.subsurfaceFactor = min(max(subsurfaceFactor, 0.0), 1.0)
+        self.subsurfaceColor = subsurfaceColor
         self.shaderGraph = shaderGraph
     }
 
     public var usesExtendedPBR: Bool {
         clearcoatFactor > 1e-6 || transmissionFactor > 1e-6 || abs(ior - 1.5) > 1e-6 ||
         dispersion > 1e-6 || iridescenceFactor > 1e-6 || surfacePattern != .none ||
+        subsurfaceFactor > 1e-6 ||
         sheenColor.x > 1e-6 || sheenColor.y > 1e-6 || sheenColor.z > 1e-6
     }
 
@@ -348,7 +357,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
-        case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale, shaderGraph
+        case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
+        case subsurfaceFactor, subsurfaceColor, shaderGraph
     }
 
     public init(from decoder: any Decoder) throws {
@@ -379,6 +389,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         iridescenceThicknessNM = try c.decodeIfPresent(Double.self, forKey: .iridescenceThicknessNM) ?? 420.0
         surfacePattern = try c.decodeIfPresent(ProceduralSurfacePattern.self, forKey: .surfacePattern) ?? .none
         patternScale = try c.decodeIfPresent(Double.self, forKey: .patternScale) ?? 2.5
+        subsurfaceFactor = try c.decodeIfPresent(Double.self, forKey: .subsurfaceFactor) ?? 0.0
+        subsurfaceColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .subsurfaceColor) ?? SIMD3<Double>(1.0, 0.42, 0.22)
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
     }
 

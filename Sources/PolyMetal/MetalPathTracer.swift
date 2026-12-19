@@ -91,6 +91,7 @@ internal struct PTMaterial: Sendable {
     var pbrParams: SIMD4<Float>
     var coatTransParams: SIMD4<Float>
     var sheenParams: SIMD4<Float>
+    var subsurfaceColorAndFactor: SIMD4<Float>
     var baseColorTexIndex: Int32
     var normalTexIndex: Int32
     var metallicRoughnessTexIndex: Int32
@@ -1203,6 +1204,12 @@ public final class MetalPathTracer: @unchecked Sendable {
                 Float(mat.sheenColor.y),
                 Float(mat.sheenColor.z),
                 Float(mat.sheenRoughness)
+            ),
+            subsurfaceColorAndFactor: SIMD4<Float>(
+                Float(mat.subsurfaceColor.x),
+                Float(mat.subsurfaceColor.y),
+                Float(mat.subsurfaceColor.z),
+                Float(min(max(mat.subsurfaceFactor, 0.0), 1.0))
             ),
             baseColorTexIndex: baseColorTexIndex,
             normalTexIndex: normalTexIndex,

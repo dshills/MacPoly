@@ -1132,6 +1132,65 @@ def build_kyoto_autumn_temple():
     run_mcp_session("KyotoAutumnTemple", calls)
 
 
+def build_jade_tea_ceremony():
+    macpoly_path = os.path.join(EXAMPLES, "JadeTeaCeremony.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "JadeTeaCeremony.usdz")
+    png_path = os.path.join(EXAMPLES, "JadeTeaCeremony.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "JadeTeaCeremony"}),
+        # V4.1 Physically-Based Subsurface Scattering (SSS) Imperial Jade, Beeswax & Celadon Porcelain!
+        ("material_create", {"name": "ImperialJade", "baseColor": [0.022, 0.15, 0.075, 1.0], "metallic": 0.0, "roughness": 0.10, "clearcoat": 0.92, "clearcoatRoughness": 0.04, "surfacePattern": "marble", "patternScale": 3.4, "subsurface": 0.48, "subsurfaceColor": [0.05, 0.54, 0.22]}),
+        ("material_create", {"name": "CeladonPorcelain", "baseColor": [0.64, 0.76, 0.68, 1.0], "metallic": 0.0, "roughness": 0.12, "clearcoat": 0.90, "clearcoatRoughness": 0.04, "subsurface": 0.36, "subsurfaceColor": [0.35, 0.74, 0.52]}),
+        ("material_create", {"name": "WarmBeeswax", "baseColor": [0.80, 0.56, 0.22, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.25, "clearcoatRoughness": 0.16, "subsurface": 0.70, "subsurfaceColor": [1.0, 0.34, 0.05]}),
+        ("material_create", {"name": "AlabasterOrb", "baseColor": [0.84, 0.78, 0.70, 1.0], "metallic": 0.0, "roughness": 0.20, "clearcoat": 0.40, "surfacePattern": "marble", "patternScale": 2.4, "subsurface": 0.52, "subsurfaceColor": [0.95, 0.52, 0.22]}),
+        ("material_create", {"name": "CandleWick", "baseColor": [0.04, 0.035, 0.03, 1.0], "metallic": 0.0, "roughness": 0.95}),
+        ("material_create", {"name": "CandleFlameGlow", "baseColor": [1.0, 0.88, 0.48, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [14.0, 7.8, 1.8]}),
+        ("material_create", {"name": "CeremonyWalnut", "baseColor": [0.18, 0.09, 0.04, 1.0], "metallic": 0.0, "roughness": 0.24, "clearcoat": 0.65, "clearcoatRoughness": 0.08, "surfacePattern": "woodGrain", "patternScale": 2.8}),
+        ("material_create", {"name": "DarkEmperadorTable", "baseColor": [0.035, 0.038, 0.045, 1.0], "metallic": 0.0, "roughness": 0.14, "clearcoat": 0.72, "clearcoatRoughness": 0.06, "surfacePattern": "marble", "patternScale": 1.4}),
+        ("material_create", {"name": "BrushedBrassTrim", "baseColor": [0.92, 0.74, 0.34, 1.0], "metallic": 0.96, "roughness": 0.20, "surfacePattern": "brushedMetal", "patternScale": 5.0}),
+        ("material_create", {"name": "MatchaTeaSurface", "baseColor": [0.10, 0.32, 0.07, 1.0], "metallic": 0.0, "roughness": 0.04, "clearcoat": 1.0}),
+        # Dark Nero Marquina Marble Table + Carved Walnut Tea Ceremony Tray with Brass Rim
+        ("object_add_rounded_box", {"name": "MarbleCeremonyTable", "width": 8.0, "height": 0.20, "depth": 6.0, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, 0.0], "material": "DarkEmperadorTable"}),
+        ("object_add_rounded_box", {"name": "WalnutTeaTray", "width": 2.25, "height": 0.08, "depth": 1.38, "bevelRadius": 0.025, "segments": 2, "translation": [0.0, 0.04, 0.0], "material": "CeremonyWalnut"}),
+        ("object_add_rounded_box", {"name": "TrayBrassInlay", "width": 2.30, "height": 0.03, "depth": 1.43, "bevelRadius": 0.01, "segments": 2, "translation": [0.0, 0.025, 0.0], "material": "BrushedBrassTrim"}),
+        # Hero Centerpiece: Backlit Luminous Imperial Jade Teapot (V4.1 Subsurface Scattering!)
+        ("object_add_ceramic_teapot", {"name": "ImperialJadeTeapot", "bodyRadius": 0.36, "height": 0.52, "segments": 40, "translation": [-0.14, 0.08, -0.02], "rotationDegrees": [0.0, -22.0, 0.0], "bodyMaterial": "ImperialJade", "lidMaterial": "ImperialJade"}),
+        # Matching Translucent Celadon Porcelain Teacups with Matcha Tea
+        ("object_add_planter", {"name": "CeladonCup_1", "radius": 0.13, "height": 0.17, "segments": 32, "translation": [0.56, 0.08, 0.24], "potMaterial": "CeladonPorcelain", "soilMaterial": "MatchaTeaSurface"}),
+        ("object_add_planter", {"name": "CeladonCup_2", "radius": 0.12, "height": 0.16, "segments": 32, "translation": [0.22, 0.08, 0.42], "potMaterial": "CeladonPorcelain", "soilMaterial": "MatchaTeaSurface"}),
+        # Three Sculpted Beeswax Pillar Candles radiating warm golden-orange Subsurface Scattering glow!
+        ("object_add_pillar_candle", {"name": "BeeswaxCandle_Tall", "radius": 0.105, "height": 0.46, "segments": 32, "translation": [-0.90, 0.08, -0.26], "waxMaterial": "WarmBeeswax", "wickMaterial": "CandleWick", "flameMaterial": "CandleFlameGlow"}),
+        ("object_add_pillar_candle", {"name": "BeeswaxCandle_Mid", "radius": 0.09, "height": 0.29, "segments": 32, "translation": [-0.68, 0.08, -0.40], "waxMaterial": "WarmBeeswax", "wickMaterial": "CandleWick", "flameMaterial": "CandleFlameGlow"}),
+        ("object_add_pillar_candle", {"name": "BeeswaxCandle_Right", "radius": 0.095, "height": 0.35, "segments": 32, "translation": [0.90, 0.08, -0.26], "waxMaterial": "WarmBeeswax", "wickMaterial": "CandleWick", "flameMaterial": "CandleFlameGlow"}),
+        # Luminous Alabaster Zen Stone Sphere beside the tray
+        ("object_add_primitive", {"kind": "sphere", "name": "AlabasterZenStone", "radius": 0.145, "segments": 32, "translation": [0.74, 0.225, -0.02], "material": "AlabasterOrb"}),
+        # Background dark marble backdrop wall
+        ("object_add_rounded_box", {"name": "BackdropScreen", "width": 7.5, "height": 3.8, "depth": 0.15, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, 1.85, -2.6], "material": "DarkEmperadorTable"}),
+        # Dramatic Backlit Chiaroscuro Studio Lighting engineered to showcase V4.1 Subsurface Scattering!
+        ("environment_set", {
+            "preset": "keyFillRim",
+            "backgroundColor": [0.015, 0.018, 0.022],
+            "exposureStops": -0.35,
+            "ambientIntensity": 0.12,
+            "hdriRotationDegrees": 140.0,
+            "hdriBackgroundBlur": 0.35,
+            "hdriVisibleInBackground": False
+        }),
+        # Focused golden backlight behind the jade teapot & alabaster stone -> rich emerald translucent glow!
+        ("add_area_light", {"name": "SubsurfaceBacklight", "position": [-0.20, 0.65, -1.55], "target": [0.0, 0.30, 0.05], "width": 1.15, "height": 0.75, "color": [1.0, 0.86, 0.56], "intensity": 6.8, "castsShadows": True}),
+        ("add_area_light", {"name": "SoftKeyTopRight", "position": [1.55, 1.50, 1.35], "target": [-0.05, 0.28, 0.0], "width": 1.1, "height": 0.85, "color": [0.96, 0.98, 1.0], "intensity": 4.2, "castsShadows": True}),
+        # Warm point lights right at the candle flames so the beeswax pillars glow with honey-amber SSS!
+        ("object_add_light", {"name": "CandleFlameLight_L", "kind": "point", "position": [-0.88, 0.56, -0.26], "color": [1.0, 0.62, 0.18], "intensity": 1.8, "range": 3.0, "castsShadows": False}),
+        ("object_add_light", {"name": "CandleFlameLight_R", "kind": "point", "position": [0.90, 0.46, -0.26], "color": [1.0, 0.62, 0.18], "intensity": 1.5, "range": 2.8, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("object_add_camera", {"name": "TeaMacroCam", "position": [0.34, 0.92, 3.08], "target": [0.0, 0.28, -0.04], "focalLengthMM": 48.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "TeaMacroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.2, "focusDistance": 3.16, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("JadeTeaCeremony", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1155,6 +1214,7 @@ if __name__ == "__main__":
         ("RenaissanceCathedral", build_renaissance_cathedral),
         ("BotanicalConservatory", build_botanical_conservatory),
         ("KyotoAutumnTemple", build_kyoto_autumn_temple),
+        ("JadeTeaCeremony", build_jade_tea_ceremony),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1162,4 +1222,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.0 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.1 showcase example(s) successfully!")

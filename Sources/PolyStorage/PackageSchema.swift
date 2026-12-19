@@ -555,7 +555,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "shaderGraph"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph"
     ]
 
     public static func encodeMaterial(
@@ -642,6 +642,10 @@ public enum PackageCodec {
         if material.surfacePattern != .none {
             obj["surfacePattern"] = .string(material.surfacePattern.rawValue)
             obj["patternScale"] = .double(material.patternScale)
+        }
+        if abs(material.subsurfaceFactor - 0.0) > 1e-12 {
+            obj["subsurfaceFactor"] = .double(material.subsurfaceFactor)
+            obj["subsurfaceColor"] = .vec3(material.subsurfaceColor)
         }
         if let shaderGraph = material.shaderGraph {
             obj["shaderGraph"] = encodeShaderNodeGraph(shaderGraph)
@@ -889,6 +893,23 @@ public enum PackageCodec {
             patternScale = 2.5
         }
 
+        let subsurfaceFactor: Double
+        if let val = dict["subsurfaceFactor"], !val.isNull {
+            guard let v = val.doubleValue, v >= 0.0, v <= 1.0 else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'subsurfaceFactor'.")
+            }
+            subsurfaceFactor = v
+        } else {
+            subsurfaceFactor = 0.0
+        }
+
+        let subsurfaceColor: SIMD3<Double>
+        if let val = dict["subsurfaceColor"], !val.isNull {
+            subsurfaceColor = try val.asVec3(member: member, path: "$.subsurfaceColor")
+        } else {
+            subsurfaceColor = SIMD3<Double>(1.0, 0.42, 0.22)
+        }
+
         let shaderGraph: ShaderNodeGraph?
         if let sgVal = dict["shaderGraph"], !sgVal.isNull {
             shaderGraph = try decodeShaderNodeGraph(sgVal, member: member)
@@ -931,6 +952,8 @@ public enum PackageCodec {
             iridescenceThicknessNM: iridescenceThicknessNM,
             surfacePattern: surfacePattern,
             patternScale: patternScale,
+            subsurfaceFactor: subsurfaceFactor,
+            subsurfaceColor: subsurfaceColor,
             shaderGraph: shaderGraph
         )
         return (material, lossless)

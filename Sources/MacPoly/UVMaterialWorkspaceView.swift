@@ -878,6 +878,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case iridescentPearl = "Iridescent Pearl"
     case carraraMarble = "Carrara Marble"
     case venetianTerrazzo = "Venetian Terrazzo"
+    case imperialJade = "Imperial Jade"
+    case warmBeeswax = "Warm Beeswax"
 
     public var id: String { rawValue }
 
@@ -895,6 +897,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .iridescentPearl: return Color(red: 0.94, green: 0.86, blue: 0.96)
         case .carraraMarble: return Color(red: 0.92, green: 0.91, blue: 0.89)
         case .venetianTerrazzo: return Color(red: 0.78, green: 0.68, blue: 0.58)
+        case .imperialJade: return Color(red: 0.14, green: 0.64, blue: 0.38)
+        case .warmBeeswax: return Color(red: 0.96, green: 0.76, blue: 0.38)
         }
     }
 
@@ -1049,6 +1053,40 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.iridescenceFactor = 0.0
             copy.surfacePattern = .terrazzo
             copy.patternScale = 2.6
+            copy.subsurfaceFactor = 0.0
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .imperialJade:
+            copy.baseColorFactor = SIMD4<Double>(0.08, 0.44, 0.24, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.12
+            copy.clearcoatFactor = 0.85
+            copy.clearcoatRoughness = 0.06
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.66
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.surfacePattern = .marble
+            copy.patternScale = 2.8
+            copy.subsurfaceFactor = 0.78
+            copy.subsurfaceColor = SIMD3<Double>(0.18, 0.92, 0.46)
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .warmBeeswax:
+            copy.baseColorFactor = SIMD4<Double>(0.90, 0.74, 0.44, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.34
+            copy.clearcoatFactor = 0.28
+            copy.clearcoatRoughness = 0.18
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.44
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.surfacePattern = .none
+            copy.subsurfaceFactor = 0.88
+            copy.subsurfaceColor = SIMD3<Double>(1.0, 0.50, 0.14)
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
@@ -1148,6 +1186,35 @@ public struct AdvancedPBRMaterialSectionView: View {
                 if material.iridescenceFactor > 1e-3 {
                     pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM") { v in
                         var copy = material; copy.iridescenceThicknessNM = v; onUpdate(copy)
+                    }
+                }
+
+                Divider().padding(.vertical, 1)
+
+                pbrSlider("Subsurface", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface") { v in
+                    var copy = material; copy.subsurfaceFactor = v; onUpdate(copy)
+                }
+                if material.subsurfaceFactor > 1e-3 {
+                    HStack {
+                        Text("SSS Tint")
+                            .font(.caption)
+                            .frame(width: 72, alignment: .leading)
+                        ColorPicker(
+                            "",
+                            selection: Binding(
+                                get: { Self.linearToColor(material.subsurfaceColor) },
+                                set: { newColor in
+                                    MainActor.assumeIsolated {
+                                        var copy = material
+                                        copy.subsurfaceColor = Self.colorToLinear(newColor)
+                                        onUpdate(copy)
+                                    }
+                                }
+                            ),
+                            supportsOpacity: false
+                        )
+                        .labelsHidden()
+                        Spacer()
                     }
                 }
 

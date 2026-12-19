@@ -64,6 +64,7 @@ struct MaterialUniforms {
     float4 pbrParams;                   // x = metallic, y = roughness, z = normalScale, w = occlusionStrength
     float4 clearcoatTransmissionParams; // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
     float4 sheenColorAndRoughness;      // xyz = sheenColor, w = sheenRoughness
+    float4 subsurfaceColorAndFactor;    // V4.1 rgb = linear SSS tint, w = subsurfaceFactor [0..1]
     uint flags;
     float iridescenceFactor;
     float iridescenceThicknessNM;
@@ -894,6 +895,8 @@ fragment float4 pbr_fragment(
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
     float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
     float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+    float sssFactor = saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
 
     float f0Dielectric = (ior - 1.0f) / (ior + 1.0f);
     f0Dielectric = f0Dielectric * f0Dielectric;
@@ -993,47 +996,63 @@ fragment float4 pbr_fragment(
             }
         }
 
-        float NdotL = max(dot(N, L), 0.0f);
-        if (NdotL <= 0.0f || attenuation <= 0.0f) {
+        float rawNdotL = dot(N, L);
+        float NdotL = max(rawNdotL, 0.0f);
+        if (attenuation <= 0.0f || (NdotL <= 0.0f && sssFactor <= 1e-4f)) {
             continue;
         }
 
-        float3 H = safeNormalize(V + L, N);
-        float NdotH = max(dot(N, H), 0.0f);
-        float HdotV = max(dot(H, V), 0.0f);
+        float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
+        float3 directContrib = float3(0.0f);
 
-        float D = distributionGGX(NdotH, clampedRoughness);
-        float G = geometrySmith(NdotV, NdotL, clampedRoughness);
-        float3 F = fresnelSchlick(HdotV, F0);
+        if (NdotL > 0.0f) {
+            float3 H = safeNormalize(V + L, N);
+            float NdotH = max(dot(N, H), 0.0f);
+            float HdotV = max(dot(H, V), 0.0f);
 
-        float3 kS = F;
-        float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
+            float D = distributionGGX(NdotH, clampedRoughness);
+            float G = geometrySmith(NdotV, NdotL, clampedRoughness);
+            float3 F = fresnelSchlick(HdotV, F0);
 
-        float3 diffuse = (kD * baseColor.rgb) / kPI;
-        float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
-        float3 brdf = diffuse + specular;
+            float3 kS = F;
+            float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
-        // Charlie velvet sheen lobe
-        if (sheenMax > 1e-5f) {
-            float Dsh = distributionCharlie(NdotH, sheenRoughness);
-            float Vsh = visibilityAshikhmin(NdotV, NdotL);
-            float3 sheenLobe = sheenColor * (Dsh * Vsh);
-            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-            brdf = brdf * sheenScale + sheenLobe;
+            float3 diffuse = (kD * baseColor.rgb) / kPI;
+            float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
+            float3 brdf = diffuse + specular;
+
+            // Charlie velvet sheen lobe
+            if (sheenMax > 1e-5f) {
+                float Dsh = distributionCharlie(NdotH, sheenRoughness);
+                float Vsh = visibilityAshikhmin(NdotV, NdotL);
+                float3 sheenLobe = sheenColor * (Dsh * Vsh);
+                float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+                brdf = brdf * sheenScale + sheenLobe;
+            }
+
+            directContrib = brdf * NdotL;
+
+            // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
+            if (clearcoatFactor > 1e-5f) {
+                float NdotL_cc = max(dot(geomN, L), 0.0f);
+                float NdotH_cc = max(dot(geomN, H), 0.0f);
+                float Fc = fresnelSchlick(HdotV, float3(0.04f)).r * clearcoatFactor;
+                float Dc = distributionGGX(NdotH_cc, clearcoatRoughness);
+                float Gc = geometrySmith(NdotV_cc, max(NdotL_cc, 1e-4f), clearcoatRoughness);
+                float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV_cc * max(NdotL_cc, 1e-4f), 1e-5f);
+                directContrib = directContrib * (1.0f - Fc) + float3(ccSpec) * NdotL_cc;
+            }
         }
 
-        float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
-        float3 directContrib = brdf * NdotL;
-
-        // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
-        if (clearcoatFactor > 1e-5f) {
-            float NdotL_cc = max(dot(geomN, L), 0.0f);
-            float NdotH_cc = max(dot(geomN, H), 0.0f);
-            float Fc = fresnelSchlick(HdotV, float3(0.04f)).r * clearcoatFactor;
-            float Dc = distributionGGX(NdotH_cc, clearcoatRoughness);
-            float Gc = geometrySmith(NdotV_cc, max(NdotL_cc, 1e-4f), clearcoatRoughness);
-            float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV_cc * max(NdotL_cc, 1e-4f), 1e-5f);
-            directContrib = directContrib * (1.0f - Fc) + float3(ccSpec) * NdotL_cc;
+        // V4.1 Physically-Based Subsurface Scattering (wrap diffuse terminator + view-dependent backlit translucency)
+        if (sssFactor > 1e-4f) {
+            float wrap = sssFactor * 0.65f;
+            float wrapDiff = saturate((rawNdotL + wrap) / (1.0f + wrap));
+            float terminator = pow(saturate(1.0f - abs(rawNdotL)), 2.0f) * wrapDiff;
+            float3 Hback = safeNormalize(L + N * 0.35f, L);
+            float backTrans = pow(saturate(dot(V, -Hback)), 3.0f) * sssFactor * 0.85f;
+            float3 sssRad = lightColor * (intensity * attenuation * mix(1.0f, shadowFactor, 0.35f));
+            Lo += (sssColor * baseColor.rgb * terminator * 0.42f + sssColor * backTrans * 0.55f) / kPI * sssRad;
         }
 
         Lo += directContrib * radiance;
@@ -1054,6 +1073,10 @@ fragment float4 pbr_fragment(
 
         float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
         float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
+        if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
+            float3 envBack = sampleHDRIIrradiance(hdriTex, hdriSampler, -N, rotRad);
+            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
+        }
 
         // Grazing velvet sheen environment bounce
         if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {

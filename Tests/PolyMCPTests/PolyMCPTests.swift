@@ -1400,6 +1400,34 @@ final class PolyMCPTests: XCTestCase {
             "height": .double(4.4)
         ])
         XCTAssertFalse(toriiRes.isError, "object_add_torii_gate failed: \(toriiRes.parsedText ?? .null)")
-        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 110, "Expected 110+ native MCP tools in V4.0")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 112, "Expected 112+ native MCP tools in V4.1")
+
+        // V4.1 Physically-Based Subsurface Scattering (SSS) + Teapot & Beeswax Candle (112 Tools!)
+        let jadeMat = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("ImperialJadeSSS"),
+            "baseColor": .array([.double(0.08), .double(0.42), .double(0.24), .double(1.0)]),
+            "roughness": .double(0.14),
+            "subsurface": .double(0.80),
+            "subsurfaceColor": .array([.double(0.20), .double(0.95), .double(0.45)])
+        ])
+        XCTAssertFalse(jadeMat.isError, "V4.1 SSS material_create failed: \(jadeMat.parsedText ?? .null)")
+        XCTAssertEqual(jadeMat.parsedText?["subsurface"]?.doubleValue ?? 0.0, 0.80, accuracy: 1e-6)
+        let teapotRes = try await callTool(server: server, name: "object_add_ceramic_teapot", arguments: [
+            "name": .string("JadeTeapot"),
+            "bodyMaterial": .string("ImperialJadeSSS")
+        ])
+        XCTAssertFalse(teapotRes.isError, "object_add_ceramic_teapot failed: \(teapotRes.parsedText ?? .null)")
+        let candleRes = try await callTool(server: server, name: "object_add_pillar_candle", arguments: [
+            "name": .string("BeeswaxCandle")
+        ])
+        XCTAssertFalse(candleRes.isError, "object_add_pillar_candle failed: \(candleRes.parsedText ?? .null)")
+        let sssPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(sssPT.isError, "V4.1 SSS Path Tracer render failed: \(sssPT.parsedText ?? .null)")
     }
 }

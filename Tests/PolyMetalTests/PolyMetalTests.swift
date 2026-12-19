@@ -129,7 +129,7 @@ final class PolyMetalTests: XCTestCase {
         XCTAssertEqual(MemoryLayout<PGDisplayVertex>.stride, 72)
         XCTAssertEqual(MemoryLayout<FrameUniforms>.stride, 400)
         XCTAssertEqual(MemoryLayout<InstanceUniforms>.stride, 144)
-        XCTAssertEqual(MemoryLayout<MaterialUniforms>.stride, 96)
+        XCTAssertEqual(MemoryLayout<MaterialUniforms>.stride, 112)
         XCTAssertEqual(MemoryLayout<LightUniform>.stride, 64)
         XCTAssertEqual(MemoryLayout<ResolveUniforms>.stride, 16)
         XCTAssertEqual(MemoryLayout<OverlayVertex>.stride, 32)
