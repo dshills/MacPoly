@@ -1853,6 +1853,73 @@ def build_versailles_crystal_ballroom():
     run_mcp_session("VersaillesCrystalBallroom", calls)
 
 
+def build_deep_sea_bathysphere():
+    macpoly_path = os.path.join(EXAMPLES, "DeepSeaBathysphere.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "DeepSeaBathysphere.usdz")
+    png_path = os.path.join(EXAMPLES, "DeepSeaBathysphere.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "DeepSeaBathysphere"}),
+        # V5.2 Deep-Sea Bathysphere Showcase: Research Submersible + Bioluminescent Coral Reefs + V5.2 Stained-Glass Sunken Sanctuary + Abyssal Turquoise Fog!
+        ("material_create", {"name": "AbyssalSeabedSand", "baseColor": [0.05, 0.11, 0.15, 1.0], "metallic": 0.0, "roughness": 0.58, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        ("material_create", {"name": "TrenchBasaltRock", "baseColor": [0.04, 0.08, 0.11, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "marble", "patternScale": 0.35}),
+        ("material_create", {"name": "ExpeditionYellowHull", "baseColor": [0.98, 0.62, 0.04, 1.0], "metallic": 0.25, "roughness": 0.20, "clearcoat": 0.90, "clearcoatRoughness": 0.06, "surfacePattern": "brushedMetal", "patternScale": 1.6}),
+        ("material_create", {"name": "PressureAcrylicDome", "baseColor": [0.03, 0.14, 0.24, 1.0], "metallic": 0.85, "roughness": 0.035, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "iridescence": 0.78}),
+        ("material_create", {"name": "HalogenSearchlight", "baseColor": [1.0, 0.94, 0.78, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [14.0, 11.2, 6.8]}),
+        ("material_create", {"name": "StaghornCoralBranch", "baseColor": [0.58, 0.14, 0.14, 1.0], "metallic": 0.0, "roughness": 0.62, "subsurface": 0.65, "subsurfaceColor": [0.95, 0.28, 0.22]}),
+        ("material_create", {"name": "BioCyanAnemone", "baseColor": [0.04, 0.72, 0.88, 1.0], "metallic": 0.0, "roughness": 0.24, "emissive": [0.06, 2.2, 3.1]}),
+        ("material_create", {"name": "BioMagentaAnemone", "baseColor": [0.82, 0.12, 0.54, 1.0], "metallic": 0.0, "roughness": 0.26, "emissive": [2.4, 0.20, 1.55]}),
+        ("material_create", {"name": "SunkenAtlantisStone", "baseColor": [0.16, 0.24, 0.27, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "brick", "patternScale": 0.95}),
+        ("material_create", {"name": "SunkenStainedGlass", "baseColor": [0.85, 0.62, 0.88, 1.0], "metallic": 0.08, "roughness": 0.05, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "iridescence": 0.25, "surfacePattern": "stainedGlass", "patternScale": 1.45}),
+        ("material_create", {"name": "GoldRelicTrim", "baseColor": [0.94, 0.74, 0.26, 1.0], "metallic": 0.96, "roughness": 0.18}),
+        # Abyssal Rippled Seabed & Flanking Volcanic Trench Walls
+        ("object_add_primitive", {"kind": "plane", "name": "AbyssalSeabed", "size": 120.0, "translation": [0.0, 0.0, -10.0], "material": "AbyssalSeabedSand"}),
+        ("object_add_cliff_island", {"name": "TrenchWall_Left", "radius": 11.0, "height": 7.5, "plateauRadius": 2.4, "seed": 811, "segments": 32, "translation": [-12.5, -0.4, -10.0], "material": "TrenchBasaltRock"}),
+        ("object_add_cliff_island", {"name": "TrenchWall_Right", "radius": 12.0, "height": 8.4, "plateauRadius": 2.8, "seed": 919, "segments": 32, "translation": [13.2, -0.4, -12.0], "material": "TrenchBasaltRock"}),
+        # V5.2 HERO 1: Expedition Deep-Sea Research Submersible in classic 3/4 profile hovering over the glowing reef!
+        ("object_add_submersible", {"name": "AlvinBathysphere", "radius": 1.18, "length": 4.4, "segments": 36, "translation": [-1.55, 1.45, -0.35], "rotationDegrees": [5.0, 58.0, -4.0], "hullMaterial": "ExpeditionYellowHull", "viewportMaterial": "PressureAcrylicDome", "lightMaterial": "HalogenSearchlight"}),
+        # V5.2 HERO 2: Glowing Bioluminescent Coral Reef Forest!
+        ("object_add_coral_reef", {"name": "CoralReef_FG_Left", "radius": 1.45, "height": 1.60, "seed": 107, "translation": [-3.6, 0.0, 1.4], "coralMaterial": "StaghornCoralBranch", "polypMaterial": "BioCyanAnemone"}),
+        ("object_add_coral_reef", {"name": "CoralReef_FG_Right", "radius": 1.50, "height": 1.65, "seed": 229, "translation": [3.2, 0.0, 1.1], "coralMaterial": "StaghornCoralBranch", "polypMaterial": "BioMagentaAnemone"}),
+        ("object_add_coral_reef", {"name": "CoralReef_Mid_Center", "radius": 1.75, "height": 1.50, "seed": 353, "translation": [-0.6, 0.0, -3.2], "coralMaterial": "StaghornCoralBranch", "polypMaterial": "BioCyanAnemone"}),
+        ("object_add_coral_reef", {"name": "CoralReef_Back_Right", "radius": 1.9, "height": 2.05, "seed": 509, "translation": [5.1, 0.0, -3.5], "coralMaterial": "StaghornCoralBranch", "polypMaterial": "BioMagentaAnemone"}),
+        # V5.2 HERO 3: Sunken Atlantean Archway with Crisp Voronoi Cathedral Stained-Glass Rose Window!
+        ("object_add_archway", {"name": "SunkenSanctuaryArch", "style": "gothic", "span": 3.4, "height": 4.8, "depth": 0.95, "translation": [2.25, 0.0, -4.4], "rotationDegrees": [0.0, -24.0, 0.0], "material": "SunkenAtlantisStone"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "StainedGlassRoseDisc", "radius": 1.24, "height": 0.14, "segments": 40, "translation": [2.25, 2.75, -4.4], "rotationDegrees": [90.0, -24.0, 0.0], "material": "SunkenStainedGlass"}),
+        ("object_add_fluted_column", {"name": "SunkenColumn_L", "radius": 0.28, "height": 3.4, "flutes": 14, "translation": [-4.2, 0.0, -4.6], "rotationDegrees": [8.0, 12.0, -14.0], "material": "SunkenAtlantisStone"}),
+        ("object_add_fluted_column", {"name": "FallenColumn_FG", "radius": 0.24, "height": 2.6, "flutes": 14, "translation": [0.3, 0.24, 2.5], "rotationDegrees": [84.0, 32.0, 12.0], "material": "SunkenAtlantisStone"}),
+        # Abyssal Pelagic Ocean Lighting: Cool Ocean Surface Caustics + Submersible Spotlight Beam + Bioluminescent Reef Glow!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.004, 0.036, 0.072],
+            "exposureStops": -0.05,
+            "ambientIntensity": 0.16,
+            "hdriRotationDegrees": 115.0,
+            "hdriBackgroundBlur": 0.5,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "SurfaceOceanShaft", "kind": "directional", "position": [-7.0, 18.0, 6.0], "target": [0.5, 1.0, -2.5], "color": [0.22, 0.78, 1.0], "intensity": 2.2, "castsShadows": True}),
+        ("object_add_light", {"name": "SubmersibleFloodBeam", "kind": "spot", "position": [-0.25, 3.05, 0.45], "target": [2.25, 2.55, -4.4], "color": [1.0, 0.94, 0.80], "intensity": 145.0, "range": 18.0, "innerConeDegrees": 16.0, "outerConeDegrees": 38.0, "castsShadows": True}),
+        ("object_add_light", {"name": "SubmersibleHeroFill", "kind": "area", "position": [2.5, 4.2, 5.2], "target": [-1.5, 2.2, -0.35], "color": [0.76, 0.90, 1.0], "intensity": 11.0, "areaWidth": 2.6, "areaHeight": 2.2, "castsShadows": False}),
+        ("object_add_light", {"name": "BioCyanGlow", "kind": "point", "position": [-1.8, 1.0, -1.2], "color": [0.08, 0.88, 1.0], "intensity": 12.0, "range": 7.0, "castsShadows": False}),
+        ("object_add_light", {"name": "BioMagentaGlow", "kind": "point", "position": [3.0, 1.15, 0.85], "color": [1.0, 0.22, 0.72], "intensity": 10.0, "range": 6.5, "castsShadows": False}),
+        # V5.1 Kodak 2383 Cinema Color Grade (rich golden yellow hull + deep abyssal teal water!) + Anamorphic Glare + Turquoise Abyssal Fog!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.50, "chromaticAberration": 0.14, "vignetteIntensity": 0.26}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.044,
+            "fogColor": [0.014, 0.12, 0.20],
+            "fogHeightFalloff": 0.05,
+            "fogBaseHeight": 2.2,
+            "fogStartDistance": 4.2,
+            "fogMaxOpacity": 0.85
+        }),
+        ("object_add_camera", {"name": "BathysphereHeroCam", "position": [0.55, 2.55, 7.95], "target": [0.25, 2.25, -1.8], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "BathysphereHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 7.2, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("DeepSeaBathysphere", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1887,6 +1954,7 @@ if __name__ == "__main__":
         ("SaharaOasisTwilight", build_sahara_oasis_twilight),
         ("CappadociaSunriseBalloons", build_cappadocia_sunrise_balloons),
         ("VersaillesCrystalBallroom", build_versailles_crystal_ballroom),
+        ("DeepSeaBathysphere", build_deep_sea_bathysphere),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1894,4 +1962,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.1 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.2 showcase example(s) successfully!")

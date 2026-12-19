@@ -1684,4 +1684,50 @@ final class PolyMCPTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 134, "Expected 134+ native MCP tools in V5.1")
     }
+
+    func testV52_StainedGlassAndDeepSeaGenerators() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let sgMat = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("CathedralRoseGlass"),
+            "baseColor": .array([.double(0.85), .double(0.45), .double(0.75), .double(1.0)]),
+            "roughness": .double(0.06),
+            "transmission": .double(0.88),
+            "surfacePattern": .string("stainedGlass"),
+            "patternScale": .double(2.0)
+        ])
+        XCTAssertFalse(sgMat.isError, "V5.2 stainedGlass material_create failed: \(sgMat.parsedText ?? .null)")
+        XCTAssertEqual(sgMat.parsedText?["surfacePattern"]?.stringValue, "stainedGlass")
+
+        let subRes = try await callTool(server: server, name: "object_add_submersible", arguments: [
+            "name": .string("NautilusAlvin"),
+            "viewportMaterial": .string("CathedralRoseGlass")
+        ])
+        XCTAssertFalse(subRes.isError, "object_add_submersible failed: \(subRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(subRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let coralRes = try await callTool(server: server, name: "object_add_coral_reef", arguments: [
+            "name": .string("AbyssalReef"),
+            "translation": .array([.double(2.6), .double(0.0), .double(-1.2)])
+        ])
+        XCTAssertFalse(coralRes.isError, "object_add_coral_reef failed: \(coralRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(coralRes.parsedText?["faceCount"]?.intValue ?? 0, 400)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("AbyssCam"),
+            "position": .array([.double(3.0), .double(2.2), .double(5.5)]),
+            "target": .array([.double(0.0), .double(1.2), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("AbyssCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V5.2 stainedGlass + DeepSea Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 136, "Expected 136+ native MCP tools in V5.2")
+    }
 }

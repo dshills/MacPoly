@@ -885,6 +885,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case oceanRipples = "Ocean Ripples"
     case hammeredCopper = "Hammered Copper"
     case hexMosaicTile = "Hex Mosaic"
+    case cathedralStainedGlass = "Stained Glass"
 
     public var id: String { rawValue }
 
@@ -909,6 +910,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .oceanRipples: return Color(red: 0.08, green: 0.36, blue: 0.56)
         case .hammeredCopper: return Color(red: 0.84, green: 0.46, blue: 0.26)
         case .hexMosaicTile: return Color(red: 0.14, green: 0.58, blue: 0.64)
+        case .cathedralStainedGlass: return Color(red: 0.72, green: 0.18, blue: 0.58)
         }
     }
 
@@ -1177,6 +1179,22 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .hexMosaic
             copy.patternScale = 2.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .cathedralStainedGlass:
+            copy.baseColorFactor = SIMD4<Double>(0.85, 0.55, 0.78, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.06
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.86
+            copy.ior = 1.52
+            copy.dispersion = 0.25
+            copy.iridescenceFactor = 0.18
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .stainedGlass
+            copy.patternScale = 1.8
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

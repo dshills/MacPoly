@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2097,6 +2097,40 @@ internal struct MCPToolRegistry: Sendable {
                     "fireMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing emissive embers & fire tongues).")
                 ]
             )
+        ),
+        // V5.2 Deep-Sea & Abyssal Exploration Generators (136 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_submersible",
+            description: "Add a watertight 3-slot Deep-Sea Research Submersible (Alvin / Nautilus style) resting on landing skids at Y = 0, facing +Z (slot 0 = riveted pressure-hull sphere, aft hydro nacelle, propeller, conning tower, diving planes, skids & articulated robotic claw arms; slot 1 = hemispherical acrylic viewport dome & flank portholes; slot 2 = dual bow halogen floodlights & warm cabin console glow).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Pressure-hull sphere radius in meters (default 1.15)."),
+                    "length": MCPSchemaBuilder.number("Total nose-to-propeller hull length in meters (default 4.2)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (16..48, default 28)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (pressure hull, nacelle, skids & articulated claw arms)."),
+                    "viewportMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (hemispherical acrylic viewport dome & porthole glass)."),
+                    "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (bow halogen searchlights & interior cabin glow).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_coral_reef",
+            description: "Add a watertight 2-slot Sculptural Staghorn Coral Reef & Bioluminescent Anemone Cluster resting on Y = 0 (slot 0 = porous reef mound & organically bifurcating staghorn coral branches; slot 1 = glowing bioluminescent sea-anemone & tube-coral polyps).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Reef cluster footprint radius in meters (default 1.6)."),
+                    "height": MCPSchemaBuilder.number("Reef cluster crown height in meters (default 1.8)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic procedural branching seed (default 421)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "coralMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (calcareous reef rock & staghorn branches)."),
+                    "polypMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (bioluminescent sea-anemone polyps & tubes).")
+                ]
+            )
         )
     ]
 
@@ -2318,6 +2352,10 @@ internal struct MCPToolRegistry: Sendable {
             // V5.1 Palace & Grand Library Architectural Generators (134 Native MCP Tools!)
             case "object_add_bookshelf": return try await handleObjectAddBookshelf(arguments)
             case "object_add_fireplace": return try await handleObjectAddFireplace(arguments)
+
+            // V5.2 Deep-Sea & Abyssal Exploration Generators (136 Native MCP Tools!)
+            case "object_add_submersible": return try await handleObjectAddSubmersible(arguments)
+            case "object_add_coral_reef": return try await handleObjectAddCoralReef(arguments)
 
             default:
                 return .error(
@@ -3710,7 +3748,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -9266,6 +9304,79 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Ornate Fireplace (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddSubmersible(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try DeepSeaExplorationGenerators.bathysphereSubmersible(
+            radius: args["radius"]?.doubleValue ?? 1.15,
+            length: args["length"]?.doubleValue ?? 4.2,
+            segments: Int(args["segments"]?.intValue ?? 28)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DeepSeaSubmersible", in: snapshot)
+        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let viewSlot: MaterialID? = try args["viewportMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lightSlot: MaterialID? = try args["lightMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, viewSlot, lightSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Deep-Sea Submersible (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddCoralReef(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try DeepSeaExplorationGenerators.coralReefCluster(
+            radius: args["radius"]?.doubleValue ?? 1.6,
+            height: args["height"]?.doubleValue ?? 1.8,
+            seed: UInt32(max(1, args["seed"]?.intValue ?? 421))
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CoralReefCluster", in: snapshot)
+        let coralSlot: MaterialID? = try args["coralMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let polypSlot: MaterialID? = try args["polypMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [coralSlot, polypSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Coral Reef Cluster (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

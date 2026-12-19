@@ -765,6 +765,49 @@ static inline void applyProceduralSurfacePattern(
         float3 groutCol = baseColor * 0.28f + float3(0.04f, 0.04f, 0.045f);
         baseColor = mix(tileCol, groutCol, grout);
         roughness = clamp(mix(roughness + (cellRand - 0.5f) * 0.10f, 0.86f, grout), 0.06f, 0.94f);
+    } else if (patternCode == 11u) {
+        // V5.2 Cathedral Voronoi Leaded Stained-Glass Jewel Mosaic
+        float3 q = p * 2.1f;
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        float3 bestID = cellBase;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(2.3f, 5.1f, 1.7f)),
+                        procHash3(id + float3(6.7f, 1.9f, 4.3f)),
+                        procHash3(id + float3(3.7f, 8.1f, 2.9f))
+                    );
+                    float d = length(nb + 0.16f + 0.68f * rnd - f);
+                    if (d < d1) {
+                        d2 = d1;
+                        d1 = d;
+                        bestID = id;
+                    } else if (d < d2) {
+                        d2 = d;
+                    }
+                }
+            }
+        }
+        float edge = d2 - d1;
+        float lead = 1.0f - smoothstep(0.055f, 0.115f, edge);
+        float h = procHash3(bestID + float3(11.3f, 4.7f, 9.1f));
+        float3 jewel = (h < 0.17f) ? float3(0.88f, 0.10f, 0.16f) :
+                       (h < 0.34f) ? float3(0.08f, 0.30f, 0.92f) :
+                       (h < 0.51f) ? float3(0.06f, 0.74f, 0.38f) :
+                       (h < 0.68f) ? float3(0.98f, 0.64f, 0.08f) :
+                       (h < 0.84f) ? float3(0.58f, 0.14f, 0.86f) :
+                                     float3(0.06f, 0.78f, 0.84f);
+        float mottle = 0.82f + 0.34f * procNoise3(p * 5.2f);
+        float3 paneCol = saturate(mix(jewel, baseColor * (0.70f + 0.60f * h), 0.24f) * mottle);
+        float3 leadCol = float3(0.055f, 0.060f, 0.068f);
+        baseColor = mix(paneCol, leadCol, lead);
+        roughness = clamp(mix(roughness * 0.75f + 0.03f, 0.44f, lead), 0.02f, 0.85f);
     }
 }
 
@@ -847,6 +890,30 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
         float edgeDist = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
         return smoothstep(0.020f, 0.085f, edgeDist);
+    } else if (patternCode == 11u) {
+        float3 q = p * 2.1f;
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(2.3f, 5.1f, 1.7f)),
+                        procHash3(id + float3(6.7f, 1.9f, 4.3f)),
+                        procHash3(id + float3(3.7f, 8.1f, 2.9f))
+                    );
+                    float d = length(nb + 0.16f + 0.68f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float lead = 1.0f - smoothstep(0.055f, 0.115f, d2 - d1);
+        float glassRipple = 0.18f * procNoise3(p * 6.0f);
+        return lead * 0.85f + glassRipple;
     }
     return 0.0f;
 }
@@ -880,6 +947,7 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 8u) ? 0.024f :
                 (patternCode == 9u) ? 0.020f :
                 (patternCode == 10u) ? 0.018f :
+                (patternCode == 11u) ? 0.020f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

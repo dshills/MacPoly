@@ -1,7 +1,9 @@
 import AppKit
+import simd
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyEvaluation
 import PolyJobs
 import PolyMetal
 
@@ -593,6 +595,19 @@ public struct StudioRootView: View {
                 .disabled(beautySnapBusy)
             }
 
+            Divider()
+
+            Button {
+                triggerTurntableMP4Export()
+            } label: {
+                Label("Export 360° Turntable MP4…", systemImage: "film.stack")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(beautySnapBusy)
+            .help("Hardware ray-traces a smooth 48-frame 360° orbit H.264 MP4 movie around the scene")
+
             if let status = beautySnapStatus {
                 Text(status)
                     .font(.caption2)
@@ -645,6 +660,73 @@ public struct StudioRootView: View {
                 await MainActor.run {
                     beautySnapBusy = false
                     beautySnapStatus = "Render failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func triggerTurntableMP4Export() {
+        guard let basePacket = editorState.currentPacket else {
+            beautySnapStatus = "No evaluated scene ready yet."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.nameFieldStringValue = "\(editorState.snapshot.name)_Turntable360.mp4"
+        guard panel.runModal() == .OK, let outputURL = panel.url else { return }
+
+        let snapshot = editorState.snapshot
+        let bounds = basePacket.sceneBounds
+        let center = bounds.isValid ? bounds.center : SIMD3<Double>(0, 0.8, 0)
+        let diag = bounds.isValid ? max(1.5, simd_length(bounds.extents)) : 4.0
+        let dist = diag * 1.45
+        let elev = max(diag * 0.28, 0.75)
+        let frameCount = 48
+        let width = 960
+        let height = 540
+
+        beautySnapBusy = true
+        beautySnapStatus = "Ray-tracing 360° Turntable (0/\(frameCount))…"
+        Task {
+            do {
+                let start = CFAbsoluteTimeGetCurrent()
+                let frames: [Data] = try await Task.detached(priority: .userInitiated) {
+                    let evaluator = SceneEvaluator()
+                    let tracer = try MetalPathTracer()
+                    let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 6, enableDenoiser: true)
+                    var pngs: [Data] = []
+                    pngs.reserveCapacity(frameCount)
+                    for i in 0..<frameCount {
+                        let angle = (Double(i) / Double(frameCount)) * 2.0 * .pi
+                        let eye = center + SIMD3<Double>(sin(angle) * dist, elev, cos(angle) * dist)
+                        let cam = CameraOverride.lookAt(eye: eye, target: center, aspectRatio: Double(width) / Double(height))
+                        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, cameraOverride: cam, aspectRatio: Double(width) / Double(height))
+                        let out = try tracer.renderFrame(packet: pkt, width: width, height: height, settings: settings)
+                        pngs.append(out.pngData)
+                        if (i + 1) % 4 == 0 || i + 1 == frameCount {
+                            let done = i + 1
+                            await MainActor.run {
+                                beautySnapStatus = "Ray-tracing 360° Turntable (\(done)/\(frameCount))…"
+                            }
+                        }
+                    }
+                    return pngs
+                }.value
+
+                await MainActor.run {
+                    beautySnapStatus = "Encoding H.264 MP4…"
+                }
+                let req = MovieExportRequest(outputURL: outputURL, format: .mp4H264, width: width, height: height, fps: 24, overwrite: true)
+                _ = try await MovieEncoder.encodeSequence(framePNGs: frames, request: req)
+                let sec = CFAbsoluteTimeGetCurrent() - start
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = String(format: "Saved 360° MP4 %@ (%.1f s)!", outputURL.lastPathComponent, sec)
+                }
+            } catch {
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = "Turntable MP4 failed: \(error.localizedDescription)"
                 }
             }
         }
