@@ -1,6 +1,9 @@
+import CoreGraphics
 import CryptoKit
 import Foundation
+import ImageIO
 import simd
+import UniformTypeIdentifiers
 import PolyCore
 import PolyEvaluation
 import PolyExchange
@@ -449,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2382,6 +2385,63 @@ internal struct MCPToolRegistry: Sendable {
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (gilded bow figurehead, stern gallery & captain's lantern).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_pipe_organ",
+            description: "Add a watertight 3-slot Grand Cathedral Pipe Organ resting on Y = 0, facing +Z (slot 0 = carved Gothic oak casework, twin flanking pedal pipe towers with pinnacle spires, central crowned prospect bay & organist bench; slot 1 = 35 graduated gleaming cylindrical organ pipes with conical feet across 5 symmetrical cathedral bays; slot 2 = 3-manual tiered ivory/ebony keyboards, draw-knob stop jambs, gilded finials & music desk).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Total organ case width in meters (2.4..16, default 5.4)."),
+                    "height": MCPSchemaBuilder.number("Total organ tower height in meters (3.2..22, default 7.2)."),
+                    "depth": MCPSchemaBuilder.number("Organ case depth in meters (0.9..6, default 2.0)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "caseMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved Gothic organ casework & bench)."),
+                    "pipeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (35 graduated metal organ pipes)."),
+                    "keysMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (3-manual keyboards, stop knobs & gilded finials).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_rose_window",
+            description: "Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Outer wheel radius in meters (0.6..12, default 2.6)."),
+                    "depth": MCPSchemaBuilder.number("Stone masonry frame depth in meters (0.12..2.5, default 0.42)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (molded Gothic stone tracery & spokes)."),
+                    "goldTrimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded collar & outer rosette medallions)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (stained-glass pane disc).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_auto_place_on_ground",
+            description: "Atomically drop specified mesh objects (or all non-floor mesh objects if omitted) cleanly onto Y = groundY using their evaluated world bounding box min.y — eliminates floating or sunk props in one undoable command.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID"), description: "Optional list of object names/IDs to ground; if omitted, drops all non-plane mesh objects."),
+                    "groundY": MCPSchemaBuilder.number("Target floor elevation in meters (default 0.0).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "render_pathtraced_contact_sheet",
+            description: "Render a 2×2 Hardware Metal Path-Traced 4-angle Studio Contact Sheet (Front, Three-Quarter, Profile, Elevated) composed into one crisp PNG, with optional file save and inline base64 preview.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "width": MCPSchemaBuilder.integer("Total contact sheet width in pixels (320..2048, default 800)."),
+                    "height": MCPSchemaBuilder.integer("Total contact sheet height in pixels (240..2048, default 600)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel per quadrant (4..64, default 16)."),
+                    "bounces": MCPSchemaBuilder.integer("Path tracer max ray bounces (2..10, default 6)."),
+                    "outputPath": MCPSchemaBuilder.string("Optional destination PNG file path."),
+                    "includeBase64Image": MCPSchemaBuilder.boolean("Whether to attach inline base64 PNG image (default true).")
+                ]
+            )
         )
     ]
 
@@ -2635,6 +2695,12 @@ internal struct MCPToolRegistry: Sendable {
             // V5.8 Maritime Fantasy & Steampunk Fleet Generators (152 Native MCP Tools!)
             case "object_add_airship": return try await handleObjectAddAirship(arguments)
             case "object_add_galleon": return try await handleObjectAddGalleon(arguments)
+
+            // V5.9 Cathedral Heritage, Stained-Glass Caustics & Smart Studio Tools (156 Native MCP Tools!)
+            case "object_add_pipe_organ": return try await handleObjectAddPipeOrgan(arguments)
+            case "object_add_rose_window": return try await handleObjectAddRoseWindow(arguments)
+            case "scene_auto_place_on_ground": return try await handleSceneAutoPlaceOnGround(arguments)
+            case "render_pathtraced_contact_sheet": return try await handleRenderPathTracedContactSheet(arguments)
 
             default:
                 return .error(
@@ -4027,7 +4093,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -10362,6 +10428,216 @@ internal struct MCPToolRegistry: Sendable {
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))
+    }
+
+    private func handleObjectAddPipeOrgan(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try CathedralHeritageGenerators.grandPipeOrgan(
+            width: args["width"]?.doubleValue ?? 5.4,
+            height: args["height"]?.doubleValue ?? 7.2,
+            depth: args["depth"]?.doubleValue ?? 2.0
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GrandPipeOrgan", in: snapshot)
+        let caseSlot: MaterialID? = try args["caseMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let pipeSlot: MaterialID? = try args["pipeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let keysSlot: MaterialID? = try args["keysMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [caseSlot, pipeSlot, keysSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Grand Pipe Organ (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddRoseWindow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try CathedralHeritageGenerators.gothicRoseWindow(
+            radius: args["radius"]?.doubleValue ?? 2.6,
+            depth: args["depth"]?.doubleValue ?? 0.42
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GothicRoseWindow", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldSlot: MaterialID? = try args["goldTrimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, goldSlot, glassSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Gothic Rose Window (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneAutoPlaceOnGround(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let groundY = args["groundY"]?.doubleValue ?? 0.0
+        var targetIDs: Set<ObjectID> = []
+        if let list = args["objects"]?.arrayValue, !list.isEmpty {
+            for item in list {
+                if let ref = item.stringValue {
+                    targetIDs.insert(try resolveObject(ref, in: snapshot).id)
+                }
+            }
+        }
+        let evaluator = SceneEvaluator()
+        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .viewport)
+
+        var cmds: [DocumentCommand] = []
+        var adjustedNames: [String] = []
+        for inst in pkt.instances {
+            guard let obj = snapshot.objects[inst.objectID] else { continue }
+            if !targetIDs.isEmpty && !targetIDs.contains(inst.objectID) { continue }
+            if targetIDs.isEmpty && inst.worldBounds.extents.y < 1e-3 { continue }
+            guard inst.worldBounds.isValid else { continue }
+            let deltaY = groundY - inst.worldBounds.min.y
+            if abs(deltaY) < 1e-6 { continue }
+            var t = obj.transform
+            t.translation.y += deltaY
+            cmds.append(.setTransform(objectID: obj.id, transform: t))
+            adjustedNames.append(obj.name)
+        }
+        var rev = snapshot.revision
+        if !cmds.isEmpty {
+            let (updated, _, _) = try await host.applyCommand(
+                .batch(commands: cmds, label: "Auto-Place on Ground (Y=\(groundY))"),
+                label: "Auto-Place on Ground"
+            )
+            rev = updated.revision
+        }
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "groundY": .double(groundY),
+            "adjustedCount": .int(Int64(adjustedNames.count)),
+            "adjustedObjects": .array(adjustedNames.map { .string($0) }),
+            "revision": .int(Int64(rev)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleRenderPathTracedContactSheet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let totalW = max(320, min(2048, args["width"]?.intValue ?? 800))
+        let totalH = max(240, min(2048, args["height"]?.intValue ?? 600))
+        let qW = max(160, totalW / 2)
+        let qH = max(120, totalH / 2)
+        let outW = qW * 2
+        let outH = qH * 2
+        let spp = max(4, min(64, args["spp"]?.intValue ?? 16))
+        let bounces = max(2, min(10, args["bounces"]?.intValue ?? 6))
+        let includeBase64 = args["includeBase64Image"]?.boolValue ?? true
+
+        let start = CFAbsoluteTimeGetCurrent()
+        let evaluator = SceneEvaluator()
+        let basePkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .viewport)
+        let bounds = basePkt.sceneBounds
+        let center = bounds.isValid ? bounds.center : SIMD3<Double>(0, 0.8, 0)
+        let diag = bounds.isValid ? max(1.2, simd_length(bounds.extents)) : 4.0
+        let dist = diag * 1.45
+
+        let views: [(String, SIMD3<Double>, Int, Int)] = [
+            ("Front",        center + SIMD3(0.0,        dist * 0.25, dist),        0,  qH),
+            ("ThreeQuarter", center + SIMD3(dist * 0.72, dist * 0.34, dist * 0.72), qW, qH),
+            ("Profile",      center + SIMD3(dist,       dist * 0.25, 0.0),         0,  0),
+            ("Elevated",     center + SIMD3(-dist * 0.5, dist * 0.95, dist * 0.6), qW, 0)
+        ]
+
+        let tracer = try MetalPathTracer()
+        let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: bounces, enableDenoiser: true)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: outW,
+            height: outH,
+            bitsPerComponent: 8,
+            bytesPerRow: outW * 4,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            throw MCPToolError(code: "RENDER_FAILED", message: "Failed to create contact sheet CGContext.", suggestedAction: "Try smaller dimensions.")
+        }
+
+        for (_, eye, ox, oy) in views {
+            let cam = CameraOverride.lookAt(eye: eye, target: center, aspectRatio: Double(qW) / Double(qH))
+            let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, cameraOverride: cam, aspectRatio: Double(qW) / Double(qH))
+            let out = try tracer.renderFrame(packet: pkt, width: qW, height: qH, settings: settings)
+            if let src = CGImageSourceCreateWithData(out.pngData as CFData, nil),
+               let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                ctx.draw(cgImg, in: CGRect(x: ox, y: oy, width: qW, height: qH))
+            }
+        }
+        guard let composed = ctx.makeImage() else {
+            throw MCPToolError(code: "RENDER_FAILED", message: "Failed to compose contact sheet image.", suggestedAction: "Retry.")
+        }
+        let pngMutable = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(pngMutable, UTType.png.identifier as CFString, 1, nil) else {
+            throw MCPToolError(code: "RENDER_FAILED", message: "Failed to encode contact sheet PNG.", suggestedAction: "Retry.")
+        }
+        CGImageDestinationAddImage(dest, composed, nil)
+        CGImageDestinationFinalize(dest)
+        let pngData = pngMutable as Data
+
+        var savedPath: String? = nil
+        if let outPath = args["outputPath"]?.stringValue, !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let url = resolvePathURL(outPath)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try pngData.write(to: url, options: .atomic)
+            savedPath = url.path
+        }
+
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+        var meta: [String: JSONValue] = [
+            "width": .int(Int64(outW)),
+            "height": .int(Int64(outH)),
+            "quadrantWidth": .int(Int64(qW)),
+            "quadrantHeight": .int(Int64(qH)),
+            "spp": .int(Int64(spp)),
+            "views": .array(views.map { .string($0.0) }),
+            "renderTimeMs": .double(elapsedMs),
+            "byteCount": .int(Int64(pngData.count))
+        ]
+        if let savedPath {
+            meta["outputPath"] = .string(savedPath)
+        }
+        var extra: [MCPContent] = []
+        if includeBase64 {
+            extra.append(.image(base64Data: pngData.base64EncodedString(), mimeType: "image/png"))
+        }
+        return .json(.object(meta), extraContent: extra)
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

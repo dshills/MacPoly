@@ -2281,6 +2281,77 @@ def build_arctic_airship_galleon():
     run_mcp_session("ArcticAirshipGalleon", calls)
 
 
+def build_notre_dame_pipe_organ():
+    macpoly_path = os.path.join(EXAMPLES, "NotreDamePipeOrgan.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "NotreDamePipeOrgan.usdz")
+    png_path = os.path.join(EXAMPLES, "NotreDamePipeOrgan.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "NotreDamePipeOrgan"}),
+        # V5.9 39th Flagship Showcase! Real Hardware Path-Traced Colored Stained-Glass Caustic Sunlight Projection + Grand Cathedral Pipe Organ + Gothic Tracery Rose Window + Cashmere Knit & Cobblestone!
+        ("material_create", {"name": "NaveCarraraMarble", "baseColor": [0.84, 0.82, 0.78, 1.0], "metallic": 0.0, "roughness": 0.14, "clearcoat": 0.85, "clearcoatRoughness": 0.05, "surfacePattern": "marble", "patternScale": 0.75}),
+        ("material_create", {"name": "ThresholdCobblestone", "baseColor": [0.46, 0.43, 0.39, 1.0], "metallic": 0.02, "roughness": 0.44, "clearcoat": 0.25, "surfacePattern": "cobblestone", "patternScale": 1.35}),
+        ("material_create", {"name": "GothicLimestoneAshlar", "baseColor": [0.58, 0.54, 0.48, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "brick", "patternScale": 0.75}),
+        ("material_create", {"name": "OrganFiligreeOak", "baseColor": [0.15, 0.06, 0.03, 1.0], "metallic": 0.35, "roughness": 0.30, "clearcoat": 0.65, "surfacePattern": "goldFiligree", "patternScale": 0.45}),
+        ("material_create", {"name": "BrushedTinOrganPipes", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.12, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "GildedIvoryKeys", "baseColor": [0.98, 0.80, 0.34, 1.0], "metallic": 0.92, "roughness": 0.16}),
+        ("material_create", {"name": "CausticRoseGlass", "baseColor": [0.94, 0.56, 0.96, 1.0], "metallic": 0.0, "roughness": 0.025, "clearcoat": 1.0, "transmission": 0.96, "ior": 1.52, "surfacePattern": "stainedGlass", "patternScale": 1.05}),
+        ("material_create", {"name": "SanctuaryCashmereRunner", "baseColor": [0.58, 0.06, 0.10, 1.0], "metallic": 0.0, "roughness": 0.84, "sheenColor": [0.95, 0.55, 0.58], "sheenRoughness": 0.65, "surfacePattern": "knittedFabric", "patternScale": 2.2}),
+        ("material_create", {"name": "CathedralBeeswax", "baseColor": [0.96, 0.82, 0.48, 1.0], "metallic": 0.0, "roughness": 0.34, "subsurface": 0.88, "subsurfaceColor": [1.0, 0.48, 0.10]}),
+        ("material_create", {"name": "CandleFlameGlow", "baseColor": [1.0, 0.92, 0.62, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [20.0, 12.5, 3.5]}),
+        # Polished Carrara Marble Nave Floor + Cobblestone Foreground Threshold + Crimson Cashmere Knitted Sanctuary Carpet!
+        ("object_add_primitive", {"kind": "plane", "name": "CathedralMarbleNave", "size": 24.0, "translation": [0.0, 0.0, -2.0], "material": "NaveCarraraMarble"}),
+        ("object_add_primitive", {"kind": "cube", "name": "CobbleEntryStrip", "size": 1.0, "translation": [0.0, 0.012, 4.0], "scale": [11.0, 0.025, 2.8], "material": "ThresholdCobblestone"}),
+        ("object_add_primitive", {"kind": "cube", "name": "CrimsonKnitRunner", "size": 1.0, "translation": [1.0, 0.018, 0.2], "scale": [1.9, 0.035, 6.8], "material": "SanctuaryCashmereRunner"}),
+        # Cathedral Stone Walls framing the sunlit West Clerestory Rose Window aperture on the left (X = -3.8) so ALL sunlight passes through the Rose Window!
+        ("object_add_primitive", {"kind": "cube", "name": "ApseBackWall", "size": 1.0, "translation": [0.8, 5.5, -5.8], "scale": [12.5, 11.0, 0.6], "material": "GothicLimestoneAshlar"}),
+        ("object_add_primitive", {"kind": "cube", "name": "RightNaveWall", "size": 1.0, "translation": [5.6, 5.5, 0.0], "scale": [0.6, 11.0, 14.0], "material": "GothicLimestoneAshlar"}),
+        ("object_add_primitive", {"kind": "cube", "name": "CathedralVaultCeiling", "size": 1.0, "translation": [0.8, 10.6, 0.0], "scale": [12.5, 0.6, 15.0], "material": "GothicLimestoneAshlar"}),
+        # Left Clerestory Wall panels framing the circular Rose Window opening cleanly with zero corner leaks!
+        ("object_add_primitive", {"kind": "cube", "name": "LeftWallDado", "size": 1.0, "translation": [-3.8, 1.05, 0.0], "scale": [0.55, 2.10, 14.0], "material": "GothicLimestoneAshlar"}),
+        ("object_add_primitive", {"kind": "cube", "name": "LeftWallLintel", "size": 1.0, "translation": [-3.8, 8.45, 0.0], "scale": [0.55, 4.7, 14.0], "material": "GothicLimestoneAshlar"}),
+        ("object_add_primitive", {"kind": "cube", "name": "LeftWallPierBack", "size": 1.0, "translation": [-3.8, 4.1, -4.15], "scale": [0.55, 5.2, 3.8], "material": "GothicLimestoneAshlar"}),
+        ("object_add_primitive", {"kind": "cube", "name": "LeftWallPierFront", "size": 1.0, "translation": [-3.8, 4.1, 3.55], "scale": [0.55, 5.2, 3.8], "material": "GothicLimestoneAshlar"}),
+        # V5.9 HERO 1: Monumental Sunlit Gothic Tracery Rose Window mounted in the left clerestory casting REAL V5.9 Colored Stained-Glass Caustics across the marble floor!
+        ("object_add_rose_window", {"name": "SunlitRoseWindow", "radius": 2.42, "depth": 0.56, "translation": [-3.76, 1.62, -0.35], "rotationDegrees": [0.0, 90.0, 0.0], "stoneMaterial": "GothicLimestoneAshlar", "goldTrimMaterial": "GildedIvoryKeys", "glassMaterial": "CausticRoseGlass"}),
+        # V5.9 HERO 2: Soaring Notre-Dame Grand Cathedral Pipe Organ with 35 gleaming brushed-tin pipes & Baroque `goldFiligree` oak casework!
+        ("object_add_pipe_organ", {"name": "NotreDameGrandOrgan", "width": 5.6, "height": 7.2, "depth": 2.1, "translation": [1.0, 0.0, -4.4], "caseMaterial": "OrganFiligreeOak", "pipeMaterial": "BrushedTinOrganPipes", "keysMaterial": "GildedIvoryKeys"}),
+        # Classical Fluted Columns & Glowing SSS Beeswax Cathedral Pillar Candles flanking the sanctuary!
+        ("object_add_fluted_column", {"name": "SanctuaryCol_L", "radius": 0.30, "height": 9.8, "flutes": 18, "translation": [-2.6, 0.0, -4.5], "material": "GothicLimestoneAshlar"}),
+        ("object_add_fluted_column", {"name": "SanctuaryCol_R", "radius": 0.30, "height": 9.8, "flutes": 18, "translation": [4.5, 0.0, -4.5], "material": "GothicLimestoneAshlar"}),
+        ("object_add_pillar_candle", {"name": "AltarCandle_L", "radius": 0.14, "height": 0.72, "translation": [-0.95, 0.0, -2.5], "waxMaterial": "CathedralBeeswax", "flameMaterial": "CandleFlameGlow"}),
+        ("object_add_pillar_candle", {"name": "AltarCandle_R", "radius": 0.14, "height": 0.72, "translation": [2.95, 0.0, -2.5], "waxMaterial": "CathedralBeeswax", "flameMaterial": "CandleFlameGlow"}),
+        # Low Ambient Cathedral Interior + BLAZING Steep Afternoon Sunbeam streaming through the Left Rose Window -> Full Circular Rainbow Stained-Glass Caustic Projection dead-center on Nave Floor!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.02, 0.02, 0.03],
+            "exposureStops": -0.30,
+            "ambientIntensity": 0.05,
+            "hdriRotationDegrees": 180.0,
+            "hdriBackgroundBlur": 0.2,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "CathedralRoseSunbeam", "kind": "directional", "position": [-9.6, 10.6, 0.4], "target": [0.4, 0.0, -0.5], "color": [1.0, 0.95, 0.86], "intensity": 16.0, "castsShadows": True}),
+        ("object_add_light", {"name": "OrganPipeGalleryFill", "kind": "area", "position": [1.0, 6.2, 2.0], "target": [1.0, 4.4, -4.2], "color": [1.0, 0.86, 0.66], "intensity": 6.5, "areaWidth": 3.2, "areaHeight": 1.6, "castsShadows": False}),
+        ("object_add_light", {"name": "CandleWarm_L", "kind": "point", "position": [-0.95, 0.88, -2.5], "color": [1.0, 0.70, 0.28], "intensity": 5.5, "range": 6.0, "castsShadows": False}),
+        ("object_add_light", {"name": "CandleWarm_R", "kind": "point", "position": [2.95, 0.88, -2.5], "color": [1.0, 0.70, 0.28], "intensity": 5.5, "range": 6.0, "castsShadows": False}),
+        # Kodak 2383 Cinema Grade + AgX + Silky Panavision Anamorphic Glare + Soft Cathedral Incense Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.44, "chromaticAberration": 0.10, "vignetteIntensity": 0.28}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.010,
+            "fogColor": [0.16, 0.12, 0.10],
+            "fogHeightFalloff": 0.18,
+            "fogBaseHeight": 2.0,
+            "fogStartDistance": 5.0,
+            "fogMaxOpacity": 0.30
+        }),
+        ("object_add_camera", {"name": "CathedralHeroCam", "position": [1.75, 2.55, 6.15], "target": [-0.25, 2.55, -3.0], "focalLengthMM": 21.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CathedralHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 8.4, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("NotreDamePipeOrgan", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2322,6 +2393,7 @@ if __name__ == "__main__":
         ("CosmicBiplaneOdyssey", build_cosmic_biplane_odyssey),
         ("CelestialHarpObservatory", build_celestial_harp_observatory),
         ("ArcticAirshipGalleon", build_arctic_airship_galleon),
+        ("NotreDamePipeOrgan", build_notre_dame_pipe_organ),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2329,4 +2401,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.8 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.9 showcase example(s) successfully!")

@@ -228,6 +228,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case herringbone
     case goldFiligree
     case crackedIce
+    case knittedFabric
+    case cobblestone
 
     public var shaderCode: UInt32 {
         switch self {
@@ -249,6 +251,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .herringbone: return 15
         case .goldFiligree: return 16
         case .crackedIce: return 17
+        case .knittedFabric: return 18
+        case .cobblestone: return 19
         }
     }
 
@@ -272,6 +276,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .herringbone: return "Oak Herringbone Parquet"
         case .goldFiligree: return "Baroque Gold Filigree"
         case .crackedIce: return "Fractured Glacial Ice"
+        case .knittedFabric: return "Knitted Cashmere Weave"
+        case .cobblestone: return "European Cobblestone"
         }
     }
 }

@@ -2024,4 +2024,90 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.crackedIce.shaderCode, 17)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 152, "Expected 152+ native MCP tools in V5.8!")
     }
+
+    func testV59_156ToolsPipeOrganRoseWindowCausticsGroundAndContactSheet() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let glassRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("CausticStainedGlass"),
+            "baseColor": .array([.double(0.88), .double(0.54), .double(0.88), .double(1.0)]),
+            "roughness": .double(0.04),
+            "transmission": .double(0.94),
+            "ior": .double(1.52),
+            "surfacePattern": .string("stainedGlass"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(glassRes.isError)
+
+        let knitRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SanctuaryKnit"),
+            "baseColor": .array([.double(0.56), .double(0.08), .double(0.12), .double(1.0)]),
+            "roughness": .double(0.82),
+            "surfacePattern": .string("knittedFabric"),
+            "patternScale": .double(2.2)
+        ])
+        XCTAssertFalse(knitRes.isError)
+
+        let cobbleRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("CathedralCobbles"),
+            "baseColor": .array([.double(0.46), .double(0.44), .double(0.40), .double(1.0)]),
+            "roughness": .double(0.46),
+            "surfacePattern": .string("cobblestone"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(cobbleRes.isError)
+
+        // Add floating organ, then snap cleanly to ground Y=0 via scene_auto_place_on_ground
+        let organRes = try await callTool(server: server, name: "object_add_pipe_organ", arguments: [
+            "name": .string("NotreDameOrgan"),
+            "translation": .array([.double(0.0), .double(1.75), .double(-3.0)])
+        ])
+        XCTAssertFalse(organRes.isError, "object_add_pipe_organ failed: \(organRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(organRes.parsedText?["faceCount"]?.intValue ?? 0, 1200)
+
+        let groundRes = try await callTool(server: server, name: "scene_auto_place_on_ground", arguments: [
+            "objects": .array([.string("NotreDameOrgan")]),
+            "groundY": .double(0.0)
+        ])
+        XCTAssertFalse(groundRes.isError)
+        XCTAssertEqual(groundRes.parsedText?["adjustedCount"]?.intValue, 1)
+
+        let roseRes = try await callTool(server: server, name: "object_add_rose_window", arguments: [
+            "name": .string("WestRoseWindow"),
+            "glassMaterial": .string("CausticStainedGlass"),
+            "translation": .array([.double(-3.5), .double(1.2), .double(0.0)]),
+            "rotationDegrees": .array([.double(0.0), .double(90.0), .double(0.0)])
+        ])
+        XCTAssertFalse(roseRes.isError, "object_add_rose_window failed: \(roseRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(roseRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("plane"),
+            "name": .string("NaveFloor"),
+            "size": .double(16.0),
+            "material": .string("CathedralCobbles")
+        ])
+        _ = try await callTool(server: server, name: "object_add_light", arguments: [
+            "name": .string("RoseSun"),
+            "kind": .string("directional"),
+            "position": .array([.double(-10.0), .double(6.0), .double(0.0)]),
+            "target": .array([.double(0.0), .double(0.0), .double(0.0)]),
+            "intensity": .double(4.0),
+            "castsShadows": .bool(true)
+        ])
+
+        let sheetRes = try await callTool(server: server, name: "render_pathtraced_contact_sheet", arguments: [
+            "width": .int(320),
+            "height": .int(240),
+            "spp": .int(4),
+            "bounces": .int(4),
+            "includeBase64Image": .bool(false)
+        ])
+        XCTAssertFalse(sheetRes.isError, "render_pathtraced_contact_sheet failed: \(sheetRes.parsedText ?? .null)")
+        XCTAssertEqual(sheetRes.parsedText?["views"]?.arrayValue?.count, 4)
+        XCTAssertEqual(ProceduralSurfacePattern.knittedFabric.shaderCode, 18)
+        XCTAssertEqual(ProceduralSurfacePattern.cobblestone.shaderCode, 19)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 156, "Expected 156+ native MCP tools in V5.9!")
+    }
 }

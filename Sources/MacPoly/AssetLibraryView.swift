@@ -272,6 +272,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Treasure Galleon", subtitle: "3-masted Renaissance ship, billowing sails & gilded stern", icon: "sailboat.fill", tint: .brown) {
                 spawnMeshAsset(name: "TreasureGalleon") { try MaritimeFantasyGenerators.medievalGalleon() }
             }
+            assetCard(title: "Grand Pipe Organ", subtitle: "35 cathedral pipes, Gothic spire towers & 3-manual console", icon: "music.note.house.fill", tint: .yellow) {
+                spawnMeshAsset(name: "GrandPipeOrgan") { try CathedralHeritageGenerators.grandPipeOrgan() }
+            }
+            assetCard(title: "Gothic Rose Window", subtitle: "Molded stone wheel tracery & caustic stained-glass disc", icon: "sun.max.fill", tint: .purple) {
+                spawnMeshAsset(name: "GothicRoseWindow") { try CathedralHeritageGenerators.gothicRoseWindow() }
+            }
         }
     }
 
@@ -387,6 +393,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "NotreDamePipeOrgan": ("Notre-Dame Pipe Organ (V5.9)", "39th Showcase: Real Colored Stained-Glass Caustic Shadows, Grand Cathedral Pipe Organ, Rose Window, Cashmere Knit & Cobblestone"),
             "ArcticAirshipGalleon": ("Arctic Airship & Galleon (V5.8)", "38th Showcase: 1024px Aurora Borealis, Gold Filigree steampunk airship, Treasure Galleon & Glacial Cracked Ice"),
             "CelestialHarpObservatory": ("Celestial Harp Observatory (V5.7)", "37th Showcase (150 MCP Tools!): Gilded concert harp, copper observatory dome, Tiffany lamp & Hubble Nebula"),
             "CosmicBiplaneOdyssey": ("Cosmic Biplane Odyssey (V5.6)", "36th Showcase! Aerobatic crimson biplane soaring beneath MacPoly's Hubble Cosmic Nebula sky dome & Tiffany lantern"),
@@ -449,7 +456,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

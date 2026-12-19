@@ -928,6 +928,50 @@ static inline void applyProceduralSurfacePattern(
         float frostMask = saturate(crack * 0.92f + smoothstep(0.62f, 0.88f, frostNoise) * 0.28f);
         baseColor = mix(deepIce, frostCrack, frostMask);
         roughness = clamp(mix(roughness * 0.72f + cellTone * 0.06f, 0.56f, frostMask), 0.04f, 0.88f);
+    } else if (patternCode == 18u) {
+        // V5.9 Interlocking Cashmere / Wool Knitted V-Stitch Fabric Weave
+        float2 uvK = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 7.5f;
+        float2 cell = floor(uvK);
+        float2 f = fract(uvK);
+        float vx = abs(f.x - 0.5f) * 2.0f;
+        float stitchY = fract(f.y + vx * 0.55f);
+        float yarnLoop = sin(stitchY * 3.14159265f) * sin(vx * 3.14159265f);
+        float twist = 0.86f + 0.14f * sin((f.x * 16.0f + f.y * 24.0f));
+        float rowTone = 0.92f + 0.14f * procHash3(float3(cell.x, cell.y, 13.7f));
+        float groove = smoothstep(0.08f, 0.42f, yarnLoop);
+        baseColor = saturate(baseColor * mix(0.48f, 1.12f, groove) * twist * rowTone);
+        roughness = clamp(mix(0.95f, max(roughness, 0.72f), groove), 0.55f, 0.98f);
+    } else if (patternCode == 19u) {
+        // V5.9 Organic European Fan-Paved Cobblestone & Deep Mortar Joints
+        float3 q = float3(p.x * 2.6f, p.y * 2.6f, p.z * 2.6f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        float3 bestID = cellBase;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(5.3f, 2.1f, 8.7f)),
+                        procHash3(id + float3(1.9f, 9.4f, 3.1f)),
+                        procHash3(id + float3(7.1f, 4.3f, 6.2f))
+                    );
+                    float d = length(nb + 0.22f + 0.56f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; bestID = id; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float stoneMask = smoothstep(0.045f, 0.14f, d2 - d1);
+        float stoneR = procHash3(bestID + float3(17.3f, 3.1f, 29.7f));
+        float warmShift = procHash3(bestID + float3(41.1f, 11.9f, 7.3f));
+        float grain = 0.85f + 0.28f * procNoise3(p * 11.0f);
+        float3 stoneCol = saturate(baseColor * (0.68f + 0.56f * stoneR) * mix(float3(0.92f, 0.95f, 1.04f), float3(1.08f, 0.98f, 0.88f), warmShift) * grain);
+        float3 mortarCol = baseColor * 0.20f;
+        baseColor = mix(mortarCol, stoneCol, stoneMask);
+        roughness = clamp(mix(0.92f, roughness + (stoneR - 0.5f) * 0.16f, stoneMask), 0.12f, 0.96f);
     }
 }
 
@@ -1103,6 +1147,34 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
             }
         }
         return smoothstep(0.015f, 0.11f, d2 - d1) * (0.72f + 0.28f * procNoise3(p * 4.5f));
+    } else if (patternCode == 18u) {
+        float2 uvK = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 7.5f;
+        float2 f = fract(uvK);
+        float vx = abs(f.x - 0.5f) * 2.0f;
+        float stitchY = fract(f.y + vx * 0.55f);
+        return sin(stitchY * 3.14159265f) * sin(vx * 3.14159265f);
+    } else if (patternCode == 19u) {
+        float3 q = p * 2.6f;
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(5.3f, 2.1f, 8.7f)),
+                        procHash3(id + float3(1.9f, 9.4f, 3.1f)),
+                        procHash3(id + float3(7.1f, 4.3f, 6.2f))
+                    );
+                    float d = length(nb + 0.22f + 0.56f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        return smoothstep(0.045f, 0.16f, d2 - d1) * (0.75f + 0.25f * procNoise3(p * 8.0f));
     }
     return 0.0f;
 }
@@ -1143,6 +1215,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 15u) ? 0.014f :
                 (patternCode == 16u) ? 0.018f :
                 (patternCode == 17u) ? 0.022f :
+                (patternCode == 18u) ? 0.016f :
+                (patternCode == 19u) ? 0.026f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

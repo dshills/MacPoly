@@ -894,6 +894,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 }
                 let newIdx = UInt32(flatMaterials.count)
                 if case .mask = mat.alphaMode { hasAnyAlphaMask = true }
+                if mat.transmissionFactor > 0.05 { hasAnyAlphaMask = true }
                 let bcSlice = allocateSlice(binding: mat.baseColorTexture, images: &baseColorImages, sliceBySHA: &baseColorSliceBySHA)
                 let nmSlice = allocateSlice(binding: mat.normalTexture, images: &normalImages, sliceBySHA: &normalSliceBySHA)
                 let mrSlice = allocateSlice(binding: mat.metallicRoughnessTexture, images: &mrImages, sliceBySHA: &mrSliceBySHA)
