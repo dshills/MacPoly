@@ -3826,6 +3826,103 @@ def build_machu_picchu_andean_condor_temple():
     run_mcp_session("MachuPicchuAndeanCondorTemple", calls)
 
 
+def build_petra_rose_city_treasury_canyon():
+    """Example 57 (V7.7): Petra Rose-City Treasury & Siq Canyon — 228 Native MCP Tools · 54 Built-In 3D Shaders · 16 Procedural HDRI Domes!
+    Showcases V7.6 `goldenSaharaDunes` (#16) 1024px amber desert sky, V7.7 `object_add_petra_treasury` (Al-Khazneh) glowing at the end
+    of a narrow rose-sandstone gorge built via V7.7 `scene_create_canyon_corridor`, wind-sculpted V7.7 Shader #54 `desertSandRipples`,
+    carved V7.7 Shader #53 `egyptianHieroglyphs` limestone obelisk steles, and a foreground V7.7 `object_add_caravan_tent` with glowing oasis lantern!"""
+    macpoly_path = os.path.join(EXAMPLES, "PetraRoseCityTreasuryCanyon.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "PetraRoseCityTreasuryCanyon.usdz")
+    png_path = os.path.join(EXAMPLES, "PetraRoseCityTreasuryCanyon.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "PetraRoseCityTreasuryCanyon"}),
+        # V7.7 Shader #53: Karnak / Luxor Carved Hieroglyphic Limestone Cartouches!
+        ("material_create", {"name": "HieroglyphLimestone", "baseColor": [0.88, 0.72, 0.50, 1.0], "metallic": 0.0, "roughness": 0.74, "surfacePattern": "egyptianHieroglyphs", "patternScale": 1.15}),
+        # V7.7 Shader #54: Wind-Sculpted Sahara Erg Desert Sand Ripples & Quartz Micro-Sparkle!
+        ("material_create", {"name": "SaharaErgRipples", "baseColor": [0.88, 0.56, 0.28, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "desertSandRipples", "patternScale": 1.35}),
+        # Rose-Red Nabataean Petra Sandstone & Carved Frieze Trim
+        ("material_create", {"name": "PetraRoseSandstone", "baseColor": [0.82, 0.44, 0.30, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "sandstoneCarving", "patternScale": 0.52}),
+        ("material_create", {"name": "PetraCarvedFrieze", "baseColor": [0.90, 0.62, 0.42, 1.0], "metallic": 0.0, "roughness": 0.64, "surfacePattern": "sandstoneCarving", "patternScale": 0.85}),
+        ("material_create", {"name": "SiqCanyonWallRock", "baseColor": [0.64, 0.30, 0.20, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "sandstoneCarving", "patternScale": 0.34}),
+        # Royal Silk-Road Caravan Tent Tapestry, Cedar/Brass & Glowing Desert Firelight
+        ("material_create", {"name": "CaravanSilkTapestry", "baseColor": [0.84, 0.16, 0.22, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "wovenAndeanTextile", "patternScale": 1.45}),
+        ("material_create", {"name": "CarvedBrassPole", "baseColor": [0.94, 0.74, 0.28, 1.0], "metallic": 0.94, "roughness": 0.18, "surfacePattern": "hammeredMetal", "patternScale": 1.8}),
+        ("material_create", {"name": "SanctuaryTorchGlow", "baseColor": [1.0, 0.62, 0.20, 1.0], "metallic": 0.0, "roughness": 0.16, "emissive": [1.0, 0.44, 0.10], "emissiveStrength": 4.8}),
+        ("material_create", {"name": "OasisLanternWarm", "baseColor": [1.0, 0.84, 0.44, 1.0], "metallic": 0.0, "roughness": 0.16, "emissive": [1.0, 0.66, 0.22], "emissiveStrength": 7.5}),
+
+        # Wind-Rippled Sahara Sand Floor + Eroded Layered Siq Canyon Mesa Cliffs framing the Treasury!
+        ("object_add_primitive", {"kind": "plane", "name": "PetraSandFloor", "size": 120.0, "translation": [0.0, 0.0, -14.0], "material": "SaharaErgRipples"}),
+        ("object_add_terrain", {"name": "SiqCanyonMesaL", "style": "canyonMesa", "width": 22.0, "depth": 44.0, "maxHeight": 15.5, "resolution": 52, "seed": 771, "translation": [-17.5, -0.4, -8.0], "valleyMaterial": "SaharaErgRipples", "rockMaterial": "SiqCanyonWallRock", "snowMaterial": "PetraRoseSandstone"}),
+        ("object_add_terrain", {"name": "SiqCanyonMesaR", "style": "canyonMesa", "width": 22.0, "depth": 44.0, "maxHeight": 16.0, "resolution": 52, "seed": 779, "translation": [17.5, -0.4, -8.0], "valleyMaterial": "SaharaErgRipples", "rockMaterial": "SiqCanyonWallRock", "snowMaterial": "PetraRoseSandstone"}),
+
+        # Monumental Centerpiece: V7.7 Al-Khazneh Petra Rock-Cut Nabataean Treasury Facade!
+        ("object_add_petra_treasury", {
+            "name": "PetraAlKhazneh",
+            "width": 12.2,
+            "height": 12.6,
+            "stoneMaterial": "PetraRoseSandstone",
+            "trimMaterial": "PetraCarvedFrieze",
+            "portalMaterial": "SanctuaryTorchGlow",
+            "translation": [0.0, 0.0, -16.5]
+        }),
+
+        # Foreground Left Hero: V7.7 Royal Silk-Road Desert Caravan Pavilion Tent with Glowing Hanging Lantern!
+        ("object_add_caravan_tent", {
+            "name": "SilkRoadOasisTent",
+            "width": 4.4,
+            "height": 3.1,
+            "fabricMaterial": "CaravanSilkTapestry",
+            "poleMaterial": "CarvedBrassPole",
+            "lanternMaterial": "OasisLanternWarm",
+            "translation": [-4.4, 0.0, 2.2],
+            "rotationDegrees": [0.0, 26.0, 0.0]
+        }),
+
+        # Foreground Right Hero: Carved Limestone Obelisk & Sanctuary Stele in V7.7 `egyptianHieroglyphs` (#53!) + Glowing Desert Torch!
+        ("object_add_obelisk", {
+            "name": "HieroglyphDesertObelisk",
+            "height": 5.6,
+            "stoneMaterial": "HieroglyphLimestone",
+            "goldMaterial": "CarvedBrassPole",
+            "translation": [5.6, 0.0, -3.5],
+            "rotationDegrees": [0.0, -24.0, 0.0]
+        }),
+        ("object_add_primitive", {"kind": "cube", "name": "HieroglyphSteleFG", "size": 1.0, "translation": [3.8, 0.95, 3.8], "scale": [1.35, 1.9, 0.34], "rotationDegrees": [0.0, -32.0, 0.0], "material": "HieroglyphLimestone"}),
+        ("object_add_lantern_post", {"name": "PetraTorchL", "height": 2.8, "baseRadius": 0.16, "armReach": 0.35, "translation": [-2.8, 0.0, -7.8], "ironMaterial": "CarvedBrassPole", "glassMaterial": "SanctuaryTorchGlow"}),
+        ("object_add_lantern_post", {"name": "PetraTorchR", "height": 2.8, "baseRadius": 0.16, "armReach": 0.35, "translation": [2.8, 0.0, -7.8], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "CarvedBrassPole", "glassMaterial": "SanctuaryTorchGlow"}),
+
+        # V7.6 `goldenSaharaDunes` (#16) 1024x512 Amber-Copper Sahara Desert Sky Dome!
+        ("environment_set", {
+            "preset": "goldenSaharaDunes",
+            "backgroundColor": [0.84, 0.46, 0.22],
+            "exposureStops": -0.42,
+            "ambientIntensity": 0.32,
+            "hdriRotationDegrees": 16.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        # Warm Raking Desert Sun slicing down the Siq Canyon onto the Treasury Facade!
+        ("object_add_light", {"name": "SiqRakingDesertSun", "kind": "directional", "position": [16.0, 16.0, 14.0], "target": [0.0, 5.5, -15.0], "color": [1.0, 0.76, 0.42], "intensity": 6.2, "castsShadows": True}),
+        ("object_add_light", {"name": "TentLanternLight", "kind": "point", "position": [-4.0, 1.8, 2.8], "color": [1.0, 0.68, 0.26], "intensity": 28.0, "castsShadows": False}),
+        ("object_add_light", {"name": "SteleWarmFill", "kind": "area", "position": [1.2, 2.8, 8.2], "target": [3.6, 1.2, 4.2], "color": [1.0, 0.88, 0.68], "intensity": 16.0, "areaWidth": 2.2, "areaHeight": 1.6, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "goldenHour", "filmGrain": 0.11, "anamorphicGlare": 0.44, "chromaticAberration": 0.08, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.009,
+            "fogColor": [0.86, 0.54, 0.30],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.2,
+            "fogStartDistance": 12.0,
+            "fogMaxOpacity": 0.48
+        }),
+        ("object_add_camera", {"name": "PetraSiqCam", "position": [0.25, 2.35, 11.4], "target": [0.0, 4.45, -14.5], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "PetraSiqCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 14.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("PetraRoseCityTreasuryCanyon", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3885,6 +3982,7 @@ if __name__ == "__main__":
         ("VenetianCarnivalGondolaPiazza", build_venetian_carnival_gondola_piazza),
         ("ParisianAstralPortalEiffel", build_parisian_astral_portal_eiffel),
         ("MachuPicchuAndeanCondorTemple", build_machu_picchu_andean_condor_temple),
+        ("PetraRoseCityTreasuryCanyon", build_petra_rose_city_treasury_canyon),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3892,4 +3990,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.6 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.7 showcase example(s) successfully!")

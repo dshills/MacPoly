@@ -3432,6 +3432,59 @@ internal struct MCPToolRegistry: Sendable {
             name: "scene_inspect_material_usage",
             description: "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_petra_treasury",
+            description: "Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default PetraTreasury)."),
+                    "width": MCPSchemaBuilder.number("Facade width in meters (default 11.4)."),
+                    "height": MCPSchemaBuilder.number("Total facade height in meters (default 11.8)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (rose sandstone cliff & columns)."),
+                    "trimMaterial": MCPSchemaBuilder.string("Material for slot 1 (carved capitals, pediments & urn)."),
+                    "portalMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing recessed sanctuary chamber)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_caravan_tent",
+            description: "Create a royal Silk-Road Bedouin oasis pavilion tent with scalloped tapestry canopy, carved cedar poles, brass finials & glowing hanging lantern (3 material slots: 0=woven tapestry canopy & carpet, 1=cedar poles & brass finials, 2=glowing hanging lantern).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default DesertCaravanTent)."),
+                    "width": MCPSchemaBuilder.number("Tent width in meters (default 4.6)."),
+                    "height": MCPSchemaBuilder.number("Center mast height in meters (default 3.2)."),
+                    "fabricMaterial": MCPSchemaBuilder.string("Material for slot 0 (woven tapestry canopy & floor carpet)."),
+                    "poleMaterial": MCPSchemaBuilder.string("Material for slot 1 (cedar poles & brass finials)."),
+                    "lanternMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing hanging oasis lantern)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_purge_unused_materials",
+            description: "Remove all unreferenced orphan materials from the active scene in a single undoable transaction, returning the exact count and names purged.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_create_canyon_corridor",
+            description: "One-click Siq / sandstone gorge builder: spawns towering layered left & right canyon cliff walls flanking a wind-rippled desert sand corridor in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "corridorWidth": MCPSchemaBuilder.number("Open width between canyon walls in meters (default 14.0)."),
+                    "length": MCPSchemaBuilder.number("Corridor length along Z in meters (default 36.0)."),
+                    "wallHeight": MCPSchemaBuilder.number("Cliff wall height in meters (default 16.0)."),
+                    "cliffMaterial": MCPSchemaBuilder.string("Optional sandstone canyon cliff material."),
+                    "sandMaterial": MCPSchemaBuilder.string("Optional desert sand floor material.")
+                ]
+            )
         )
     ]
 
@@ -3793,6 +3846,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_rope_bridge": return try await handleObjectAddRopeBridge(arguments)
             case "scene_create_terrace_steps": return try await handleSceneCreateTerraceSteps(arguments)
             case "scene_inspect_material_usage": return await handleSceneInspectMaterialUsage()
+
+            // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
+            case "object_add_petra_treasury": return try await handleObjectAddPetraTreasury(arguments)
+            case "object_add_caravan_tent": return try await handleObjectAddCaravanTent(arguments)
+            case "scene_purge_unused_materials": return try await handleScenePurgeUnusedMaterials()
+            case "scene_create_canyon_corridor": return try await handleSceneCreateCanyonCorridor(arguments)
 
             default:
                 return .error(
@@ -13305,7 +13364,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.6"),
+            "studioVersion": .string("MacPoly V7.7"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -14340,6 +14399,161 @@ internal struct MCPToolRegistry: Sendable {
             "unusedMaterialCount": .int(Int64(unusedNames.count)),
             "unusedMaterials": .array(unusedNames),
             "materials": .array(items)
+        ]))
+    }
+
+    // MARK: - V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger & Siq Canyon Builder (228 Native MCP Tools!)
+
+    private func handleObjectAddPetraTreasury(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 11.4
+        let height = args["height"]?.doubleValue ?? 11.8
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let trimMat: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let portMat: MaterialID? = try args["portalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try DesertWondersGenerators.petraTreasuryFacade(width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PetraTreasury", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, trimMat, portMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Petra Treasury")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddCaravanTent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 4.6
+        let height = args["height"]?.doubleValue ?? 3.2
+        let fabMat: MaterialID? = try args["fabricMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let poleMat: MaterialID? = try args["poleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try DesertWondersGenerators.desertCaravanTent(width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DesertCaravanTent", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [fabMat, poleMat, lanMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Desert Caravan Tent")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleScenePurgeUnusedMaterials() async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var used = Set<MaterialID>()
+        for obj in snapshot.objects.values {
+            if case .mesh(let m) = obj.kind {
+                for slot in m.materialSlots {
+                    if let mid = slot { used.insert(mid) }
+                }
+            }
+        }
+        var cmds: [DocumentCommand] = []
+        var purgedNames: [JSONValue] = []
+        for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
+            if !used.contains(mat.id) {
+                cmds.append(.deleteMaterial(materialID: mat.id))
+                purgedNames.append(.string(mat.name))
+            }
+        }
+        if cmds.isEmpty {
+            return .json(.object([
+                "purgedCount": .int(0),
+                "purgedMaterials": .array([]),
+                "revision": .int(Int64(snapshot.revision))
+            ]))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Purge Unused Materials"), label: "Purge Unused Materials")
+        return .json(.object([
+            "purgedCount": .int(Int64(purgedNames.count)),
+            "purgedMaterials": .array(purgedNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateCanyonCorridor(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let corridorW = max(6.0, min(40.0, args["corridorWidth"]?.doubleValue ?? 14.0))
+        let length = max(14.0, min(100.0, args["length"]?.doubleValue ?? 36.0))
+        let wallH = max(6.0, min(40.0, args["wallHeight"]?.doubleValue ?? 16.0))
+
+        var cmds: [DocumentCommand] = []
+        let cliffMatID: MaterialID
+        if let cm = args["cliffMaterial"]?.stringValue {
+            cliffMatID = try resolveMaterial(cm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "SiqRoseSandstoneCliff")
+            m.baseColorFactor = SIMD4<Double>(0.78, 0.44, 0.30, 1.0)
+            m.roughnessFactor = 0.80
+            m.surfacePattern = .sandstoneCarving
+            m.patternScale = 0.45
+            cmds.append(.createMaterial(material: m))
+            cliffMatID = m.id
+        }
+        let sandMatID: MaterialID
+        if let sm = args["sandMaterial"]?.stringValue {
+            sandMatID = try resolveMaterial(sm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "SiqDesertSandRipples")
+            m.baseColorFactor = SIMD4<Double>(0.88, 0.62, 0.34, 1.0)
+            m.roughnessFactor = 0.76
+            m.surfacePattern = .desertSandRipples
+            m.patternScale = 0.55
+            cmds.append(.createMaterial(material: m))
+            sandMatID = m.id
+        }
+
+        let sandPlane = MeshHandle.plane(width: corridorW + 50.0, depth: length + 50.0)
+        let sandObj = SceneObject(id: ObjectID(), name: makeUniqueName(base: "CanyonSandFloor", in: snapshot), collectionID: snapshot.rootCollectionID, transform: Transform(translation: SIMD3(0, 0, -length * 0.2)), kind: .mesh(MeshObjectData(meshID: sandPlane.meshID, materialSlots: [sandMatID])))
+        cmds.append(.addObject(object: sandObj, mesh: sandPlane, meshName: "CanyonSandFloorMesh"))
+
+        // Stepped organic canyon cliff buttresses along both sides of the gorge
+        let unitCube = MeshHandle.cube(size: SIMD3<Double>(repeating: 1.0))
+        var firstWall = true
+        for i in 0..<5 {
+            let z = 6.0 - Double(i) * (length / 5.0)
+            let hVar = wallH * (0.85 + 0.12 * sin(Double(i) * 1.9))
+            let xIn = corridorW * 0.5 + 3.8 + 0.9 * cos(Double(i) * 2.1)
+            for side in [-1.0, 1.0] {
+                let wName = makeUniqueName(base: "SiqCliff_\(side < 0 ? "L" : "R")\(i+1)", in: snapshot)
+                let obj = SceneObject(
+                    id: ObjectID(),
+                    name: wName,
+                    collectionID: snapshot.rootCollectionID,
+                    transform: Transform(translation: SIMD3(side * xIn, hVar * 0.5, z), scale: SIMD3(8.5, hVar, length / 4.2)),
+                    kind: .mesh(MeshObjectData(meshID: unitCube.meshID, materialSlots: [cliffMatID]))
+                )
+                cmds.append(.addObject(object: obj, mesh: firstWall ? unitCube : nil, meshName: firstWall ? "SiqCliffUnitCube" : nil))
+                firstWall = false
+            }
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Canyon Corridor"), label: "Create Canyon Corridor")
+        return .json(.object([
+            "corridorWidth": .double(corridorW),
+            "length": .double(length),
+            "wallHeight": .double(wallH),
+            "revision": .int(Int64(updated.revision))
         ]))
     }
 

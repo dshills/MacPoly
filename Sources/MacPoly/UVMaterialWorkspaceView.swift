@@ -927,6 +927,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case quantumAuroraPlasma = "Quantum Aurora Core"
     case incaPolygonalAshlar = "Inca Granite Ashlar"
     case andeanAlpacaTapestry = "Andean Tapestry"
+    case karnakHieroglyphs = "Karnak Hieroglyphs"
+    case saharaSandRipples = "Sahara Sand Ripples"
 
     public var id: String { rawValue }
 
@@ -993,6 +995,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .quantumAuroraPlasma: return Color(red: 0.14, green: 0.92, blue: 0.76)
         case .incaPolygonalAshlar: return Color(red: 0.56, green: 0.54, blue: 0.48)
         case .andeanAlpacaTapestry: return Color(red: 0.84, green: 0.16, blue: 0.22)
+        case .karnakHieroglyphs: return Color(red: 0.84, green: 0.72, blue: 0.50)
+        case .saharaSandRipples: return Color(red: 0.88, green: 0.62, blue: 0.34)
         }
     }
 
@@ -1941,6 +1945,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.patternScale = 1.6
             copy.sheenColor = SIMD3<Double>(0.96, 0.78, 0.28)
             copy.sheenRoughness = 0.65
+            copy.doubleSided = false
+        case .karnakHieroglyphs:
+            copy.baseColorFactor = SIMD4<Double>(0.86, 0.74, 0.52, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.78
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .egyptianHieroglyphs
+            copy.patternScale = 1.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .saharaSandRipples:
+            copy.baseColorFactor = SIMD4<Double>(0.88, 0.62, 0.34, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.76
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .desertSandRipples
+            copy.patternScale = 0.65
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
             copy.doubleSided = false
         }
         return copy

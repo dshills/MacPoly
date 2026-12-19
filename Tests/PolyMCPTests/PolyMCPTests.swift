@@ -3304,4 +3304,64 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 16)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 224, "Expected 224+ native MCP tools in MacPoly V7.6!")
     }
+
+    func testV77PetraTreasuryCaravanTentPurgeMaterialsCanyonAnd54Shaders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matHier = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("KarnakHieroglyphs"),
+            "baseColor": .array([.double(0.86), .double(0.74), .double(0.52), .double(1.0)]),
+            "surfacePattern": .string("egyptianHieroglyphs"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(matHier.isError)
+
+        let matSand = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SaharaRipples"),
+            "baseColor": .array([.double(0.88), .double(0.62), .double(0.34), .double(1.0)]),
+            "surfacePattern": .string("desertSandRipples"),
+            "patternScale": .double(0.55)
+        ])
+        XCTAssertFalse(matSand.isError)
+
+        // Create an intentionally unused orphan material to verify `scene_purge_unused_materials`
+        _ = try await callTool(server: server, name: "material_create", arguments: ["name": .string("OrphanTempMat")])
+
+        let canyonRes = try await callTool(server: server, name: "scene_create_canyon_corridor", arguments: [
+            "corridorWidth": .double(14.0),
+            "sandMaterial": .string("SaharaRipples")
+        ])
+        XCTAssertFalse(canyonRes.isError, "scene_create_canyon_corridor failed: \(canyonRes.parsedText ?? .null)")
+
+        let petraRes = try await callTool(server: server, name: "object_add_petra_treasury", arguments: [
+            "name": .string("AlKhazneh"),
+            "trimMaterial": .string("KarnakHieroglyphs"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-16.0)])
+        ])
+        XCTAssertFalse(petraRes.isError, "object_add_petra_treasury failed: \(petraRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(petraRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let tentRes = try await callTool(server: server, name: "object_add_caravan_tent", arguments: [
+            "name": .string("SilkRoadPavilion"),
+            "translation": .array([.double(-4.2), .double(0.0), .double(2.0)])
+        ])
+        XCTAssertFalse(tentRes.isError, "object_add_caravan_tent failed: \(tentRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(tentRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let purgeRes = try await callTool(server: server, name: "scene_purge_unused_materials", arguments: [:])
+        XCTAssertFalse(purgeRes.isError, "scene_purge_unused_materials failed: \(purgeRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(purgeRes.parsedText?["purgedCount"]?.intValue ?? 0, 1)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.7 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.egyptianHieroglyphs.shaderCode, 53)
+        XCTAssertEqual(ProceduralSurfacePattern.desertSandRipples.shaderCode, 54)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 228, "Expected 228+ native MCP tools in MacPoly V7.7!")
+    }
 }

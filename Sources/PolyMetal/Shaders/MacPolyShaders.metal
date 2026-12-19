@@ -1552,6 +1552,36 @@ static inline float3 applyProceduralSurfacePattern(
         float accent = smoothstep(0.42f, 0.58f, stepDiamond);
         baseColor = saturate(mix(bandCol, mix(baseColor, gold, 0.5f), accent * 0.32f) * weave);
         roughness = clamp(0.76f + (1.0f - weave) * 0.16f, 0.58f, 0.94f);
+    } else if (patternCode == 53u) {
+        // V7.7 53rd Built-In 3D Shader: Karnak / Luxor Carved Egyptian Limestone Hieroglyphic Cartouche Registers!
+        float2 uvH = float2((p.x + p.z * 0.7071f) * 2.6f, p.y * 2.2f);
+        float2 cell = floor(uvH);
+        float2 f = fract(uvH);
+        float registerBand = 1.0f - smoothstep(0.03f, 0.07f, min(f.y, 1.0f - f.y));
+        float colDiv = 1.0f - smoothstep(0.025f, 0.06f, min(f.x, 1.0f - f.x));
+        float seed = procHash3(float3(cell.x, cell.y, 37.9f));
+        float2 gc = abs(f - 0.5f);
+        float ankhV = (1.0f - smoothstep(0.04f, 0.08f, gc.x)) * (1.0f - smoothstep(0.28f, 0.34f, gc.y));
+        float ankhH = (1.0f - smoothstep(0.04f, 0.08f, abs(f.y - 0.58f))) * (1.0f - smoothstep(0.20f, 0.26f, gc.x));
+        float cartRing = 1.0f - smoothstep(0.035f, 0.075f, abs(length(float2(gc.x * 1.45f, gc.y)) - 0.24f));
+        float glyph = (seed < 0.35f) ? max(ankhV, ankhH) : ((seed < 0.70f) ? cartRing : max(cartRing * 0.8f, ankhV));
+        float carve = saturate(max(max(registerBand, colDiv * 0.7f), glyph));
+        float grain = 0.88f + 0.22f * procNoise3(p * 11.0f);
+        float3 lime = saturate(baseColor * grain);
+        float3 incised = saturate(baseColor * float3(0.46f, 0.36f, 0.24f));
+        baseColor = mix(lime, incised, carve * 0.72f);
+        roughness = clamp(0.74f + carve * 0.16f, 0.54f, 0.94f);
+    } else if (patternCode == 54u) {
+        // V7.7 54th Built-In 3D Shader: Wind-Sculpted Sahara Erg Desert Sand Ripples & Quartz Micro-Sparkle!
+        float drift = procFBM3(p * 0.75f) * 1.8f;
+        float r1 = 0.5f + 0.5f * sin((p.x * 5.2f + p.z * 2.8f) + drift * 2.4f);
+        float r2 = 0.5f + 0.5f * sin((p.x * 11.5f + p.z * 6.2f) + drift * 3.1f);
+        float crest = pow(r1, 1.8f) * 0.72f + r2 * 0.28f;
+        float sparkle = smoothstep(0.86f, 0.97f, procNoise3(p * 32.0f));
+        float3 sunSand = saturate(baseColor * 1.16f + float3(0.10f, 0.05f, 0.01f));
+        float3 troughSand = saturate(baseColor * 0.68f);
+        baseColor = saturate(mix(troughSand, sunSand, crest) + float3(0.95f, 0.86f, 0.66f) * sparkle * 0.35f);
+        roughness = clamp(mix(0.84f, 0.62f, crest) - sparkle * 0.42f, 0.18f, 0.94f);
     }
     return float3(0.0f);
 }
@@ -1949,6 +1979,15 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
     } else if (patternCode == 52u) {
         float2 uvT = float2((p.x + p.z * 0.7071f) * 3.4f, (p.y + p.z * 0.5f) * 3.4f);
         return 0.5f + 0.5f * sin(uvT.x * 28.0f) * sin(uvT.y * 28.0f);
+    } else if (patternCode == 53u) {
+        float2 f = fract(float2((p.x + p.z * 0.7071f) * 2.6f, p.y * 2.2f));
+        float groove = smoothstep(0.03f, 0.07f, min(f.y, 1.0f - f.y));
+        float2 gc = abs(f - 0.5f);
+        float ring = smoothstep(0.035f, 0.075f, abs(length(float2(gc.x * 1.45f, gc.y)) - 0.24f));
+        return groove * ring * (0.82f + 0.18f * procNoise3(p * 11.0f));
+    } else if (patternCode == 54u) {
+        float drift = procNoise3(p * 0.8f) * 1.8f;
+        return 0.65f * sin(p.x * 5.2f + p.z * 2.8f + drift * 2.4f) + 0.35f * sin(p.x * 11.5f + p.z * 6.2f + drift * 3.1f);
     }
     return 0.0f;
 }
@@ -2024,6 +2063,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 50u) ? 0.010f :
                 (patternCode == 51u) ? 0.024f :
                 (patternCode == 52u) ? 0.014f :
+                (patternCode == 53u) ? 0.020f :
+                (patternCode == 54u) ? 0.024f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
