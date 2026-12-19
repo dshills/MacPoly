@@ -874,6 +874,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case darkStone = "Dark Stone"
     case diamondFire = "Diamond Fire"
     case roseGold = "18k Rose Gold"
+    case anodizedTitanium = "Anodized Titanium"
+    case iridescentPearl = "Iridescent Pearl"
 
     public var id: String { rawValue }
 
@@ -887,6 +889,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .darkStone: return Color(red: 0.28, green: 0.30, blue: 0.32)
         case .diamondFire: return Color(red: 0.90, green: 0.96, blue: 1.00)
         case .roseGold: return Color(red: 0.95, green: 0.70, blue: 0.56)
+        case .anodizedTitanium: return Color(red: 0.44, green: 0.64, blue: 0.94)
+        case .iridescentPearl: return Color(red: 0.94, green: 0.86, blue: 0.96)
         }
     }
 
@@ -981,8 +985,37 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.transmissionFactor = 0.0
             copy.ior = 1.5
             copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .anodizedTitanium:
+            copy.baseColorFactor = SIMD4<Double>(0.76, 0.80, 0.86, 1.0)
+            copy.metallicFactor = 0.96
+            copy.roughnessFactor = 0.16
+            copy.clearcoatFactor = 0.35
+            copy.clearcoatRoughness = 0.08
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.95
+            copy.iridescenceThicknessNM = 390.0
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .iridescentPearl:
+            copy.baseColorFactor = SIMD4<Double>(0.92, 0.90, 0.94, 1.0)
+            copy.metallicFactor = 0.15
+            copy.roughnessFactor = 0.12
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.04
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.55
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.90
+            copy.iridescenceThicknessNM = 540.0
+            copy.sheenColor = SIMD3<Double>(0.95, 0.88, 1.0)
+            copy.sheenRoughness = 0.25
             copy.doubleSided = false
         }
         return copy
@@ -1073,6 +1106,14 @@ public struct AdvancedPBRMaterialSectionView: View {
                 }
                 pbrSlider("Dispersion", value: material.dispersion, range: 0.0...1.0, id: "dispersion") { v in
                     var copy = material; copy.dispersion = v; onUpdate(copy)
+                }
+                pbrSlider("Iridescence", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence") { v in
+                    var copy = material; copy.iridescenceFactor = v; onUpdate(copy)
+                }
+                if material.iridescenceFactor > 1e-3 {
+                    pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM") { v in
+                        var copy = material; copy.iridescenceThicknessNM = v; onUpdate(copy)
+                    }
                 }
 
                 Divider().padding(.vertical, 1)

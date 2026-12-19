@@ -61,8 +61,8 @@ struct MaterialUniforms {
     float4 clearcoatTransmissionParams; // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
     float4 sheenColorAndRoughness;      // xyz = sheenColor, w = sheenRoughness
     uint flags;
-    uint pad0;
-    uint pad1;
+    float iridescenceFactor;
+    float iridescenceThicknessNM;
     uint pad2;
 };
 
@@ -464,6 +464,17 @@ static inline float computeHeightFogFactor(
     return clamp(1.0f - exp(-max(opticalDepth, 0.0f)), 0.0f, maxOpacity);
 }
 
+static inline float3 evalThinFilmIridescence(float cosThetaI, float thicknessNM, float filmIOR) {
+    float sin2I = max(0.0f, 1.0f - cosThetaI * cosThetaI);
+    float sin2T = sin2I / max(filmIOR * filmIOR, 1.01f);
+    float cosThetaT = sqrt(max(0.0f, 1.0f - sin2T));
+    float opd = 2.0f * filmIOR * thicknessNM * cosThetaT;
+    float3 lambdaNM = float3(650.0f, 532.0f, 450.0f);
+    float3 phase = (2.0f * 3.14159265f * opd) / lambdaNM + float3(3.14159265f);
+    float3 irid = 0.5f + 0.5f * cos(phase);
+    return clamp(irid * 0.92f + float3(0.08f), float3(0.05f), float3(1.0f));
+}
+
 fragment float4 skybox_fragment(
     SkyboxVaryings in [[stage_in]],
     constant FrameUniforms& frame [[buffer(1)]],
@@ -655,6 +666,12 @@ fragment float4 pbr_fragment(
     float f0Dielectric = (ior - 1.0f) / (ior + 1.0f);
     f0Dielectric = f0Dielectric * f0Dielectric;
     float3 F0 = mix(float3(f0Dielectric), baseColor.rgb, metallic);
+    float iridFactor = saturate(mat.iridescenceFactor);
+    if (iridFactor > 1e-4f) {
+        float3 iridSpec = evalThinFilmIridescence(NdotV, clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f), 1.42f);
+        float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
+        F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
+    }
     float clampedRoughness = max(roughness, 0.04f);
     float NdotV_cc = max(dot(geomN, V), 1e-4f);
     float3 Lo = float3(0.0f);

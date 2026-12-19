@@ -554,7 +554,7 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior", "dispersion", "shaderGraph"
+        "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM", "shaderGraph"
     ]
 
     public static func encodeMaterial(
@@ -633,6 +633,10 @@ public enum PackageCodec {
         }
         if abs(material.dispersion - 0.0) > 1e-12 {
             obj["dispersion"] = .double(material.dispersion)
+        }
+        if abs(material.iridescenceFactor - 0.0) > 1e-12 {
+            obj["iridescenceFactor"] = .double(material.iridescenceFactor)
+            obj["iridescenceThicknessNM"] = .double(material.iridescenceThicknessNM)
         }
         if let shaderGraph = material.shaderGraph {
             obj["shaderGraph"] = encodeShaderNodeGraph(shaderGraph)
@@ -840,6 +844,26 @@ public enum PackageCodec {
             dispersion = 0.0
         }
 
+        let iridescenceFactor: Double
+        if let val = dict["iridescenceFactor"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'iridescenceFactor'.")
+            }
+            iridescenceFactor = v
+        } else {
+            iridescenceFactor = 0.0
+        }
+
+        let iridescenceThicknessNM: Double
+        if let val = dict["iridescenceThicknessNM"], !val.isNull {
+            guard let v = val.doubleValue, (100.0...1200.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'iridescenceThicknessNM'.")
+            }
+            iridescenceThicknessNM = v
+        } else {
+            iridescenceThicknessNM = 420.0
+        }
+
         let shaderGraph: ShaderNodeGraph?
         if let sgVal = dict["shaderGraph"], !sgVal.isNull {
             shaderGraph = try decodeShaderNodeGraph(sgVal, member: member)
@@ -878,6 +902,8 @@ public enum PackageCodec {
             transmissionFactor: transmissionFactor,
             ior: ior,
             dispersion: dispersion,
+            iridescenceFactor: iridescenceFactor,
+            iridescenceThicknessNM: iridescenceThicknessNM,
             shaderGraph: shaderGraph
         )
         return (material, lossless)

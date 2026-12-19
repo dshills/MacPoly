@@ -1255,5 +1255,37 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(batchSwap.isError, "scene_batch_material_replace failed: \(batchSwap.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(batchSwap.parsedText?["replacedSlotCount"]?.intValue ?? 0, 1)
+
+        // V3.4 Physical Thin-Film Iridescence (Raster + Path Tracer)
+        let iridMat = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("AnodizedTi"),
+            "baseColor": .array([.double(0.78), .double(0.82), .double(0.88), .double(1.0)]),
+            "metallic": .double(0.95),
+            "roughness": .double(0.14),
+            "iridescence": .double(0.95),
+            "iridescenceThicknessNM": .double(430.0)
+        ])
+        XCTAssertFalse(iridMat.isError, "Iridescent material_create failed: \(iridMat.parsedText ?? .null)")
+        XCTAssertEqual(iridMat.parsedText?["iridescence"]?.doubleValue ?? 0.0, 0.95, accuracy: 1e-6)
+        XCTAssertEqual(iridMat.parsedText?["iridescenceThicknessNM"]?.doubleValue ?? 0.0, 430.0, accuracy: 1e-6)
+        _ = try await callTool(server: server, name: "material_assign", arguments: [
+            "object": .string("CrystalCloche"),
+            "material": .string("AnodizedTi")
+        ])
+        let iridRaster = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("raster"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120)
+        ])
+        XCTAssertFalse(iridRaster.isError, "V3.4 iridescence raster render failed: \(iridRaster.parsedText ?? .null)")
+        let iridPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(iridPT.isError, "V3.4 iridescence Path Tracer render failed: \(iridPT.parsedText ?? .null)")
     }
 }

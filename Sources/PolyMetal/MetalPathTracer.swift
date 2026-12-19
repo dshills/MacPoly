@@ -97,8 +97,8 @@ internal struct PTMaterial: Sendable {
     var emissiveTexIndex: Int32
     var materialFlags: UInt32
     var dispersion: Float = 0.0
-    var pad1: UInt32 = 0
-    var pad2: UInt32 = 0
+    var iridescenceFactor: Float = 0.0
+    var iridescenceThicknessNM: Float = 420.0
 
     static let flagDoubleSided: UInt32 = 1 << 0
     static let flagAlphaMask: UInt32 = 1 << 1
@@ -1205,7 +1205,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             metallicRoughnessTexIndex: metallicRoughnessTexIndex,
             emissiveTexIndex: emissiveTexIndex,
             materialFlags: matFlags,
-            dispersion: Float(min(max(mat.dispersion, 0.0), 1.0))
+            dispersion: Float(min(max(mat.dispersion, 0.0), 1.0)),
+            iridescenceFactor: Float(min(max(mat.iridescenceFactor, 0.0), 1.0)),
+            iridescenceThicknessNM: Float(min(max(mat.iridescenceThicknessNM, 100.0), 1200.0))
         )
     }
 

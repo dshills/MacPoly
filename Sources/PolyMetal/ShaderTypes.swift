@@ -502,8 +502,10 @@ public struct MaterialUniforms: Sendable {
     /// xyz = sheenColor, w = sheenRoughness.
     public var sheenColorAndRoughness: SIMD4<Float>
     public var flags: UInt32
-    public var pad0: UInt32
-    public var pad1: UInt32
+    /// V3.4 physical thin-film iridescence strength in [0, 1].
+    public var iridescenceFactor: Float
+    /// V3.4 physical thin-film thickness in nanometers [100..1200].
+    public var iridescenceThicknessNM: Float
     public var pad2: UInt32
 
     public static let flagHasBaseColorTex: UInt32 = 1 << 0
@@ -529,6 +531,8 @@ public struct MaterialUniforms: Sendable {
         sheenRoughness: Float = 0.5,
         transmissionFactor: Float = 0.0,
         ior: Float = 1.5,
+        iridescenceFactor: Float = 0.0,
+        iridescenceThicknessNM: Float = 420.0,
         flags: UInt32 = 0
     ) {
         self.baseColorFactor = baseColorFactor
@@ -537,8 +541,8 @@ public struct MaterialUniforms: Sendable {
         self.clearcoatTransmissionParams = SIMD4<Float>(clearcoatFactor, clearcoatRoughness, transmissionFactor, ior)
         self.sheenColorAndRoughness = SIMD4<Float>(sheenColor, sheenRoughness)
         self.flags = flags
-        self.pad0 = 0
-        self.pad1 = 0
+        self.iridescenceFactor = iridescenceFactor
+        self.iridescenceThicknessNM = iridescenceThicknessNM
         self.pad2 = 0
     }
 }

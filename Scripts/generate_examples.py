@@ -656,6 +656,49 @@ def build_midcentury_lounge():
     run_mcp_session("MidCenturyLounge", calls)
 
 
+def build_iridescent_art_gallery():
+    macpoly_path = os.path.join(EXAMPLES, "IridescentArtGallery.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "IridescentArtGallery.usdz")
+    png_path = os.path.join(EXAMPLES, "IridescentArtGallery.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "IridescentArtGallery"}),
+        # Contemporary Museum PBR 2.0 + V3.4 Physical Thin-Film Airy Iridescence materials
+        ("material_create", {"name": "GalleryBasalt", "baseColor": [0.06, 0.065, 0.075, 1.0], "metallic": 0.08, "roughness": 0.16, "clearcoat": 0.75, "clearcoatRoughness": 0.08}),
+        ("material_create", {"name": "GalleryStone", "baseColor": [0.76, 0.75, 0.72, 1.0], "metallic": 0.0, "roughness": 0.55}),
+        ("material_create", {"name": "AnodizedRibbon", "baseColor": [0.84, 0.86, 0.90, 1.0], "metallic": 0.98, "roughness": 0.12, "iridescence": 1.0, "iridescenceThicknessNM": 430.0}),
+        ("material_create", {"name": "OilSlickTitanium", "baseColor": [0.78, 0.80, 0.85, 1.0], "metallic": 0.98, "roughness": 0.14, "iridescence": 1.0, "iridescenceThicknessNM": 590.0}),
+        ("material_create", {"name": "SoapBubbleCrystal", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.95, "ior": 1.40, "dispersion": 0.55, "iridescence": 1.0, "iridescenceThicknessNM": 520.0, "clearcoat": 1.0}),
+        ("material_create", {"name": "IridescentPearl", "baseColor": [0.94, 0.92, 0.96, 1.0], "metallic": 0.18, "roughness": 0.10, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "iridescence": 0.96, "iridescenceThicknessNM": 470.0}),
+        ("material_create", {"name": "GalleryBrass", "baseColor": [0.92, 0.72, 0.34, 1.0], "metallic": 0.96, "roughness": 0.18}),
+        # Honed basalt museum pedestals
+        ("object_add_rounded_box", {"name": "CenterPedestal", "width": 1.10, "height": 0.72, "depth": 1.10, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 0.36, 0.0], "material": "GalleryBasalt"}),
+        ("object_add_rounded_box", {"name": "LeftPedestal", "width": 0.86, "height": 0.54, "depth": 0.86, "bevelRadius": 0.03, "segments": 2, "translation": [-1.85, 0.27, 0.25], "material": "GalleryBasalt"}),
+        ("object_add_rounded_box", {"name": "RightPedestal", "width": 0.86, "height": 0.54, "depth": 0.86, "bevelRadius": 0.03, "segments": 2, "translation": [1.85, 0.27, 0.25], "material": "GalleryBasalt"}),
+        # Centerpiece: Twisted Anodized Titanium Infinity Ribbon Sculpture + Floating Iridescent Pearl Orb!
+        ("object_add_rounded_box", {"name": "TwistedMonolith", "width": 0.42, "height": 1.65, "depth": 0.42, "bevelRadius": 0.08, "segments": 3, "translation": [0.0, 1.56, 0.0], "material": "AnodizedRibbon"}),
+        ("modifier_add", {"object": "TwistedMonolith", "kind": "subdivide", "levels": 1}),
+        ("modifier_add", {"object": "TwistedMonolith", "kind": "simpleDeform", "deformMode": "twist", "axis": "y", "factor": 2.4}),
+        ("object_add_primitive", {"kind": "torus", "name": "CenterHaloRing", "majorRadius": 0.78, "minorRadius": 0.042, "majorSegments": 56, "minorSegments": 18, "translation": [0.0, 1.62, 0.0], "rotationDegrees": [68.0, 22.0, 0.0], "material": "OilSlickTitanium"}),
+        # Left Sculpture: Soap-Bubble Iridescent Crystal Sphere nestled on a brushed-brass cradle ring!
+        ("object_add_primitive", {"kind": "torus", "name": "BubbleCradle", "majorRadius": 0.26, "minorRadius": 0.028, "majorSegments": 40, "minorSegments": 14, "translation": [-1.85, 0.57, 0.25], "material": "GalleryBrass"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "IridescentBubbleSphere", "radius": 0.42, "segments": 40, "rings": 28, "translation": [-1.85, 0.99, 0.25], "material": "SoapBubbleCrystal"}),
+        # Right Sculpture: Iridescent Pearl Torus Knot / Helical Coil + Oil-Slick Spur Gear!
+        ("object_add_helix", {"name": "IridescentHelixSculpture", "radius": 0.30, "pitch": 0.24, "turns": 3.0, "wireRadius": 0.068, "translation": [1.85, 0.62, 0.25], "material": "IridescentPearl"}),
+        ("object_add_gear", {"name": "AnodizedGearHalo", "teeth": 20, "outerRadius": 0.44, "innerRadius": 0.35, "thickness": 0.08, "boreRadius": 0.18, "translation": [1.85, 1.25, -0.15], "rotationDegrees": [90.0, 18.0, 0.0], "material": "OilSlickTitanium"}),
+        # Architectural Gallery Archway & Fluted Columns behind the sculptures
+        ("object_add_archway", {"name": "GalleryArch", "style": "semicircular", "span": 3.6, "height": 3.8, "depth": 0.46, "archThickness": 0.34, "segments": 24, "translation": [0.0, 0.0, -2.2], "material": "GalleryStone"}),
+        ("object_add_fluted_column", {"name": "GalleryCol_L", "radius": 0.22, "height": 3.6, "flutes": 18, "translation": [-3.0, 0.0, -2.0], "material": "GalleryStone"}),
+        ("object_add_fluted_column", {"name": "GalleryCol_R", "radius": 0.22, "height": 3.6, "flutes": 18, "translation": [3.0, 0.0, -2.0], "material": "GalleryStone"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("object_add_camera", {"name": "GalleryHeroCam", "position": [0.0, 1.60, 6.15], "target": [0.0, 1.35, 0.0], "focalLengthMM": 36.0, "setActive": True}),
+        ("animation_create_turntable", {"mode": "spinObject", "object": "TwistedMonolith", "frameCount": 96, "fps": 24, "clipName": "MonolithSpin"}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "GalleryHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.8, "focusDistance": 6.15, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("IridescentArtGallery", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -672,6 +715,7 @@ if __name__ == "__main__":
         ("CosmicObservatory", build_cosmic_observatory),
         ("VenetianCanalBridge", build_venetian_canal_bridge),
         ("MidCenturyLounge", build_midcentury_lounge),
+        ("IridescentArtGallery", build_iridescent_art_gallery),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -679,4 +723,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.3 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.4 showcase example(s) successfully!")

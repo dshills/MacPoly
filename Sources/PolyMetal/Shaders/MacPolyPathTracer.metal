@@ -51,8 +51,8 @@ struct PTMaterial {
     int    emissiveTexIndex;         // -1 = untextured, >= 0 = slice in emissiveArray
     uint   materialFlags;            // bit0 = doubleSided, bit1 = alphaMask
     float  dispersion;               // V3.1 spectral optical dispersion strength [0..1]
-    uint   pad1;
-    uint   pad2;
+    float  iridescenceFactor;        // V3.4 physical thin-film iridescence strength [0..1]
+    float  iridescenceThicknessNM;   // V3.4 thin-film thickness in nanometers [100..1200]
 };
 
 // Matches LightUniform in ShaderTypes.swift (64 bytes)
@@ -327,6 +327,17 @@ inline float3 sampleCosineHemisphere(float u1, float u2) {
     return float3(x, y, z);
 }
 
+static inline float3 ptEvalThinFilmIridescence(float cosThetaI, float thicknessNM, float filmIOR) {
+    float sin2I = max(0.0f, 1.0f - cosThetaI * cosThetaI);
+    float sin2T = sin2I / max(filmIOR * filmIOR, 1.01f);
+    float cosThetaT = sqrt(max(0.0f, 1.0f - sin2T));
+    float opd = 2.0f * filmIOR * thicknessNM * cosThetaT;
+    float3 lambdaNM = float3(650.0f, 532.0f, 450.0f);
+    float3 phase = (2.0f * 3.14159265f * opd) / lambdaNM + float3(3.14159265f);
+    float3 irid = 0.5f + 0.5f * cos(phase);
+    return clamp(irid * 0.92f + float3(0.08f), float3(0.05f), float3(1.0f));
+}
+
 // Evaluate direct PBR 2.0 BRDF * NdotL for Next Event Estimation (NEE)
 inline float3 evaluateDirectBRDF(
     float3 N,
@@ -340,7 +351,9 @@ inline float3 evaluateDirectBRDF(
     float transmissionFactor,
     float ior,
     float3 sheenColor,
-    float sheenRoughness
+    float sheenRoughness,
+    float iridescenceFactor,
+    float iridescenceThicknessNM
 ) {
     float NdotV = max(dot(N, V), 1e-4f);
     float NdotL = max(dot(N, L), 0.0f);
@@ -355,6 +368,11 @@ inline float3 evaluateDirectBRDF(
     float alpha = max(roughness * roughness, 0.0025f);
     float f0Dielectric = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
     float3 F0 = mix(float3(f0Dielectric), baseColor, metallic);
+    if (iridescenceFactor > 1e-4f) {
+        float3 iridSpec = ptEvalThinFilmIridescence(HdotV, clamp(iridescenceThicknessNM, 100.0f, 1200.0f), 1.42f);
+        float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
+        F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridescenceFactor);
+    }
 
     float D = ptDistributionGGX(NdotH, alpha);
     float G = ptSmithG2GGX(NdotV, NdotL, alpha);
@@ -705,6 +723,8 @@ kernel void pathtrace_kernel(
         float ior = max(mat.coatTransParams.w, 1.01f);
         float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
         float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
+        float iridFactor = saturate(mat.iridescenceFactor);
+        float iridThicknessNM = clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f);
 
         // Primary hit AOV recording
         if (bounce == 0u) {
@@ -860,7 +880,8 @@ kernel void pathtrace_kernel(
                         baseColor, metallic, roughness,
                         clearcoat, clearcoatRoughness,
                         transmission, ior,
-                        sheenColor, sheenRoughness
+                        sheenColor, sheenRoughness,
+                        iridFactor, iridThicknessNM
                     );
                     radiance += throughput * brdfNdotL * lightColor * (intensity * attenuation);
                 }
@@ -875,6 +896,11 @@ kernel void pathtrace_kernel(
         float NdotV = max(dot(N, V), 1e-4f);
         float f0Dielectric = pow((ior - 1.0f) / (ior + 1.0f), 2.0f);
         float3 F0 = mix(float3(f0Dielectric), baseColor, metallic);
+        if (iridFactor > 1e-4f) {
+            float3 iridSpec = ptEvalThinFilmIridescence(NdotV, iridThicknessNM, 1.42f);
+            float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
+            F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
+        }
 
         float FcCoat = (frontFace && clearcoat > 1e-4f)
             ? (ptFresnelSchlickScalar(NdotV, 0.04f) * clearcoat)
@@ -945,7 +971,10 @@ kernel void pathtrace_kernel(
                     if (dot(Ng, nextDir) <= 0.0f) {
                         nextDir = reflect(-V, Ng);
                     }
-                    throughput *= baseAtten / max(transmission, 1e-4f);
+                    float3 reflTint = (iridFactor > 1e-4f)
+                        ? mix(float3(1.0f), ptEvalThinFilmIridescence(cosI, iridThicknessNM, 1.38f) * 1.35f, iridFactor)
+                        : float3(1.0f);
+                    throughput *= reflTint * (baseAtten / max(transmission, 1e-4f));
                 } else {
                     nextDir = refract(-V, H, eta);
                     if (dot(nextDir, nextDir) < 1e-6f) {

@@ -445,6 +445,8 @@ internal struct MCPToolRegistry: Sendable {
                 "transmission": MCPSchemaBuilder.number("Glass/dielectric transmission factor in [0, 1]."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
                 "dispersion": MCPSchemaBuilder.number("V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0)."),
+                "iridescence": MCPSchemaBuilder.number("V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0)."),
+                "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "emissive": MCPSchemaBuilder.vec3("Linear RGB emissive radiance [r,g,b]."),
                 "doubleSided": MCPSchemaBuilder.boolean("Render both sides of faces (default false).")
             ])
@@ -1933,6 +1935,8 @@ internal struct MCPToolRegistry: Sendable {
                 "transmission": .double(mat.transmissionFactor),
                 "ior": .double(mat.ior),
                 "dispersion": .double(mat.dispersion),
+                "iridescence": .double(mat.iridescenceFactor),
+                "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
                 "emissive": .from(mat.emissiveFactor)
             ])
         }
@@ -3042,6 +3046,12 @@ internal struct MCPToolRegistry: Sendable {
         if let disp = args["dispersion"]?.doubleValue {
             mat.dispersion = min(max(disp, 0.0), 1.0)
         }
+        if let irid = args["iridescence"]?.doubleValue {
+            mat.iridescenceFactor = min(max(irid, 0.0), 1.0)
+        }
+        if let iridNM = args["iridescenceThicknessNM"]?.doubleValue {
+            mat.iridescenceThicknessNM = min(max(iridNM, 100.0), 1200.0)
+        }
         if let em = args["emissive"]?.vec3Value {
             mat.emissiveFactor = em
         }
@@ -3061,6 +3071,8 @@ internal struct MCPToolRegistry: Sendable {
             "transmission": .double(mat.transmissionFactor),
             "ior": .double(mat.ior),
             "dispersion": .double(mat.dispersion),
+            "iridescence": .double(mat.iridescenceFactor),
+            "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
             "emissive": .from(mat.emissiveFactor)
         ]))
     }

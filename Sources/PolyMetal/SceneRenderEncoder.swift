@@ -1068,6 +1068,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             sheenRoughness: Float(material.sheenRoughness),
             transmissionFactor: Float(material.transmissionFactor),
             ior: Float(material.ior),
+            iridescenceFactor: Float(min(max(material.iridescenceFactor, 0.0), 1.0)),
+            iridescenceThicknessNM: Float(min(max(material.iridescenceThicknessNM, 100.0), 1200.0)),
             flags: flags
         )
     }
