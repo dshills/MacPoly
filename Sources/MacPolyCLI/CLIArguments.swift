@@ -83,6 +83,12 @@ internal struct BenchmarkOptions: Sendable, Equatable {
     let json: Bool
 }
 
+internal struct MCPOptions: Sendable, Equatable {
+    let filePath: String?
+    let live: Bool
+    let socketPath: String?
+}
+
 internal enum ParsedCLICommand: Sendable, Equatable {
     case version
     case help(topic: String?)
@@ -91,6 +97,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case export(ExportOptions)
     case render(RenderOptions)
     case benchmark(BenchmarkOptions)
+    case mcp(MCPOptions)
 }
 
 internal struct CLIUsageError: Error, Sendable {
@@ -142,12 +149,15 @@ internal enum CLIArgumentParser {
         case "benchmark":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "benchmark") }
             return try .benchmark(parseBenchmark(Array(args.dropFirst())))
+        case "mcp":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "mcp") }
+            return try .mcp(parseMCP(Array(args.dropFirst())))
         default:
             throw CLIUsageError(
                 command: nil,
                 code: "cli.unknown_command",
                 message: "Unknown command or option '\(first)'.",
-                suggestedAction: "Use one of: validate, inspect, export, render, benchmark, --version, --help.",
+                suggestedAction: "Use one of: validate, inspect, export, render, benchmark, mcp, --version, --help.",
                 jsonRequested: jsonRequested
             )
         }
@@ -808,6 +818,79 @@ internal enum CLIArgumentParser {
         return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json)
     }
 
+    // MARK: - mcp
+
+    private static func parseMCP(_ args: [String]) throws -> MCPOptions {
+        let jsonHint = args.contains("--json")
+        var filePath: String?
+        var live = false
+        var socketPath: String?
+        var stopFlags = false
+
+        var i = 0
+        while i < args.count {
+            let token = args[i]
+            if !stopFlags && token == "--" {
+                stopFlags = true
+                i += 1
+                continue
+            }
+            if !stopFlags && token.hasPrefix("-") {
+                let (flag, inlineValue) = splitFlagToken(token)
+                switch flag {
+                case "--file":
+                    filePath = try nextValue(
+                        flag: flag,
+                        inlineValue: inlineValue,
+                        args: args,
+                        index: &i,
+                        command: nil,
+                        jsonRequested: jsonHint
+                    )
+                case "--live":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: nil,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--live' does not take a value.",
+                            suggestedAction: "Pass '--live' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    live = true
+                case "--socket":
+                    socketPath = try nextValue(
+                        flag: flag,
+                        inlineValue: inlineValue,
+                        args: args,
+                        index: &i,
+                        command: nil,
+                        jsonRequested: jsonHint
+                    )
+                default:
+                    throw CLIUsageError(
+                        command: nil,
+                        code: "cli.unknown_option",
+                        message: "Unknown option '\(flag)' for 'mcp'.",
+                        suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]",
+                        jsonRequested: jsonHint
+                    )
+                }
+            } else {
+                throw CLIUsageError(
+                    command: nil,
+                    code: "cli.unexpected_arguments",
+                    message: "Unexpected positional argument '\(token)' for 'mcp'.",
+                    suggestedAction: "Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]",
+                    jsonRequested: jsonHint
+                )
+            }
+            i += 1
+        }
+
+        return MCPOptions(filePath: filePath, live: live, socketPath: socketPath)
+    }
+
     // MARK: - Help Text
 
     static func helpText(for topic: String?) -> String {
@@ -901,6 +984,20 @@ internal enum CLIArgumentParser {
               --json                  Emit benchmark JSON report on stdout.
               -h, --help              Show this help message.
             """
+        case "mcp":
+            return """
+            Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
+
+            Starts the native MacPoly Model Context Protocol (MCP) JSON-RPC 2.0 server
+            over stdin/stdout. Runs strictly headless by default, or connects to a live
+            running MacPoly.app studio session when '--live' is specified.
+
+            Options:
+              --file <package.macpoly>  Initial .macpoly package to open in headless mode.
+              --live                    Proxy MCP requests to the running MacPoly.app live bridge.
+              --socket <path>           Override the Unix domain socket path for '--live' mode.
+              -h, --help                Show this help message.
+            """
         default:
             return """
             macpoly \(MacPolyCLIVersion.version) — Headless automation CLI for MacPoly (AUTO-01)
@@ -911,6 +1008,7 @@ internal enum CLIArgumentParser {
               macpoly export <package.macpoly> --format <glb|obj> --output <path> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
+              macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
               macpoly --version
               macpoly --help
 

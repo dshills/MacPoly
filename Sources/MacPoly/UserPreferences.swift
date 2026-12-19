@@ -73,6 +73,7 @@ public final class UserPreferences {
         static let keymapData = "macpoly.input.keymap"
         static let highContrastOverlays = "macpoly.accessibility.highContrastOverlays"
         static let reduceMotionOverride = "macpoly.accessibility.reduceMotionOverride"
+        static let mcpBridgeEnabled = "macpoly.mcp.bridgeEnabled"
     }
 
     private let defaults: UserDefaults
@@ -133,6 +134,10 @@ public final class UserPreferences {
 
     public var reduceMotionOverride: Bool {
         didSet { defaults.set(reduceMotionOverride, forKey: Keys.reduceMotionOverride) }
+    }
+
+    public var mcpBridgeEnabled: Bool {
+        didSet { defaults.set(mcpBridgeEnabled, forKey: Keys.mcpBridgeEnabled) }
     }
 
     public var effectiveHighContrast: Bool {
@@ -215,6 +220,12 @@ public final class UserPreferences {
 
         self.highContrastOverlays = defaults.bool(forKey: Keys.highContrastOverlays)
         self.reduceMotionOverride = defaults.bool(forKey: Keys.reduceMotionOverride)
+
+        if defaults.object(forKey: Keys.mcpBridgeEnabled) != nil {
+            self.mcpBridgeEnabled = defaults.bool(forKey: Keys.mcpBridgeEnabled)
+        } else {
+            self.mcpBridgeEnabled = true
+        }
     }
 
     public func bindShortcut(commandID: String, shortcut: KeyShortcut?, scope: CommandScope) throws {

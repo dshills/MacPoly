@@ -589,6 +589,57 @@ public final class DocumentEditorState {
         return handleHistoryCommitResult(result, retryCommand: command)
     }
 
+    /// Executes a `DocumentCommand` synchronously on the main actor for programmatic/MCP callers,
+    /// integrating directly with `NSUndoManager` and refreshing the live Metal viewport.
+    @discardableResult
+    public func executeCommand(
+        _ command: DocumentCommand,
+        label: String? = nil
+    ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        if hasActivePreview {
+            throw PolyCoreError.invalidPreviewState(
+                "Apply or cancel the active '\(modalSession?.title ?? "Preview")' preview before running an automated command."
+            )
+        }
+        if !isMetalAvailable && isGeometryEditingCommand(command) {
+            throw PolyCoreError.invalidOperation(
+                "Geometry editing is disabled until a valid Metal GPU device is available."
+            )
+        }
+
+        let result = history.commit(command: command, policy: .warn)
+        switch result {
+        case .committed(_, _, let outcome):
+            let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label
+            if let um = undoManager, !isPerformingUndoRedo {
+                let openedGroup = (um.groupingLevel == 0)
+                if openedGroup { um.beginUndoGrouping() }
+                registerNSUndoStep(label: effectiveLabel)
+                if openedGroup { um.endUndoGrouping() }
+            }
+            if !outcome.diagnostics.isEmpty {
+                statusBannerMessage = outcome.diagnostics.first?.message
+            } else {
+                statusBannerMessage = nil
+            }
+            reevaluateScene()
+            onCommittedRevisionChanged?(history.committedSnapshot)
+            onDirtyStateChanged?(history.isDirty)
+            return (
+                snapshot: history.committedSnapshot,
+                selection: history.currentSelection,
+                diagnostics: outcome.diagnostics
+            )
+
+        case .requiresConfirmation(let warning):
+            throw PolyCoreError.invalidOperation(warning.message)
+
+        case .failed(let error):
+            reportTransientError(error.localizedDescription)
+            throw error
+        }
+    }
+
     private func handleHistoryCommitResult(
         _ result: HistoryCommitResult,
         retryCommand: DocumentCommand?
@@ -718,6 +769,62 @@ public final class DocumentEditorState {
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
         }
+    }
+
+    /// Undoes the last committed edit, throwing if no undo step is available or a live preview is active.
+    public func performUndoThrowing() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        if hasActivePreview {
+            throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
+        }
+        guard history.canUndo else {
+            throw PolyCoreError.invalidOperation("Nothing to undo.")
+        }
+        if let um = undoManager, um.canUndo {
+            um.undo()
+            return (snapshot: history.committedSnapshot, selection: history.currentSelection)
+        }
+        switch history.undo() {
+        case .success:
+            reevaluateScene()
+            onCommittedRevisionChanged?(history.committedSnapshot)
+            onDirtyStateChanged?(history.isDirty)
+            return (snapshot: history.committedSnapshot, selection: history.currentSelection)
+        case .failure(let error):
+            throw error
+        }
+    }
+
+    /// Redoes the last undone edit, throwing if no redo step is available or a live preview is active.
+    public func performRedoThrowing() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        if hasActivePreview {
+            throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before redoing.")
+        }
+        guard history.canRedo else {
+            throw PolyCoreError.invalidOperation("Nothing to redo.")
+        }
+        if let um = undoManager, um.canRedo {
+            um.redo()
+            return (snapshot: history.committedSnapshot, selection: history.currentSelection)
+        }
+        switch history.redo() {
+        case .success:
+            reevaluateScene()
+            onCommittedRevisionChanged?(history.committedSnapshot)
+            onDirtyStateChanged?(history.isDirty)
+            return (snapshot: history.committedSnapshot, selection: history.currentSelection)
+        case .failure(let error):
+            throw error
+        }
+    }
+
+    /// Replaces the current non-dirtying selection state and refreshes viewport overlays.
+    public func setSelectionDirectly(_ newSelection: SelectionState) {
+        if hasActivePreview {
+            cancelGizmoPreview()
+            cancelModalSession()
+        }
+        history.updateSelection(newSelection)
+        reevaluateScene()
     }
 
     private func isGeometryEditingCommand(_ command: DocumentCommand) -> Bool {

@@ -1,10 +1,35 @@
+import AppKit
+import Observation
 import SwiftUI
 import PolyCore
+import PolyMCP
+
+// MARK: - Settings Tab Selection
+
+public enum SettingsTab: String, Hashable, Sendable {
+    case general
+    case keymap
+    case accessibilityDiagnostics
+    case mcp
+}
+
+@MainActor
+@Observable
+public final class SettingsNavigationState {
+    public var selectedTab: SettingsTab
+
+    public init(selectedTab: SettingsTab = .general) {
+        self.selectedTab = selectedTab
+    }
+}
 
 // MARK: - Standard macOS Settings Window (PLAT-02 / UI-02)
 
 public struct SettingsView: View {
     @Bindable var preferences: UserPreferences
+    @Bindable var navigationState: SettingsNavigationState
+    @Bindable var mcpBridge: LiveMCPBridgeCoordinator
+
     @State private var searchQuery: String = ""
     @State private var editingCommandID: String?
     @State private var keyInputText: String = ""
@@ -13,21 +38,34 @@ public struct SettingsView: View {
     @State private var useOptionMod: Bool = false
     @State private var useControlMod: Bool = false
     @State private var keymapError: String?
+    @State private var copiedConfigMessage: String?
 
-    public init(preferences: UserPreferences = .shared) {
+    public init(
+        preferences: UserPreferences = .shared,
+        navigationState: SettingsNavigationState = SettingsNavigationState(),
+        mcpBridge: LiveMCPBridgeCoordinator = .shared
+    ) {
         self.preferences = preferences
+        self.navigationState = navigationState
+        self.mcpBridge = mcpBridge
     }
 
     public var body: some View {
-        TabView {
+        TabView(selection: $navigationState.selectedTab) {
             generalTab
                 .tabItem { Label("General", systemImage: "gearshape") }
+                .tag(SettingsTab.general)
             keymapTab
                 .tabItem { Label("Keymap", systemImage: "keyboard") }
+                .tag(SettingsTab.keymap)
             accessibilityDiagnosticsTab
                 .tabItem { Label("Accessibility & Diagnostics", systemImage: "accessibility") }
+                .tag(SettingsTab.accessibilityDiagnostics)
+            mcpControlTab
+                .tabItem { Label("MCP Control", systemImage: "cpu") }
+                .tag(SettingsTab.mcp)
         }
-        .frame(width: 580, height: 440)
+        .frame(width: 620, height: 480)
         .padding(12)
         .accessibilityIdentifier("macpoly.settings.root")
     }
@@ -171,5 +209,99 @@ public struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var mcpControlTab: some View {
+        Form {
+            Section("Live App MCP Bridge") {
+                Toggle("Enable Live MCP Bridge", isOn: Binding(
+                    get: { preferences.mcpBridgeEnabled },
+                    set: { mcpBridge.setEnabled($0, preferences: preferences) }
+                ))
+                .accessibilityIdentifier("macpoly.settings.mcpToggle")
+
+                LabeledContent("Status") {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(mcpBridge.isListening ? Color.green : Color.secondary.opacity(0.45))
+                            .frame(width: 8, height: 8)
+                        Text(mcpBridge.isListening ? "Listening" : "Stopped")
+                            .font(.callout.weight(.medium))
+                        Text("· PolyMCP \(PolyMCPModule.version) (\(PolyMCPModule.protocolVersion))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                LabeledContent("Unix Socket") {
+                    Text(mcpBridge.socketPath)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                LabeledContent("Requests Served") {
+                    Text("\(mcpBridge.requestCount)")
+                        .font(.callout.monospacedDigit())
+                        .accessibilityIdentifier("macpoly.settings.mcpRequestCount")
+                }
+
+                LabeledContent("Last Tool Invoked") {
+                    Text(mcpBridge.lastToolName ?? "None yet")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(mcpBridge.lastToolName == nil ? .secondary : .primary)
+                }
+
+                if let err = mcpBridge.lastError {
+                    Label(err, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                if preferences.isIsolated {
+                    Text("Live MCP auto-start is skipped in isolated test mode (MACPOLY_ISOLATED_DEFAULTS=1).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("MCP Client Configuration") {
+                HStack(spacing: 8) {
+                    Button("Copy Live MCP Config") {
+                        copyMCPConfigToPasteboard(live: true)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("macpoly.settings.mcpCopyLive")
+
+                    Button("Copy Headless MCP Config") {
+                        copyMCPConfigToPasteboard(live: false)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("macpoly.settings.mcpCopyHeadless")
+                }
+
+                if let feedback = copiedConfigMessage {
+                    Label(feedback, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+
+                Text("Owner-only (0600) local Unix socket with zero network ports. Live edits stream into the open Metal viewport and support full Cmd-Z undo; Headless mode runs standalone without launching MacPoly.app.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .accessibilityIdentifier("macpoly.settings.mcpTab")
+    }
+
+    private func copyMCPConfigToPasteboard(live: Bool) {
+        let json = mcpBridge.mcpClientConfigJSON(live: live)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(json, forType: .string)
+        copiedConfigMessage = live
+            ? "Copied Live MCP Config JSON to clipboard."
+            : "Copied Headless MCP Config JSON to clipboard."
     }
 }

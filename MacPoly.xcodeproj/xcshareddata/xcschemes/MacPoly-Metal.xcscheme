@@ -81,6 +81,17 @@
             parallelizable = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "FDB63FEA1462DA214FC76995"
+               BuildableName = "PolyMCPTests.xctest"
+               BlueprintName = "PolyMCPTests"
+               ReferencedContainer = "container:MacPoly.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "210A4C0513E7367F5BDEE847"
                BuildableName = "MacPolyIntegrationTests.xctest"
                BlueprintName = "MacPolyIntegrationTests"

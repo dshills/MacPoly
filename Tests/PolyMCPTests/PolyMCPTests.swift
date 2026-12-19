@@ -1,0 +1,588 @@
+import Darwin
+import Foundation
+import CoreGraphics
+import ImageIO
+import XCTest
+import PolyCore
+@testable import PolyMCP
+
+final class PolyMCPTests: XCTestCase {
+
+    // MARK: - Helpers
+
+    private func makeTempDir(name: String = #function) throws -> URL {
+        let safe = name
+            .replacingOccurrences(of: "(", with: "")
+            .replacingOccurrences(of: ")", with: "")
+            .replacingOccurrences(of: " ", with: "_")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PolyMCPTests-\(safe)-\(UUID().uuidString.lowercased())", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: url)
+        }
+        return url
+    }
+
+    private func sendRPC(
+        server: MacPolyMCPServer,
+        id: Int64? = 1,
+        method: String,
+        params: JSONValue? = nil
+    ) async throws -> JSONValue? {
+        var req: [String: JSONValue] = [
+            "jsonrpc": .string("2.0"),
+            "method": .string(method)
+        ]
+        if let id {
+            req["id"] = .int(id)
+        }
+        if let params {
+            req["params"] = params
+        }
+        let raw = JSONValue.object(req).toCompactJSONString()
+        guard let responseStr = await server.handleJSONRPCMessage(raw) else {
+            return nil
+        }
+        let data = try XCTUnwrap(responseStr.data(using: .utf8))
+        return try JSONDecoder().decode(JSONValue.self, from: data)
+    }
+
+    private func callTool(
+        server: MacPolyMCPServer,
+        name: String,
+        arguments: [String: JSONValue] = [:],
+        id: Int64 = 1
+    ) async throws -> (result: JSONValue, parsedText: JSONValue?, isError: Bool, content: [JSONValue]) {
+        let maybeResp = try await sendRPC(
+            server: server,
+            id: id,
+            method: "tools/call",
+            params: .object([
+                "name": .string(name),
+                "arguments": .object(arguments)
+            ])
+        )
+        let response = try XCTUnwrap(maybeResp)
+        XCTAssertNil(response["error"], "Unexpected JSON-RPC error calling \(name): \(response)")
+        let result = try XCTUnwrap(response["result"])
+        let isError = result["isError"]?.boolValue ?? false
+        let content = result["content"]?.arrayValue ?? []
+        var parsedText: JSONValue? = nil
+        if let firstText = content.first?["text"]?.stringValue,
+           let data = firstText.data(using: .utf8) {
+            parsedText = try? JSONDecoder().decode(JSONValue.self, from: data)
+        }
+        return (result, parsedText, isError, content)
+    }
+
+    private func decodePNG(fromBase64 base64: String) throws -> (width: Int, height: Int, byteCount: Int) {
+        let data = try XCTUnwrap(Data(base64Encoded: base64))
+        XCTAssertGreaterThan(data.count, 32)
+        // Verify PNG magic signature
+        let expectedSig: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        XCTAssertEqual(Array(data.prefix(8)), expectedSig)
+        let src = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        let img = try XCTUnwrap(CGImageSourceCreateImageAtIndex(src, 0, nil))
+        return (img.width, img.height, data.count)
+    }
+
+    // MARK: - 1. Protocol Handshake, Tools, Resources, Prompts & Error Handling
+
+    func testMCPProtocolHandshakeResourcesPromptsAndErrors() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // initialize
+        let initRespRaw = try await sendRPC(server: server, id: 1, method: "initialize", params: .object([
+            "protocolVersion": .string("2025-03-26"),
+            "clientInfo": .object(["name": .string("TestClient"), "version": .string("1.0")])
+        ]))
+        let initResp = try XCTUnwrap(initRespRaw)
+        XCTAssertEqual(initResp["jsonrpc"]?.stringValue, "2.0")
+        XCTAssertEqual(initResp["result"]?["protocolVersion"]?.stringValue, PolyMCPModule.protocolVersion)
+        XCTAssertEqual(initResp["result"]?["serverInfo"]?["name"]?.stringValue, "MacPoly")
+        XCTAssertEqual(initResp["result"]?["serverInfo"]?["version"]?.stringValue, PolyMCPModule.version)
+
+        // notifications/initialized returns nil (no JSON-RPC response for notifications)
+        let notifResp = try await sendRPC(server: server, id: nil, method: "notifications/initialized")
+        XCTAssertNil(notifResp)
+
+        // ping
+        let pingRespRaw = try await sendRPC(server: server, id: 2, method: "ping")
+        let pingResp = try XCTUnwrap(pingRespRaw)
+        XCTAssertNotNil(pingResp["result"])
+
+        // tools/list (>= 35 tools, actually 43)
+        let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
+        let toolsResp = try XCTUnwrap(toolsRespRaw)
+        let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
+        XCTAssertGreaterThanOrEqual(tools.count, 35)
+        XCTAssertEqual(tools.count, 43)
+        for tool in tools {
+            XCTAssertNotNil(tool["name"]?.stringValue)
+            XCTAssertNotNil(tool["description"]?.stringValue)
+            XCTAssertEqual(tool["inputSchema"]?["type"]?.stringValue, "object")
+        }
+
+        // resources/list & resources/read
+        let resListRespRaw = try await sendRPC(server: server, id: 4, method: "resources/list")
+        let resListResp = try XCTUnwrap(resListRespRaw)
+        let resources = try XCTUnwrap(resListResp["result"]?["resources"]?.arrayValue)
+        XCTAssertEqual(resources.count, 4)
+
+        for uri in ["macpoly://scene/summary", "macpoly://scene/tree", "macpoly://scene/diagnostics", "macpoly://scene/history"] {
+            let readRespRaw = try await sendRPC(
+                server: server,
+                id: 5,
+                method: "resources/read",
+                params: .object(["uri": .string(uri)])
+            )
+            let readResp = try XCTUnwrap(readRespRaw)
+            let contents = try XCTUnwrap(readResp["result"]?["contents"]?.arrayValue)
+            XCTAssertEqual(contents.count, 1)
+            XCTAssertEqual(contents[0]["uri"]?.stringValue, uri)
+            XCTAssertFalse((contents[0]["text"]?.stringValue ?? "").isEmpty)
+        }
+
+        // prompts/list & prompts/get
+        let promptsRespRaw = try await sendRPC(server: server, id: 6, method: "prompts/list")
+        let promptsResp = try XCTUnwrap(promptsRespRaw)
+        let prompts = try XCTUnwrap(promptsResp["result"]?["prompts"]?.arrayValue)
+        XCTAssertEqual(prompts.count, 3)
+
+        for pName in ["build_prop_workflow", "lookdev_critique", "animate_turntable_loop"] {
+            let pRespRaw = try await sendRPC(
+                server: server,
+                id: 7,
+                method: "prompts/get",
+                params: .object(["name": .string(pName), "arguments": .object(["subject": .string("Sci-Fi Crate")])])
+            )
+            let pResp = try XCTUnwrap(pRespRaw)
+            let messages = try XCTUnwrap(pResp["result"]?["messages"]?.arrayValue)
+            XCTAssertFalse(messages.isEmpty)
+        }
+
+        // Error codes: parse error (-32700), invalid request (-32600), method not found (-32601), invalid params (-32602)
+        let parseErrStr = await server.handleJSONRPCMessage("{invalid json")
+        let parseErrRaw = try XCTUnwrap(parseErrStr)
+        let parseErr = try JSONDecoder().decode(JSONValue.self, from: Data(parseErrRaw.utf8))
+        XCTAssertEqual(parseErr["error"]?["code"]?.intValue, JSONRPCErrorCode.parseError)
+
+        let invalidReqStr = await server.handleJSONRPCMessage(#"{"jsonrpc":"1.0","id":10}"#)
+        let invalidReqRaw = try XCTUnwrap(invalidReqStr)
+        let invalidReq = try JSONDecoder().decode(JSONValue.self, from: Data(invalidReqRaw.utf8))
+        XCTAssertEqual(invalidReq["error"]?["code"]?.intValue, JSONRPCErrorCode.invalidRequest)
+
+        let notFoundRaw = try await sendRPC(server: server, id: 11, method: "unknown/method")
+        let notFound = try XCTUnwrap(notFoundRaw)
+        XCTAssertEqual(notFound["error"]?["code"]?.intValue, JSONRPCErrorCode.methodNotFound)
+
+        let invalidParamsRaw = try await sendRPC(server: server, id: 12, method: "tools/call", params: .object([:]))
+        let invalidParams = try XCTUnwrap(invalidParamsRaw)
+        XCTAssertEqual(invalidParams["error"]?["code"]?.intValue, JSONRPCErrorCode.invalidParams)
+
+        // Tool error returns MCP isError: true cleanly without crashing
+        let badTool = try await callTool(server: server, name: "object_transform", arguments: ["object": .string("DoesNotExist")])
+        XCTAssertTrue(badTool.isError)
+        XCTAssertEqual(badTool.parsedText?["code"]?.stringValue, "OBJECT_NOT_FOUND")
+        XCTAssertNotNil(badTool.parsedText?["suggestedAction"]?.stringValue)
+    }
+
+    // MARK: - 2. End-to-End AI Authoring, Visual Feedback, Undo/Redo, Export & Save
+
+    func testEndToEndAIAuthoringRenderMultiviewUndoExportSave() async throws {
+        let tempDir = try makeTempDir()
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // 1. scene_new(empty)
+        let newRes = try await callTool(server: server, name: "scene_new", arguments: [
+            "template": .string("empty"),
+            "name": .string("MCP Hero Prop")
+        ])
+        XCTAssertFalse(newRes.isError)
+        XCTAssertEqual(newRes.parsedText?["objectCount"]?.intValue, 0)
+        let baselineHash = try XCTUnwrap(newRes.parsedText?["semanticHash"]?.stringValue)
+
+        // 2. object_add_primitive(cube)
+        let cubeRes = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("cube"),
+            "name": .string("HeroCube"),
+            "size": .array([.double(2.0), .double(2.0), .double(2.0)])
+        ])
+        XCTAssertFalse(cubeRes.isError)
+        XCTAssertEqual(cubeRes.parsedText?["faceCount"]?.intValue, 6)
+
+        // Add camera & key light for crisp lighting
+        let camRes = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("MainCamera"),
+            "position": .array([.double(4.5), .double(3.5), .double(6.0)]),
+            "target": .array([.double(0.0), .double(0.5), .double(0.0)]),
+            "focalLengthMM": .double(45.0),
+            "setActive": .bool(true)
+        ])
+        XCTAssertFalse(camRes.isError)
+
+        let lightRes = try await callTool(server: server, name: "object_add_light", arguments: [
+            "name": .string("SunLight"),
+            "kind": .string("directional"),
+            "position": .array([.double(5.0), .double(8.0), .double(4.0)]),
+            "target": .array([.double(0.0), .double(0.0), .double(0.0)]),
+            "intensity": .double(5.5),
+            "castsShadows": .bool(true)
+        ])
+        XCTAssertFalse(lightRes.isError)
+
+        // 3. mesh_inset(+Y)
+        let insetRes = try await callTool(server: server, name: "mesh_inset", arguments: [
+            "object": .string("HeroCube"),
+            "faceDirection": .string("+Y"),
+            "thickness": .double(0.25),
+            "depth": .double(0.0)
+        ])
+        XCTAssertFalse(insetRes.isError, "Inset failed: \(insetRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(insetRes.parsedText?["faceCount"]?.intValue ?? 0, 6)
+
+        // 4. mesh_extrude(+Y)
+        let extrudeRes = try await callTool(server: server, name: "mesh_extrude", arguments: [
+            "object": .string("HeroCube"),
+            "faceDirection": .string("+Y"),
+            "distance": .double(0.6)
+        ])
+        XCTAssertFalse(extrudeRes.isError, "Extrude failed: \(extrudeRes.parsedText ?? .null)")
+        let afterExtrudeFaceCount = extrudeRes.parsedText?["faceCount"]?.intValue ?? 0
+        XCTAssertGreaterThan(afterExtrudeFaceCount, 10)
+
+        // mesh_inspect check
+        let meshInspect = try await callTool(server: server, name: "mesh_inspect", arguments: ["object": .string("HeroCube")])
+        XCTAssertFalse(meshInspect.isError)
+        XCTAssertEqual(meshInspect.parsedText?["isWatertight"]?.boolValue, true)
+        XCTAssertEqual(meshInspect.parsedText?["isValid"]?.boolValue, true)
+
+        // 5. modifier_add(bevel)
+        let modRes = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("HeroCube"),
+            "kind": .string("bevel"),
+            "width": .double(0.05),
+            "segments": .int(2),
+            "filter": .string("angle"),
+            "angleDegrees": .double(30.0)
+        ])
+        XCTAssertFalse(modRes.isError)
+
+        // 6. material_create(preset: clearcoatRed) & material_assign
+        let matRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SportRed"),
+            "preset": .string("clearcoatRed")
+        ])
+        XCTAssertFalse(matRes.isError)
+        XCTAssertEqual(matRes.parsedText?["clearcoat"]?.doubleValue, 1.0)
+
+        let assignRes = try await callTool(server: server, name: "material_assign", arguments: [
+            "object": .string("HeroCube"),
+            "material": .string("SportRed"),
+            "slot": .int(0)
+        ])
+        XCTAssertFalse(assignRes.isError)
+
+        // 7. environment_set(sunset)
+        let envRes = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("sunset"),
+            "exposureStops": .double(0.25),
+            "ambientIntensity": .double(0.5),
+            "hdriRotationDegrees": .double(45.0),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envRes.isError)
+        XCTAssertEqual(envRes.parsedText?["preset"]?.stringValue, "sunset")
+
+        // 8. render_frame -> verify valid inline PNG base64 returned!
+        let frameOutURL = tempDir.appendingPathComponent("beauty.png")
+        let renderRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "width": .int(256),
+            "height": .int(256),
+            "samples": .int(1),
+            "outputPath": .string(frameOutURL.path)
+        ])
+        XCTAssertFalse(renderRes.isError, "render_frame failed: \(renderRes.parsedText ?? .null)")
+        XCTAssertEqual(renderRes.content.count, 2)
+        XCTAssertEqual(renderRes.content[1]["type"]?.stringValue, "image")
+        XCTAssertEqual(renderRes.content[1]["mimeType"]?.stringValue, "image/png")
+        let frameBase64 = try XCTUnwrap(renderRes.content[1]["data"]?.stringValue)
+        let decodedFrame = try decodePNG(fromBase64: frameBase64)
+        XCTAssertEqual(decodedFrame.width, 256)
+        XCTAssertEqual(decodedFrame.height, 256)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: frameOutURL.path))
+
+        // 9. render_multiview_contact_sheet -> verify valid 2x2 PNG!
+        let sheetOutURL = tempDir.appendingPathComponent("contact_sheet.png")
+        let sheetRes = try await callTool(server: server, name: "render_multiview_contact_sheet", arguments: [
+            "width": .int(512),
+            "height": .int(512),
+            "outputPath": .string(sheetOutURL.path)
+        ])
+        XCTAssertFalse(sheetRes.isError, "render_multiview_contact_sheet failed: \(sheetRes.parsedText ?? .null)")
+        XCTAssertEqual(sheetRes.content.count, 2)
+        XCTAssertEqual(sheetRes.content[1]["type"]?.stringValue, "image")
+        let sheetBase64 = try XCTUnwrap(sheetRes.content[1]["data"]?.stringValue)
+        let decodedSheet = try decodePNG(fromBase64: sheetBase64)
+        XCTAssertEqual(decodedSheet.width, 512)
+        XCTAssertEqual(decodedSheet.height, 512)
+        XCTAssertEqual(sheetRes.parsedText?["views"]?.arrayValue?.count, 4)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sheetOutURL.path))
+
+        // 10. scene_diff & scene_validate
+        let diffRes = try await callTool(server: server, name: "scene_diff", arguments: [
+            "baselineHash": .string(baselineHash)
+        ])
+        XCTAssertFalse(diffRes.isError)
+        XCTAssertEqual(diffRes.parsedText?["changed"]?.boolValue, true)
+
+        let valRes = try await callTool(server: server, name: "scene_validate")
+        XCTAssertFalse(valRes.isError)
+        XCTAssertEqual(valRes.parsedText?["isValid"]?.boolValue, true)
+
+        // 11. scene_undo & scene_redo
+        let beforeUndoHash = try XCTUnwrap(diffRes.parsedText?["currentHash"]?.stringValue)
+        let undoRes = try await callTool(server: server, name: "scene_undo")
+        XCTAssertFalse(undoRes.isError)
+        let afterUndoHash = try XCTUnwrap(undoRes.parsedText?["semanticHash"]?.stringValue)
+        XCTAssertNotEqual(afterUndoHash, beforeUndoHash)
+        XCTAssertEqual(undoRes.parsedText?["history"]?["canRedo"]?.boolValue, true)
+
+        let redoRes = try await callTool(server: server, name: "scene_redo")
+        XCTAssertFalse(redoRes.isError)
+        XCTAssertEqual(redoRes.parsedText?["semanticHash"]?.stringValue, beforeUndoHash)
+
+        // 12. export_glb & export_obj
+        let glbURL = tempDir.appendingPathComponent("hero.glb")
+        let glbRes = try await callTool(server: server, name: "export_glb", arguments: [
+            "outputPath": .string(glbURL.path),
+            "allowLoss": .array([.string("all")])
+        ])
+        XCTAssertFalse(glbRes.isError, "export_glb failed: \(glbRes.parsedText ?? .null)")
+        let glbData = try Data(contentsOf: glbURL)
+        XCTAssertEqual(String(decoding: glbData.prefix(4), as: UTF8.self), "glTF")
+
+        let objURL = tempDir.appendingPathComponent("hero.obj")
+        let objRes = try await callTool(server: server, name: "export_obj", arguments: [
+            "outputPath": .string(objURL.path),
+            "object": .string("HeroCube"),
+            "allowLoss": .array([.string("all")])
+        ])
+        XCTAssertFalse(objRes.isError, "export_obj failed: \(objRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: objURL.path))
+
+        // 13. scene_save & scene_open round-trip
+        let pkgURL = tempDir.appendingPathComponent("HeroProp.macpoly", isDirectory: true)
+        let saveRes = try await callTool(server: server, name: "scene_save", arguments: [
+            "path": .string(pkgURL.path)
+        ])
+        XCTAssertFalse(saveRes.isError, "scene_save failed: \(saveRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pkgURL.appendingPathComponent("manifest.json").path))
+
+        let openRes = try await callTool(server: server, name: "scene_open", arguments: [
+            "path": .string(pkgURL.path)
+        ])
+        XCTAssertFalse(openRes.isError, "scene_open failed: \(openRes.parsedText ?? .null)")
+        XCTAssertEqual(openRes.parsedText?["semanticHash"]?.stringValue, beforeUndoHash)
+    }
+
+    // MARK: - 3. Hierarchy, Modeling, Sculpt, UV, Modifiers & Animation Tools
+
+    func testAdditionalModelingSculptUVAnimationAndMovieTools() async throws {
+        let tempDir = try makeTempDir()
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost())
+
+        // Empty + reparent + duplicate + rename + make_unique + transform + apply_transform
+        let emptyRes = try await callTool(server: server, name: "object_add_empty", arguments: ["name": .string("RootPivot")])
+        XCTAssertFalse(emptyRes.isError)
+
+        let reparentRes = try await callTool(server: server, name: "object_reparent", arguments: [
+            "object": .string("Cube"),
+            "parent": .string("RootPivot"),
+            "preserveWorld": .bool(true)
+        ])
+        XCTAssertFalse(reparentRes.isError)
+
+        let dupRes = try await callTool(server: server, name: "object_duplicate", arguments: [
+            "object": .string("Cube"),
+            "linked": .bool(true),
+            "newName": .string("CubeClone"),
+            "offset": .array([.double(3.0), .double(0.0), .double(0.0)])
+        ])
+        XCTAssertFalse(dupRes.isError)
+
+        let uniqRes = try await callTool(server: server, name: "object_make_unique", arguments: ["object": .string("CubeClone")])
+        XCTAssertFalse(uniqRes.isError)
+
+        // Loop cut + UV project + UV unwrap & pack + sculpt stroke
+        let loopCutRes = try await callTool(server: server, name: "mesh_loop_cut", arguments: [
+            "object": .string("CubeClone"),
+            "cuts": .int(2)
+        ])
+        XCTAssertFalse(loopCutRes.isError, "loop_cut failed: \(loopCutRes.parsedText ?? .null)")
+
+        let uvProjRes = try await callTool(server: server, name: "uv_project", arguments: [
+            "object": .string("CubeClone"),
+            "method": .string("box"),
+            "scale": .double(1.0)
+        ])
+        XCTAssertFalse(uvProjRes.isError)
+
+        let uvUnwrapRes = try await callTool(server: server, name: "uv_unwrap_and_pack", arguments: [
+            "object": .string("CubeClone"),
+            "autoMarkSeams": .bool(true)
+        ])
+        XCTAssertFalse(uvUnwrapRes.isError, "uv_unwrap_and_pack failed: \(uvUnwrapRes.parsedText ?? .null)")
+
+        let sculptRes = try await callTool(server: server, name: "mesh_sculpt_stroke", arguments: [
+            "object": .string("CubeClone"),
+            "brush": .string("inflate"),
+            "points": .array([
+                .array([.double(3.0), .double(1.0), .double(0.0)]),
+                .array([.double(3.2), .double(1.0), .double(0.2)])
+            ]),
+            "radius": .double(0.8),
+            "strength": .double(0.3),
+            "autoTriangulate": .bool(true)
+        ])
+        XCTAssertFalse(sculptRes.isError, "sculpt failed: \(sculptRes.parsedText ?? .null)")
+        XCTAssertEqual(sculptRes.parsedText?["autoTriangulated"]?.boolValue, true)
+
+        // Modifier add + apply_through
+        let addSubd = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("Cube"),
+            "kind": .string("subdivide"),
+            "levels": .int(1)
+        ])
+        XCTAssertFalse(addSubd.isError)
+        let applySubd = try await callTool(server: server, name: "modifier_apply_through", arguments: [
+            "object": .string("Cube"),
+            "modifierName": .string("Subdivide")
+        ])
+        XCTAssertFalse(applySubd.isError, "apply_through failed: \(applySubd.parsedText ?? .null)")
+        XCTAssertEqual(applySubd.parsedText?["remainingModifierCount"]?.intValue, 0)
+
+        // Animation: clip_create -> keyframe_insert -> pose_evaluate -> render_movie
+        let clipRes = try await callTool(server: server, name: "clip_create", arguments: [
+            "name": .string("Turntable"),
+            "fps": .int(24),
+            "startFrame": .int(0),
+            "endFrame": .int(3)
+        ])
+        XCTAssertFalse(clipRes.isError)
+
+        let k0 = try await callTool(server: server, name: "keyframe_insert", arguments: [
+            "clip": .string("Turntable"),
+            "object": .string("RootPivot"),
+            "channel": .string("rotation"),
+            "frame": .int(0),
+            "value": .array([.double(0), .double(0), .double(0)])
+        ])
+        XCTAssertFalse(k0.isError)
+
+        let k3 = try await callTool(server: server, name: "keyframe_insert", arguments: [
+            "clip": .string("Turntable"),
+            "object": .string("RootPivot"),
+            "channel": .string("rotation"),
+            "frame": .int(3),
+            "value": .array([.double(0), .double(90), .double(0)])
+        ])
+        XCTAssertFalse(k3.isError)
+
+        let poseRes = try await callTool(server: server, name: "pose_evaluate", arguments: [
+            "clip": .string("Turntable"),
+            "frame": .int(3),
+            "object": .string("CubeClone")
+        ])
+        XCTAssertFalse(poseRes.isError)
+        XCTAssertNotNil(poseRes.parsedText?["worldPosition"])
+
+        let movieURL = tempDir.appendingPathComponent("turntable.mp4")
+        let movieRes = try await callTool(server: server, name: "render_movie", arguments: [
+            "clip": .string("Turntable"),
+            "startFrame": .int(0),
+            "endFrame": .int(3),
+            "width": .int(160),
+            "height": .int(120),
+            "format": .string("mp4H264"),
+            "outputPath": .string(movieURL.path)
+        ])
+        XCTAssertFalse(movieRes.isError, "render_movie failed: \(movieRes.parsedText ?? .null)")
+        XCTAssertEqual(movieRes.parsedText?["frameCount"]?.intValue, 4)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movieURL.path))
+    }
+
+    // MARK: - 4. Unix-Domain Socket Live App Bridge Test
+
+    func testMCPLiveBridgeServerAndClientOverTempUnixSocket() async throws {
+        // Keep socket path short (< 104 bytes for sockaddr_un.sun_path on macOS!)
+        let sockPath = "/tmp/mp-mcp-\(UUID().uuidString.prefix(8).lowercased()).sock"
+        addTeardownBlock {
+            _ = Darwin.unlink(sockPath)
+        }
+
+        let host = InMemoryMCPDocumentHost(initialSnapshot: DocumentSnapshot.makeEmpty(name: "LiveAppScene"))
+        let mcpServer = MacPolyMCPServer(host: host)
+
+        let bridgeServer = MCPLiveBridgeServer(socketPath: sockPath) { line in
+            await mcpServer.handleJSONRPCMessage(line)
+        }
+        try bridgeServer.start()
+        defer { bridgeServer.stop() }
+
+        XCTAssertTrue(bridgeServer.isRunning)
+        XCTAssertTrue(MCPLiveBridgeClient.isServerReachable(socketPath: sockPath))
+
+        // Verify strict 0600 owner-only socket permissions
+        var st = stat()
+        XCTAssertEqual(stat(sockPath, &st), 0)
+        XCTAssertEqual(st.st_mode & 0o777, 0o600)
+
+        let client = MCPLiveBridgeClient(socketPath: sockPath)
+
+        // 1. initialize over live Unix socket
+        let initReq = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#
+        let initRespStr = try XCTUnwrap(try client.sendRequest(initReq))
+        let initResp = try JSONDecoder().decode(JSONValue.self, from: Data(initRespStr.utf8))
+        XCTAssertEqual(initResp["result"]?["serverInfo"]?["name"]?.stringValue, "MacPoly")
+
+        // 2. Notification returns nil cleanly
+        let notifResp = try client.sendRequest(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        XCTAssertNil(notifResp)
+
+        // 3. tools/call object_add_primitive mutates the live host!
+        let addReq = #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"object_add_primitive","arguments":{"kind":"torus","name":"LiveTorus"}}}"#
+        let addRespStr = try XCTUnwrap(try client.sendRequest(addReq))
+        let addResp = try JSONDecoder().decode(JSONValue.self, from: Data(addRespStr.utf8))
+        XCTAssertEqual(addResp["result"]?["isError"]?.boolValue, false)
+
+        let liveSnapAfterAdd = await host.readSnapshot()
+        XCTAssertEqual(liveSnapAfterAdd.objects.count, 1)
+        XCTAssertEqual(liveSnapAfterAdd.objects.values.first?.name, "LiveTorus")
+
+        // 4. scene_inspect over live socket
+        let inspectReq = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"scene_inspect","arguments":{}}}"#
+        let inspectRespStr = try XCTUnwrap(try client.sendRequest(inspectReq))
+        let inspectResp = try JSONDecoder().decode(JSONValue.self, from: Data(inspectRespStr.utf8))
+        let inspectText = try XCTUnwrap(inspectResp["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue)
+        XCTAssertTrue(inspectText.contains("LiveTorus"))
+
+        // 5. scene_undo over live socket restores empty scene
+        let undoReq = #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"scene_undo","arguments":{}}}"#
+        let undoRespStr = try XCTUnwrap(try client.sendRequest(undoReq))
+        let undoResp = try JSONDecoder().decode(JSONValue.self, from: Data(undoRespStr.utf8))
+        XCTAssertEqual(undoResp["result"]?["isError"]?.boolValue, false)
+
+        let liveSnapAfterUndo = await host.readSnapshot()
+        XCTAssertEqual(liveSnapAfterUndo.objects.count, 0)
+
+        // 6. Clean stop removes socket file and marks unreachable
+        bridgeServer.stop()
+        XCTAssertFalse(bridgeServer.isRunning)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sockPath))
+        XCTAssertFalse(MCPLiveBridgeClient.isServerReachable(socketPath: sockPath))
+    }
+}

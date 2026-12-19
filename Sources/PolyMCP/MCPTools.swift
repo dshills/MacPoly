@@ -1,0 +1,2890 @@
+import Foundation
+import simd
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import PolyGeometry
+import PolyJobs
+import PolyMetal
+import PolyStorage
+
+// MARK: - MCP Tool Registry & Executor (43 Tools)
+
+internal struct MCPToolRegistry: Sendable {
+    let host: any MCPDocumentHost
+    let renderEngine: MCPRenderEngine
+
+    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
+        self.host = host
+        self.renderEngine = renderEngine
+    }
+
+    // MARK: - Tool Schemas (`tools/list`)
+
+    static let allSchemas: [MCPToolSchema] = [
+        // 1-9: Document & History
+        MCPToolSchema(
+            name: "scene_new",
+            description: "Create a new MacPoly scene replacing the current document (template: 'default' with cube/camera/light or 'empty').",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "template": MCPSchemaBuilder.string("Scene template to create.", enumValues: ["default", "empty"]),
+                "name": MCPSchemaBuilder.string("Optional scene name.")
+            ])
+        ),
+        MCPToolSchema(
+            name: "scene_open",
+            description: "Open a .macpoly document package from disk into the active session.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "path": MCPSchemaBuilder.string("Filesystem path to the .macpoly package directory.")
+                ],
+                required: ["path"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_save",
+            description: "Save the current scene as an atomic, verified .macpoly package.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "path": MCPSchemaBuilder.string("Optional destination .macpoly path (defaults to current file path)."),
+                "saveCopy": MCPSchemaBuilder.boolean("When true, saves an independent copy with a new document ID.")
+            ])
+        ),
+        MCPToolSchema(
+            name: "scene_inspect",
+            description: "Inspect the entire scene: counts, world bounds, objects, meshes, materials, cameras, lights, clips, environment, selection, and semanticHash.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_validate",
+            description: "Run full topology, modifier stack, material/image resource, and animation validation on the scene.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_diff",
+            description: "Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "baselineHash": MCPSchemaBuilder.string("Previously captured semanticHash to compare against."),
+                "baselineObjects": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Optional list of object names or UUIDs to diff against.")
+            ])
+        ),
+        MCPToolSchema(
+            name: "scene_undo",
+            description: "Undo the most recent committed document transaction.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_redo",
+            description: "Redo the most recently undone document transaction.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_history",
+            description: "Inspect undo/redo stack availability, counts, action labels, and dirty state.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+
+        // 10-20: Objects & Hierarchy
+        MCPToolSchema(
+            name: "object_add_primitive",
+            description: "Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "kind": MCPSchemaBuilder.string("Primitive geometry kind.", enumValues: ["cube", "plane", "uvSphere", "cylinder", "cone", "torus"]),
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "size": .object(["description": .string("Cube dimensions [x,y,z] or uniform scalar; or plane size.")]),
+                    "width": MCPSchemaBuilder.number("Plane width in meters."),
+                    "depth": MCPSchemaBuilder.number("Plane depth in meters."),
+                    "radius": MCPSchemaBuilder.number("Radius in meters (sphere, cylinder, cone bottom, torus major)."),
+                    "radiusBottom": MCPSchemaBuilder.number("Cone bottom radius in meters."),
+                    "radiusTop": MCPSchemaBuilder.number("Cone top radius in meters."),
+                    "majorRadius": MCPSchemaBuilder.number("Torus major radius in meters."),
+                    "minorRadius": MCPSchemaBuilder.number("Torus minor tube radius in meters."),
+                    "height": MCPSchemaBuilder.number("Cylinder or cone height in meters."),
+                    "segments": MCPSchemaBuilder.integer("Radial/major segment count."),
+                    "rings": MCPSchemaBuilder.integer("Sphere ring count."),
+                    "minorSegments": MCPSchemaBuilder.integer("Torus minor segment count."),
+                    "segX": MCPSchemaBuilder.integer("Plane X subdivisions."),
+                    "segZ": MCPSchemaBuilder.integer("Plane Z subdivisions."),
+                    "capEnds": MCPSchemaBuilder.boolean("Cap cylinder/cone ends (default true)."),
+                    "translation": MCPSchemaBuilder.vec3("World/local translation [x,y,z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
+                    "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")]),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
+                ],
+                required: ["kind"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_camera",
+            description: "Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "name": MCPSchemaBuilder.string("Optional camera name."),
+                "position": MCPSchemaBuilder.vec3("Camera world position [x,y,z]."),
+                "target": MCPSchemaBuilder.vec3("Look-at target point [x,y,z] (default [0,0,0])."),
+                "focalLengthMM": MCPSchemaBuilder.number("35mm-equivalent perspective focal length in mm (default 36)."),
+                "orthographicWidth": MCPSchemaBuilder.number("If set, creates an orthographic camera with this horizontal width in meters."),
+                "nearClip": MCPSchemaBuilder.number("Near clip distance in meters (default 0.05)."),
+                "farClip": MCPSchemaBuilder.number("Far clip distance in meters (default 1000)."),
+                "setActive": MCPSchemaBuilder.boolean("Set as active render camera (default true).")
+            ])
+        ),
+        MCPToolSchema(
+            name: "object_add_light",
+            description: "Add a directional, point, or spot light aimed at `target`.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "name": MCPSchemaBuilder.string("Optional light name."),
+                "kind": MCPSchemaBuilder.string("Light kind.", enumValues: ["directional", "point", "spot"]),
+                "position": MCPSchemaBuilder.vec3("Light world position [x,y,z]."),
+                "target": MCPSchemaBuilder.vec3("Target point [x,y,z] the light aims toward (default [0,0,0])."),
+                "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
+                "intensity": MCPSchemaBuilder.number("Intensity (lux for directional, candela for point/spot)."),
+                "range": MCPSchemaBuilder.number("Optional finite attenuation range in meters for punctual lights."),
+                "innerConeDegrees": MCPSchemaBuilder.number("Spot light inner cone angle in degrees (default 20)."),
+                "outerConeDegrees": MCPSchemaBuilder.number("Spot light outer cone angle in degrees (default 35)."),
+                "castsShadows": MCPSchemaBuilder.boolean("Whether light casts shadows.")
+            ])
+        ),
+        MCPToolSchema(
+            name: "object_add_empty",
+            description: "Add an empty hierarchy/pivot null object.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "name": MCPSchemaBuilder.string("Optional empty name."),
+                "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
+                "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
+                "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")])
+            ])
+        ),
+        MCPToolSchema(
+            name: "object_transform",
+            description: "Set or offset an object's translation, rotationDegrees, and/or scale.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object name or UUID."),
+                    "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
+                    "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")]),
+                    "relative": MCPSchemaBuilder.boolean("If true, apply as delta relative to current transform (default false).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_duplicate",
+            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
+                    "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
+                    "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
+                    "offset": MCPSchemaBuilder.vec3("Translation offset [dx,dy,dz] applied to the duplicate.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_reparent",
+            description: "Reparent an object under another object (or null for scene root) while optionally preserving world transform.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Child object name or UUID."),
+                    "parent": .object(["description": .string("New parent object name/UUID, or null to unparent to root.")]),
+                    "preserveWorld": MCPSchemaBuilder.boolean("Preserve world-space placement (default true).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_delete",
+            description: "Delete an object (and optionally preserve its children by reparenting them upward).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object name or UUID to delete."),
+                    "keepChildren": MCPSchemaBuilder.boolean("Preserve children by reparenting them (default false).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_rename",
+            description: "Rename an object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object name or UUID."),
+                    "newName": MCPSchemaBuilder.string("New non-empty name.")
+                ],
+                required: ["object", "newName"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_make_unique",
+            description: "Clone a shared mesh into an independent unique mesh owned by this object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_apply_transform",
+            description: "Bake object rotation and/or scale directly into the base mesh geometry.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "rotation": MCPSchemaBuilder.boolean("Apply rotation into vertices (default true)."),
+                    "scale": MCPSchemaBuilder.boolean("Apply scale into vertices (default true).")
+                ],
+                required: ["object"]
+            )
+        ),
+
+        // 21-27: Mesh & Topology Editing
+        MCPToolSchema(
+            name: "mesh_select_faces",
+            description: "Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "direction": MCPSchemaBuilder.string("Normal direction selector.", enumValues: ["+X", "-X", "+Y", "-Y", "+Z", "-Z", "all"]),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Max angle from target direction in degrees (default 35).")
+                ],
+                required: ["object", "direction"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_extrude",
+            description: "Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to extrude."),
+                    "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
+                    "distance": MCPSchemaBuilder.number("Extrusion distance in meters."),
+                    "customDirection": MCPSchemaBuilder.vec3("Optional custom extrusion direction vector [dx,dy,dz].")
+                ],
+                required: ["object", "distance"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_inset",
+            description: "Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to inset."),
+                    "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
+                    "thickness": MCPSchemaBuilder.number("Inset border thickness in meters."),
+                    "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0).")
+                ],
+                required: ["object", "thickness"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_bevel",
+            description: "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit edge IDs to bevel."),
+                    "faceDirection": MCPSchemaBuilder.string("Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges."),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
+                    "width": MCPSchemaBuilder.number("Bevel width in meters."),
+                    "segments": MCPSchemaBuilder.integer("Number of bevel profile segments (default 1).")
+                ],
+                required: ["object", "width"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_loop_cut",
+            description: "Insert one or more edge loop cuts across a quad ring starting at `edgeID`.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "edgeID": MCPSchemaBuilder.integer("Starting edge ID (defaults to active edge or first mesh edge)."),
+                    "cuts": MCPSchemaBuilder.integer("Number of cuts (default 1)."),
+                    "slide": MCPSchemaBuilder.number("Slide factor in [-1, 1] (default 0).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_sculpt_stroke",
+            description: "Apply a sculpt brush stroke (draw, smooth, grab, inflate, mask) across 3D points on a mesh (auto-triangulates if needed).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "brush": MCPSchemaBuilder.string("Sculpt brush kind.", enumValues: ["draw", "smooth", "grab", "inflate", "mask"]),
+                    "points": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D stroke sample point"), description: "Ordered array of [x,y,z] stroke points."),
+                    "radius": MCPSchemaBuilder.number("Brush radius in meters (default 0.5)."),
+                    "strength": MCPSchemaBuilder.number("Brush strength (default 0.5)."),
+                    "symmetryX": MCPSchemaBuilder.boolean("Enable X-axis mirror symmetry (default false)."),
+                    "invert": MCPSchemaBuilder.boolean("Invert brush effect (default false)."),
+                    "autoTriangulate": MCPSchemaBuilder.boolean("Automatically commit triangulation before sculpting if mesh has quads/ngons (default true).")
+                ],
+                required: ["object", "brush", "points"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_inspect",
+            description: "Inspect detailed mesh topology and metrics: vertex/edge/face/triangle counts, bounds, signed volume, surface area, watertightness, and issues.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID.")
+                ],
+                required: ["object"]
+            )
+        ),
+
+        // 28-30: Modifiers
+        MCPToolSchema(
+            name: "modifier_add",
+            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide) to a mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide"]),
+                    "name": MCPSchemaBuilder.string("Optional custom modifier name."),
+                    "enabled": MCPSchemaBuilder.boolean("Enable modifier immediately (default true)."),
+                    "axis": MCPSchemaBuilder.string("Mirror axis.", enumValues: ["x", "y", "z"]),
+                    "weldCenter": MCPSchemaBuilder.boolean("Mirror: weld center seam vertices (default true)."),
+                    "weldTolerance": MCPSchemaBuilder.number("Mirror: center weld tolerance in meters (default 0.001)."),
+                    "bisect": MCPSchemaBuilder.boolean("Mirror: bisect negative side before mirroring (default true)."),
+                    "count": MCPSchemaBuilder.integer("Array: total copy count (default 3)."),
+                    "offset": MCPSchemaBuilder.vec3("Array: per-copy translation offset [dx,dy,dz]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Array: per-copy Euler rotation [rx,ry,rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Array: per-copy scale [sx,sy,sz]."),
+                    "width": MCPSchemaBuilder.number("Bevel: width in meters (default 0.05)."),
+                    "segments": MCPSchemaBuilder.integer("Bevel: segment count (default 2)."),
+                    "filter": MCPSchemaBuilder.string("Bevel: edge filter.", enumValues: ["all", "angle", "sharp"]),
+                    "angleDegrees": MCPSchemaBuilder.number("Bevel: angle threshold in degrees (default 30)."),
+                    "thickness": MCPSchemaBuilder.number("Solidify: shell thickness in meters (default 0.05)."),
+                    "solidifyOffset": MCPSchemaBuilder.number("Solidify: offset in [-1, 1] (default 0)."),
+                    "createRim": MCPSchemaBuilder.boolean("Solidify: generate connecting rim faces (default true)."),
+                    "levels": MCPSchemaBuilder.integer("Subdivide: Catmull-Clark levels (1-3, default 1)."),
+                    "viewportLevels": MCPSchemaBuilder.integer("Subdivide: optional reduced viewport levels."),
+                    "preserveBoundaries": MCPSchemaBuilder.boolean("Subdivide: keep open boundaries sharp (default true).")
+                ],
+                required: ["object", "kind"]
+            )
+        ),
+        MCPToolSchema(
+            name: "modifier_remove",
+            description: "Remove a modifier from a mesh object by modifierID or modifierName.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "modifierID": MCPSchemaBuilder.string("Modifier UUID."),
+                    "modifierName": MCPSchemaBuilder.string("Modifier name (used if modifierID omitted).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "modifier_apply_through",
+            description: "Bake the modifier stack up to and including the specified modifier into a unique base mesh.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "modifierID": MCPSchemaBuilder.string("Target modifier UUID."),
+                    "modifierName": MCPSchemaBuilder.string("Target modifier name (if both omitted, applies all modifiers).")
+                ],
+                required: ["object"]
+            )
+        ),
+
+        // 31-35: Surfaces, UVs, Materials & Environment
+        MCPToolSchema(
+            name: "uv_project",
+            description: "Project UV coordinates onto a mesh using planar, box, or cylindrical projection.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "method": MCPSchemaBuilder.string("Projection method.", enumValues: ["planar", "box", "cylindrical"]),
+                    "axis": MCPSchemaBuilder.string("Projection axis for planar/cylindrical.", enumValues: ["x", "y", "z"]),
+                    "scale": MCPSchemaBuilder.number("UV scale factor (default 1.0).")
+                ],
+                required: ["object", "method"]
+            )
+        ),
+        MCPToolSchema(
+            name: "uv_unwrap_and_pack",
+            description: "Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "autoMarkSeams": MCPSchemaBuilder.boolean("Automatically mark UV seams if none exist (default true)."),
+                    "textureSize": MCPSchemaBuilder.integer("Target texture resolution for packing padding (default 2048)."),
+                    "paddingPixels": MCPSchemaBuilder.integer("Island gutter padding in pixels (default 4).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "material_create",
+            description: "Create a PBR 2.0 material with optional studio preset and custom property overrides.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "name": MCPSchemaBuilder.string("Material name."),
+                "preset": MCPSchemaBuilder.string(
+                    "Optional material preset.",
+                    enumValues: ["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"]
+                ),
+                "baseColor": MCPSchemaBuilder.array(items: .object(["type": .string("number")]), description: "Linear RGBA [r,g,b,a] or RGB [r,g,b]."),
+                "metallic": MCPSchemaBuilder.number("Metallic factor in [0, 1]."),
+                "roughness": MCPSchemaBuilder.number("Roughness factor in [0, 1]."),
+                "clearcoat": MCPSchemaBuilder.number("Clearcoat factor in [0, 1]."),
+                "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
+                "transmission": MCPSchemaBuilder.number("Glass/dielectric transmission factor in [0, 1]."),
+                "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
+                "emissive": MCPSchemaBuilder.vec3("Linear RGB emissive radiance [r,g,b]."),
+                "doubleSided": MCPSchemaBuilder.boolean("Render both sides of faces (default false).")
+            ])
+        ),
+        MCPToolSchema(
+            name: "material_assign",
+            description: "Assign a material (by name or UUID, or null to clear) to an object's material slot.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "material": .object(["description": .string("Material name or UUID, or null to unassign.")]),
+                    "slot": MCPSchemaBuilder.integer("Material slot index (default 0).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "environment_set",
+            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "transparent"]),
+                "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
+                "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
+                "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
+                "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
+                "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
+                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background.")
+            ])
+        ),
+
+        // 36-38: Animation
+        MCPToolSchema(
+            name: "clip_create",
+            description: "Create a new rational-tick animation clip.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Clip name."),
+                    "fps": MCPSchemaBuilder.integer("Frames per second (1-120, default 24)."),
+                    "startFrame": MCPSchemaBuilder.integer("Start frame (default 0)."),
+                    "endFrame": MCPSchemaBuilder.integer("End frame inclusive (default 47)."),
+                    "terminalKeyFrame": MCPSchemaBuilder.integer("Optional seamless loop terminal key frame (e.g. endFrame + 1).")
+                ],
+                required: ["name"]
+            )
+        ),
+        MCPToolSchema(
+            name: "keyframe_insert",
+            description: "Insert or replace an animation keyframe on an object's translation, rotation, scale, lightIntensity, or cameraFocalLength track.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "clip": MCPSchemaBuilder.string("Clip name or UUID (defaults to active clip)."),
+                    "object": MCPSchemaBuilder.string("Target object name or UUID."),
+                    "channel": MCPSchemaBuilder.string("Track channel.", enumValues: ["translation", "rotation", "scale", "lightIntensity", "cameraFocalLength"]),
+                    "frame": MCPSchemaBuilder.integer("Integer frame index."),
+                    "value": .object(["description": .string("Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength.")]),
+                    "interpolation": MCPSchemaBuilder.string("Interpolation mode (default linear).", enumValues: ["step", "linear", "cubicHermite"])
+                ],
+                required: ["object", "channel", "frame", "value"]
+            )
+        ),
+        MCPToolSchema(
+            name: "pose_evaluate",
+            description: "Evaluate scene pose at a given clip and frame, returning world position, rotation, matrix, and world bounds.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "clip": MCPSchemaBuilder.string("Clip name or UUID (defaults to active clip)."),
+                "frame": MCPSchemaBuilder.integer("Frame index to evaluate (default 0)."),
+                "object": MCPSchemaBuilder.string("Optional object name or UUID to inspect in detail.")
+            ])
+        ),
+
+        // 39-43: Visual Feedback, Rendering & Exchange
+        MCPToolSchema(
+            name: "render_frame",
+            description: "Render a full-quality Metal PBR frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "width": MCPSchemaBuilder.integer("Render width in pixels (16-4096, default 512)."),
+                "height": MCPSchemaBuilder.integer("Render height in pixels (16-4096, default 512)."),
+                "samples": MCPSchemaBuilder.integer("Spatial supersampling count: 1 or 4 (default 1)."),
+                "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
+                "clip": MCPSchemaBuilder.string("Optional clip name or UUID."),
+                "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
+                "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                "transparent": MCPSchemaBuilder.boolean("Transparent alpha background (default false)."),
+                "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
+                "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default true).")
+            ])
+        ),
+        MCPToolSchema(
+            name: "render_multiview_contact_sheet",
+            description: "Render a labeled 2x2 multiview contact sheet (Front +Z, Right +X, Top +Y, 3/4 Perspective auto-framed around scene bounds) and return it as an inline PNG.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "width": MCPSchemaBuilder.integer("Total contact sheet width in pixels (default 1024)."),
+                "height": MCPSchemaBuilder.integer("Total contact sheet height in pixels (default 1024)."),
+                "frame": MCPSchemaBuilder.integer("Animation frame to render (default 0)."),
+                "clip": MCPSchemaBuilder.string("Optional clip name or UUID."),
+                "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
+                "outputPath": MCPSchemaBuilder.string("Optional file path to save the contact sheet PNG."),
+                "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default true).")
+            ])
+        ),
+        MCPToolSchema(
+            name: "render_movie",
+            description: "Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "clip": MCPSchemaBuilder.string("Clip name or UUID (defaults to active clip)."),
+                    "startFrame": MCPSchemaBuilder.integer("Start frame (defaults to clip startFrame or 0)."),
+                    "endFrame": MCPSchemaBuilder.integer("End frame inclusive (defaults to clip endFrame or 23)."),
+                    "width": MCPSchemaBuilder.integer("Movie width in pixels (default 640, even for H.264/HEVC/ProRes422)."),
+                    "height": MCPSchemaBuilder.integer("Movie height in pixels (default 360, even for H.264/HEVC)."),
+                    "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
+                    "format": MCPSchemaBuilder.string("Output movie format (default mp4H264).", enumValues: ["mp4H264", "mp4HEVC", "proRes422", "proRes4444"]),
+                    "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
+                    "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                    "outputPath": MCPSchemaBuilder.string("Destination movie file path (.mp4 or .mov)."),
+                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing output file (default true).")
+                ],
+                required: ["outputPath"]
+            )
+        ),
+        MCPToolSchema(
+            name: "export_glb",
+            description: "Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination .glb file path."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
+                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
+                ],
+                required: ["outputPath"]
+            )
+        ),
+        MCPToolSchema(
+            name: "export_obj",
+            description: "Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination .obj file path."),
+                    "object": MCPSchemaBuilder.string("Optional single object name or UUID to export."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
+                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
+                ],
+                required: ["outputPath"]
+            )
+        )
+    ]
+
+    // MARK: - Tool Dispatch
+
+    func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
+        do {
+            switch name {
+            // Document & History
+            case "scene_new": return try await handleSceneNew(arguments)
+            case "scene_open": return try await handleSceneOpen(arguments)
+            case "scene_save": return try await handleSceneSave(arguments)
+            case "scene_inspect": return await handleSceneInspect()
+            case "scene_validate": return await handleSceneValidate()
+            case "scene_diff": return await handleSceneDiff(arguments)
+            case "scene_undo": return try await handleSceneUndo()
+            case "scene_redo": return try await handleSceneRedo()
+            case "scene_history": return await handleSceneHistory()
+
+            // Objects & Hierarchy
+            case "object_add_primitive": return try await handleObjectAddPrimitive(arguments)
+            case "object_add_camera": return try await handleObjectAddCamera(arguments)
+            case "object_add_light": return try await handleObjectAddLight(arguments)
+            case "object_add_empty": return try await handleObjectAddEmpty(arguments)
+            case "object_transform": return try await handleObjectTransform(arguments)
+            case "object_duplicate": return try await handleObjectDuplicate(arguments)
+            case "object_reparent": return try await handleObjectReparent(arguments)
+            case "object_delete": return try await handleObjectDelete(arguments)
+            case "object_rename": return try await handleObjectRename(arguments)
+            case "object_make_unique": return try await handleObjectMakeUnique(arguments)
+            case "object_apply_transform": return try await handleObjectApplyTransform(arguments)
+
+            // Mesh & Topology Editing
+            case "mesh_select_faces": return try await handleMeshSelectFaces(arguments)
+            case "mesh_extrude": return try await handleMeshExtrude(arguments)
+            case "mesh_inset": return try await handleMeshInset(arguments)
+            case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
+            case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
+            case "mesh_inspect": return try await handleMeshInspect(arguments)
+
+            // Modifiers
+            case "modifier_add": return try await handleModifierAdd(arguments)
+            case "modifier_remove": return try await handleModifierRemove(arguments)
+            case "modifier_apply_through": return try await handleModifierApplyThrough(arguments)
+
+            // Surfaces, UVs, Materials & Environment
+            case "uv_project": return try await handleUVProject(arguments)
+            case "uv_unwrap_and_pack": return try await handleUVUnwrapAndPack(arguments)
+            case "material_create": return try await handleMaterialCreate(arguments)
+            case "material_assign": return try await handleMaterialAssign(arguments)
+            case "environment_set": return try await handleEnvironmentSet(arguments)
+
+            // Animation
+            case "clip_create": return try await handleClipCreate(arguments)
+            case "keyframe_insert": return try await handleKeyframeInsert(arguments)
+            case "pose_evaluate": return try await handlePoseEvaluate(arguments)
+
+            // Visual Feedback, Rendering & Exchange
+            case "render_frame": return try await handleRenderFrame(arguments)
+            case "render_multiview_contact_sheet": return try await handleRenderMultiviewContactSheet(arguments)
+            case "render_movie": return try await handleRenderMovie(arguments)
+            case "export_glb": return try await handleExportGLB(arguments)
+            case "export_obj": return try await handleExportOBJ(arguments)
+
+            default:
+                return .error(
+                    code: "UNKNOWN_TOOL",
+                    message: "Unknown tool '\(name)'.",
+                    suggestedAction: "Call tools/list to inspect all available MacPoly MCP tools."
+                )
+            }
+        } catch let err as MCPToolError {
+            return .error(
+                code: err.code,
+                message: err.message,
+                suggestedAction: err.suggestedAction,
+                diagnostics: err.diagnostics
+            )
+        } catch let err as ExchangeError {
+            switch err {
+            case .unapprovedLosses(let codes, let report):
+                let sorted = codes.map(\.rawValue).sorted()
+                return .error(
+                    code: "UNAPPROVED_EXCHANGE_LOSS",
+                    message: err.localizedDescription,
+                    suggestedAction: "Re-run with allowLoss: \(sorted) (or [\"all\"]) to approve expected conversion losses.",
+                    diagnostics: report.warnings + report.errors
+                )
+            case .blocked(let report):
+                return .error(
+                    code: "EXCHANGE_BLOCKED",
+                    message: err.localizedDescription,
+                    suggestedAction: "Run scene_validate to inspect and resolve blocking scene errors before exporting.",
+                    diagnostics: report.errors
+                )
+            default:
+                return .error(code: "EXCHANGE_ERROR", message: err.localizedDescription)
+            }
+        } catch let err as PolyCoreError {
+            if case .geometryFailure(_, let msg, let diags) = err {
+                return .error(
+                    code: "GEOMETRY_ERROR",
+                    message: msg,
+                    suggestedAction: "Inspect mesh topology with mesh_inspect and verify selection or parameter bounds.",
+                    diagnostics: diags
+                )
+            }
+            return .error(
+                code: "POLYCORE_ERROR",
+                message: err.localizedDescription,
+                suggestedAction: "Run scene_inspect or scene_history to verify current scene state."
+            )
+        } catch let err as StorageError {
+            return .error(
+                code: "STORAGE_ERROR",
+                message: err.localizedDescription,
+                suggestedAction: "Verify the file path permissions and ensure no missing/corrupt resources block saving."
+            )
+        } catch let err as PolyMetalError {
+            return .error(
+                code: "RENDER_ERROR",
+                message: err.localizedDescription,
+                suggestedAction: "Verify render dimensions (16...4096), sample count (1 or 4), and Metal GPU availability."
+            )
+        } catch {
+            return .error(
+                code: "INTERNAL_ERROR",
+                message: error.localizedDescription,
+                suggestedAction: "Check tool parameters and inspect the scene state with scene_inspect."
+            )
+        }
+    }
+
+    // MARK: - 1-9: Document & History Handlers
+
+    private func handleSceneNew(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let template = (args["template"]?.stringValue ?? "default").lowercased()
+        let name = args["name"]?.stringValue ?? "Untitled"
+        let snapshot: DocumentSnapshot
+        switch template {
+        case "default":
+            snapshot = DocumentSnapshot.makeDefault(name: name)
+        case "empty":
+            snapshot = DocumentSnapshot.makeEmpty(name: name)
+        default:
+            throw MCPToolError(
+                code: "INVALID_TEMPLATE",
+                message: "Unknown scene template '\(template)'.",
+                suggestedAction: "Use template 'default' or 'empty'."
+            )
+        }
+        await host.replaceDocument(snapshot: snapshot, selection: snapshot.defaultInitialSelection, fileURL: nil)
+        return .json(.object([
+            "template": .string(template),
+            "name": .string(snapshot.name),
+            "documentID": .string(snapshot.documentID.uuidString),
+            "objectCount": .int(Int64(snapshot.objects.count)),
+            "semanticHash": .string(snapshot.semanticHash())
+        ]))
+    }
+
+    private func handleSceneOpen(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let path = try requireString("path", in: args)
+        let url = resolvePathURL(path)
+        let loaded = try PackageReader().read(at: url)
+        await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        return .json(.object([
+            "path": .string(url.path),
+            "name": .string(loaded.snapshot.name),
+            "documentID": .string(loaded.snapshot.documentID.uuidString),
+            "generation": .int(Int64(loaded.snapshot.generation)),
+            "objectCount": .int(Int64(loaded.snapshot.objects.count)),
+            "wasMigrated": .bool(loaded.wasMigrated),
+            "requiresRepair": .bool(loaded.requiresRepair),
+            "semanticHash": .string(loaded.snapshot.semanticHash()),
+            "diagnostics": .array(loaded.diagnostics.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleSceneSave(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let saveCopy = args["saveCopy"]?.boolValue ?? false
+        let existingURL = await host.readFileURL()
+        let destinationURL: URL
+        if let pathStr = args["path"]?.stringValue, !pathStr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            destinationURL = resolvePathURL(pathStr)
+        } else if let existingURL {
+            destinationURL = existingURL
+        } else {
+            throw MCPToolError(
+                code: "MISSING_SAVE_PATH",
+                message: "No destination path specified and the current document has never been saved.",
+                suggestedAction: "Provide a 'path' ending in .macpoly."
+            )
+        }
+
+        let options = PackageWriteOptions(
+            isSaveCopy: saveCopy,
+            includeSavedAtTimestamp: true
+        )
+        let result = try PackageWriter().write(snapshot: snapshot, to: destinationURL, options: options)
+
+        if !saveCopy, let inMemHost = host as? InMemoryMCPDocumentHost {
+            await inMemHost.markSaved(revision: result.writtenRevision, newGeneration: result.generation, fileURL: destinationURL)
+        }
+
+        return .json(.object([
+            "path": .string(result.url.path),
+            "documentID": .string(result.documentID.uuidString),
+            "generation": .int(Int64(result.generation)),
+            "writtenRevision": .int(Int64(result.writtenRevision)),
+            "saveCopy": .bool(saveCopy),
+            "inventoryCount": .int(Int64(result.manifest.inventory.count))
+        ]))
+    }
+
+    func buildSceneInspectJSON() async -> JSONValue {
+        let snapshot = await host.readSnapshot()
+        let selection = await host.readSelection()
+        let fileURL = await host.readFileURL()
+        let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .viewport, selection: selection)
+
+        let orderedIDs = snapshot.objectOrder.filter { snapshot.objects[$0] != nil }
+        let objectsJSON: [JSONValue] = orderedIDs.compactMap { oid in
+            guard let obj = snapshot.objects[oid] else { return nil }
+            var dict: [String: JSONValue] = [
+                "id": .string(obj.id.uuidString),
+                "name": .string(obj.name),
+                "collectionID": .string(obj.collectionID.uuidString),
+                "parentID": obj.parentID.map { .string($0.uuidString) } ?? .null,
+                "translation": .from(obj.transform.translation),
+                "rotationDegrees": .from(obj.transform.rotation.toEulerXYZDegrees()),
+                "scale": .from(obj.transform.scale),
+                "viewportVisible": .bool(obj.viewportVisible),
+                "renderVisible": .bool(obj.renderVisible),
+                "locked": .bool(obj.locked)
+            ]
+            switch obj.kind {
+            case .empty:
+                dict["kind"] = .string("empty")
+            case .mesh(let m):
+                dict["kind"] = .string("mesh")
+                dict["meshID"] = .string(m.meshID.uuidString)
+                if let mesh = snapshot.meshes[m.meshID] {
+                    dict["vertexCount"] = .int(Int64(mesh.vertexCount))
+                    dict["edgeCount"] = .int(Int64(mesh.edgeCount))
+                    dict["faceCount"] = .int(Int64(mesh.faceCount))
+                }
+                dict["materialSlots"] = .array(m.materialSlots.map { matID in
+                    if let matID {
+                        return .object([
+                            "id": .string(matID.uuidString),
+                            "name": .string(snapshot.materials[matID]?.name ?? "Missing")
+                        ])
+                    }
+                    return .null
+                })
+                dict["modifiers"] = .array(m.modifiers.map { mod in
+                    .object([
+                        "id": .string(mod.id.uuidString),
+                        "name": .string(mod.name),
+                        "enabled": .bool(mod.enabled),
+                        "kind": .string(mod.kind.defaultName.lowercased())
+                    ])
+                })
+            case .camera(let cam):
+                dict["kind"] = .string("camera")
+                switch cam.projection {
+                case .perspective(let fl):
+                    dict["projection"] = .string("perspective")
+                    dict["focalLengthMM"] = .double(fl)
+                case .orthographic(let w):
+                    dict["projection"] = .string("orthographic")
+                    dict["orthographicWidth"] = .double(w)
+                }
+                dict["nearClip"] = .double(cam.nearClip)
+                dict["farClip"] = .double(cam.farClip)
+            case .light(let l):
+                dict["kind"] = .string("light")
+                switch l.kind {
+                case .directional: dict["lightKind"] = .string("directional")
+                case .point: dict["lightKind"] = .string("point")
+                case .spot(let inner, let outer):
+                    dict["lightKind"] = .string("spot")
+                    dict["innerConeDegrees"] = .double(inner)
+                    dict["outerConeDegrees"] = .double(outer)
+                }
+                dict["color"] = .from(l.color)
+                dict["intensity"] = .double(l.intensity)
+                dict["castsShadows"] = .bool(l.castsShadows)
+            }
+            return .object(dict)
+        }
+
+        let materialsJSON: [JSONValue] = snapshot.materials.keys.sorted().compactMap { matID in
+            guard let mat = snapshot.materials[matID] else { return nil }
+            return .object([
+                "id": .string(mat.id.uuidString),
+                "name": .string(mat.name),
+                "baseColor": .from(mat.baseColorFactor),
+                "metallic": .double(mat.metallicFactor),
+                "roughness": .double(mat.roughnessFactor),
+                "clearcoat": .double(mat.clearcoatFactor),
+                "clearcoatRoughness": .double(mat.clearcoatRoughness),
+                "transmission": .double(mat.transmissionFactor),
+                "ior": .double(mat.ior),
+                "emissive": .from(mat.emissiveFactor)
+            ])
+        }
+
+        let clipsJSON: [JSONValue] = snapshot.clips.keys.sorted().compactMap { cid in
+            guard let clip = snapshot.clips[cid] else { return nil }
+            return .object([
+                "id": .string(clip.id.uuidString),
+                "name": .string(clip.name),
+                "fps": .int(Int64(clip.fps)),
+                "startFrame": .int(Int64(clip.startFrame)),
+                "endFrame": .int(Int64(clip.endFrame)),
+                "terminalKeyFrame": clip.terminalKeyFrame.map { .int(Int64($0)) } ?? .null,
+                "trackCount": .int(Int64(clip.tracks.count))
+            ])
+        }
+
+        let camerasJSON = orderedIDs.compactMap { oid -> JSONValue? in
+            guard let obj = snapshot.objects[oid], case .camera(let cam) = obj.kind else { return nil }
+            return .object([
+                "id": .string(oid.uuidString),
+                "name": .string(obj.name),
+                "isActive": .bool(snapshot.renderSettings.activeCameraID == oid),
+                "position": .from(obj.transform.translation),
+                "projection": .string({
+                    switch cam.projection {
+                    case .perspective: return "perspective"
+                    case .orthographic: return "orthographic"
+                    }
+                }())
+            ])
+        }
+
+        let lightsJSON = orderedIDs.compactMap { oid -> JSONValue? in
+            guard let obj = snapshot.objects[oid], case .light(let l) = obj.kind else { return nil }
+            return .object([
+                "id": .string(oid.uuidString),
+                "name": .string(obj.name),
+                "intensity": .double(l.intensity),
+                "color": .from(l.color),
+                "castsShadows": .bool(l.castsShadows)
+            ])
+        }
+
+        return .object([
+            "name": .string(snapshot.name),
+            "documentID": .string(snapshot.documentID.uuidString),
+            "revision": .int(Int64(snapshot.revision)),
+            "generation": .int(Int64(snapshot.generation)),
+            "fileURL": fileURL.map { .string($0.path) } ?? .null,
+            "displayUnit": .string(snapshot.displayUnit.rawValue),
+            "semanticHash": .string(snapshot.semanticHash()),
+            "counts": .object([
+                "objects": .int(Int64(snapshot.objects.count)),
+                "meshes": .int(Int64(snapshot.meshes.count)),
+                "materials": .int(Int64(snapshot.materials.count)),
+                "images": .int(Int64(snapshot.images.count)),
+                "clips": .int(Int64(snapshot.clips.count)),
+                "collections": .int(Int64(snapshot.collections.count)),
+                "visibleTriangles": .int(Int64(packet.stats.visibleTriangleCount))
+            ]),
+            "bounds": .from(packet.sceneBounds),
+            "objects": .array(objectsJSON),
+            "materials": .array(materialsJSON),
+            "clips": .array(clipsJSON),
+            "cameras": .array(camerasJSON),
+            "lights": .array(lightsJSON),
+            "environment": .object([
+                "preset": .string(snapshot.environment.preset.rawValue),
+                "backgroundColor": .from(snapshot.environment.backgroundColor),
+                "exposureStops": .double(snapshot.environment.exposureStops),
+                "ambientIntensity": .double(snapshot.environment.ambientIntensity),
+                "hdriRotationDegrees": .double(snapshot.environment.hdriRotationDegrees),
+                "hdriBackgroundBlur": .double(snapshot.environment.hdriBackgroundBlur),
+                "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground)
+            ]),
+            "renderSettings": .object([
+                "width": .int(Int64(snapshot.renderSettings.width)),
+                "height": .int(Int64(snapshot.renderSettings.height)),
+                "samplesPerPixel": .int(Int64(snapshot.renderSettings.samplesPerPixel)),
+                "transparentBackground": .bool(snapshot.renderSettings.transparentBackground),
+                "activeCameraID": snapshot.renderSettings.activeCameraID.map { .string($0.uuidString) } ?? .null,
+                "activeClipID": snapshot.renderSettings.activeClipID.map { .string($0.uuidString) } ?? .null
+            ]),
+            "selection": .object([
+                "mode": .string(selection.mode.rawValue),
+                "domain": .string(selection.domain.rawValue),
+                "activeObjectID": selection.activeObjectID.map { .string($0.uuidString) } ?? .null,
+                "selectedObjectIDs": .array(selection.selectedObjectIDs.map { .string($0.uuidString) }),
+                "selectedFaceCount": .int(Int64(selection.selectedFaceIDs.count)),
+                "selectedEdgeCount": .int(Int64(selection.selectedEdgeIDs.count)),
+                "selectedVertexCount": .int(Int64(selection.selectedVertexIDs.count))
+            ])
+        ])
+    }
+
+    private func handleSceneInspect() async -> MCPToolCallResult {
+        .json(await buildSceneInspectJSON())
+    }
+
+    func buildSceneValidateJSON() async -> JSONValue {
+        let snapshot = await host.readSnapshot()
+        var diagnostics: [DiagnosticItem] = snapshot.repairIssues
+
+        // Validate every base mesh
+        for mid in snapshot.meshes.keys.sorted() {
+            guard let mesh = snapshot.meshes[mid] else { continue }
+            let val = mesh.validate()
+            diagnostics.append(contentsOf: val.diagnostics)
+            if case .success(let report) = mesh.inspect() {
+                if !report.nonManifoldEdges.isEmpty {
+                    diagnostics.append(DiagnosticItem(
+                        code: "MESH_NON_MANIFOLD",
+                        severity: .warning,
+                        message: "Mesh '\(snapshot.meshNames[mid] ?? mid.uuidString)' has \(report.nonManifoldEdges.count) non-manifold edge(s).",
+                        targetEntity: mid.uuidString
+                    ))
+                }
+                if !report.degenerateFaces.isEmpty {
+                    diagnostics.append(DiagnosticItem(
+                        code: "MESH_DEGENERATE_FACES",
+                        severity: .warning,
+                        message: "Mesh '\(snapshot.meshNames[mid] ?? mid.uuidString)' has \(report.degenerateFaces.count) degenerate face(s).",
+                        targetEntity: mid.uuidString
+                    ))
+                }
+            }
+        }
+
+        // Full-quality scene evaluation catches modifier failures, missing meshes, missing/corrupt textures
+        let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full)
+        diagnostics.append(contentsOf: packet.diagnostics)
+
+        // Animation clip validation
+        for cid in snapshot.clips.keys.sorted() {
+            if let clip = snapshot.clips[cid] {
+                diagnostics.append(contentsOf: AnimationEvaluator.validateClip(clip))
+            }
+        }
+
+        let errorCount = diagnostics.filter { $0.severity == .error }.count
+        let warningCount = diagnostics.filter { $0.severity == .warning }.count
+
+        return .object([
+            "isValid": .bool(errorCount == 0 && !packet.hasBlockingErrors),
+            "errorCount": .int(Int64(errorCount)),
+            "warningCount": .int(Int64(warningCount)),
+            "semanticHash": .string(snapshot.semanticHash()),
+            "diagnostics": .array(diagnostics.map(JSONValue.from))
+        ])
+    }
+
+    private func handleSceneValidate() async -> MCPToolCallResult {
+        .json(await buildSceneValidateJSON())
+    }
+
+    private func handleSceneDiff(_ args: [String: JSONValue]) async -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let currentHash = snapshot.semanticHash()
+        let baselineHash = args["baselineHash"]?.stringValue
+
+        let currentNames = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.name }
+        let currentSummaries: [JSONValue] = snapshot.objectOrder.compactMap { oid in
+            guard let obj = snapshot.objects[oid] else { return nil }
+            var meshHash: JSONValue = .null
+            if case .mesh(let m) = obj.kind, let mesh = snapshot.meshes[m.meshID] {
+                meshHash = .string(mesh.contentHashHex)
+            }
+            return .object([
+                "id": .string(oid.uuidString),
+                "name": .string(obj.name),
+                "translation": .from(obj.transform.translation),
+                "meshHash": meshHash
+            ])
+        }
+
+        var result: [String: JSONValue] = [
+            "currentHash": .string(currentHash),
+            "baselineHash": baselineHash.map { .string($0) } ?? .null,
+            "changed": baselineHash.map { .bool($0 != currentHash) } ?? .bool(true),
+            "objectCount": .int(Int64(snapshot.objects.count)),
+            "objects": .array(currentSummaries)
+        ]
+
+        if let baselineArr = args["baselineObjects"]?.arrayValue {
+            let baselineSet = Set(baselineArr.compactMap(\.stringValue))
+            let currentSet = Set(currentNames)
+            let added = currentSet.subtracting(baselineSet).sorted()
+            let removed = baselineSet.subtracting(currentSet).sorted()
+            let unchanged = currentSet.intersection(baselineSet).sorted()
+            result["addedObjects"] = .array(added.map { .string($0) })
+            result["removedObjects"] = .array(removed.map { .string($0) })
+            result["unchangedObjects"] = .array(unchanged.map { .string($0) })
+        }
+
+        return .json(.object(result))
+    }
+
+    private func handleSceneUndo() async throws -> MCPToolCallResult {
+        let (snapshot, _) = try await host.undo()
+        let summary = await host.readHistorySummary()
+        return .json(.object([
+            "revision": .int(Int64(snapshot.revision)),
+            "semanticHash": .string(snapshot.semanticHash()),
+            "history": historySummaryJSON(summary)
+        ]))
+    }
+
+    private func handleSceneRedo() async throws -> MCPToolCallResult {
+        let (snapshot, _) = try await host.redo()
+        let summary = await host.readHistorySummary()
+        return .json(.object([
+            "revision": .int(Int64(snapshot.revision)),
+            "semanticHash": .string(snapshot.semanticHash()),
+            "history": historySummaryJSON(summary)
+        ]))
+    }
+
+    private func handleSceneHistory() async -> MCPToolCallResult {
+        let summary = await host.readHistorySummary()
+        return .json(historySummaryJSON(summary))
+    }
+
+    // MARK: - 10-20: Objects & Hierarchy Handlers
+
+    private func handleObjectAddPrimitive(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let kindStr = try requireString("kind", in: args)
+        let primitiveKind = try parsePrimitiveKind(kindStr, args: args)
+        let transform = try parseTransform(from: args)
+        let name = args["name"]?.stringValue
+        var materialID: MaterialID? = nil
+        if let matIdentifier = args["material"]?.stringValue {
+            materialID = try resolveMaterial(matIdentifier, in: snapshot).id
+        }
+
+        let newObjectID = ObjectID()
+        let newMeshID = MeshID()
+        let (nextSnap, _, diags) = try await host.applyCommand(
+            .addPrimitive(
+                name: name,
+                kind: primitiveKind,
+                transform: transform,
+                collectionID: nil,
+                materialID: materialID,
+                objectID: newObjectID,
+                meshID: newMeshID
+            ),
+            label: nil
+        )
+
+        let createdObj = nextSnap.objects[newObjectID]
+        let createdMesh = nextSnap.meshes[newMeshID]
+        return .json(.object([
+            "objectID": .string(newObjectID.uuidString),
+            "meshID": .string(newMeshID.uuidString),
+            "name": .string(createdObj?.name ?? primitiveKind.defaultName),
+            "vertexCount": .int(Int64(createdMesh?.vertexCount ?? 0)),
+            "edgeCount": .int(Int64(createdMesh?.edgeCount ?? 0)),
+            "faceCount": .int(Int64(createdMesh?.faceCount ?? 0)),
+            "bounds": .from(createdMesh?.bounds ?? .empty),
+            "diagnostics": .array(diags.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleObjectAddCamera(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let position = args["position"]?.vec3Value ?? SIMD3<Double>(4.0, 3.0, 6.0)
+        let target = args["target"]?.vec3Value ?? .zero
+        let nearClip = args["nearClip"]?.doubleValue ?? 0.05
+        let farClip = args["farClip"]?.doubleValue ?? 1000.0
+        let setActive = args["setActive"]?.boolValue ?? true
+
+        let projection: CameraProjection
+        if let orthoW = args["orthographicWidth"]?.doubleValue {
+            projection = .orthographic(width: orthoW)
+        } else {
+            let fl = args["focalLengthMM"]?.doubleValue ?? 36.0
+            projection = .perspective(focalLengthMM: fl)
+        }
+
+        let camTransform = CameraMath.cameraWorldTransform(eye: position, target: target)
+        let camID = ObjectID()
+        let camName = args["name"]?.stringValue ?? makeUniqueName(base: "Camera", in: snapshot)
+        let camObj = SceneObject(
+            id: camID,
+            name: camName,
+            collectionID: snapshot.rootCollectionID,
+            parentID: nil,
+            childOrder: snapshot.objectOrder.count,
+            transform: camTransform,
+            kind: .camera(CameraData(
+                projection: projection,
+                nearClip: nearClip,
+                farClip: farClip,
+                showSafeFrame: true,
+                lockedToView: false
+            ))
+        )
+
+        _ = try await host.applyCommand(.addObject(object: camObj), label: "Add Camera")
+        if setActive {
+            _ = try await host.applyCommand(.setActiveCamera(camID), label: "Set Active Camera")
+        }
+
+        return .json(.object([
+            "objectID": .string(camID.uuidString),
+            "name": .string(camName),
+            "position": .from(position),
+            "target": .from(target),
+            "isActive": .bool(setActive)
+        ]))
+    }
+
+    private func handleObjectAddLight(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let kindStr = (args["kind"]?.stringValue ?? "directional").lowercased()
+        let position = args["position"]?.vec3Value ?? SIMD3<Double>(4.0, 6.0, 4.0)
+        let target = args["target"]?.vec3Value ?? .zero
+        let color = args["color"]?.vec3Value ?? SIMD3<Double>(1.0, 1.0, 1.0)
+        let range = args["range"]?.doubleValue
+
+        let lightKind: LightKind
+        let defaultIntensity: Double
+        let defaultShadows: Bool
+        switch kindStr {
+        case "directional":
+            lightKind = .directional
+            defaultIntensity = 5.0
+            defaultShadows = true
+        case "point":
+            lightKind = .point
+            defaultIntensity = 50.0
+            defaultShadows = false
+        case "spot":
+            let inner = args["innerConeDegrees"]?.doubleValue ?? 20.0
+            let outer = args["outerConeDegrees"]?.doubleValue ?? 35.0
+            lightKind = .spot(innerConeDegrees: inner, outerConeDegrees: outer)
+            defaultIntensity = 80.0
+            defaultShadows = false
+        default:
+            throw MCPToolError(code: "INVALID_LIGHT_KIND", message: "Unsupported light kind '\(kindStr)'.", suggestedAction: "Use 'directional', 'point', or 'spot'.")
+        }
+
+        let intensity = args["intensity"]?.doubleValue ?? defaultIntensity
+        let castsShadows = args["castsShadows"]?.boolValue ?? defaultShadows
+        let lightTransform = CameraMath.cameraWorldTransform(eye: position, target: target)
+        let lightID = ObjectID()
+        let lightName = args["name"]?.stringValue ?? makeUniqueName(base: "Light", in: snapshot)
+        let lightObj = SceneObject(
+            id: lightID,
+            name: lightName,
+            collectionID: snapshot.rootCollectionID,
+            parentID: nil,
+            childOrder: snapshot.objectOrder.count,
+            transform: lightTransform,
+            kind: .light(LightData(
+                kind: lightKind,
+                color: color,
+                intensity: intensity,
+                range: range,
+                castsShadows: castsShadows
+            ))
+        )
+
+        _ = try await host.applyCommand(.addObject(object: lightObj), label: "Add Light")
+        return .json(.object([
+            "objectID": .string(lightID.uuidString),
+            "name": .string(lightName),
+            "kind": .string(kindStr),
+            "position": .from(position),
+            "intensity": .double(intensity),
+            "castsShadows": .bool(castsShadows)
+        ]))
+    }
+
+    private func handleObjectAddEmpty(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let emptyID = ObjectID()
+        let emptyName = args["name"]?.stringValue ?? makeUniqueName(base: "Empty", in: snapshot)
+        let emptyObj = SceneObject(
+            id: emptyID,
+            name: emptyName,
+            collectionID: snapshot.rootCollectionID,
+            parentID: nil,
+            childOrder: snapshot.objectOrder.count,
+            transform: transform,
+            kind: .empty
+        )
+        _ = try await host.applyCommand(.addObject(object: emptyObj), label: "Add Empty")
+        return .json(.object([
+            "objectID": .string(emptyID.uuidString),
+            "name": .string(emptyName),
+            "translation": .from(transform.translation)
+        ]))
+    }
+
+    private func handleObjectTransform(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let relative = args["relative"]?.boolValue ?? false
+
+        var nextTransform = obj.transform
+        if let t = args["translation"]?.vec3Value {
+            nextTransform.translation = relative ? (nextTransform.translation + t) : t
+        }
+        if let rotDeg = args["rotationDegrees"]?.vec3Value {
+            let q = Quatd.fromEulerXYZDegrees(rotDeg)
+            nextTransform.rotation = relative ? (q * nextTransform.rotation).normalized() ?? q : q
+        }
+        if let sVal = args["scale"] {
+            let s = try parseScaleVec3(sVal)
+            nextTransform.scale = relative ? (nextTransform.scale * s) : s
+        }
+
+        let (nextSnap, _, _) = try await host.applyCommand(.setTransform(objectID: obj.id, transform: nextTransform), label: nil)
+        let updated = nextSnap.objects[obj.id]?.transform ?? nextTransform
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "translation": .from(updated.translation),
+            "rotationDegrees": .from(updated.rotation.toEulerXYZDegrees()),
+            "scale": .from(updated.scale)
+        ]))
+    }
+
+    private func handleObjectDuplicate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let linked = args["linked"]?.boolValue ?? false
+        let offset = args["offset"]?.vec3Value ?? .zero
+
+        let (afterDup, dupSelection, _) = try await host.applyCommand(
+            .duplicateObjects(objectIDs: [obj.id], linked: linked, offset: offset),
+            label: nil
+        )
+        guard let newID = dupSelection.activeObjectID ?? dupSelection.selectedObjectIDs.last else {
+            throw MCPToolError(code: "DUPLICATE_FAILED", message: "Duplicate did not produce a new object.")
+        }
+        var finalSnap = afterDup
+        if let newName = args["newName"]?.stringValue, !newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let (renamedSnap, _, _) = try await host.applyCommand(.renameObject(objectID: newID, newName: newName), label: nil)
+            finalSnap = renamedSnap
+        }
+        let created = finalSnap.objects[newID]
+        return .json(.object([
+            "objectID": .string(newID.uuidString),
+            "name": .string(created?.name ?? ""),
+            "linked": .bool(linked),
+            "translation": .from(created?.transform.translation ?? .zero)
+        ]))
+    }
+
+    private func handleObjectReparent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let preserveWorld = args["preserveWorld"]?.boolValue ?? true
+        let newParentID: ObjectID?
+        if let parentVal = args["parent"], !parentVal.isNull {
+            guard let parentStr = parentVal.stringValue else {
+                throw MCPToolError(code: "INVALID_PARENT", message: "'parent' must be an object name/UUID or null.")
+            }
+            newParentID = try resolveObject(parentStr, in: snapshot).id
+        } else {
+            newParentID = nil
+        }
+
+        _ = try await host.applyCommand(
+            .reparentObject(objectID: obj.id, newParentID: newParentID, preserveWorld: preserveWorld),
+            label: nil
+        )
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "parentID": newParentID.map { .string($0.uuidString) } ?? .null,
+            "preserveWorld": .bool(preserveWorld)
+        ]))
+    }
+
+    private func handleObjectDelete(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let keepChildren = args["keepChildren"]?.boolValue ?? false
+        let (nextSnap, _, _) = try await host.applyCommand(.deleteObjects(objectIDs: [obj.id], keepChildren: keepChildren), label: nil)
+        return .json(.object([
+            "deletedObjectID": .string(obj.id.uuidString),
+            "deletedName": .string(obj.name),
+            "remainingObjectCount": .int(Int64(nextSnap.objects.count))
+        ]))
+    }
+
+    private func handleObjectRename(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let newName = try requireString("newName", in: args)
+        _ = try await host.applyCommand(.renameObject(objectID: obj.id, newName: newName), label: nil)
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "oldName": .string(obj.name),
+            "newName": .string(newName)
+        ]))
+    }
+
+    private func handleObjectMakeUnique(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let (nextSnap, _, _) = try await host.applyCommand(.makeMeshUnique(objectID: obj.id), label: nil)
+        let newMeshID = nextSnap.objects[obj.id]?.kind.meshData?.meshID
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "newMeshID": newMeshID.map { .string($0.uuidString) } ?? .null
+        ]))
+    }
+
+    private func handleObjectApplyTransform(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let rotation = args["rotation"]?.boolValue ?? true
+        let scale = args["scale"]?.boolValue ?? true
+        let (nextSnap, _, diags) = try await host.applyCommand(
+            .applyObjectTransform(objectID: obj.id, rotation: rotation, scale: scale, makeUniqueIfShared: true),
+            label: nil
+        )
+        let updated = nextSnap.objects[obj.id]
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "rotationDegrees": .from(updated?.transform.rotation.toEulerXYZDegrees() ?? .zero),
+            "scale": .from(updated?.transform.scale ?? SIMD3<Double>(1, 1, 1)),
+            "diagnostics": .array(diags.map(JSONValue.from))
+        ]))
+    }
+
+    // MARK: - 21-27: Mesh & Topology Editing Handlers
+
+    private func handleMeshSelectFaces(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let direction = try requireString("direction", in: args)
+        let tolerance = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
+        let matched = try selectFacesByDirection(mesh: mesh, direction: direction, angleToleranceDegrees: tolerance)
+
+        var sel = await host.readSelection()
+        sel.mode = .edit
+        sel.domain = .face
+        sel.selectedObjectIDs = [obj.id]
+        sel.activeObjectID = obj.id
+        sel.clearComponentSelection()
+        sel.selectedFaceIDs = Set(matched)
+        sel.activeElementID = matched.first
+        await host.setSelection(sel)
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "direction": .string(direction),
+            "count": .int(Int64(matched.count)),
+            "faceIDs": .array(matched.map { .int(Int64($0)) })
+        ]))
+    }
+
+    private func handleMeshExtrude(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let selection = await host.readSelection()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let distance = try requireDouble("distance", in: args)
+        let customDir = args["customDirection"]?.vec3Value
+        let faceIDs = try resolveTargetFaces(args: args, objectID: obj.id, mesh: mesh, selection: selection)
+
+        let editResult = try mesh.extrudeRegion(faceIDs: faceIDs, distance: distance, customDirection: customDir).get()
+        var nextSelection = selection
+        nextSelection.mode = .edit
+        nextSelection.domain = .face
+        nextSelection.selectedObjectIDs = [obj.id]
+        nextSelection.activeObjectID = obj.id
+        nextSelection.clearComponentSelection()
+        nextSelection.selectedFaceIDs = Set(editResult.remap.selectedResult)
+        nextSelection.activeElementID = editResult.remap.selectedResult.first
+
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Extrude Faces", newSelection: nextSelection),
+            label: "Extrude Faces"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "extrudedInputFaceCount": .int(Int64(faceIDs.count)),
+            "distance": .double(distance),
+            "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
+            "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
+            "faceCount": .int(Int64(editResult.mesh.faceCount)),
+            "selectedResultFaceIDs": .array(editResult.remap.selectedResult.map { .int(Int64($0)) }),
+            "bounds": .from(editResult.mesh.bounds)
+        ]))
+    }
+
+    private func handleMeshInset(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let selection = await host.readSelection()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let thickness = try requireDouble("thickness", in: args)
+        let depth = args["depth"]?.doubleValue ?? 0.0
+        let faceIDs = try resolveTargetFaces(args: args, objectID: obj.id, mesh: mesh, selection: selection)
+
+        let editResult = try mesh.insetFaces(faceIDs: faceIDs, thickness: thickness, depth: depth).get()
+        var nextSelection = selection
+        nextSelection.mode = .edit
+        nextSelection.domain = .face
+        nextSelection.selectedObjectIDs = [obj.id]
+        nextSelection.activeObjectID = obj.id
+        nextSelection.clearComponentSelection()
+        nextSelection.selectedFaceIDs = Set(editResult.remap.selectedResult)
+        nextSelection.activeElementID = editResult.remap.selectedResult.first
+
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Inset Faces", newSelection: nextSelection),
+            label: "Inset Faces"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "insetInputFaceCount": .int(Int64(faceIDs.count)),
+            "thickness": .double(thickness),
+            "depth": .double(depth),
+            "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
+            "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
+            "faceCount": .int(Int64(editResult.mesh.faceCount)),
+            "selectedResultFaceIDs": .array(editResult.remap.selectedResult.map { .int(Int64($0)) })
+        ]))
+    }
+
+    private func handleMeshBevel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let selection = await host.readSelection()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let width = try requireDouble("width", in: args)
+        let segments = max(1, args["segments"]?.intValue ?? 1)
+
+        let edgeIDs: [UInt64]
+        if let explicit = args["edgeIDs"]?.arrayValue {
+            edgeIDs = explicit.compactMap(\.uint64Value)
+        } else if let dir = args["faceDirection"]?.stringValue {
+            if dir.lowercased() == "all" {
+                edgeIDs = mesh.edges.map(\.id)
+            } else {
+                let tol = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
+                let faces = try selectFacesByDirection(mesh: mesh, direction: dir, angleToleranceDegrees: tol)
+                edgeIDs = try mesh.convertSelection(from: .face, ids: faces, to: .edge).get()
+            }
+        } else if selection.activeObjectID == obj.id && !selection.selectedEdgeIDs.isEmpty {
+            edgeIDs = Array(selection.selectedEdgeIDs).sorted()
+        } else {
+            edgeIDs = mesh.edges.map(\.id)
+        }
+
+        guard !edgeIDs.isEmpty else {
+            throw MCPToolError(code: "NO_EDGES_SELECTED", message: "No edges matched for bevel.", suggestedAction: "Pass edgeIDs or faceDirection (e.g. '+Y' or 'all').")
+        }
+
+        let editResult = try mesh.bevelEdges(edgeIDs: edgeIDs, width: width, segments: UInt32(segments)).get()
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Bevel Edges"),
+            label: "Bevel Edges"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "beveledEdgeCount": .int(Int64(edgeIDs.count)),
+            "width": .double(width),
+            "segments": .int(Int64(segments)),
+            "maxFeasibleWidth": .double(editResult.remap.maxFeasibleWidth),
+            "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
+            "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
+            "faceCount": .int(Int64(editResult.mesh.faceCount))
+        ]))
+    }
+
+    private func handleMeshLoopCut(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let selection = await host.readSelection()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let cuts = max(1, args["cuts"]?.intValue ?? 1)
+        let slide = args["slide"]?.doubleValue ?? 0.0
+
+        let startEdgeID: UInt64
+        if let explicit = args["edgeID"]?.uint64Value {
+            startEdgeID = explicit
+        } else if selection.activeObjectID == obj.id, let activeEdge = selection.selectedEdgeIDs.first {
+            startEdgeID = activeEdge
+        } else if let firstEdge = mesh.edges.first?.id {
+            startEdgeID = firstEdge
+        } else {
+            throw MCPToolError(code: "NO_EDGES", message: "Mesh '\(obj.name)' has no edges to loop cut.")
+        }
+
+        let editResult = try mesh.loopCut(startEdgeID: startEdgeID, cutCount: UInt32(cuts), slide: slide).get()
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: editResult.mesh, label: "Loop Cut"),
+            label: "Loop Cut"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "startEdgeID": .int(Int64(startEdgeID)),
+            "cuts": .int(Int64(cuts)),
+            "slide": .double(slide),
+            "vertexCount": .int(Int64(editResult.mesh.vertexCount)),
+            "edgeCount": .int(Int64(editResult.mesh.edgeCount)),
+            "faceCount": .int(Int64(editResult.mesh.faceCount))
+        ]))
+    }
+
+    private func handleMeshSculptStroke(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let brushStr = try requireString("brush", in: args).lowercased()
+        guard let brush = SculptBrushKind(rawValue: brushStr) else {
+            throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(brushStr)'.", suggestedAction: "Use draw, smooth, grab, inflate, or mask.")
+        }
+        guard let rawPoints = args["points"]?.arrayValue, !rawPoints.isEmpty else {
+            throw MCPToolError(code: "MISSING_POINTS", message: "mesh_sculpt_stroke requires a non-empty 'points' array of [x,y,z] coordinates.")
+        }
+        let worldPoints: [SIMD3<Double>] = try rawPoints.map { val in
+            guard let v = val.vec3Value else {
+                throw MCPToolError(code: "INVALID_POINT", message: "Each sculpt stroke point must be a [x,y,z] array of numbers.")
+            }
+            return v
+        }
+
+        let radius = args["radius"]?.doubleValue ?? 0.5
+        let strength = args["strength"]?.doubleValue ?? 0.5
+        let symmetryX = args["symmetryX"]?.boolValue ?? false
+        let invert = args["invert"]?.boolValue ?? false
+        let autoTriangulate = args["autoTriangulate"]?.boolValue ?? true
+
+        var workingMesh = baseMesh
+        let needsTriangulate = workingMesh.faces.contains { $0.cornerCount != 3 }
+        var didTriangulate = false
+        if needsTriangulate {
+            if autoTriangulate {
+                workingMesh = try workingMesh.commitTriangulate().get().mesh
+                didTriangulate = true
+            } else {
+                throw MCPToolError(
+                    code: "SCULPT_REQUIRES_TRIANGLES",
+                    message: "Mesh '\(obj.name)' contains non-triangle faces and autoTriangulate is false.",
+                    suggestedAction: "Set autoTriangulate: true to automatically triangulate before sculpting."
+                )
+            }
+        }
+
+        let worldMat = snapshot.worldMatrix(objectID: obj.id)
+        let invWorld = worldMat.inverse
+        let localPoints = worldPoints.map { invWorld.transformPoint($0) }
+        let center = workingMesh.bounds.center
+        let normals: [SIMD3<Double>] = localPoints.map { pt in
+            (pt - center).normalized() ?? SIMD3<Double>(0, 1, 0)
+        }
+        let pressures = [Double](repeating: 1.0, count: localPoints.count)
+
+        let session = try workingMesh.beginSculptSession().get()
+        _ = try session.stroke(
+            brush: brush,
+            points: localPoints,
+            normals: normals,
+            pressures: pressures,
+            radius: radius,
+            strength: strength,
+            symmetryX: symmetryX,
+            frontFaceOnly: false,
+            viewDirection: SIMD3<Double>(0, 0, -1),
+            invert: invert
+        ).get()
+        let finished = try session.finish().get()
+
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: finished.mesh, label: "Sculpt \(brush.rawValue.capitalized)"),
+            label: "Sculpt"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "brush": .string(brush.rawValue),
+            "pointCount": .int(Int64(localPoints.count)),
+            "autoTriangulated": .bool(didTriangulate),
+            "vertexCount": .int(Int64(finished.mesh.vertexCount)),
+            "faceCount": .int(Int64(finished.mesh.faceCount)),
+            "bounds": .from(finished.mesh.bounds)
+        ]))
+    }
+
+    private func handleMeshInspect(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let report = try mesh.inspect().get()
+        let validation = mesh.validate()
+        let triCount = ModifierStackEvaluator.derivedTriangleCount(of: mesh)
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "contentHash": .string(mesh.contentHashHex),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "edgeCount": .int(Int64(mesh.edgeCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "triangleCount": .int(Int64(triCount)),
+            "bounds": .from(report.bounds),
+            "signedVolume": .double(report.signedVolume),
+            "surfaceArea": .double(report.surfaceArea),
+            "isWatertight": .bool(report.isWatertight),
+            "isValid": .bool(report.isValid && validation.isValid),
+            "issues": .object([
+                "boundaryEdgeCount": .int(Int64(report.boundaryEdges.count)),
+                "degenerateFaceCount": .int(Int64(report.degenerateFaces.count)),
+                "nonManifoldEdgeCount": .int(Int64(report.nonManifoldEdges.count)),
+                "intersectingFaceCount": .int(Int64(report.intersectingFaces.count)),
+                "unmappedCornerCount": .int(Int64(report.unmappedCorners.count)),
+                "diagnostics": .array(validation.diagnostics.map(JSONValue.from))
+            ])
+        ]))
+    }
+
+    // MARK: - 28-30: Modifiers Handlers
+
+    private func handleModifierAdd(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let kindStr = try requireString("kind", in: args).lowercased()
+        let enabled = args["enabled"]?.boolValue ?? true
+        let customName = args["name"]?.stringValue
+
+        let modKind: ModifierKind
+        switch kindStr {
+        case "mirror":
+            let axis = parseAxis(args["axis"]?.stringValue ?? "x")
+            let weldCenter = args["weldCenter"]?.boolValue ?? true
+            let weldTolerance = args["weldTolerance"]?.doubleValue ?? 0.001
+            let bisect = args["bisect"]?.boolValue ?? true
+            modKind = .mirror(axis: axis, weldCenter: weldCenter, weldTolerance: weldTolerance, bisect: bisect)
+        case "array":
+            let count = args["count"]?.intValue ?? 3
+            let offset = args["offset"]?.vec3Value ?? SIMD3<Double>(2.5, 0, 0)
+            let rotDeg = args["rotationDegrees"]?.vec3Value ?? .zero
+            let scale = args["scale"]?.vec3Value ?? SIMD3<Double>(1, 1, 1)
+            modKind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale)
+        case "bevel":
+            let width = args["width"]?.doubleValue ?? 0.05
+            let segments = max(1, args["segments"]?.intValue ?? 2)
+            let filterStr = (args["filter"]?.stringValue ?? "angle").lowercased()
+            let filter = BevelFilter(rawValue: filterStr) ?? .angle
+            let angle = args["angleDegrees"]?.doubleValue ?? 30.0
+            modKind = .bevel(width: width, segments: segments, filter: filter, angleDegrees: angle)
+        case "solidify":
+            let thickness = args["thickness"]?.doubleValue ?? 0.05
+            let offset = args["solidifyOffset"]?.doubleValue ?? args["offset"]?.doubleValue ?? 0.0
+            let createRim = args["createRim"]?.boolValue ?? true
+            modKind = .solidify(thickness: thickness, offset: offset, createRim: createRim)
+        case "subdivide":
+            let levels = max(1, min(3, args["levels"]?.intValue ?? 1))
+            let vpLevels = args["viewportLevels"]?.intValue
+            let preserve = args["preserveBoundaries"]?.boolValue ?? true
+            modKind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve)
+        default:
+            throw MCPToolError(
+                code: "INVALID_MODIFIER_KIND",
+                message: "Unknown modifier kind '\(kindStr)'.",
+                suggestedAction: "Use mirror, array, bevel, solidify, or subdivide."
+            )
+        }
+
+        let spec = ModifierSpec(name: customName, enabled: enabled, kind: modKind)
+        _ = try await host.applyCommand(.addModifier(objectID: obj.id, modifier: spec, index: nil), label: nil)
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "modifierID": .string(spec.id.uuidString),
+            "name": .string(spec.name),
+            "kind": .string(kindStr),
+            "enabled": .bool(spec.enabled)
+        ]))
+    }
+
+    private func handleModifierRemove(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let mod = try resolveModifier(args: args, on: obj, defaultToLast: false)
+        _ = try await host.applyCommand(.removeModifier(objectID: obj.id, modifierID: mod.id), label: nil)
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "removedModifierID": .string(mod.id.uuidString),
+            "removedModifierName": .string(mod.name)
+        ]))
+    }
+
+    private func handleModifierApplyThrough(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        guard case .mesh(let mData) = obj.kind else {
+            throw MCPToolError(code: "NOT_A_MESH", message: "Object '\(obj.name)' is not a mesh.")
+        }
+        let targetMod = try resolveModifier(args: args, on: obj, defaultToLast: true)
+        let applied = try ModifierStackEvaluator.applyThrough(
+            modifierID: targetMod.id,
+            in: mData.modifiers,
+            baseMesh: baseMesh,
+            quality: .full
+        )
+        let (nextSnap, _, _) = try await host.applyCommand(
+            .applyModifiersThrough(objectID: obj.id, modifierID: targetMod.id, evaluatedMesh: applied.mesh),
+            label: nil
+        )
+        let remaining = nextSnap.objects[obj.id]?.kind.meshData?.modifiers.count ?? 0
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "appliedThroughModifier": .string(targetMod.name),
+            "appliedCount": .int(Int64(applied.appliedModifierIDs.count)),
+            "remainingModifierCount": .int(Int64(remaining)),
+            "vertexCount": .int(Int64(applied.mesh.vertexCount)),
+            "faceCount": .int(Int64(applied.mesh.faceCount))
+        ]))
+    }
+
+    // MARK: - 31-35: Surfaces, UVs, Materials & Environment Handlers
+
+    private func handleUVProject(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let method = try requireString("method", in: args).lowercased()
+        let axis = parseAxis(args["axis"]?.stringValue ?? "y")
+        let scale = args["scale"]?.doubleValue ?? 1.0
+
+        let projected: (mesh: MeshHandle, diagnostics: [DiagnosticItem])
+        switch method {
+        case "planar":
+            projected = try mesh.uvProjectPlanar(faceIDs: nil, axis: axis, scale: scale).get()
+        case "box":
+            projected = try mesh.uvProjectBox(faceIDs: nil, scale: scale).get()
+        case "cylindrical":
+            projected = try mesh.uvProjectCylindrical(faceIDs: nil, axis: axis, scale: scale).get()
+        default:
+            throw MCPToolError(code: "INVALID_UV_METHOD", message: "Unknown UV projection method '\(method)'.", suggestedAction: "Use planar, box, or cylindrical.")
+        }
+
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: projected.mesh, label: "UV Project (\(method))"),
+            label: "UV Project"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "method": .string(method),
+            "axis": .string(axis.rawValue),
+            "scale": .double(scale),
+            "diagnostics": .array(projected.diagnostics.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleUVUnwrapAndPack(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let autoMarkSeams = args["autoMarkSeams"]?.boolValue ?? true
+        let textureSize = UInt32(max(64, min(8192, args["textureSize"]?.intValue ?? 2048)))
+        let paddingPixels = UInt32(max(0, min(64, args["paddingPixels"]?.intValue ?? 4)))
+
+        var workingMesh = baseMesh
+        var markedSeamCount = 0
+
+        if autoMarkSeams {
+            let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
+            let hasSeams = workingMesh.edges.contains { ($0.flags & seamFlag) != 0 }
+            if !hasSeams {
+                let candidateSeams = computeAutoSeamEdgeIDs(for: workingMesh)
+                if !candidateSeams.isEmpty {
+                    workingMesh = try workingMesh.setEdgeFlags(edgeIDs: candidateSeams, setFlags: seamFlag, clearFlags: 0).get().mesh
+                    markedSeamCount = candidateSeams.count
+                }
+            }
+        }
+
+        let unwrappedMesh: MeshHandle
+        switch workingMesh.uvUnwrapLSCM(faceIDs: nil) {
+        case .success(let res):
+            unwrappedMesh = res.mesh
+        case .failure(let err):
+            if autoMarkSeams {
+                // Fallback for closed smooth topologies: mark all edges as chart seams or box-project before pack
+                let allEdges = workingMesh.edges.map(\.id)
+                let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
+                let withAllSeams = try workingMesh.setEdgeFlags(edgeIDs: allEdges, setFlags: seamFlag, clearFlags: 0).get().mesh
+                if case .success(let retryRes) = withAllSeams.uvUnwrapLSCM(faceIDs: nil) {
+                    unwrappedMesh = retryRes.mesh
+                    markedSeamCount = allEdges.count
+                } else {
+                    unwrappedMesh = try workingMesh.uvProjectBox(faceIDs: nil, scale: 1.0).get().mesh
+                }
+            } else {
+                throw err
+            }
+        }
+
+        let packed = try unwrappedMesh.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels).get()
+        let analysis = try? packed.mesh.uvAnalyze().get()
+
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: packed.mesh, label: "UV Unwrap & Pack"),
+            label: "UV Unwrap & Pack"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "markedSeamCount": .int(Int64(markedSeamCount)),
+            "textureSize": .int(Int64(textureSize)),
+            "paddingPixels": .int(Int64(paddingPixels)),
+            "islandCount": .int(Int64(analysis?.islandCount ?? 0)),
+            "coverage": .double(analysis?.coverage ?? 0.0),
+            "overlappingFaceCount": .int(Int64(analysis?.overlappingFaces.count ?? 0))
+        ]))
+    }
+
+    private func handleMaterialCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        var mat = MaterialResource(name: "Material")
+        if let preset = args["preset"]?.stringValue {
+            mat = try makeMaterialPreset(preset)
+        }
+        if let customName = args["name"]?.stringValue, !customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            mat.name = customName
+        }
+        if let color = args["baseColor"]?.vec4Value {
+            mat.baseColorFactor = color
+        }
+        if let m = args["metallic"]?.doubleValue {
+            mat.metallicFactor = min(max(m, 0.0), 1.0)
+        }
+        if let r = args["roughness"]?.doubleValue {
+            mat.roughnessFactor = min(max(r, 0.04), 1.0)
+        }
+        if let cc = args["clearcoat"]?.doubleValue {
+            mat.clearcoatFactor = min(max(cc, 0.0), 1.0)
+        }
+        if let ccr = args["clearcoatRoughness"]?.doubleValue {
+            mat.clearcoatRoughness = min(max(ccr, 0.0), 1.0)
+        }
+        if let tr = args["transmission"]?.doubleValue {
+            mat.transmissionFactor = min(max(tr, 0.0), 1.0)
+        }
+        if let ior = args["ior"]?.doubleValue {
+            mat.ior = max(1.0, ior)
+        }
+        if let em = args["emissive"]?.vec3Value {
+            mat.emissiveFactor = em
+        }
+        if let ds = args["doubleSided"]?.boolValue {
+            mat.doubleSided = ds
+        }
+
+        _ = try await host.applyCommand(.createMaterial(material: mat), label: nil)
+        return .json(.object([
+            "materialID": .string(mat.id.uuidString),
+            "name": .string(mat.name),
+            "baseColor": .from(mat.baseColorFactor),
+            "metallic": .double(mat.metallicFactor),
+            "roughness": .double(mat.roughnessFactor),
+            "clearcoat": .double(mat.clearcoatFactor),
+            "clearcoatRoughness": .double(mat.clearcoatRoughness),
+            "transmission": .double(mat.transmissionFactor),
+            "ior": .double(mat.ior),
+            "emissive": .from(mat.emissiveFactor)
+        ]))
+    }
+
+    private func handleMaterialAssign(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let slot = max(0, args["slot"]?.intValue ?? 0)
+        let matID: MaterialID?
+        let matName: String?
+        if let matVal = args["material"], !matVal.isNull {
+            guard let matStr = matVal.stringValue else {
+                throw MCPToolError(code: "INVALID_MATERIAL", message: "'material' must be a material name, UUID, or null.")
+            }
+            let mat = try resolveMaterial(matStr, in: snapshot)
+            matID = mat.id
+            matName = mat.name
+        } else {
+            matID = nil
+            matName = nil
+        }
+
+        _ = try await host.applyCommand(.assignMaterial(objectID: obj.id, slotIndex: slot, materialID: matID), label: nil)
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "slot": .int(Int64(slot)),
+            "materialID": matID.map { .string($0.uuidString) } ?? .null,
+            "materialName": matName.map { .string($0) } ?? .null
+        ]))
+    }
+
+    private func handleEnvironmentSet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var env = snapshot.environment
+        if let presetStr = args["preset"]?.stringValue {
+            guard let preset = EnvironmentPreset(rawValue: presetStr) else {
+                throw MCPToolError(
+                    code: "INVALID_ENVIRONMENT_PRESET",
+                    message: "Unknown environment preset '\(presetStr)'.",
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, or transparent."
+                )
+            }
+            env.preset = preset
+        }
+        if let bg = args["backgroundColor"]?.vec3Value {
+            env.backgroundColor = bg
+        }
+        if let exp = args["exposureStops"]?.doubleValue {
+            env.exposureStops = exp
+        }
+        if let amb = args["ambientIntensity"]?.doubleValue {
+            env.ambientIntensity = amb
+        }
+        if let rot = args["hdriRotationDegrees"]?.doubleValue {
+            env.hdriRotationDegrees = rot
+        }
+        if let blur = args["hdriBackgroundBlur"]?.doubleValue {
+            env.hdriBackgroundBlur = min(max(blur, 0.0), 1.0)
+        }
+        if let vis = args["hdriVisibleInBackground"]?.boolValue {
+            env.hdriVisibleInBackground = vis
+        }
+
+        _ = try await host.applyCommand(.updateEnvironment(env), label: nil)
+        return .json(.object([
+            "preset": .string(env.preset.rawValue),
+            "backgroundColor": .from(env.backgroundColor),
+            "exposureStops": .double(env.exposureStops),
+            "ambientIntensity": .double(env.ambientIntensity),
+            "hdriRotationDegrees": .double(env.hdriRotationDegrees),
+            "hdriBackgroundBlur": .double(env.hdriBackgroundBlur),
+            "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground)
+        ]))
+    }
+
+    // MARK: - 36-38: Animation Handlers
+
+    private func handleClipCreate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let name = try requireString("name", in: args)
+        let fps = args["fps"]?.intValue ?? 24
+        let startFrame = args["startFrame"]?.intValue ?? 0
+        let endFrame = args["endFrame"]?.intValue ?? 47
+        let terminalKeyFrame = args["terminalKeyFrame"]?.intValue
+
+        let clip = AnimationClip(
+            name: name,
+            fps: fps,
+            startFrame: startFrame,
+            endFrame: endFrame,
+            terminalKeyFrame: terminalKeyFrame
+        )
+        _ = try await host.applyCommand(.createClip(clip: clip), label: nil)
+        return .json(.object([
+            "clipID": .string(clip.id.uuidString),
+            "name": .string(clip.name),
+            "fps": .int(Int64(clip.fps)),
+            "startFrame": .int(Int64(clip.startFrame)),
+            "endFrame": .int(Int64(clip.endFrame)),
+            "terminalKeyFrame": clip.terminalKeyFrame.map { .int(Int64($0)) } ?? .null
+        ]))
+    }
+
+    private func handleKeyframeInsert(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let channelStr = try requireString("channel", in: args)
+        let frame = try requireInt("frame", in: args)
+        guard let rawValue = args["value"] else {
+            throw MCPToolError(code: "MISSING_VALUE", message: "keyframe_insert requires a 'value' parameter.")
+        }
+        let interpStr = args["interpolation"]?.stringValue ?? "linear"
+        guard let interp = InterpolationMode(rawValue: interpStr) else {
+            throw MCPToolError(code: "INVALID_INTERPOLATION", message: "Unknown interpolation '\(interpStr)'.", suggestedAction: "Use step, linear, or cubicHermite.")
+        }
+
+        let target: TrackTarget
+        let keyValue: KeyframeValue
+        switch channelStr {
+        case "translation":
+            guard let v = rawValue.vec3Value else {
+                throw MCPToolError(code: "INVALID_VALUE", message: "translation channel expects [x,y,z].")
+            }
+            target = .objectTranslation(obj.id)
+            keyValue = .vec3(v)
+        case "scale":
+            let v = try parseScaleVec3(rawValue)
+            target = .objectScale(obj.id)
+            keyValue = .vec3(v)
+        case "rotation":
+            let q: Quatd
+            if let arr = rawValue.arrayValue, arr.count == 4,
+               let x = arr[0].doubleValue, let y = arr[1].doubleValue,
+               let z = arr[2].doubleValue, let w = arr[3].doubleValue {
+                q = Quatd(x: x, y: y, z: z, w: w).normalized() ?? .identity
+            } else if let eulerDeg = rawValue.vec3Value {
+                q = Quatd.fromEulerXYZDegrees(eulerDeg)
+            } else {
+                throw MCPToolError(code: "INVALID_VALUE", message: "rotation channel expects [rx,ry,rz] Euler degrees or [x,y,z,w] quaternion.")
+            }
+            target = .objectRotation(obj.id)
+            keyValue = .quat(q)
+        case "lightIntensity":
+            guard let s = rawValue.doubleValue else {
+                throw MCPToolError(code: "INVALID_VALUE", message: "lightIntensity channel expects a numeric scalar.")
+            }
+            target = .lightIntensity(obj.id)
+            keyValue = .scalar(s)
+        case "cameraFocalLength":
+            guard let s = rawValue.doubleValue else {
+                throw MCPToolError(code: "INVALID_VALUE", message: "cameraFocalLength channel expects a numeric scalar.")
+            }
+            target = .cameraFocalLength(obj.id)
+            keyValue = .scalar(s)
+        default:
+            throw MCPToolError(code: "INVALID_CHANNEL", message: "Unknown animation channel '\(channelStr)'.", suggestedAction: "Use translation, rotation, scale, lightIntensity, or cameraFocalLength.")
+        }
+
+        let tick = TimeClock.frameToTicks(frame: frame, fps: clip.fps)
+        let keyframe = Keyframe(tick: tick, value: keyValue, interpolation: interp)
+        _ = try await host.applyCommand(
+            .insertKeyframe(clipID: clip.id, target: target, keyframe: keyframe, replaceExisting: true),
+            label: nil
+        )
+
+        return .json(.object([
+            "clipID": .string(clip.id.uuidString),
+            "objectID": .string(obj.id.uuidString),
+            "channel": .string(channelStr),
+            "frame": .int(Int64(frame)),
+            "tick": .int(tick),
+            "interpolation": .string(interp.rawValue),
+            "keyframeID": .string(keyframe.id.uuidString)
+        ]))
+    }
+
+    private func handlePoseEvaluate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let clipID: ClipID?
+        if let clipStr = args["clip"]?.stringValue {
+            clipID = try resolveClip(clipStr, in: snapshot).id
+        } else {
+            clipID = snapshot.renderSettings.activeClipID
+        }
+        let frame = args["frame"]?.intValue ?? 0
+        let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame, quality: .full)
+        let worldMats = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: packet.evaluatedPose)
+
+        if let objStr = args["object"]?.stringValue {
+            let obj = try resolveObject(objStr, in: snapshot)
+            let worldMat = worldMats[obj.id] ?? obj.transform.matrix
+            let worldPos = SIMD3<Double>(worldMat.columns.3.x, worldMat.columns.3.y, worldMat.columns.3.z)
+            let instanceBounds = packet.instances.first(where: { $0.objectID == obj.id })?.worldBounds ?? .empty
+            let flatMatrix: [JSONValue] = [
+                worldMat.columns.0.x, worldMat.columns.0.y, worldMat.columns.0.z, worldMat.columns.0.w,
+                worldMat.columns.1.x, worldMat.columns.1.y, worldMat.columns.1.z, worldMat.columns.1.w,
+                worldMat.columns.2.x, worldMat.columns.2.y, worldMat.columns.2.z, worldMat.columns.2.w,
+                worldMat.columns.3.x, worldMat.columns.3.y, worldMat.columns.3.z, worldMat.columns.3.w
+            ].map { .double($0) }
+
+            return .json(.object([
+                "objectID": .string(obj.id.uuidString),
+                "name": .string(obj.name),
+                "frame": .int(Int64(frame)),
+                "tick": .int(packet.evaluatedTick),
+                "worldPosition": .from(worldPos),
+                "worldMatrixColumnMajor": .array(flatMatrix),
+                "worldBounds": .from(instanceBounds)
+            ]))
+        }
+
+        let poses: [JSONValue] = snapshot.objectOrder.compactMap { oid in
+            guard let obj = snapshot.objects[oid] else { return nil }
+            let wm = worldMats[oid] ?? obj.transform.matrix
+            let pos = SIMD3<Double>(wm.columns.3.x, wm.columns.3.y, wm.columns.3.z)
+            let instBounds = packet.instances.first(where: { $0.objectID == oid })?.worldBounds
+            return .object([
+                "objectID": .string(oid.uuidString),
+                "name": .string(obj.name),
+                "worldPosition": .from(pos),
+                "worldBounds": instBounds.map(JSONValue.from) ?? .null
+            ])
+        }
+
+        return .json(.object([
+            "frame": .int(Int64(frame)),
+            "tick": .int(packet.evaluatedTick),
+            "sceneBounds": .from(packet.sceneBounds),
+            "objects": .array(poses)
+        ]))
+    }
+
+    // MARK: - 39-43: Visual Feedback, Rendering & Exchange Handlers
+
+    private func handleRenderFrame(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let width = args["width"]?.intValue ?? 512
+        let height = args["height"]?.intValue ?? 512
+        let samples = args["samples"]?.intValue ?? 1
+        let frame = args["frame"]?.intValue ?? 0
+        let transparent = args["transparent"]?.boolValue ?? false
+        let includeBase64 = args["includeBase64Image"]?.boolValue ?? true
+
+        let shadingMode = try parseShadingMode(args["shadingMode"]?.stringValue)
+        let clipID: ClipID? = try args["clip"]?.stringValue.map { try resolveClip($0, in: snapshot).id }
+        let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
+
+        let output = try renderEngine.renderFrame(
+            snapshot: snapshot,
+            clipID: clipID,
+            frame: frame,
+            cameraObjectID: cameraID,
+            width: width,
+            height: height,
+            samples: samples,
+            shadingMode: shadingMode,
+            transparent: transparent
+        )
+
+        var savedPath: String? = nil
+        if let outPath = args["outputPath"]?.stringValue, !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let outURL = resolvePathURL(outPath)
+            try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try output.pngData.write(to: outURL, options: .atomic)
+            savedPath = outURL.path
+        }
+
+        var meta: [String: JSONValue] = [
+            "width": .int(Int64(output.width)),
+            "height": .int(Int64(output.height)),
+            "samples": .int(Int64(output.samples)),
+            "frame": .int(Int64(frame)),
+            "shadingMode": .string(output.shadingMode.rawValue),
+            "transparent": .bool(output.transparent),
+            "camera": .string(output.cameraName),
+            "renderTimeMs": .double(output.renderTimeMs),
+            "byteCount": .int(Int64(output.pngData.count)),
+            "visibleTriangles": .int(Int64(output.visibleTriangles)),
+            "sceneBounds": .from(output.sceneBounds)
+        ]
+        if let savedPath {
+            meta["outputPath"] = .string(savedPath)
+        }
+
+        var extra: [MCPContent] = []
+        if includeBase64 {
+            extra.append(.image(base64Data: output.pngData.base64EncodedString(), mimeType: "image/png"))
+        }
+        return .json(.object(meta), extraContent: extra)
+    }
+
+    private func handleRenderMultiviewContactSheet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let width = args["width"]?.intValue ?? 1024
+        let height = args["height"]?.intValue ?? 1024
+        let frame = args["frame"]?.intValue ?? 0
+        let samples = args["samples"]?.intValue ?? 1
+        let includeBase64 = args["includeBase64Image"]?.boolValue ?? true
+        let shadingMode = try parseShadingMode(args["shadingMode"]?.stringValue)
+        let clipID: ClipID? = try args["clip"]?.stringValue.map { try resolveClip($0, in: snapshot).id }
+
+        let output = try renderEngine.renderMultiviewContactSheet(
+            snapshot: snapshot,
+            clipID: clipID,
+            frame: frame,
+            width: width,
+            height: height,
+            samples: samples,
+            shadingMode: shadingMode
+        )
+
+        var savedPath: String? = nil
+        if let outPath = args["outputPath"]?.stringValue, !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let outURL = resolvePathURL(outPath)
+            try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try output.pngData.write(to: outURL, options: .atomic)
+            savedPath = outURL.path
+        }
+
+        var meta: [String: JSONValue] = [
+            "width": .int(Int64(output.width)),
+            "height": .int(Int64(output.height)),
+            "quadrantWidth": .int(Int64(output.quadrantWidth)),
+            "quadrantHeight": .int(Int64(output.quadrantHeight)),
+            "frame": .int(Int64(frame)),
+            "shadingMode": .string(output.shadingMode.rawValue),
+            "views": .array(output.views.map { .string($0) }),
+            "renderTimeMs": .double(output.renderTimeMs),
+            "byteCount": .int(Int64(output.pngData.count)),
+            "sceneBounds": .from(output.sceneBounds)
+        ]
+        if let savedPath {
+            meta["outputPath"] = .string(savedPath)
+        }
+
+        var extra: [MCPContent] = []
+        if includeBase64 {
+            extra.append(.image(base64Data: output.pngData.base64EncodedString(), mimeType: "image/png"))
+        }
+        return .json(.object(meta), extraContent: extra)
+    }
+
+    private func handleRenderMovie(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outPath = try requireString("outputPath", in: args)
+        let outURL = resolvePathURL(outPath)
+        let overwrite = args["overwrite"]?.boolValue ?? true
+        let width = args["width"]?.intValue ?? 640
+        let height = args["height"]?.intValue ?? 360
+        let samples = args["samples"]?.intValue ?? 1
+        let shadingMode = try parseShadingMode(args["shadingMode"]?.stringValue)
+        let formatStr = args["format"]?.stringValue ?? "mp4H264"
+        guard let format = MovieOutputFormat(rawValue: formatStr), format != .pngSequence else {
+            throw MCPToolError(code: "INVALID_MOVIE_FORMAT", message: "Unsupported movie format '\(formatStr)'.", suggestedAction: "Use mp4H264, mp4HEVC, proRes422, or proRes4444.")
+        }
+
+        let clip: AnimationClip?
+        if let clipStr = args["clip"]?.stringValue {
+            clip = try resolveClip(clipStr, in: snapshot)
+        } else if let activeID = snapshot.renderSettings.activeClipID {
+            clip = snapshot.clips[activeID]
+        } else {
+            clip = snapshot.clips.values.first
+        }
+
+        let fps = clip?.fps ?? 24
+        let startFrame = args["startFrame"]?.intValue ?? clip?.startFrame ?? 0
+        let endFrame = args["endFrame"]?.intValue ?? clip?.endFrame ?? 23
+        guard startFrame <= endFrame else {
+            throw MCPToolError(code: "INVALID_FRAME_RANGE", message: "startFrame (\(startFrame)) must be <= endFrame (\(endFrame)).")
+        }
+
+        let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
+        let transparent = (format == .proRes4444) && snapshot.renderSettings.transparentBackground
+
+        var framePNGs: [Data] = []
+        framePNGs.reserveCapacity(endFrame - startFrame + 1)
+        for frame in startFrame...endFrame {
+            let rendered = try renderEngine.renderFrame(
+                snapshot: snapshot,
+                clipID: clip?.id,
+                frame: frame,
+                cameraObjectID: cameraID,
+                width: width,
+                height: height,
+                samples: samples,
+                shadingMode: shadingMode,
+                transparent: transparent
+            )
+            framePNGs.append(rendered.pngData)
+        }
+
+        let request = MovieExportRequest(
+            outputURL: outURL,
+            format: format,
+            width: width,
+            height: height,
+            fps: fps,
+            overwrite: overwrite
+        )
+        let result = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: request)
+
+        return .json(.object([
+            "outputPath": .string(result.outputURL.path),
+            "format": .string(result.format.rawValue),
+            "frameCount": .int(Int64(result.frameCount)),
+            "fps": .int(Int64(fps)),
+            "durationSeconds": .double(result.durationSeconds),
+            "bytes": .int(result.bytes),
+            "sha256": .string(result.sha256)
+        ]))
+    }
+
+    private func handleExportGLB(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outPath = try requireString("outputPath", in: args)
+        let outURL = resolvePathURL(outPath)
+        let overwrite = args["overwrite"]?.boolValue ?? true
+        if !overwrite && FileManager.default.fileExists(atPath: outURL.path) {
+            throw MCPToolError(code: "FILE_EXISTS", message: "Destination '\(outURL.path)' already exists.", suggestedAction: "Set overwrite: true or choose a new outputPath.")
+        }
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let approvedLosses = parseLossCodes(args["allowLoss"])
+        let options = GLBExportOptions(approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        let report = try GLBExporter.exportGLB(snapshot: snapshot, to: outURL, options: options)
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
+
+        return .json(.object([
+            "outputPath": .string(outURL.path),
+            "bytes": .int(fileSize),
+            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "notes": .array(report.informationalNotes.map { .string($0) }),
+            "warnings": .array(report.warnings.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleExportOBJ(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outPath = try requireString("outputPath", in: args)
+        let outURL = resolvePathURL(outPath)
+        let overwrite = args["overwrite"]?.boolValue ?? true
+        if !overwrite && FileManager.default.fileExists(atPath: outURL.path) {
+            throw MCPToolError(code: "FILE_EXISTS", message: "Destination '\(outURL.path)' already exists.", suggestedAction: "Set overwrite: true or choose a new outputPath.")
+        }
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let selectedIDs: Set<ObjectID>?
+        if let objStr = args["object"]?.stringValue {
+            let obj = try resolveObject(objStr, in: snapshot)
+            selectedIDs = [obj.id]
+        } else {
+            selectedIDs = nil
+        }
+
+        let approvedLosses = parseLossCodes(args["allowLoss"])
+        let options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        let report = try OBJExchange.exportOBJ(snapshot: snapshot, to: outURL, options: options)
+        let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
+
+        return .json(.object([
+            "outputPath": .string(outURL.path),
+            "bytes": .int(fileSize),
+            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "notes": .array(report.informationalNotes.map { .string($0) }),
+            "warnings": .array(report.warnings.map(JSONValue.from))
+        ]))
+    }
+
+    // MARK: - Resolution & Parsing Helpers
+
+    private func requireString(_ key: String, in args: [String: JSONValue]) throws -> String {
+        guard let value = args[key]?.stringValue, !value.isEmpty else {
+            throw MCPToolError(code: "MISSING_PARAM", message: "Required string parameter '\(key)' is missing or empty.")
+        }
+        return value
+    }
+
+    private func requireDouble(_ key: String, in args: [String: JSONValue]) throws -> Double {
+        guard let value = args[key]?.doubleValue else {
+            throw MCPToolError(code: "MISSING_PARAM", message: "Required numeric parameter '\(key)' is missing or invalid.")
+        }
+        return value
+    }
+
+    private func requireInt(_ key: String, in args: [String: JSONValue]) throws -> Int {
+        guard let value = args[key]?.intValue else {
+            throw MCPToolError(code: "MISSING_PARAM", message: "Required integer parameter '\(key)' is missing or invalid.")
+        }
+        return value
+    }
+
+    private func resolvePathURL(_ path: String) -> URL {
+        let expanded = NSString(string: path).expandingTildeInPath
+        return URL(fileURLWithPath: expanded)
+    }
+
+    private func resolveObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SceneObject {
+        if let oid = ObjectID(uuidString: identifier), let obj = snapshot.objects[oid] {
+            return obj
+        }
+        for oid in snapshot.objectOrder {
+            if let obj = snapshot.objects[oid], obj.name == identifier {
+                return obj
+            }
+        }
+        let lowered = identifier.lowercased()
+        for oid in snapshot.objectOrder {
+            if let obj = snapshot.objects[oid], obj.name.lowercased() == lowered {
+                return obj
+            }
+        }
+        let available = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.name }.joined(separator: ", ")
+        throw MCPToolError(
+            code: "OBJECT_NOT_FOUND",
+            message: "Object '\(identifier)' was not found.",
+            suggestedAction: available.isEmpty ? "Scene has no objects. Add one with object_add_primitive." : "Available objects: \(available)."
+        )
+    }
+
+    private func resolveMeshObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> (SceneObject, MeshID, MeshHandle) {
+        let obj = try resolveObject(identifier, in: snapshot)
+        guard case .mesh(let mData) = obj.kind else {
+            throw MCPToolError(
+                code: "NOT_A_MESH",
+                message: "Object '\(obj.name)' is not a mesh object.",
+                suggestedAction: "Choose a mesh object from scene_inspect."
+            )
+        }
+        guard let mesh = snapshot.meshes[mData.meshID] else {
+            throw MCPToolError(code: "MESH_NOT_FOUND", message: "Mesh data \(mData.meshID.uuidString) for '\(obj.name)' is missing.")
+        }
+        return (obj, mData.meshID, mesh)
+    }
+
+    private func resolveMaterial(_ identifier: String, in snapshot: DocumentSnapshot) throws -> MaterialResource {
+        if let mid = MaterialID(uuidString: identifier), let mat = snapshot.materials[mid] {
+            return mat
+        }
+        for mid in snapshot.materials.keys.sorted() {
+            if let mat = snapshot.materials[mid], mat.name == identifier {
+                return mat
+            }
+        }
+        let lowered = identifier.lowercased()
+        for mid in snapshot.materials.keys.sorted() {
+            if let mat = snapshot.materials[mid], mat.name.lowercased() == lowered {
+                return mat
+            }
+        }
+        let available = snapshot.materials.values.map(\.name).sorted().joined(separator: ", ")
+        throw MCPToolError(
+            code: "MATERIAL_NOT_FOUND",
+            message: "Material '\(identifier)' was not found.",
+            suggestedAction: available.isEmpty ? "Create one first with material_create." : "Available materials: \(available)."
+        )
+    }
+
+    private func resolveClip(_ identifier: String?, in snapshot: DocumentSnapshot) throws -> AnimationClip {
+        if let identifier, !identifier.isEmpty {
+            if let cid = ClipID(uuidString: identifier), let clip = snapshot.clips[cid] {
+                return clip
+            }
+            for cid in snapshot.clips.keys.sorted() {
+                if let clip = snapshot.clips[cid], clip.name == identifier || clip.name.lowercased() == identifier.lowercased() {
+                    return clip
+                }
+            }
+            throw MCPToolError(
+                code: "CLIP_NOT_FOUND",
+                message: "Animation clip '\(identifier)' was not found.",
+                suggestedAction: "Create a clip with clip_create or inspect clips with scene_inspect."
+            )
+        }
+        if let active = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[active] {
+            return clip
+        }
+        if let first = snapshot.clips.keys.sorted().first.flatMap({ snapshot.clips[$0] }) {
+            return first
+        }
+        throw MCPToolError(
+            code: "NO_CLIPS",
+            message: "Scene has no animation clips.",
+            suggestedAction: "Create one first with clip_create."
+        )
+    }
+
+    private func resolveModifier(args: [String: JSONValue], on obj: SceneObject, defaultToLast: Bool) throws -> ModifierSpec {
+        guard case .mesh(let mData) = obj.kind else {
+            throw MCPToolError(code: "NOT_A_MESH", message: "Object '\(obj.name)' is not a mesh.")
+        }
+        guard !mData.modifiers.isEmpty else {
+            throw MCPToolError(code: "NO_MODIFIERS", message: "Object '\(obj.name)' has no modifiers.")
+        }
+        if let idStr = args["modifierID"]?.stringValue, let mid = ModifierID(uuidString: idStr) {
+            if let mod = mData.modifiers.first(where: { $0.id == mid }) {
+                return mod
+            }
+            throw MCPToolError(code: "MODIFIER_NOT_FOUND", message: "Modifier ID '\(idStr)' not found on '\(obj.name)'.")
+        }
+        if let nameStr = args["modifierName"]?.stringValue {
+            if let mod = mData.modifiers.first(where: { $0.name == nameStr || $0.name.lowercased() == nameStr.lowercased() }) {
+                return mod
+            }
+            let available = mData.modifiers.map(\.name).joined(separator: ", ")
+            throw MCPToolError(
+                code: "MODIFIER_NOT_FOUND",
+                message: "Modifier '\(nameStr)' not found on '\(obj.name)'.",
+                suggestedAction: "Available modifiers: \(available)."
+            )
+        }
+        if defaultToLast, let last = mData.modifiers.last {
+            return last
+        }
+        throw MCPToolError(code: "MISSING_MODIFIER_SELECTOR", message: "Specify modifierID or modifierName.")
+    }
+
+    private func parsePrimitiveKind(_ rawKind: String, args: [String: JSONValue]) throws -> PrimitiveKind {
+        switch rawKind.lowercased() {
+        case "cube", "box":
+            let size: SIMD3<Double>
+            if let v = args["size"]?.vec3Value {
+                size = v
+            } else if let s = args["size"]?.doubleValue {
+                size = SIMD3<Double>(s, s, s)
+            } else {
+                size = SIMD3<Double>(2, 2, 2)
+            }
+            return .cube(size: size)
+        case "plane":
+            let defaultSize = args["size"]?.doubleValue ?? 2.0
+            let w = args["width"]?.doubleValue ?? defaultSize
+            let d = args["depth"]?.doubleValue ?? defaultSize
+            let sx = UInt32(max(1, args["segX"]?.intValue ?? args["segments"]?.intValue ?? 1))
+            let sz = UInt32(max(1, args["segZ"]?.intValue ?? args["segments"]?.intValue ?? 1))
+            return .plane(width: w, depth: d, segX: sx, segZ: sz)
+        case "uvsphere", "sphere":
+            let radius = args["radius"]?.doubleValue ?? 1.0
+            let segs = UInt32(max(3, args["segments"]?.intValue ?? 32))
+            let rings = UInt32(max(2, args["rings"]?.intValue ?? 16))
+            return .uvSphere(radius: radius, segments: segs, rings: rings)
+        case "cylinder":
+            let radius = args["radius"]?.doubleValue ?? 1.0
+            let height = args["height"]?.doubleValue ?? 2.0
+            let segs = UInt32(max(3, args["segments"]?.intValue ?? 32))
+            let capEnds = args["capEnds"]?.boolValue ?? true
+            return .cylinder(radius: radius, height: height, segments: segs, capEnds: capEnds)
+        case "cone":
+            let rb = args["radiusBottom"]?.doubleValue ?? args["radius"]?.doubleValue ?? 1.0
+            let rt = args["radiusTop"]?.doubleValue ?? 0.0
+            let height = args["height"]?.doubleValue ?? 2.0
+            let segs = UInt32(max(3, args["segments"]?.intValue ?? 32))
+            let capEnds = args["capEnds"]?.boolValue ?? true
+            return .cone(radiusBottom: rb, radiusTop: rt, height: height, segments: segs, capEnds: capEnds)
+        case "torus":
+            let major = args["majorRadius"]?.doubleValue ?? args["radius"]?.doubleValue ?? 1.0
+            let minor = args["minorRadius"]?.doubleValue ?? 0.25
+            let majorSeg = UInt32(max(3, args["segments"]?.intValue ?? 32))
+            let minorSeg = UInt32(max(3, args["minorSegments"]?.intValue ?? 16))
+            return .torus(majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
+        default:
+            throw MCPToolError(
+                code: "INVALID_PRIMITIVE",
+                message: "Unknown primitive kind '\(rawKind)'.",
+                suggestedAction: "Use cube, plane, uvSphere, cylinder, cone, or torus."
+            )
+        }
+    }
+
+    private func parseTransform(from args: [String: JSONValue]) throws -> Transform {
+        let translation = args["translation"]?.vec3Value ?? .zero
+        let rotation = args["rotationDegrees"]?.vec3Value.map { Quatd.fromEulerXYZDegrees($0) } ?? .identity
+        let scale: SIMD3<Double>
+        if let sVal = args["scale"] {
+            scale = try parseScaleVec3(sVal)
+        } else {
+            scale = SIMD3<Double>(1, 1, 1)
+        }
+        return Transform(translation: translation, rotation: rotation, scale: scale)
+    }
+
+    private func parseScaleVec3(_ value: JSONValue) throws -> SIMD3<Double> {
+        if let v = value.vec3Value { return v }
+        if let s = value.doubleValue { return SIMD3<Double>(s, s, s) }
+        throw MCPToolError(code: "INVALID_SCALE", message: "Scale must be [sx,sy,sz] or a single positive/non-zero number.")
+    }
+
+    private func parseAxis(_ raw: String) -> Axis3D {
+        switch raw.lowercased() {
+        case "x": return .x
+        case "y": return .y
+        case "z": return .z
+        default: return .y
+        }
+    }
+
+    private func parseShadingMode(_ raw: String?) throws -> ShadingMode {
+        guard let raw else { return .sceneLit }
+        guard let mode = ShadingMode(rawValue: raw) else {
+            throw MCPToolError(
+                code: "INVALID_SHADING_MODE",
+                message: "Unknown shadingMode '\(raw)'.",
+                suggestedAction: "Use wireframe, solid, materialPreview, or sceneLit."
+            )
+        }
+        return mode
+    }
+
+    private func parseLossCodes(_ value: JSONValue?) -> Set<ExchangeLossCode> {
+        guard let arr = value?.arrayValue else { return [] }
+        var result = Set<ExchangeLossCode>()
+        for item in arr {
+            guard let s = item.stringValue?.lowercased() else { continue }
+            if s == "all" {
+                return Set(ExchangeLossCode.allCases)
+            }
+            if let code = ExchangeLossCode(rawValue: s) {
+                result.insert(code)
+            }
+        }
+        return result
+    }
+
+    private func resolveTargetFaces(
+        args: [String: JSONValue],
+        objectID: ObjectID,
+        mesh: MeshHandle,
+        selection: SelectionState
+    ) throws -> [UInt64] {
+        if let explicit = args["faceIDs"]?.arrayValue {
+            let ids = explicit.compactMap(\.uint64Value)
+            guard !ids.isEmpty else {
+                throw MCPToolError(code: "EMPTY_FACE_IDS", message: "faceIDs array is empty.")
+            }
+            return ids
+        }
+        if let dir = args["faceDirection"]?.stringValue {
+            let tol = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
+            let matched = try selectFacesByDirection(mesh: mesh, direction: dir, angleToleranceDegrees: tol)
+            guard !matched.isEmpty else {
+                throw MCPToolError(code: "NO_MATCHING_FACES", message: "No faces matched direction '\(dir)' within \(tol)°.")
+            }
+            return matched
+        }
+        if selection.activeObjectID == objectID && !selection.selectedFaceIDs.isEmpty {
+            return Array(selection.selectedFaceIDs).sorted()
+        }
+        throw MCPToolError(
+            code: "NO_FACES_SPECIFIED",
+            message: "No faces specified and no active face selection on this object.",
+            suggestedAction: "Pass faceDirection (e.g. '+Y') or explicit faceIDs, or call mesh_select_faces first."
+        )
+    }
+
+    private func selectFacesByDirection(
+        mesh: MeshHandle,
+        direction: String,
+        angleToleranceDegrees: Double
+    ) throws -> [UInt64] {
+        let normalized = direction.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if normalized == "ALL" {
+            return mesh.faces.map(\.id)
+        }
+        let targetDir: SIMD3<Double>
+        switch normalized {
+        case "+X", "X", "RIGHT": targetDir = SIMD3<Double>(1, 0, 0)
+        case "-X", "LEFT": targetDir = SIMD3<Double>(-1, 0, 0)
+        case "+Y", "Y", "UP", "TOP": targetDir = SIMD3<Double>(0, 1, 0)
+        case "-Y", "DOWN", "BOTTOM": targetDir = SIMD3<Double>(0, -1, 0)
+        case "+Z", "Z", "FRONT": targetDir = SIMD3<Double>(0, 0, 1)
+        case "-Z", "BACK": targetDir = SIMD3<Double>(0, 0, -1)
+        default:
+            throw MCPToolError(
+                code: "INVALID_DIRECTION",
+                message: "Unknown face direction '\(direction)'.",
+                suggestedAction: "Use +X, -X, +Y, -Y, +Z, -Z, or all."
+            )
+        }
+        let clampedTol = max(0.0, min(180.0, angleToleranceDegrees))
+        let cosThreshold = cos(clampedTol * .pi / 180.0)
+        var result: [UInt64] = []
+        for face in mesh.faces {
+            let n = mesh.faceNormal(faceID: face.id)
+            if simd_dot(n, targetDir) >= cosThreshold {
+                result.append(face.id)
+            }
+        }
+        return result
+    }
+
+    private func computeAutoSeamEdgeIDs(for mesh: MeshHandle) -> [UInt64] {
+        // Group incident faces per edge using mesh corners
+        let corners = mesh.corners
+        let faces = mesh.faces
+        var edgeFaces: [UInt64: [UInt64]] = [:]
+        for face in faces {
+            let start = Int(face.cornerStart)
+            let count = Int(face.cornerCount)
+            guard start >= 0 && start + count <= corners.count else { continue }
+            for i in start..<(start + count) {
+                edgeFaces[corners[i].edgeID, default: []].append(face.id)
+            }
+        }
+
+        // 1. Mark dihedral angle edges > 45° (cleanly cuts cubes, boxes, extruded props)
+        let cosSharp = cos(45.0 * .pi / 180.0)
+        var sharpEdges: [UInt64] = []
+        for (edgeID, fIDs) in edgeFaces where fIDs.count == 2 {
+            let n0 = mesh.faceNormal(faceID: fIDs[0])
+            let n1 = mesh.faceNormal(faceID: fIDs[1])
+            if simd_dot(n0, n1) < cosSharp {
+                sharpEdges.append(edgeID)
+            }
+        }
+        if !sharpEdges.isEmpty {
+            return sharpEdges.sorted()
+        }
+
+        // 2. Smooth closed mesh fallback: mark meridian edges along -Z where x crosses 0
+        let center = mesh.bounds.center
+        var meridianEdges: [UInt64] = []
+        for edge in mesh.edges {
+            guard let v0 = mesh.findVertex(id: edge.v0), let v1 = mesh.findVertex(id: edge.v1) else { continue }
+            let midX = ((v0.position.x + v1.position.x) * 0.5) - center.x
+            let midZ = ((v0.position.z + v1.position.z) * 0.5) - center.z
+            if midZ <= 0.0 && abs(midX) <= max(0.05, mesh.bounds.extents.x * 0.15) {
+                meridianEdges.append(edge.id)
+            }
+        }
+        return meridianEdges.sorted()
+    }
+
+    private func makeMaterialPreset(_ rawPreset: String) throws -> MaterialResource {
+        switch rawPreset {
+        case "brushedAluminum":
+            return MaterialResource(
+                name: "Brushed Aluminum",
+                baseColorFactor: SIMD4<Double>(0.85, 0.87, 0.89, 1.0),
+                metallicFactor: 0.95,
+                roughnessFactor: 0.28
+            )
+        case "clearcoatRed":
+            return MaterialResource(
+                name: "Clearcoat Red",
+                baseColorFactor: SIMD4<Double>(0.72, 0.04, 0.04, 1.0),
+                metallicFactor: 0.15,
+                roughnessFactor: 0.22,
+                clearcoatFactor: 1.0,
+                clearcoatRoughness: 0.06
+            )
+        case "frostedGlass":
+            return MaterialResource(
+                name: "Frosted Glass",
+                baseColorFactor: SIMD4<Double>(0.92, 0.96, 0.99, 1.0),
+                metallicFactor: 0.0,
+                roughnessFactor: 0.18,
+                transmissionFactor: 0.88,
+                ior: 1.52
+            )
+        case "matteCeramic":
+            return MaterialResource(
+                name: "Matte Ceramic",
+                baseColorFactor: SIMD4<Double>(0.88, 0.86, 0.82, 1.0),
+                metallicFactor: 0.0,
+                roughnessFactor: 0.62,
+                clearcoatFactor: 0.15,
+                clearcoatRoughness: 0.25
+            )
+        case "warmOak":
+            return MaterialResource(
+                name: "Warm Oak",
+                baseColorFactor: SIMD4<Double>(0.42, 0.24, 0.11, 1.0),
+                metallicFactor: 0.0,
+                roughnessFactor: 0.58
+            )
+        case "darkStone":
+            return MaterialResource(
+                name: "Dark Stone",
+                baseColorFactor: SIMD4<Double>(0.16, 0.17, 0.18, 1.0),
+                metallicFactor: 0.0,
+                roughnessFactor: 0.78
+            )
+        case "gold":
+            return MaterialResource(
+                name: "Gold",
+                baseColorFactor: SIMD4<Double>(0.95, 0.76, 0.28, 1.0),
+                metallicFactor: 1.0,
+                roughnessFactor: 0.18
+            )
+        case "chrome":
+            return MaterialResource(
+                name: "Chrome",
+                baseColorFactor: SIMD4<Double>(0.95, 0.96, 0.98, 1.0),
+                metallicFactor: 1.0,
+                roughnessFactor: 0.05
+            )
+        default:
+            throw MCPToolError(
+                code: "INVALID_MATERIAL_PRESET",
+                message: "Unknown material preset '\(rawPreset)'.",
+                suggestedAction: "Use brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, or chrome."
+            )
+        }
+    }
+
+    private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {
+        let existing = Set(snapshot.objects.values.map(\.name))
+        if !existing.contains(base) { return base }
+        var idx = 1
+        while true {
+            let candidate = String(format: "%@.%03d", base, idx)
+            if !existing.contains(candidate) { return candidate }
+            idx += 1
+        }
+    }
+
+    func historySummaryJSON(_ summary: MCPHistorySummary) -> JSONValue {
+        .object([
+            "canUndo": .bool(summary.canUndo),
+            "canRedo": .bool(summary.canRedo),
+            "undoActionName": summary.undoActionName.map { .string($0) } ?? .null,
+            "redoActionName": summary.redoActionName.map { .string($0) } ?? .null,
+            "undoCount": .int(Int64(summary.undoCount)),
+            "redoCount": .int(Int64(summary.redoCount)),
+            "isDirty": .bool(summary.isDirty)
+        ])
+    }
+}

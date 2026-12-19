@@ -131,12 +131,37 @@ targets:
         PRODUCT_NAME: PolyJobs
         DEFINES_MODULE: YES
 
+  PolyMCP:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyMCP
+    dependencies:
+      - target: PolyJobs
+      - target: PolyMetal
+      - target: PolyExchange
+      - target: PolyStorage
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - sdk: Metal.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+    settings:
+      base:
+        PRODUCT_NAME: PolyMCP
+        DEFINES_MODULE: YES
+
   MacPolyCLI:
     type: tool
     platform: macOS
     sources:
       - path: Sources/MacPolyCLI
     dependencies:
+      - target: PolyMCP
       - target: PolyJobs
       - target: PolyMetal
       - target: PolyExchange
@@ -171,6 +196,7 @@ targets:
     entitlements:
       path: Config/MacPoly.entitlements
     dependencies:
+      - target: PolyMCP
       - target: PolyJobs
       - target: PolyMetal
       - target: PolyExchange
@@ -316,6 +342,33 @@ targets:
       - sdk: Metal.framework
       - sdk: CoreGraphics.framework
       - sdk: ImageIO.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyMCPTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyMCPTests
+    dependencies:
+      - target: PolyMCP
+      - target: PolyJobs
+      - target: PolyMetal
+      - target: PolyExchange
+      - target: PolyStorage
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - sdk: Metal.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
     settings:
       base:
         OTHER_LDFLAGS: "-lc++ $(inherited)"
@@ -369,6 +422,7 @@ schemes:
         - PolyExchangeTests
         - PolyMetalTests
         - PolyJobsTests
+        - PolyMCPTests
         - MacPolyIntegrationTests
   MacPoly-CPU:
     build:
@@ -393,6 +447,7 @@ schemes:
       targets:
         - PolyMetalTests
         - PolyJobsTests
+        - PolyMCPTests
         - MacPolyIntegrationTests
   MacPoly-UI:
     build:

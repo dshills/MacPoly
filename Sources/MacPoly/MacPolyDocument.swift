@@ -357,6 +357,34 @@ public final class MacPolyDocument: NSDocument {
 
     // MARK: - Internal Wiring
 
+    /// Replaces the live document snapshot and selection from an MCP document-lifecycle operation
+    /// (`new_document`, `open_document`, `save_document`), rebinding open studio windows cleanly.
+    public func replaceDocumentForMCP(
+        snapshot: DocumentSnapshot,
+        selection: SelectionState,
+        fileURL: URL?
+    ) {
+        undoManager?.removeAllActions()
+        replaceEditorState(
+            with: snapshot,
+            generation: snapshot.generation,
+            fileIdentity: nil,
+            wasMigratedFrom: nil,
+            markDirty: false
+        )
+        editorState.history.updateSelection(selection)
+        editorState.reevaluateScene()
+        self.fileURL = fileURL
+        if fileURL == nil {
+            self.displayName = snapshot.name
+        }
+        for wc in windowControllers {
+            (wc as? StudioWindowController)?.rebindEditorState()
+            wc.synchronizeWindowTitleWithDocumentName()
+        }
+        syncWindowDirtyState()
+    }
+
     private func replaceEditorState(
         with snapshot: DocumentSnapshot,
         generation: UInt64,

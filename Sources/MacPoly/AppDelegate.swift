@@ -99,6 +99,7 @@ public final class MacPolyDocumentController: NSDocumentController {
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let documentController: MacPolyDocumentController
+    private let settingsNavigationState = SettingsNavigationState()
     private var settingsWindow: NSWindow?
     private var helpWindow: NSWindow?
     private var shortcutsWindow: NSWindow?
@@ -126,6 +127,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Check for verified crash recovery checkpoints on startup (DOC-04)
         checkStartupRecovery()
+
+        // Start local Unix-domain socket MCP Bridge if enabled (skipped in isolated UI-test sessions)
+        LiveMCPBridgeCoordinator.shared.startIfEnabled(preferences: .shared)
     }
 
     public func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
@@ -160,6 +164,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         return .terminateNow
+    }
+
+    public func applicationWillTerminate(_ notification: Notification) {
+        LiveMCPBridgeCoordinator.shared.stop()
     }
 
     // MARK: - Startup Recovery Discovery (DOC-04)
@@ -208,11 +216,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Auxiliary Windows (Settings, Help, Shortcuts, Example)
 
     @objc public func openSettingsWindow(_ sender: Any?) {
+        openSettingsWindow(tab: .general)
+    }
+
+    public func openSettingsWindow(tab: SettingsTab) {
+        settingsNavigationState.selectedTab = tab
         if let existing = settingsWindow {
             existing.makeKeyAndOrderFront(nil)
             return
         }
-        let hc = NSHostingController(rootView: SettingsView(preferences: .shared))
+        let view = SettingsView(
+            preferences: .shared,
+            navigationState: settingsNavigationState,
+            mcpBridge: .shared
+        )
+        let hc = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hc)
         win.title = "MacPoly Settings"
         win.styleMask = [.titled, .closable]

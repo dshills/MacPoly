@@ -240,6 +240,7 @@ cmd_metal() {
     run_xctest_bundles "metal" "$REPORTS_DIR/metal.json" \
         PolyMetalTests \
         PolyJobsTests \
+        PolyMCPTests \
         MacPolyIntegrationTests
 }
 

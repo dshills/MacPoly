@@ -9,11 +9,17 @@ import PolyMetal
 public struct StudioRootView: View {
     @Bindable var editorState: DocumentEditorState
     @Bindable var jobManager: RenderJobManager
+    @Bindable var mcpBridge: LiveMCPBridgeCoordinator
     @State private var showingDiagnosticsPopover: Bool = false
 
-    public init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared) {
+    public init(
+        editorState: DocumentEditorState,
+        jobManager: RenderJobManager = .shared,
+        mcpBridge: LiveMCPBridgeCoordinator = .shared
+    ) {
         self.editorState = editorState
         self.jobManager = jobManager
+        self.mcpBridge = mcpBridge
     }
 
     public var body: some View {
@@ -545,6 +551,37 @@ public struct StudioRootView: View {
                 }
                 .accessibilityIdentifier("macpoly.status.renderProgress")
             }
+
+            // Subtle Live MCP Bridge Status Pill
+            Button {
+                (NSApp.delegate as? AppDelegate)?.openSettingsWindow(tab: .mcp)
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(mcpBridge.isListening ? Color.green : Color.secondary.opacity(0.45))
+                        .frame(width: 6, height: 6)
+                    if mcpBridge.isListening, let lastTool = mcpBridge.lastToolName {
+                        Text("MCP · \(lastTool)")
+                            .font(.caption2.monospaced())
+                            .lineLimit(1)
+                    } else {
+                        Text(mcpBridge.isListening ? "MCP" : "MCP Off")
+                            .font(.caption2.weight(.medium))
+                    }
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(
+                    mcpBridge.isListening ? Color.green.opacity(0.12) : Color.secondary.opacity(0.10),
+                    in: Capsule()
+                )
+            }
+            .buttonStyle(.plain)
+            .help(mcpBridge.isListening
+                ? "Live MCP Bridge active (\(mcpBridge.requestCount) requests) — click to open MCP Control settings"
+                : "Live MCP Bridge inactive — click to open MCP Control settings")
+            .accessibilityLabel(mcpBridge.isListening ? "MCP Bridge Listening" : "MCP Bridge Inactive")
+            .accessibilityIdentifier("macpoly.status.mcpPill")
 
             // Clickable Diagnostics Badge (UI-04)
             Button {
