@@ -2505,4 +2505,72 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.motherOfPearl.shaderCode, 30)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 176, "Expected 176+ native MCP tools in V6.5!")
     }
+
+    func testV66_180ToolsMilestoneAstrolabeCarouselKintsugiRunesAndPedestal() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("KintsugiTest")])
+
+        let kinRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("KintsugiCobalt"),
+            "baseColor": .array([.double(0.08), .double(0.18), .double(0.36), .double(1.0)]),
+            "roughness": .double(0.10),
+            "surfacePattern": .string("porcelainKintsugi"),
+            "patternScale": .double(1.5)
+        ])
+        XCTAssertFalse(kinRes.isError, "porcelainKintsugi failed: \(kinRes.parsedText ?? .null)")
+
+        let runeRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("ArcaneObelisk"),
+            "baseColor": .array([.double(0.12), .double(0.14), .double(0.18), .double(1.0)]),
+            "surfacePattern": .string("bioluminescentRunes"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(runeRes.isError, "bioluminescentRunes failed: \(runeRes.parsedText ?? .null)")
+
+        let astroRes = try await callTool(server: server, name: "object_add_celestial_astrolabe", arguments: [
+            "name": .string("GrandAstrolabe"),
+            "pedestalMaterial": .string("KintsugiCobalt")
+        ])
+        XCTAssertFalse(astroRes.isError, "object_add_celestial_astrolabe failed: \(astroRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(astroRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let carRes = try await callTool(server: server, name: "object_add_victorian_carousel", arguments: [
+            "name": .string("ParisCarousel"),
+            "translation": .array([.double(5.5), .double(0.0), .double(-5.0)])
+        ])
+        XCTAssertFalse(carRes.isError, "object_add_victorian_carousel failed: \(carRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(carRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let repRes = try await callTool(server: server, name: "scene_replace_object_materials", arguments: [
+            "object": .string("GrandAstrolabe"),
+            "slots": .array([.string("KintsugiCobalt"), .string("ArcaneObelisk")])
+        ])
+        XCTAssertFalse(repRes.isError, "scene_replace_object_materials failed: \(repRes.parsedText ?? .null)")
+
+        let pedRes = try await callTool(server: server, name: "scene_create_showcase_pedestal", arguments: [
+            "targetObject": .string("GrandAstrolabe"),
+            "height": .double(0.65),
+            "material": .string("KintsugiCobalt")
+        ])
+        XCTAssertFalse(pedRes.isError, "scene_create_showcase_pedestal failed: \(pedRes.parsedText ?? .null)")
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("SanctuaryCam"),
+            "position": .array([.double(0.0), .double(2.4), .double(8.0)]),
+            "target": .array([.double(0.0), .double(1.8), .double(-1.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("SanctuaryCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.6 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.porcelainKintsugi.shaderCode, 31)
+        XCTAssertEqual(ProceduralSurfacePattern.bioluminescentRunes.shaderCode, 32)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 180, "Expected 180+ native MCP tools in V6.6!")
+    }
 }

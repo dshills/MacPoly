@@ -241,6 +241,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case emeraldMoss
     case celticKnot
     case motherOfPearl
+    case porcelainKintsugi
+    case bioluminescentRunes
 
     public var shaderCode: UInt32 {
         switch self {
@@ -275,6 +277,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .emeraldMoss: return 28
         case .celticKnot: return 29
         case .motherOfPearl: return 30
+        case .porcelainKintsugi: return 31
+        case .bioluminescentRunes: return 32
         }
     }
 
@@ -311,6 +315,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .emeraldMoss: return "Velvet Emerald Moss"
         case .celticKnot: return "Celtic Interlace Knot"
         case .motherOfPearl: return "Lustrous Mother of Pearl"
+        case .porcelainKintsugi: return "Kintsugi Gold Porcelain"
+        case .bioluminescentRunes: return "Glowing Arcane Runes"
         }
     }
 }

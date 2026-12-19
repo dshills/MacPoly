@@ -1150,6 +1150,59 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float3 pearlBase = mix(baseColor, float3(0.94f, 0.92f, 0.96f), 0.45f);
         baseColor = saturate(pearlBase * nacre * (0.90f + 0.18f * sheenBand));
         roughness = clamp(0.08f + 0.10f * (1.0f - sheenBand), 0.04f, 0.28f);
+    } else if (patternCode == 31u) {
+        // V6.6 31st Built-In 3D Shader: Japanese Kintsugi Glazed Ceramic with 24k Liquid-Gold Repaired Fracture Seams!
+        float3 q = p * 1.95f + float3(ptProcFBM3(p * 1.3f) * 0.44f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        float3 bestID = cellBase;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        ptProcHash3(id + float3(2.9f, 7.1f, 4.3f)),
+                        ptProcHash3(id + float3(6.3f, 1.9f, 8.5f)),
+                        ptProcHash3(id + float3(9.1f, 5.3f, 2.7f))
+                    );
+                    float d = length(nb + 0.16f + 0.68f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; bestID = id; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float crackD = d2 - d1;
+        float goldSeam = 1.0f - smoothstep(0.018f, 0.068f, crackD);
+        float goldRim  = (1.0f - smoothstep(0.055f, 0.105f, crackD)) * (1.0f - goldSeam);
+        float shardVar = 0.90f + 0.18f * ptProcHash3(bestID + float3(23.1f, 11.7f, 3.9f));
+        float glazeSpeckle = 0.94f + 0.12f * ptProcNoise3(p * 10.0f);
+        float3 ceramicCol = saturate(baseColor * shardVar * glazeSpeckle);
+        float3 kintsugiGold = float3(1.0f, 0.80f, 0.24f) * (0.94f + 0.14f * ptProcNoise3(p * 14.0f));
+        baseColor = mix(ceramicCol, kintsugiGold, saturate(goldSeam + goldRim * 0.35f));
+        roughness = clamp(mix(min(roughness, 0.16f), 0.06f, goldSeam), 0.03f, 0.72f);
+    } else if (patternCode == 32u) {
+        // V6.6 32nd Built-In 3D Shader (3rd Self-Illuminated Shader!): Ancient Carved Stone with Glowing Arcane Runic Sigils!
+        float2 uvR = float2(p.x + p.z * 0.7071f, p.y * 1.15f) * 2.8f;
+        float2 cell = floor(uvR);
+        float2 f = fract(uvR) - 0.5f;
+        float h = ptProcHash3(float3(cell.x, cell.y, 83.7f));
+        float h2 = ptProcHash3(float3(cell.x + 13.1f, cell.y - 7.3f, 29.9f));
+        float dStaff = abs(f.x);
+        float dDiag1 = abs((f.x - 0.04f) - (f.y - 0.12f) * ((h > 0.5f) ? 1.1f : -1.1f)) * 0.7071f;
+        float dDiag2 = abs((f.x + 0.06f) + (f.y + 0.14f) * ((h2 > 0.5f) ? 0.95f : -0.95f)) * 0.7071f;
+        float dRing  = abs(length(f) - 0.34f);
+        float inGlyph = step(abs(f.x), 0.32f) * step(abs(f.y), 0.38f);
+        float dRune = min(min(dStaff, (h > 0.35f) ? dDiag1 : 1.0f), (h2 > 0.30f) ? dDiag2 : dRing);
+        float glyphMask = (1.0f - smoothstep(0.025f, 0.068f, dRune)) * inGlyph;
+        float borderBand = (1.0f - smoothstep(0.02f, 0.055f, abs(abs(f.y) - 0.45f)));
+        float glow = saturate(max(glyphMask, borderBand * 0.65f));
+        float3 stoneCol = baseColor * (0.28f + 0.24f * ptProcFBM3(p * 4.5f));
+        float3 runeHue = (h > 0.55f) ? float3(0.32f, 0.78f, 1.0f) : float3(1.0f, 0.76f, 0.26f);
+        baseColor = mix(stoneCol, runeHue, glow);
+        roughness = clamp(mix(0.82f, 0.14f, glow), 0.10f, 0.95f);
+        return runeHue * (glow * 4.2f);
     }
     return float3(0.0f);
 }
@@ -1473,6 +1526,33 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
     } else if (patternCode == 30u) {
         float w1 = ptProcNoise3(p * 1.8f);
         return 0.5f + 0.5f * sin(w1 * 6.0f + p.x * 2.2f + p.y * 2.6f);
+    } else if (patternCode == 31u) {
+        float3 q = p * 1.95f + float3(ptProcNoise3(p * 1.3f) * 0.40f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        ptProcHash3(id + float3(2.9f, 7.1f, 4.3f)),
+                        ptProcHash3(id + float3(6.3f, 1.9f, 8.5f)),
+                        ptProcHash3(id + float3(9.1f, 5.3f, 2.7f))
+                    );
+                    float d = length(nb + 0.16f + 0.68f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        return (1.0f - smoothstep(0.018f, 0.072f, d2 - d1)) * 0.70f + 0.12f * ptProcNoise3(p * 8.0f);
+    } else if (patternCode == 32u) {
+        float2 uvR = float2(p.x + p.z * 0.7071f, p.y * 1.15f) * 2.8f;
+        float2 f = fract(uvR) - 0.5f;
+        float dRune = min(abs(f.x), abs(abs(f.y) - 0.45f));
+        return smoothstep(0.025f, 0.075f, dRune) * (0.75f + 0.25f * ptProcNoise3(p * 6.0f));
     }
     return 0.0f;
 }
@@ -1527,6 +1607,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 28u) ? 0.024f :
                 (patternCode == 29u) ? 0.022f :
                 (patternCode == 30u) ? 0.008f :
+                (patternCode == 31u) ? 0.016f :
+                (patternCode == 32u) ? 0.022f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

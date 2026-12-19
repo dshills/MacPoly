@@ -2745,6 +2745,66 @@ def build_emerald_forest_viking_fjord():
     run_mcp_session("EmeraldForestVikingFjord", calls)
 
 
+def build_kintsugi_celestial_sanctuary():
+    macpoly_path = os.path.join(EXAMPLES, "KintsugiCelestialSanctuary.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "KintsugiCelestialSanctuary.usdz")
+    png_path = os.path.join(EXAMPLES, "KintsugiCelestialSanctuary.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "KintsugiCelestialSanctuary"}),
+        # V6.6 46th Flagship Showcase (180 NATIVE MCP TOOLS MILESTONE · 32 Built-In 3D Metal Shaders!)
+        # Nocturnal Belle-Époque Starlight Courtyard featuring Japanese `porcelainKintsugi` (#31) cobalt-and-24k-gold floor,
+        # Self-Illuminated `bioluminescentRunes` (#32) monoliths, Monumental Celestial Brass Astrolabe & Parisian Grand Carousel!
+        ("material_create", {"name": "KintsugiCobaltFloor", "baseColor": [0.05, 0.11, 0.24, 1.0], "metallic": 0.22, "roughness": 0.08, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "porcelainKintsugi", "patternScale": 0.48}),
+        ("material_create", {"name": "KintsugiIvoryPlinth", "baseColor": [0.88, 0.86, 0.82, 1.0], "metallic": 0.14, "roughness": 0.12, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "surfacePattern": "porcelainKintsugi", "patternScale": 1.35}),
+        ("material_create", {"name": "ArcaneRuneMonolith", "baseColor": [0.10, 0.12, 0.18, 1.0], "metallic": 0.28, "roughness": 0.56, "surfacePattern": "bioluminescentRunes", "patternScale": 0.85}),
+        ("material_create", {"name": "MirrorCelestialBrass", "baseColor": [0.98, 0.78, 0.28, 1.0], "metallic": 0.99, "roughness": 0.09, "surfacePattern": "brushedMetal", "patternScale": 2.6}),
+        ("material_create", {"name": "SolarCoreGoldGlow", "baseColor": [1.0, 0.84, 0.36, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [6.8, 4.2, 1.2]}),
+        ("material_create", {"name": "CarouselCrimsonVelvet", "baseColor": [0.62, 0.05, 0.10, 1.0], "metallic": 0.08, "roughness": 0.34, "clearcoat": 0.65, "surfacePattern": "goldFiligree", "patternScale": 1.35}),
+        ("material_create", {"name": "CarouselEdisonBulbs", "baseColor": [1.0, 0.84, 0.44, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [5.5, 3.3, 0.95]}),
+        ("material_create", {"name": "NightSandstoneArch", "baseColor": [0.24, 0.22, 0.28, 1.0], "metallic": 0.04, "roughness": 0.62, "surfacePattern": "brick", "patternScale": 1.2}),
+        # Mirror-Polished Cobalt & 24k Gold Japanese Kintsugi Courtyard Floor!
+        ("object_add_primitive", {"kind": "plane", "name": "KintsugiSanctuaryFloor", "size": 120.0, "translation": [0.0, 0.0, -14.0], "material": "KintsugiCobaltFloor"}),
+        # V6.6 HERO 1: Monumental Brass Celestial Astrolabe & Planetary Orrery in foreground left!
+        ("object_add_celestial_astrolabe", {"name": "GrandCelestialAstrolabe", "radius": 1.32, "height": 3.35, "translation": [-1.85, 0.0, 0.65], "rotationDegrees": [0.0, 22.0, 0.0], "pedestalMaterial": "KintsugiIvoryPlinth", "brassMaterial": "MirrorCelestialBrass", "coreMaterial": "SolarCoreGoldGlow"}),
+        # V6.6 HERO 2: Ornate Parisian Belle-Époque Grand Carousel glowing with 24 carnival Edison bulbs in mid-right!
+        ("object_add_victorian_carousel", {"name": "BelleEpoqueCarousel", "radius": 3.15, "height": 4.95, "translation": [2.85, 0.0, -4.4], "rotationDegrees": [0.0, -18.0, 0.0], "canopyMaterial": "CarouselCrimsonVelvet", "goldMaterial": "MirrorCelestialBrass", "glowMaterial": "CarouselEdisonBulbs"}),
+        # Flanking Self-Illuminated `bioluminescentRunes` (#32) Arcane Monoliths casting real ray-traced sapphire & gold light!
+        ("object_add_primitive", {"kind": "cube", "name": "ArcaneRunePillar_L", "size": 1.0, "translation": [-5.2, 2.4, -3.6], "scale": [1.1, 4.8, 1.1], "rotationDegrees": [0.0, 18.0, 0.0], "material": "ArcaneRuneMonolith"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ArcaneRunePillar_BackL", "size": 1.0, "translation": [-4.4, 2.8, -9.8], "scale": [1.2, 5.6, 1.2], "rotationDegrees": [0.0, 12.0, 0.0], "material": "ArcaneRuneMonolith"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ArcaneRunePillar_R", "size": 1.0, "translation": [7.2, 2.5, -5.2], "scale": [1.1, 5.0, 1.1], "rotationDegrees": [0.0, -20.0, 0.0], "material": "ArcaneRuneMonolith"}),
+        # Classical Starlight Archway framing the back horizon beneath the Cosmic Nebula!
+        ("object_add_archway", {"name": "StarlightSanctuaryArch", "style": "gothic", "width": 5.6, "height": 6.4, "depth": 0.9, "translation": [-1.2, 0.0, -10.8], "material": "NightSandstoneArch"}),
+        # 1024x512 Hubble Cosmic Nebula Night Sky + Warm Carousel Carnival Spill + Solar Core Glow + Moonlight Teal/Kodak Grade!
+        ("environment_set", {
+            "preset": "cosmicNebula",
+            "backgroundColor": [0.004, 0.006, 0.016],
+            "exposureStops": -0.32,
+            "ambientIntensity": 0.14,
+            "hdriRotationDegrees": 115.0,
+            "hdriBackgroundBlur": 0.02,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AstrolabeSolarBounce", "kind": "point", "position": [-1.85, 2.35, 0.65], "color": [1.0, 0.80, 0.36], "intensity": 18.0, "range": 9.5, "castsShadows": True}),
+        ("object_add_light", {"name": "CarouselCarnivalWarmth", "kind": "point", "position": [2.85, 2.85, -3.2], "color": [1.0, 0.76, 0.34], "intensity": 34.0, "range": 14.0, "castsShadows": True}),
+        ("object_add_light", {"name": "SanctuaryCoolRim", "kind": "area", "position": [-4.5, 5.2, 5.0], "target": [0.5, 1.8, -2.5], "color": [0.48, 0.76, 1.0], "intensity": 16.0, "areaWidth": 3.5, "areaHeight": 2.5, "castsShadows": False}),
+        # Kodak 2383 + AgX + 6-Point Starburst Optical Diffraction + Panavision Anamorphic Glare + Starlight Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.52, "chromaticAberration": 0.12, "vignetteIntensity": 0.26}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.011,
+            "fogColor": [0.05, 0.08, 0.16],
+            "fogHeightFalloff": 0.09,
+            "fogBaseHeight": 2.0,
+            "fogStartDistance": 9.5,
+            "fogMaxOpacity": 0.52
+        }),
+        ("object_add_camera", {"name": "KintsugiHeroCam", "position": [-0.35, 2.10, 6.85], "target": [0.35, 2.15, -3.2], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "KintsugiHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 7.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("KintsugiCelestialSanctuary", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2793,6 +2853,7 @@ if __name__ == "__main__":
         ("NeoTokyoCyberAlley", build_neo_tokyo_cyber_alley),
         ("RedPlanetColonyOutpost", build_red_planet_colony_outpost),
         ("EmeraldForestVikingFjord", build_emerald_forest_viking_fjord),
+        ("KintsugiCelestialSanctuary", build_kintsugi_celestial_sanctuary),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2800,4 +2861,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.5 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.6 showcase example(s) successfully!")

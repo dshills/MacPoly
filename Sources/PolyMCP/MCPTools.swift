@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2737,6 +2737,63 @@ internal struct MCPToolRegistry: Sendable {
                     "endDistanceScale": MCPSchemaBuilder.number("Ending distance multiplier (default 1.9).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_celestial_astrolabe",
+            description: "Add a watertight 3-slot Monumental Renaissance Brass Celestial Astrolabe & Planetary Orrery resting on Y = 0 (slot 0 = stepped marble/Kintsugi pedestal plinth & ringed planet; slot 1 = 4 nested graduated brass ecliptic/meridian armillary rings, orbital arms & apex finial; slot 2 = radiant glowing solar core & luminous planetary orbs).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Outer meridian ring radius in meters (0.5..5.0, default 1.35)."),
+                    "height": MCPSchemaBuilder.number("Total monument height in meters (1.4..10.0, default 3.4)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "pedestalMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stepped pedestal base & ringed planet)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (graduated brass armillary rings & spire)."),
+                    "coreMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (radiant solar core & planetary orbs).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_victorian_carousel",
+            description: "Add a watertight 3-slot Ornate Belle-Époque / Parisian Grand Carousel Pavilion resting on Y = 0 (slot 0 = conical tent canopy, turntable deck & 8 prancing carousel steeds; slot 1 = gilded brass poles, cornice crown, central organ column & roof spire; slot 2 = 24 glowing carnival marquee bulbs & illuminated organ mirrors).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Pavilion radius in meters (1.5..9.0, default 3.2)."),
+                    "height": MCPSchemaBuilder.number("Pavilion height in meters (2.4..12.0, default 4.8)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "canopyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (canopy roof, deck & carousel horses)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded brass poles, cornice & spire)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (24 carnival marquee bulbs & organ mirrors).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_replace_object_materials",
+            description: "Atomically update one or more material slots on an existing mesh object without rebuilding geometry.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "slots": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Material name or UUID"), description: "Ordered list of materials to assign to slots 0..N-1.")
+                ],
+                required: ["object", "slots"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_showcase_pedestal",
+            description: "Atomically generate a bounds-calibrated tiered museum exhibition pedestal directly beneath a named hero object and lift the hero object cleanly onto the top of the pedestal.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "targetObject": MCPSchemaBuilder.string("Hero object name or UUID to elevate onto the pedestal."),
+                    "height": MCPSchemaBuilder.number("Pedestal height in meters (0.2..3.0, default 0.72)."),
+                    "marginScale": MCPSchemaBuilder.number("Radial margin multiplier around hero footprint (1.1..3.0, default 1.35)."),
+                    "material": MCPSchemaBuilder.string("Optional pedestal material name or UUID."),
+                    "name": MCPSchemaBuilder.string("Optional pedestal object name.")
+                ],
+                required: ["targetObject"]
+            )
         )
     ]
 
@@ -3028,6 +3085,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_nordic_hall": return try await handleObjectAddNordicHall(arguments)
             case "scene_scatter_circle": return try await handleSceneScatterCircle(arguments)
             case "camera_create_dolly_zoom_clip": return try await handleCameraCreateDollyZoomClip(arguments)
+
+            // V6.6 180 Native MCP Tools Milestone: Mythic Relics, Carousel, Kintsugi & Arcane Runes (180 Native MCP Tools!)
+            case "object_add_celestial_astrolabe": return try await handleObjectAddCelestialAstrolabe(arguments)
+            case "object_add_victorian_carousel": return try await handleObjectAddVictorianCarousel(arguments)
+            case "scene_replace_object_materials": return try await handleSceneReplaceObjectMaterials(arguments)
+            case "scene_create_showcase_pedestal": return try await handleSceneCreateShowcasePedestal(arguments)
 
             default:
                 return .error(
@@ -4420,7 +4483,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -11806,6 +11869,140 @@ internal struct MCPToolRegistry: Sendable {
             "clipName": .string(clipName),
             "frameCount": .int(Int64(frameCount)),
             "fps": .int(Int64(fps)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V6.6 180 Native MCP Tools Milestone: Mythic Relics, Carousel & Showcase Pedestal
+
+    private func handleObjectAddCelestialAstrolabe(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 1.35
+        let height = args["height"]?.doubleValue ?? 3.4
+        let pedMat: MaterialID? = try args["pedestalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassMat: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let coreMat: MaterialID? = try args["coreMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MythicRelicGenerators.celestialAstrolabe(radius: radius, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CelestialAstrolabe", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [pedMat, brassMat, coreMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Celestial Astrolabe"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddVictorianCarousel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 3.2
+        let height = args["height"]?.doubleValue ?? 4.8
+        let canopyMat: MaterialID? = try args["canopyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MythicRelicGenerators.victorianCarousel(radius: radius, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VictorianCarousel", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [canopyMat, goldMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Victorian Carousel"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneReplaceObjectMaterials(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objRef = try requireString("object", in: args)
+        let obj = try resolveObject(objRef, in: snapshot)
+        guard case .mesh = obj.kind else {
+            throw MCPToolError(code: "NOT_A_MESH", message: "Object '\(obj.name)' is not a mesh object.")
+        }
+        guard let rawSlots = args["slots"]?.arrayValue, !rawSlots.isEmpty else {
+            throw MCPToolError(code: "MISSING_SLOTS", message: "'slots' must be a non-empty array of material names or UUIDs.")
+        }
+        var cmds: [DocumentCommand] = []
+        for (idx, item) in rawSlots.enumerated() {
+            guard let matRef = item.stringValue else { continue }
+            let mat = try resolveMaterial(matRef, in: snapshot)
+            cmds.append(.assignMaterial(objectID: obj.id, slotIndex: idx, materialID: mat.id))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Replace Materials (\(obj.name))"), label: "Replace Materials")
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "updatedSlotCount": .int(Int64(cmds.count)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateShowcasePedestal(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let targetRef = try requireString("targetObject", in: args)
+        let hero = try resolveObject(targetRef, in: snapshot)
+        let bounds = computeWorldBounds(of: hero.id, in: snapshot)
+        let h = max(0.2, min(3.0, args["height"]?.doubleValue ?? 0.72))
+        let margin = max(1.1, min(3.0, args["marginScale"]?.doubleValue ?? 1.35))
+        let matID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let center = bounds.isValid ? bounds.center : hero.transform.translation
+        let footR = bounds.isValid ? max(0.45, max(bounds.extents.x, bounds.extents.z) * 0.5 * margin) : 1.0
+        let pedMesh = MeshHandle.cylinder(radius: footR, height: h, segments: 24)
+        let pedID = ObjectID()
+        let pedName = makeUniqueName(base: args["name"]?.stringValue ?? "\(hero.name)_Pedestal", in: snapshot)
+        let pedObj = SceneObject(
+            id: pedID,
+            name: pedName,
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3(center.x, h * 0.5, center.z)),
+            kind: .mesh(MeshObjectData(meshID: pedMesh.meshID, materialSlots: [matID]))
+        )
+        var liftedHero = hero.transform
+        let currentMinY = bounds.isValid ? bounds.min.y : hero.transform.translation.y
+        liftedHero.translation.y += (h - currentMinY)
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: [
+                .addObject(object: pedObj, mesh: pedMesh, meshName: "\(pedName)Mesh"),
+                .setTransform(objectID: hero.id, transform: liftedHero)
+            ], label: "Create Showcase Pedestal"),
+            label: "Create Showcase Pedestal"
+        )
+        return .json(.object([
+            "pedestalID": .string(pedID.uuidString),
+            "pedestalName": .string(pedName),
+            "pedestalRadius": .double(footR),
+            "pedestalHeight": .double(h),
+            "heroObject": .string(hero.name),
             "revision": .int(Int64(updated.revision))
         ]))
     }
