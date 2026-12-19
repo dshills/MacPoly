@@ -2423,6 +2423,67 @@ def build_alhambra_zellige_courtyard():
     run_mcp_session("AlhambraZelligeCourtyard", calls)
 
 
+def build_volcanic_mayan_sanctuary():
+    macpoly_path = os.path.join(EXAMPLES, "VolcanicMayanSanctuary.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "VolcanicMayanSanctuary.usdz")
+    png_path = os.path.join(EXAMPLES, "VolcanicMayanSanctuary.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "VolcanicMayanSanctuary"}),
+        # V6.1 41st Flagship Showcase! Self-Illuminated Volcanic Magma Caldera (`obsidianLava` #21) casting REAL ray-traced incandescent firelight up a 7-Tier Chichen Itza Mayan Temple Pyramid (`aztecCarving` #22) beneath the 1024px Cosmic Nebula sky & Moonlight Teal LUT!
+        ("material_create", {"name": "VolcanicMagmaFlow", "baseColor": [0.22, 0.20, 0.22, 1.0], "metallic": 0.12, "roughness": 0.68, "surfacePattern": "obsidianLava", "patternScale": 0.34}),
+        ("material_create", {"name": "MayanCarvedLimestone", "baseColor": [0.58, 0.52, 0.42, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "aztecCarving", "patternScale": 0.65}),
+        ("material_create", {"name": "AztecJadeGoldTrim", "baseColor": [0.74, 0.56, 0.26, 1.0], "metallic": 0.58, "roughness": 0.34, "surfacePattern": "aztecCarving", "patternScale": 0.95}),
+        ("material_create", {"name": "SacredAltarFlame", "baseColor": [1.0, 0.88, 0.45, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [28.0, 14.0, 2.8]}),
+        ("material_create", {"name": "ObsidianBasaltRock", "baseColor": [0.10, 0.09, 0.11, 1.0], "metallic": 0.12, "roughness": 0.78, "surfacePattern": "hammeredMetal", "patternScale": 0.65}),
+        ("material_create", {"name": "CausewayCobbles", "baseColor": [0.32, 0.30, 0.28, 1.0], "metallic": 0.05, "roughness": 0.50, "surfacePattern": "cobblestone", "patternScale": 1.1}),
+        ("material_create", {"name": "JungleCanopy", "baseColor": [0.09, 0.28, 0.14, 1.0], "metallic": 0.0, "roughness": 0.62, "subsurface": 0.28, "subsurfaceColor": [0.30, 0.65, 0.22]}),
+        ("material_create", {"name": "JungleBark", "baseColor": [0.22, 0.14, 0.08, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "woodGrain", "patternScale": 2.0}),
+        # Self-Illuminated Volcanic Magma Caldera Floor (zero point lights needed for the glowing fissures — real procedural ray-traced emission!)
+        ("object_add_primitive", {"kind": "plane", "name": "VolcanicMagmaCaldera", "size": 160.0, "translation": [0.0, 0.0, -10.0], "material": "VolcanicMagmaFlow"}),
+        # Elevated Cobblestone Temple Sanctuary Island & Ceremonial Causeway bridging across the glowing magma fissures!
+        ("object_add_primitive", {"kind": "cube", "name": "SanctuaryBasaltPlinth", "size": 1.0, "translation": [0.0, 0.28, -5.5], "scale": [13.2, 0.65, 13.2], "material": "CausewayCobbles"}),
+        ("object_add_primitive", {"kind": "cube", "name": "CeremonialCauseway", "size": 1.0, "translation": [0.0, 0.22, 4.8], "scale": [3.2, 0.50, 9.0], "material": "CausewayCobbles"}),
+        # V6.1 HERO: Monumental 7-Tier Chichen Itza Mayan Temple Pyramid (`object_add_mayan_pyramid`) with `aztecCarving` relief & blazing sacred summit fire!
+        ("object_add_mayan_pyramid", {"name": "ElCastilloSanctuary", "baseWidth": 11.4, "height": 8.0, "tiers": 7, "translation": [0.0, 0.60, -5.5], "rotationDegrees": [0.0, 14.0, 0.0], "stoneMaterial": "MayanCarvedLimestone", "carvingMaterial": "AztecJadeGoldTrim", "fireMaterial": "SacredAltarFlame"}),
+        # Flanking Volcanic Obsidian Basalt Crags & Rainforest Silhouette Trees
+        ("object_add_cliff_island", {"name": "VolcanicCrag_L", "radius": 8.0, "height": 6.8, "plateauRadius": 0.35, "seed": 401, "segments": 32, "translation": [-13.5, -0.2, -16.5], "material": "ObsidianBasaltRock"}),
+        ("object_add_cliff_island", {"name": "VolcanicCrag_R", "radius": 8.5, "height": 7.6, "plateauRadius": 0.30, "seed": 503, "segments": 32, "translation": [14.2, -0.2, -18.0], "material": "ObsidianBasaltRock"}),
+        ("object_add_obelisk", {"name": "CausewayMonolith_L", "baseWidth": 0.85, "height": 3.4, "translation": [-2.2, 0.45, 2.2], "stoneMaterial": "MayanCarvedLimestone", "goldMaterial": "AztecJadeGoldTrim"}),
+        ("object_add_obelisk", {"name": "CausewayMonolith_R", "baseWidth": 0.85, "height": 3.4, "translation": [2.2, 0.45, 2.2], "stoneMaterial": "MayanCarvedLimestone", "goldMaterial": "AztecJadeGoldTrim"}),
+        ("object_add_procedural_tree", {"name": "CalderaTree_L", "height": 4.4, "trunkRadius": 0.16, "branchDepth": 2, "seed": 811, "translation": [-7.4, 0.1, -1.8], "barkMaterial": "JungleBark", "foliageMaterial": "JungleCanopy"}),
+        ("object_add_procedural_tree", {"name": "CalderaTree_R", "height": 4.8, "trunkRadius": 0.17, "branchDepth": 2, "seed": 823, "translation": [7.6, 0.1, -1.2], "barkMaterial": "JungleBark", "foliageMaterial": "JungleCanopy"}),
+        # 1024px Cosmic Nebula Nocturnal Sky + Silver-Blue Moonlight Rim + Warm Temple Firelight + Volcanic Mist + V6.0 `moonlightTeal` Film LUT!
+        ("environment_set", {
+            "preset": "cosmicNebula",
+            "backgroundColor": [0.004, 0.006, 0.015],
+            "exposureStops": -0.45,
+            "ambientIntensity": 0.10,
+            "hdriRotationDegrees": 95.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "ArcticMoonRim", "kind": "directional", "position": [16.0, 14.0, 10.0], "target": [0.0, 4.0, -5.5], "color": [0.48, 0.78, 1.0], "intensity": 2.2, "castsShadows": True}),
+        ("object_add_light", {"name": "SummitAltarFireLight", "kind": "point", "position": [0.0, 7.6, -5.5], "color": [1.0, 0.56, 0.16], "intensity": 65.0, "range": 18.0, "castsShadows": True}),
+        ("object_add_light", {"name": "MagmaUpBounce_L", "kind": "point", "position": [-5.2, 1.4, 2.5], "color": [1.0, 0.34, 0.06], "intensity": 38.0, "range": 14.0, "castsShadows": False}),
+        ("object_add_light", {"name": "MagmaUpBounce_R", "kind": "point", "position": [5.2, 1.4, 2.5], "color": [1.0, 0.34, 0.06], "intensity": 38.0, "range": 14.0, "castsShadows": False}),
+        # V6.0 `moonlightTeal` Film Look LUT + AgX + 6-Point Starburst Diffraction on Summit Braziers + Volcanic Caldera Haze!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "moonlightTeal", "filmGrain": 0.12, "anamorphicGlare": 0.56, "chromaticAberration": 0.12, "vignetteIntensity": 0.26}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.009,
+            "fogColor": [0.22, 0.10, 0.08],
+            "fogHeightFalloff": 0.16,
+            "fogBaseHeight": 0.8,
+            "fogStartDistance": 10.0,
+            "fogMaxOpacity": 0.48
+        }),
+        ("object_add_camera", {"name": "MayanCalderaCam", "position": [-1.2, 3.3, 10.8], "target": [0.0, 3.8, -5.2], "focalLengthMM": 23.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "MayanCalderaCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 15.8, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("VolcanicMayanSanctuary", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2466,6 +2527,7 @@ if __name__ == "__main__":
         ("ArcticAirshipGalleon", build_arctic_airship_galleon),
         ("NotreDamePipeOrgan", build_notre_dame_pipe_organ),
         ("AlhambraZelligeCourtyard", build_alhambra_zellige_courtyard),
+        ("VolcanicMayanSanctuary", build_volcanic_mayan_sanctuary),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2473,4 +2535,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.0 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.1 showcase example(s) successfully!")

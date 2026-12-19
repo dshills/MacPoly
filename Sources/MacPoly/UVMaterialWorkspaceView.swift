@@ -895,6 +895,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case cashmereKnittedFabric = "Cashmere Knit"
     case europeanCobblestone = "Old Cobblestone"
     case moroccanZelligeTile = "Moroccan Zellige"
+    case volcanicMagmaBasalt = "Volcanic Magma"
+    case aztecTempleCarving = "Aztec Stone Relief"
 
     public var id: String { rawValue }
 
@@ -929,6 +931,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .cashmereKnittedFabric: return Color(red: 0.68, green: 0.16, blue: 0.22)
         case .europeanCobblestone: return Color(red: 0.44, green: 0.42, blue: 0.40)
         case .moroccanZelligeTile: return Color(red: 0.08, green: 0.56, blue: 0.64)
+        case .volcanicMagmaBasalt: return Color(red: 0.96, green: 0.32, blue: 0.06)
+        case .aztecTempleCarving: return Color(red: 0.56, green: 0.48, blue: 0.36)
         }
     }
 
@@ -1358,6 +1362,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .moroccanZellige
             copy.patternScale = 1.8
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .volcanicMagmaBasalt:
+            copy.baseColorFactor = SIMD4<Double>(0.24, 0.22, 0.22, 1.0)
+            copy.metallicFactor = 0.08
+            copy.roughnessFactor = 0.72
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.1
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .obsidianLava
+            copy.patternScale = 0.95
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .aztecTempleCarving:
+            copy.baseColorFactor = SIMD4<Double>(0.54, 0.48, 0.38, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.74
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.2
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .aztecCarving
+            copy.patternScale = 1.4
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

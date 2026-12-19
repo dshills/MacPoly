@@ -558,7 +558,7 @@ static inline float ptProcFBM3(float3 p) {
     return sum;
 }
 
-static inline void ptApplyProceduralSurfacePattern(
+static inline float3 ptApplyProceduralSurfacePattern(
     uint patternCode,
     float scale,
     float3 metricLocalPos,
@@ -566,7 +566,7 @@ static inline void ptApplyProceduralSurfacePattern(
     thread float& roughness
 ) {
     if (patternCode == 0u) {
-        return;
+        return float3(0.0f);
     }
     float s = clamp(scale, 0.05f, 100.0f);
     float3 p = metricLocalPos * s + float3(0.0017f, 0.0031f, 0.0023f);
@@ -953,7 +953,54 @@ static inline void ptApplyProceduralSurfacePattern(
         float3 groutCol = float3(0.76f, 0.72f, 0.64f);
         baseColor = mix(tileCol, groutCol, grout * 0.88f);
         roughness = clamp(mix(min(roughness, 0.14f) + (tileID - 0.5f) * 0.05f, 0.85f, grout), 0.04f, 0.92f);
+    } else if (patternCode == 21u) {
+        // V6.1 Self-Illuminated Volcanic Obsidian Basalt Crust & Incandescent Magma Veins!
+        float3 q = p * 1.65f + float3(ptProcFBM3(p * 1.1f) * 0.65f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        ptProcHash3(id + float3(4.3f, 1.7f, 6.9f)),
+                        ptProcHash3(id + float3(7.1f, 8.3f, 2.5f)),
+                        ptProcHash3(id + float3(2.9f, 5.7f, 9.1f))
+                    );
+                    float d = length(nb + 0.16f + 0.68f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float crackDist = d2 - d1;
+        float magmaCore = 1.0f - smoothstep(0.015f, 0.085f, crackDist);
+        float magmaGlow = 1.0f - smoothstep(0.04f, 0.22f, crackDist);
+        float basaltGrain = 0.55f + 0.45f * ptProcFBM3(p * 5.2f);
+        float3 basaltCol = baseColor * (0.14f + 0.18f * basaltGrain);
+        float3 moltenCol = mix(float3(0.95f, 0.22f, 0.02f), float3(1.0f, 0.84f, 0.22f), magmaCore);
+        baseColor = mix(basaltCol, moltenCol, magmaGlow);
+        roughness = clamp(mix(0.76f - 0.18f * basaltGrain, 0.18f, magmaGlow), 0.10f, 0.94f);
+        return float3(9.5f, 2.6f, 0.22f) * magmaCore + float3(2.8f, 0.42f, 0.03f) * (magmaGlow * (1.0f - magmaCore));
+    } else if (patternCode == 22u) {
+        // V6.1 Mesoamerican Aztec / Mayan Chiseled Stepped-Fret Temple Relief!
+        float2 uvA = float2(p.x + p.z * 0.7071f, p.y * 1.25f) * 2.2f;
+        float2 cell = floor(uvA);
+        float2 f = abs(fract(uvA) - 0.5f) * 2.0f;
+        float boxOuter = 1.0f - smoothstep(0.78f, 0.88f, max(f.x, f.y));
+        float boxMid   = smoothstep(0.46f, 0.56f, max(f.x, f.y)) * (1.0f - smoothstep(0.62f, 0.72f, max(f.x, f.y)));
+        float boxInner = 1.0f - smoothstep(0.22f, 0.30f, max(f.x, f.y));
+        float crossBar = (1.0f - smoothstep(0.08f, 0.14f, min(f.x, f.y))) * boxOuter;
+        float relief = saturate(max(max(boxMid, boxInner), crossBar * 0.85f));
+        float stoneAge = 0.80f + 0.32f * ptProcFBM3(p * 4.4f);
+        float blockTint = 0.88f + 0.24f * ptProcHash3(float3(cell.x, cell.y, 37.3f));
+        float3 carvedCol = saturate(baseColor * mix(0.56f, 1.12f, relief) * stoneAge * blockTint);
+        baseColor = carvedCol;
+        roughness = clamp(mix(0.88f, max(roughness, 0.58f), relief), 0.35f, 0.96f);
     }
+    return float3(0.0f);
 }
 
 // V3.9 / V4.3 Analytical 3D Procedural Micro-Bump Height & Normal Perturbation (Path Tracer parity)
@@ -1165,6 +1212,36 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float dStar = min(max(af.x, af.y), max(rf.x, rf.y));
         float tilt = (ptProcHash3(float3(cell.x, cell.y, 11.1f)) - 0.5f) * f.x * 0.35f;
         return smoothstep(0.015f, 0.045f, abs(dStar - 0.34f)) * (0.85f + tilt);
+    } else if (patternCode == 21u) {
+        float3 q = p * 1.65f + float3(ptProcNoise3(p * 1.1f) * 0.55f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        ptProcHash3(id + float3(4.3f, 1.7f, 6.9f)),
+                        ptProcHash3(id + float3(7.1f, 8.3f, 2.5f)),
+                        ptProcHash3(id + float3(2.9f, 5.7f, 9.1f))
+                    );
+                    float d = length(nb + 0.16f + 0.68f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        return smoothstep(0.02f, 0.16f, d2 - d1) * (0.68f + 0.32f * ptProcNoise3(p * 6.5f));
+    } else if (patternCode == 22u) {
+        float2 uvA = float2(p.x + p.z * 0.7071f, p.y * 1.25f) * 2.2f;
+        float2 f = abs(fract(uvA) - 0.5f) * 2.0f;
+        float boxOuter = 1.0f - smoothstep(0.78f, 0.88f, max(f.x, f.y));
+        float boxMid   = smoothstep(0.46f, 0.56f, max(f.x, f.y)) * (1.0f - smoothstep(0.62f, 0.72f, max(f.x, f.y)));
+        float boxInner = 1.0f - smoothstep(0.22f, 0.30f, max(f.x, f.y));
+        float crossBar = (1.0f - smoothstep(0.08f, 0.14f, min(f.x, f.y))) * boxOuter;
+        return saturate(max(max(boxMid, boxInner), crossBar * 0.85f));
     }
     return 0.0f;
 }
@@ -1209,6 +1286,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 18u) ? 0.016f :
                 (patternCode == 19u) ? 0.026f :
                 (patternCode == 20u) ? 0.016f :
+                (patternCode == 21u) ? 0.028f :
+                (patternCode == 22u) ? 0.024f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
@@ -1509,7 +1588,7 @@ kernel void pathtrace_kernel(
                 length(inst.modelMatrix[2].xyz)
             );
             float3 metricPos = localPos * objScale;
-            ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
+            emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
             N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
         }
 

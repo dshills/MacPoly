@@ -2176,4 +2176,65 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ColorGradeLook.allCases.count, 8)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 160, "Expected 160+ native MCP tools in V6.0 Grand Milestone!")
     }
+
+    func testV61_162ToolsObsidianLavaAztecCarvingMayanPyramidAndGramophone() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let lavaRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("VolcanicMagma"),
+            "baseColor": .array([.double(0.22), .double(0.20), .double(0.20), .double(1.0)]),
+            "roughness": .double(0.72),
+            "surfacePattern": .string("obsidianLava"),
+            "patternScale": .double(0.85)
+        ])
+        XCTAssertFalse(lavaRes.isError)
+
+        let azRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("AztecRelief"),
+            "baseColor": .array([.double(0.56), .double(0.48), .double(0.38), .double(1.0)]),
+            "roughness": .double(0.74),
+            "surfacePattern": .string("aztecCarving"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(azRes.isError)
+
+        let pyrRes = try await callTool(server: server, name: "object_add_mayan_pyramid", arguments: [
+            "name": .string("ElCastillo"),
+            "stoneMaterial": .string("AztecRelief")
+        ])
+        XCTAssertFalse(pyrRes.isError, "object_add_mayan_pyramid failed: \(pyrRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(pyrRes.parsedText?["faceCount"]?.intValue ?? 0, 1200)
+
+        let gramRes = try await callTool(server: server, name: "object_add_gramophone", arguments: [
+            "name": .string("VictorPhonograph"),
+            "translation": .array([.double(7.5), .double(0.0), .double(2.0)])
+        ])
+        XCTAssertFalse(gramRes.isError, "object_add_gramophone failed: \(gramRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(gramRes.parsedText?["faceCount"]?.intValue ?? 0, 800)
+
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("plane"),
+            "name": .string("MagmaCaldera"),
+            "size": .double(24.0),
+            "material": .string("VolcanicMagma")
+        ])
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("VolcanicCam"),
+            "position": .array([.double(0.0), .double(5.0), .double(16.0)]),
+            "target": .array([.double(0.0), .double(3.5), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("VolcanicCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.1 obsidianLava Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.obsidianLava.shaderCode, 21)
+        XCTAssertEqual(ProceduralSurfacePattern.aztecCarving.shaderCode, 22)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 162, "Expected 162+ native MCP tools in V6.1!")
+    }
 }

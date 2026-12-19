@@ -556,6 +556,26 @@ public struct StudioRootView: View {
                 }
             }
 
+            HStack(spacing: 6) {
+                Button {
+                    addStudioCycloramaBackdrop()
+                } label: {
+                    Label("Add Cyclorama", systemImage: "rectangle.portrait.bottomhalf.inset.filled")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Generates a seamless curved L-cove photography cyclorama sized to the scene")
+
+                Button {
+                    dropAllMeshesToGround()
+                } label: {
+                    Label("Ground Y=0", systemImage: "arrow.down.to.line")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Snaps every mesh object cleanly onto Y = 0 using its evaluated world bounding box")
+            }
+
             Divider()
 
             let snap = editorState.snapshot
@@ -645,6 +665,17 @@ public struct StudioRootView: View {
             .controlSize(.small)
             .disabled(beautySnapBusy)
             .help("Writes client-ready .macpoly + .usdz + .glb + Path-Traced Beauty PNG + SHA-256 manifest into one folder")
+
+            Button {
+                triggerContactSheetPNGExport()
+            } label: {
+                Label("Export 2×2 Contact Sheet PNG…", systemImage: "square.grid.2x2")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(beautySnapBusy)
+            .help("Hardware ray-traces Front, 3/4, Profile & Elevated studio views into one 2×2 PNG")
 
             if let status = beautySnapStatus {
                 Text(status)
@@ -860,6 +891,109 @@ public struct StudioRootView: View {
                 await MainActor.run {
                     beautySnapBusy = false
                     beautySnapStatus = "Bundle export failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func addStudioCycloramaBackdrop() {
+        let pkt = editorState.currentPacket
+        let bounds = pkt?.sceneBounds
+        let diag = (bounds?.isValid == true) ? max(2.5, simd_length(bounds!.extents)) : 4.0
+        let cx = (bounds?.isValid == true) ? bounds!.center.x : 0.0
+        let cz = (bounds?.isValid == true) ? bounds!.center.z : 0.0
+        let w = max(10.0, diag * 3.2), d = max(10.0, diag * 2.8), h = max(6.0, diag * 2.2)
+        guard let mesh = try? RoyalPavilionGenerators.studioCycloramaBackdrop(width: w, depth: d, height: h, coveRadius: min(w, min(d, h)) * 0.28) else { return }
+        let matID = MaterialID()
+        let mat = MaterialResource(id: matID, name: "StudioCycloramaMat", baseColorFactor: SIMD4(0.10, 0.11, 0.13, 1.0), metallicFactor: 0.0, roughnessFactor: 0.72)
+        let obj = SceneObject(id: ObjectID(), name: "StudioCyclorama", collectionID: editorState.snapshot.rootCollectionID, transform: Transform(translation: SIMD3(cx, 0.0, cz)), kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [matID])))
+        _ = editorState.commit(.batch(commands: [.createMaterial(material: mat), .addObject(object: obj, mesh: mesh, meshName: "StudioCycloramaMesh")], label: "Add Studio Cyclorama"))
+    }
+
+    private func dropAllMeshesToGround() {
+        guard let pkt = editorState.currentPacket else { return }
+        var cmds: [DocumentCommand] = []
+        for inst in pkt.instances {
+            guard let obj = editorState.snapshot.objects[inst.objectID],
+                  inst.worldBounds.isValid, inst.worldBounds.extents.y >= 1e-3 else { continue }
+            let dy = -inst.worldBounds.min.y
+            if abs(dy) < 1e-5 { continue }
+            var t = obj.transform
+            t.translation.y += dy
+            cmds.append(.setTransform(objectID: obj.id, transform: t))
+        }
+        if !cmds.isEmpty {
+            _ = editorState.commit(.batch(commands: cmds, label: "Drop Meshes to Ground (Y=0)"))
+        }
+    }
+
+    private func triggerContactSheetPNGExport() {
+        guard let basePacket = editorState.currentPacket else {
+            beautySnapStatus = "No evaluated scene ready yet."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "\(editorState.snapshot.name)_ContactSheet2x2.png"
+        guard panel.runModal() == .OK, let outputURL = panel.url else { return }
+
+        let snapshot = editorState.snapshot
+        let bounds = basePacket.sceneBounds
+        let center = bounds.isValid ? bounds.center : SIMD3<Double>(0, 0.8, 0)
+        let diag = bounds.isValid ? max(1.2, simd_length(bounds.extents)) : 4.0
+        let dist = diag * 1.45
+        let qW = 600, qH = 400
+        let spp = min(beautySnapSamples, 32)
+
+        beautySnapBusy = true
+        beautySnapStatus = "Ray-tracing 2×2 Studio Contact Sheet…"
+        Task {
+            do {
+                let start = CFAbsoluteTimeGetCurrent()
+                let pngData: Data = try await Task.detached(priority: .userInitiated) {
+                    let evaluator = SceneEvaluator()
+                    let tracer = try MetalPathTracer()
+                    let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
+                    let views: [(SIMD3<Double>, Int, Int)] = [
+                        (center + SIMD3(0.0, dist * 0.25, dist), 0, qH),
+                        (center + SIMD3(dist * 0.72, dist * 0.34, dist * 0.72), qW, qH),
+                        (center + SIMD3(dist, dist * 0.25, 0.0), 0, 0),
+                        (center + SIMD3(-dist * 0.5, dist * 0.95, dist * 0.6), qW, 0)
+                    ]
+                    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+                    guard let ctx = CGContext(data: nil, width: qW * 2, height: qH * 2, bitsPerComponent: 8, bytesPerRow: qW * 2 * 4, space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+                        throw PolyMetalError.imageEncodingFailed("Failed to allocate contact sheet canvas.")
+                    }
+                    for (eye, ox, oy) in views {
+                        let cam = CameraOverride.lookAt(eye: eye, target: center, aspectRatio: Double(qW) / Double(qH))
+                        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, cameraOverride: cam, aspectRatio: Double(qW) / Double(qH))
+                        let out = try tracer.renderFrame(packet: pkt, width: qW, height: qH, settings: settings)
+                        if let src = CGImageSourceCreateWithData(out.pngData as CFData, nil),
+                           let img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+                            ctx.draw(img, in: CGRect(x: ox, y: oy, width: qW, height: qH))
+                        }
+                    }
+                    guard let composed = ctx.makeImage() else {
+                        throw PolyMetalError.imageEncodingFailed("Failed to compose contact sheet.")
+                    }
+                    let buf = NSMutableData()
+                    guard let dest = CGImageDestinationCreateWithData(buf, UTType.png.identifier as CFString, 1, nil) else {
+                        throw PolyMetalError.imageEncodingFailed("Failed to encode contact sheet PNG.")
+                    }
+                    CGImageDestinationAddImage(dest, composed, nil)
+                    CGImageDestinationFinalize(dest)
+                    return buf as Data
+                }.value
+                try pngData.write(to: outputURL, options: .atomic)
+                let sec = CFAbsoluteTimeGetCurrent() - start
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = String(format: "Saved 2×2 %@ (%.1f s)!", outputURL.lastPathComponent, sec)
+                }
+            } catch {
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = "Contact sheet failed: \(error.localizedDescription)"
                 }
             }
         }
