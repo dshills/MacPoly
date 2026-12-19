@@ -3364,4 +3364,65 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.desertSandRipples.shaderCode, 54)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 228, "Expected 228+ native MCP tools in MacPoly V7.7!")
     }
+
+    func testV78JapaneseTeahouseSakuraSteppingPathLightScalerAnd56Shaders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matSakura = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SakuraBlossoms"),
+            "baseColor": .array([.double(0.98), .double(0.72), .double(0.82), .double(1.0)]),
+            "surfacePattern": .string("cherryBlossomPetals"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(matSakura.isError)
+
+        let matShoji = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("ShojiBacklit"),
+            "baseColor": .array([.double(1.0), .double(0.86), .double(0.58), .double(1.0)]),
+            "surfacePattern": .string("shojiPaperLattice"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(matShoji.isError)
+
+        let teaRes = try await callTool(server: server, name: "object_add_japanese_teahouse", arguments: [
+            "name": .string("KyotoChashitsu"),
+            "shojiMaterial": .string("ShojiBacklit"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-8.0)])
+        ])
+        XCTAssertFalse(teaRes.isError, "object_add_japanese_teahouse failed: \(teaRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(teaRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let treeRes = try await callTool(server: server, name: "object_add_sakura_tree", arguments: [
+            "name": .string("WeepingSakura"),
+            "blossomMaterial": .string("SakuraBlossoms"),
+            "translation": .array([.double(-5.0), .double(0.0), .double(-3.0)])
+        ])
+        XCTAssertFalse(treeRes.isError, "object_add_sakura_tree failed: \(treeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(treeRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        let pathRes = try await callTool(server: server, name: "scene_create_stepping_stone_path", arguments: [
+            "start": .array([.double(0.0), .double(0.06), .double(5.0)]),
+            "end": .array([.double(0.0), .double(0.06), .double(-4.0)]),
+            "count": .int(7)
+        ])
+        XCTAssertFalse(pathRes.isError, "scene_create_stepping_stone_path failed: \(pathRes.parsedText ?? .null)")
+        XCTAssertEqual(pathRes.parsedText?["stoneCount"]?.intValue, 7)
+
+        _ = try await callTool(server: server, name: "object_add_light", arguments: ["name": .string("GardenSun"), "kind": .string("directional"), "intensity": .double(4.0)])
+        let scaleRes = try await callTool(server: server, name: "scene_set_all_lights_intensity_scale", arguments: ["multiplier": .double(1.25)])
+        XCTAssertFalse(scaleRes.isError, "scene_set_all_lights_intensity_scale failed: \(scaleRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(scaleRes.parsedText?["updatedCount"]?.intValue ?? 0, 1)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.8 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.cherryBlossomPetals.shaderCode, 55)
+        XCTAssertEqual(ProceduralSurfacePattern.shojiPaperLattice.shaderCode, 56)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 232, "Expected 232+ native MCP tools in MacPoly V7.8!")
+    }
 }

@@ -3485,6 +3485,65 @@ internal struct MCPToolRegistry: Sendable {
                     "sandMaterial": MCPSchemaBuilder.string("Optional desert sand floor material.")
                 ]
             )
+        ),
+        // V7.8 Kyoto Zen Garden Teahouse, Sakura Cherry Tree, Stepping-Stone Path, Global Light Scaler & 56-Shader Suite (232 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_japanese_teahouse",
+            description: "Create a lakeside Kyoto Zen Chashitsu teahouse raised on cedar pilings with wrap-around engawa veranda, backlit shoji lattice walls & upturned swept irimoya roof (3 material slots: 0=hinoki cedar timber, 1=swept slate roof, 2=backlit shoji lattice screens).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default JapaneseTeaHouse)."),
+                    "width": MCPSchemaBuilder.number("Teahouse width in meters (default 6.2)."),
+                    "height": MCPSchemaBuilder.number("Total roof ridge height in meters (default 4.6)."),
+                    "timberMaterial": MCPSchemaBuilder.string("Material for slot 0 (cedar pilings, veranda & beams)."),
+                    "roofMaterial": MCPSchemaBuilder.string("Material for slot 1 (swept slate pagoda roof)."),
+                    "shojiMaterial": MCPSchemaBuilder.string("Material for slot 2 (backlit shoji paper lattice walls)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_sakura_tree",
+            description: "Create a sculptural gnarled Japanese weeping Sakura cherry blossom tree with spreading boughs & lush cloud-like pink blossom clusters (3 material slots: 0=gnarled cherry bark, 1=soft sakura canopy, 2=blush blossom highlights).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default SakuraCherryTree)."),
+                    "height": MCPSchemaBuilder.number("Tree height in meters (default 4.8)."),
+                    "barkMaterial": MCPSchemaBuilder.string("Material for slot 0 (gnarled dark cherry bark)."),
+                    "blossomMaterial": MCPSchemaBuilder.string("Material for slot 1 (primary sakura canopy clusters)."),
+                    "accentMaterial": MCPSchemaBuilder.string("Material for slot 2 (blush blossom puff highlights)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_stepping_stone_path",
+            description: "Create an organic S-curved Zen garden stepping-stone walkway from `start` to `end` with natural seeded stone scale & yaw variation in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "start": MCPSchemaBuilder.vec3("Starting world position [x, y, z] (default [0, 0.05, 6])."),
+                    "end": MCPSchemaBuilder.vec3("Ending world position [x, y, z] (default [0, 0.05, -6])."),
+                    "count": MCPSchemaBuilder.integer("Number of stepping stones (3..32, default 9)."),
+                    "curveAmplitude": MCPSchemaBuilder.number("Lateral S-curve meander amplitude in meters (default 1.1)."),
+                    "stoneRadius": MCPSchemaBuilder.number("Average stone radius in meters (default 0.48)."),
+                    "material": MCPSchemaBuilder.string("Optional stone material name or UUID."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional name prefix (default SteppingStone).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_set_all_lights_intensity_scale",
+            description: "Multiply the intensity of every scene light by a scalar factor (0.05..10.0) in a single undoable batch — instant master lighting balance without touching individual lights.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "multiplier": MCPSchemaBuilder.number("Scalar multiplier applied to all lights' intensity (e.g. 1.25 or 0.75).")
+                ],
+                required: ["multiplier"]
+            )
         )
     ]
 
@@ -3852,6 +3911,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_caravan_tent": return try await handleObjectAddCaravanTent(arguments)
             case "scene_purge_unused_materials": return try await handleScenePurgeUnusedMaterials()
             case "scene_create_canyon_corridor": return try await handleSceneCreateCanyonCorridor(arguments)
+
+            // V7.8 Kyoto Zen Garden Teahouse, Sakura Cherry Tree, Stepping-Stone Path, Global Light Scaler & 56-Shader Suite (232 Native MCP Tools!)
+            case "object_add_japanese_teahouse": return try await handleObjectAddJapaneseTeahouse(arguments)
+            case "object_add_sakura_tree": return try await handleObjectAddSakuraTree(arguments)
+            case "scene_create_stepping_stone_path": return try await handleSceneCreateSteppingStonePath(arguments)
+            case "scene_set_all_lights_intensity_scale": return try await handleSceneSetAllLightsIntensityScale(arguments)
 
             default:
                 return .error(
@@ -13364,7 +13429,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.7"),
+            "studioVersion": .string("MacPoly V7.8"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -14553,6 +14618,150 @@ internal struct MCPToolRegistry: Sendable {
             "corridorWidth": .double(corridorW),
             "length": .double(length),
             "wallHeight": .double(wallH),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V7.8 Kyoto Zen Garden Teahouse, Sakura Tree, Stepping-Stone Path & Global Light Scaler (232 Native MCP Tools!)
+
+    private func handleObjectAddJapaneseTeahouse(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 6.2
+        let height = args["height"]?.doubleValue ?? 4.6
+        let timMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let roofMat: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let shojiMat: MaterialID? = try args["shojiMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try JapaneseGardenGenerators.japaneseTeaHouse(width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "JapaneseTeaHouse", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timMat, roofMat, shojiMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Japanese Teahouse")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddSakuraTree(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 4.8
+        let barkMat: MaterialID? = try args["barkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let blosMat: MaterialID? = try args["blossomMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let accMat: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try JapaneseGardenGenerators.sakuraCherryTree(height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SakuraCherryTree", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [barkMat, blosMat, accMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Sakura Cherry Tree")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateSteppingStonePath(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let start = args["start"]?.vec3Value ?? SIMD3<Double>(0, 0.05, 6.0)
+        let end = args["end"]?.vec3Value ?? SIMD3<Double>(0, 0.05, -6.0)
+        let count = max(3, min(32, Int(args["count"]?.intValue ?? 9)))
+        let amp = args["curveAmplitude"]?.doubleValue ?? 1.1
+        let radius = max(0.15, min(2.0, args["stoneRadius"]?.doubleValue ?? 0.48))
+        let prefix = args["namePrefix"]?.stringValue ?? "SteppingStone"
+
+        var cmds: [DocumentCommand] = []
+        let stoneMatID: MaterialID
+        if let mName = args["material"]?.stringValue {
+            stoneMatID = try resolveMaterial(mName, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "ZenSteppingGranite")
+            m.baseColorFactor = SIMD4<Double>(0.42, 0.43, 0.41, 1.0)
+            m.roughnessFactor = 0.64
+            m.surfacePattern = .terrazzo
+            m.patternScale = 1.6
+            cmds.append(.createMaterial(material: m))
+            stoneMatID = m.id
+        }
+
+        let dir = end - start
+        let horizLen = max(1e-4, hypot(dir.x, dir.z))
+        let perp = SIMD3<Double>(-dir.z / horizLen, 0, dir.x / horizLen)
+        let stoneCyl = MeshHandle.cylinder(radius: radius, height: 0.14, segments: 9)
+        var createdNames: [JSONValue] = []
+        for i in 0..<count {
+            let t = Double(i) / Double(count - 1)
+            let sway = sin(t * .pi * 2.0) * amp
+            let pos = start + dir * t + perp * sway
+            let sx = 0.88 + 0.28 * sin(Double(i) * 2.3 + 0.7)
+            let sz = 0.84 + 0.26 * cos(Double(i) * 1.9 + 1.1)
+            let yaw = Double(i) * 0.65
+            let name = makeUniqueName(base: String(format: "%@_%02d", prefix, i + 1), in: snapshot)
+            let obj = SceneObject(
+                id: ObjectID(),
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(
+                    translation: pos,
+                    rotation: Quatd(xyzw: SIMD4<Double>(0, sin(yaw * 0.5), 0, cos(yaw * 0.5))),
+                    scale: SIMD3(sx, 1.0, sz)
+                ),
+                kind: .mesh(MeshObjectData(meshID: stoneCyl.meshID, materialSlots: [stoneMatID]))
+            )
+            cmds.append(.addObject(object: obj, mesh: i == 0 ? stoneCyl : nil, meshName: i == 0 ? "SteppingStoneCylMesh" : nil))
+            createdNames.append(.string(name))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Stepping Stone Path"), label: "Create Stepping Stone Path")
+        return .json(.object([
+            "stoneCount": .int(Int64(count)),
+            "createdStones": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneSetAllLightsIntensityScale(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        guard let mult = args["multiplier"]?.doubleValue, mult > 0.01, mult <= 20.0 else {
+            throw MCPToolError(code: "INVALID_MULTIPLIER", message: "multiplier must be between 0.01 and 20.0.")
+        }
+        var cmds: [DocumentCommand] = []
+        var updatedLights: [JSONValue] = []
+        for obj in snapshot.objects.values.sorted(by: { $0.name < $1.name }) {
+            if case .light(var ld) = obj.kind {
+                ld.intensity = max(0.01, ld.intensity * mult)
+                cmds.append(.updateLight(objectID: obj.id, light: ld))
+                updatedLights.append(.string(obj.name))
+            }
+        }
+        if cmds.isEmpty {
+            return .json(.object([
+                "multiplier": .double(mult),
+                "updatedCount": .int(0),
+                "updatedLights": .array([]),
+                "revision": .int(Int64(snapshot.revision))
+            ]))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Scale All Lights Intensity"), label: "Scale All Lights Intensity")
+        return .json(.object([
+            "multiplier": .double(mult),
+            "updatedCount": .int(Int64(updatedLights.count)),
+            "updatedLights": .array(updatedLights),
             "revision": .int(Int64(updated.revision))
         ]))
     }

@@ -265,6 +265,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case wovenAndeanTextile
     case egyptianHieroglyphs
     case desertSandRipples
+    case cherryBlossomPetals
+    case shojiPaperLattice
 
     public var shaderCode: UInt32 {
         switch self {
@@ -323,6 +325,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .wovenAndeanTextile: return 52
         case .egyptianHieroglyphs: return 53
         case .desertSandRipples: return 54
+        case .cherryBlossomPetals: return 55
+        case .shojiPaperLattice: return 56
         }
     }
 
@@ -383,6 +387,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .wovenAndeanTextile: return "Andean Alpaca Tapestry"
         case .egyptianHieroglyphs: return "Karnak Carved Hieroglyphs"
         case .desertSandRipples: return "Sahara Wind Sand Ripples"
+        case .cherryBlossomPetals: return "Kyoto Sakura Blossoms"
+        case .shojiPaperLattice: return "Backlit Shoji Lattice"
         }
     }
 }

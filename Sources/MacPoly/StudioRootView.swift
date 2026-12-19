@@ -1209,9 +1209,12 @@ public struct StudioRootView: View {
                 Label("Quick PBR 2.0 Swatches", systemImage: "paintpalette.fill")
                     .font(.headline)
                 Spacer()
-                Text("Apply to Selection")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Button("Purge Unused") {
+                    purgeUnusedMaterialsUI()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Remove all unreferenced orphan materials from the scene")
             }
             Divider()
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
@@ -1255,6 +1258,23 @@ public struct StudioRootView: View {
             }
         }
         _ = editorState.commit(.batch(commands: cmds, label: "Apply \(preset.rawValue)"))
+    }
+
+    private func purgeUnusedMaterialsUI() {
+        let snap = editorState.snapshot
+        var used = Set<MaterialID>()
+        for obj in snap.objects.values {
+            if case .mesh(let m) = obj.kind {
+                for slot in m.materialSlots {
+                    if let mid = slot { used.insert(mid) }
+                }
+            }
+        }
+        let cmds: [DocumentCommand] = snap.materials.values
+            .filter { !used.contains($0.id) }
+            .map { .deleteMaterial(materialID: $0.id) }
+        guard !cmds.isEmpty else { return }
+        _ = editorState.commit(.batch(commands: cmds, label: "Purge Unused Materials"))
     }
 
     private func applyOneClickHeroShotDirector() {

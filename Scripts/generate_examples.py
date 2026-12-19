@@ -3923,6 +3923,140 @@ def build_petra_rose_city_treasury_canyon():
     run_mcp_session("PetraRoseCityTreasuryCanyon", calls)
 
 
+def build_kyoto_sakura_teahouse_koi_bridge():
+    """Example 58 (V7.8): Kyoto Sakura Teahouse & Koi Moon Bridge — 232 Native MCP Tools · 56 Built-In 3D Shaders · 1-Click Purge UI!
+    Showcases rose-gold spring dawn (`alpineDawn`), a lakeside V7.8 `object_add_japanese_teahouse` radiating warm lantern light
+    through V7.8 9th self-illuminated shader #56 `shojiPaperLattice`, overhanging V7.8 `object_add_sakura_tree` cherry blossom groves
+    dressed in V7.8 shader #55 `cherryBlossomPetals`, an arched crimson Japanese Moon Bridge, and a curving garden stepping-stone
+    walkway created via V7.8 `scene_create_stepping_stone_path`!"""
+    macpoly_path = os.path.join(EXAMPLES, "KyotoSakuraTeahouseKoiBridge.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "KyotoSakuraTeahouseKoiBridge.usdz")
+    png_path = os.path.join(EXAMPLES, "KyotoSakuraTeahouseKoiBridge.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "KyotoSakuraTeahouseKoiBridge"}),
+        # V7.8 Shader #55: Kyoto Spring Sakura Cherry Blossom Petals!
+        ("material_create", {"name": "SakuraCanopyPink", "baseColor": [0.96, 0.54, 0.70, 1.0], "metallic": 0.0, "roughness": 0.56, "surfacePattern": "cherryBlossomPetals", "patternScale": 0.72}),
+        ("material_create", {"name": "SakuraBlushIvory", "baseColor": [1.0, 0.76, 0.86, 1.0], "metallic": 0.0, "roughness": 0.50, "surfacePattern": "cherryBlossomPetals", "patternScale": 0.90}),
+        # V7.8 Shader #56 (9th Self-Illuminated Shader!): Warm Backlit Japanese Kumiko Shoji Paper Lattice!
+        ("material_create", {"name": "KyotoShojiGlow", "baseColor": [1.0, 0.88, 0.62, 1.0], "metallic": 0.0, "roughness": 0.44, "surfacePattern": "shojiPaperLattice", "patternScale": 1.15}),
+        # Hinoki Cedar, Slate Pagoda Roof, Vermilion Bridge Lacquer, Mirror Koi Pond & Mossy Stepping Stones
+        ("material_create", {"name": "HinokiDarkCedar", "baseColor": [0.22, 0.12, 0.07, 1.0], "metallic": 0.0, "roughness": 0.54, "surfacePattern": "stainedOakPlanks", "patternScale": 1.6}),
+        ("material_create", {"name": "KyotoSlateRoof", "baseColor": [0.16, 0.18, 0.22, 1.0], "metallic": 0.14, "roughness": 0.42, "surfacePattern": "scales", "patternScale": 1.8}),
+        ("material_create", {"name": "VermilionBridgeRed", "baseColor": [0.80, 0.10, 0.08, 1.0], "metallic": 0.08, "roughness": 0.22, "clearcoat": 0.85}),
+        ("material_create", {"name": "GoldGiboshiCap", "baseColor": [0.96, 0.78, 0.26, 1.0], "metallic": 0.98, "roughness": 0.14}),
+        ("material_create", {"name": "MirrorKoiPond", "baseColor": [0.04, 0.14, 0.18, 1.0], "metallic": 0.16, "roughness": 0.03, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        ("material_create", {"name": "ZenGardenMoss", "baseColor": [0.18, 0.44, 0.16, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "emeraldMoss", "patternScale": 0.65}),
+        ("material_create", {"name": "CherryTreeBark", "baseColor": [0.20, 0.13, 0.10, 1.0], "metallic": 0.0, "roughness": 0.82, "surfacePattern": "woodGrain", "patternScale": 1.8}),
+        ("material_create", {"name": "SteppingGranite", "baseColor": [0.46, 0.45, 0.43, 1.0], "metallic": 0.0, "roughness": 0.64, "surfacePattern": "terrazzo", "patternScale": 1.8}),
+        ("material_create", {"name": "WarmLanternPaper", "baseColor": [1.0, 0.84, 0.48, 1.0], "metallic": 0.0, "roughness": 0.20, "emissive": [1.0, 0.68, 0.24], "emissiveStrength": 7.5}),
+
+        # Tranquil Mirror Koi Pond + Mossy Foreground & Background Garden Banks
+        ("object_add_primitive", {"kind": "plane", "name": "KyotoMirrorPond", "size": 140.0, "translation": [0.0, 0.0, -16.0], "material": "MirrorKoiPond"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "GardenBankFG", "radius": 1.0, "translation": [0.0, -1.65, 9.2], "scale": [16.0, 1.85, 5.2], "material": "ZenGardenMoss"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "TeahouseIsland", "radius": 1.0, "translation": [-1.8, -1.55, -10.5], "scale": [12.0, 1.85, 6.2], "material": "ZenGardenMoss"}),
+        ("object_add_terrain", {"name": "ArashiyamaMistyHills", "style": "alpinePeaks", "width": 62.0, "depth": 26.0, "maxHeight": 12.5, "resolution": 52, "seed": 781, "translation": [0.0, -0.8, -32.0], "valleyMaterial": "ZenGardenMoss", "rockMaterial": "KyotoSlateRoof", "snowMaterial": "SakuraCanopyPink"}),
+
+        # Centerpiece Hero: V7.8 Lakeside Kyoto Zen Teahouse glowing with 9th Self-Illuminated Shader `shojiPaperLattice` (#56)!
+        ("object_add_japanese_teahouse", {
+            "name": "LakesideChashitsu",
+            "width": 6.8,
+            "height": 5.0,
+            "timberMaterial": "HinokiDarkCedar",
+            "roofMaterial": "KyotoSlateRoof",
+            "shojiMaterial": "KyotoShojiGlow",
+            "translation": [-2.2, 0.12, -9.2],
+            "rotationDegrees": [0.0, 14.0, 0.0]
+        }),
+
+        # Right-Center Graceful Vermilion Japanese Moon Bridge arching over the Koi Pond!
+        ("object_add_pagoda_bridge", {
+            "name": "CrimsonKoiMoonBridge",
+            "span": 7.2,
+            "width": 1.75,
+            "woodMaterial": "HinokiDarkCedar",
+            "lacquerMaterial": "VermilionBridgeRed",
+            "goldMaterial": "GoldGiboshiCap",
+            "translation": [4.4, 0.02, -4.6],
+            "rotationDegrees": [0.0, -32.0, 0.0]
+        }),
+
+        # Lush V7.8 Sakura Cherry Blossom Tree Grove framing BOTH sides of the Teahouse & Pond!
+        ("object_add_sakura_tree", {
+            "name": "SakuraHeroLeft",
+            "height": 5.2,
+            "barkMaterial": "CherryTreeBark",
+            "blossomMaterial": "SakuraCanopyPink",
+            "accentMaterial": "SakuraBlushIvory",
+            "translation": [-5.8, 0.08, 1.4],
+            "rotationDegrees": [0.0, 22.0, 0.0]
+        }),
+        ("object_add_sakura_tree", {
+            "name": "SakuraHeroRight",
+            "height": 4.9,
+            "barkMaterial": "CherryTreeBark",
+            "blossomMaterial": "SakuraBlushIvory",
+            "accentMaterial": "SakuraCanopyPink",
+            "translation": [6.0, 0.08, 1.8],
+            "rotationDegrees": [0.0, -38.0, 0.0]
+        }),
+        ("object_add_sakura_tree", {
+            "name": "SakuraIslandBack",
+            "height": 5.6,
+            "barkMaterial": "CherryTreeBark",
+            "blossomMaterial": "SakuraCanopyPink",
+            "accentMaterial": "SakuraBlushIvory",
+            "translation": [-6.8, 0.12, -10.8],
+            "rotationDegrees": [0.0, 75.0, 0.0]
+        }),
+        # Smooth organic Catmull-Clark subdivision on the foreground Sakura cherry blossom canopies!
+        ("modifier_add", {"object": "SakuraHeroLeft", "kind": "subdivide", "levels": 1}),
+        ("modifier_add", {"object": "SakuraHeroRight", "kind": "subdivide", "levels": 1}),
+
+        # Organic S-Curved Zen Garden Stepping-Stone Walkway across the Koi Pond via V7.8 `scene_create_stepping_stone_path`!
+        ("scene_create_stepping_stone_path", {
+            "start": [-0.6, 0.06, 5.2],
+            "end": [-1.8, 0.08, -5.6],
+            "count": 10,
+            "curveAmplitude": 0.95,
+            "stoneRadius": 0.46,
+            "material": "SteppingGranite",
+            "namePrefix": "KoiSteppingStone"
+        }),
+
+        # Warm Glowing Stone Garden Lanterns along the Pond Edge
+        ("object_add_lantern_post", {"name": "KyotoGardenLampL", "height": 2.4, "baseRadius": 0.16, "armReach": 0.30, "translation": [-4.0, 0.12, 3.8], "ironMaterial": "HinokiDarkCedar", "glassMaterial": "WarmLanternPaper"}),
+        ("object_add_lantern_post", {"name": "KyotoGardenLampR", "height": 2.4, "baseRadius": 0.16, "armReach": 0.30, "translation": [3.8, 0.12, 3.6], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "HinokiDarkCedar", "glassMaterial": "WarmLanternPaper"}),
+
+        # Rose-Gold Spring Alpenglow Dawn Sky (`alpineDawn`) + Soft Morning Mist + AgX Golden Hour Grade!
+        ("environment_set", {
+            "preset": "alpineDawn",
+            "backgroundColor": [0.62, 0.38, 0.44],
+            "exposureStops": -0.38,
+            "ambientIntensity": 0.36,
+            "hdriRotationDegrees": 18.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "KyotoSpringDawnSun", "kind": "directional", "position": [22.0, 11.5, 10.0], "target": [-1.0, 2.5, -8.0], "color": [1.0, 0.82, 0.68], "intensity": 5.2, "castsShadows": True}),
+        ("object_add_light", {"name": "TeahouseShojiSpill", "kind": "point", "position": [-2.0, 2.0, -6.5], "color": [1.0, 0.74, 0.34], "intensity": 34.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "goldenHour", "filmGrain": 0.09, "anamorphicGlare": 0.40, "chromaticAberration": 0.06, "vignetteIntensity": 0.18}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.0085,
+            "fogColor": [0.88, 0.68, 0.72],
+            "fogHeightFalloff": 0.09,
+            "fogBaseHeight": 2.0,
+            "fogStartDistance": 12.0,
+            "fogMaxOpacity": 0.46
+        }),
+        ("object_add_camera", {"name": "KyotoSakuraCam", "position": [0.25, 2.45, 9.8], "target": [-0.35, 2.35, -9.0], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "KyotoSakuraCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 11.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("KyotoSakuraTeahouseKoiBridge", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3983,6 +4117,7 @@ if __name__ == "__main__":
         ("ParisianAstralPortalEiffel", build_parisian_astral_portal_eiffel),
         ("MachuPicchuAndeanCondorTemple", build_machu_picchu_andean_condor_temple),
         ("PetraRoseCityTreasuryCanyon", build_petra_rose_city_treasury_canyon),
+        ("KyotoSakuraTeahouseKoiBridge", build_kyoto_sakura_teahouse_koi_bridge),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3990,4 +4125,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.7 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.8 showcase example(s) successfully!")

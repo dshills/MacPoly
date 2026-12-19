@@ -392,6 +392,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Silk-Road Tent", subtitle: "Bedouin tapestry oasis pavilion, cedar poles & lantern", icon: "tent.fill", tint: .red) {
                 spawnMeshAsset(name: "DesertCaravanTent") { try DesertWondersGenerators.desertCaravanTent() }
             }
+            assetCard(title: "Kyoto Teahouse", subtitle: "Lakeside Chashitsu pavilion, engawa deck & shoji glow", icon: "house.lodge.fill", tint: .orange) {
+                spawnMeshAsset(name: "JapaneseTeaHouse") { try JapaneseGardenGenerators.japaneseTeaHouse() }
+            }
+            assetCard(title: "Sakura Cherry Tree", subtitle: "Gnarled weeping Japanese cherry tree & pink blossoms", icon: "tree.fill", tint: .pink) {
+                spawnMeshAsset(name: "SakuraCherryTree") { try JapaneseGardenGenerators.sakuraCherryTree() }
+            }
         }
     }
 
@@ -515,6 +521,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "KyotoSakuraTeahouseKoiBridge": ("Kyoto Sakura Teahouse (V7.8)", "58th Showcase (232 Native MCP Tools · 56 3D Shaders · 1-Click Purge UI!): Rose-Gold Spring Dawn, Lakeside Zen Teahouse with 9th Self-Illuminated Shoji Lattice, Sakura Blossom Grove & Moon Bridge"),
             "PetraRoseCityTreasuryCanyon": ("Petra Rose-City Treasury (V7.7)", "57th Showcase (228 Native MCP Tools · 54 3D Shaders · 16 HDRI Domes!): Golden Sahara Dunes Sky, Al-Khazneh Petra Treasury, Siq Canyon Cliffs, Wind Sand Ripples, Karnak Hieroglyphs & Silk-Road Caravan Tent"),
             "MachuPicchuAndeanCondorTemple": ("Machu Picchu Sun Temple (V7.6)", "56th Showcase (224 Native MCP Tools · 52 3D Shaders · 16 HDRI Domes!): Andean Cloud Sea Sunrise, Curved Inca Sun Temple, Polygonal Granite Ashlar, Rope Bridge & Woven Alpaca Tapestry"),
             "ParisianAstralPortalEiffel": ("Parisian Astral Portal & Eiffel (V7.5)", "55TH GRAND MILESTONE SHOWCASE (220 Native MCP Tools · 50 3D Metal Shaders · 14 HDRI Domes!): Champ de Mars Twilight, Parisian Eiffel Tower, Gilded Art-Nouveau Astral Portal & 50th Shader Quantum Aurora Core"),
@@ -596,7 +603,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "PetraRoseCityTreasuryCanyon", "MachuPicchuAndeanCondorTemple", "ParisianAstralPortalEiffel", "VenetianCarnivalGondolaPiazza", "CyberRainStormSkyline", "DutchWindmillTulipCanals", "GoldenGateTwilightBay", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "KyotoSakuraTeahouseKoiBridge", "PetraRoseCityTreasuryCanyon", "MachuPicchuAndeanCondorTemple", "ParisianAstralPortalEiffel", "VenetianCarnivalGondolaPiazza", "CyberRainStormSkyline", "DutchWindmillTulipCanals", "GoldenGateTwilightBay", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

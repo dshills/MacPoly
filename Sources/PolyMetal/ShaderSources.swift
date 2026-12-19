@@ -1587,6 +1587,38 @@ static inline float3 applyProceduralSurfacePattern(
         float3 troughSand = saturate(baseColor * 0.68f);
         baseColor = saturate(mix(troughSand, sunSand, crest) + float3(0.95f, 0.86f, 0.66f) * sparkle * 0.35f);
         roughness = clamp(mix(0.84f, 0.62f, crest) - sparkle * 0.42f, 0.18f, 0.94f);
+    } else if (patternCode == 55u) {
+        // V7.8 55th Built-In 3D Shader: Kyoto Spring Sakura Cherry Blossom Petals & Blush Canopy!
+        float2 uvP = float2((p.x + p.y * 0.57735f) * 4.2f, (p.z + p.y * 0.57735f) * 4.2f);
+        float2 cell = floor(uvP);
+        float2 f = fract(uvP) - 0.5f;
+        float seed = procHash3(float3(cell.x, cell.y, 29.7f));
+        float ang = atan2(f.y, f.x) + seed * 6.28318f;
+        float r = length(f);
+        float petalR = 0.26f + 0.12f * cos(ang * 5.0f);
+        float blossom = 1.0f - smoothstep(petalR - 0.04f, petalR + 0.04f, r);
+        float stamen = 1.0f - smoothstep(0.05f, 0.11f, r);
+        float softVar = procNoise3(p * 3.8f);
+        float3 petalPink = mix(float3(0.98f, 0.72f, 0.82f), float3(1.0f, 0.92f, 0.95f), smoothstep(0.25f, 0.80f, softVar));
+        float3 deepBlush = float3(0.92f, 0.42f, 0.60f);
+        float3 bgCol = mix(baseColor, float3(0.95f, 0.64f, 0.76f), 0.55f);
+        float3 flower = mix(petalPink, deepBlush, stamen * 0.82f);
+        baseColor = saturate(mix(bgCol, flower, blossom));
+        roughness = clamp(0.54f + (1.0f - blossom) * 0.24f, 0.32f, 0.88f);
+    } else if (patternCode == 56u) {
+        // V7.8 56th Built-In 3D Shader (9th Self-Illuminated Shader!): Warm Backlit Japanese Kumiko Shoji Paper Lattice!
+        float2 uvS = float2((p.x + p.z) * 3.0f, p.y * 2.4f);
+        float2 f = fract(uvS);
+        float mullionX = smoothstep(0.045f, 0.085f, min(f.x, 1.0f - f.x));
+        float mullionY = smoothstep(0.055f, 0.095f, min(f.y, 1.0f - f.y));
+        float paperMask = mullionX * mullionY;
+        float washiFiber = 0.90f + 0.16f * procNoise3(p * 14.0f);
+        float lanternGrad = 0.72f + 0.36f * exp(-pow(fract(p.y * 0.5f) - 0.5f, 2.0f) * 6.0f);
+        float3 darkCedar = float3(0.11f, 0.06f, 0.03f);
+        float3 warmWashi = mix(float3(1.0f, 0.86f, 0.58f), baseColor, 0.25f) * washiFiber;
+        baseColor = saturate(mix(darkCedar, warmWashi, paperMask));
+        roughness = clamp(mix(0.62f, 0.46f, paperMask), 0.28f, 0.85f);
+        return float3(1.0f, 0.76f, 0.34f) * (paperMask * lanternGrad * 2.6f);
     }
     return float3(0.0f);
 }
@@ -1993,6 +2025,12 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
     } else if (patternCode == 54u) {
         float drift = procNoise3(p * 0.8f) * 1.8f;
         return 0.65f * sin(p.x * 5.2f + p.z * 2.8f + drift * 2.4f) + 0.35f * sin(p.x * 11.5f + p.z * 6.2f + drift * 3.1f);
+    } else if (patternCode == 55u) {
+        return procNoise3(p * 5.5f) * 0.65f + procNoise3(p * 14.0f) * 0.35f;
+    } else if (patternCode == 56u) {
+        float2 f = fract(float2((p.x + p.z) * 3.0f, p.y * 2.4f));
+        float pane = smoothstep(0.045f, 0.085f, min(f.x, 1.0f - f.x)) * smoothstep(0.055f, 0.095f, min(f.y, 1.0f - f.y));
+        return (1.0f - pane) * 0.85f + procNoise3(p * 14.0f) * 0.15f;
     }
     return 0.0f;
 }
@@ -2070,6 +2108,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 52u) ? 0.014f :
                 (patternCode == 53u) ? 0.020f :
                 (patternCode == 54u) ? 0.024f :
+                (patternCode == 55u) ? 0.014f :
+                (patternCode == 56u) ? 0.018f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
