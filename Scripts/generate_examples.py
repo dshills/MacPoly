@@ -3607,6 +3607,114 @@ def build_venetian_carnival_gondola_piazza():
     run_mcp_session("VenetianCarnivalGondolaPiazza", calls)
 
 
+def build_parisian_astral_portal_eiffel():
+    """Example 55 (V7.5 GRAND MILESTONE!): Parisian Astral Portal & Eiffel Tower — 220 Native MCP Tools · 50 BUILT-IN 3D METAL SHADERS · 14 Procedural HDRI Domes!
+    Showcases the soaring Parisian V7.5 `object_add_eiffel_tower` with golden champagne deck lights & summit beacon rising behind
+    a Champ de Mars reflecting pool under MacPoly's 1024px `imperialTwilight` starry dusk sky, framed in the foreground by a
+    monumental V7.5 `object_add_astral_portal` clad in V7.5 Shader #49 `gildedArtNouveau` gold vine filigree and housing
+    MacPoly's 50TH BUILT-IN 3D METAL SHADER (#50 `auroraPlasmaCore`, 8th self-illuminated shader!) quantum aurora energy vortex!"""
+    macpoly_path = os.path.join(EXAMPLES, "ParisianAstralPortalEiffel.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "ParisianAstralPortalEiffel.usdz")
+    png_path = os.path.join(EXAMPLES, "ParisianAstralPortalEiffel.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "ParisianAstralPortalEiffel"}),
+        # V7.5 Shader #49: Alphonse Mucha Gilded Art-Nouveau Botanical Gold Filigree Mosaic!
+        ("material_create", {"name": "MuchaArtNouveauPortal", "baseColor": [0.06, 0.28, 0.34, 1.0], "metallic": 0.72, "roughness": 0.20, "clearcoat": 0.85, "surfacePattern": "gildedArtNouveau", "patternScale": 1.35}),
+        # V7.5 50TH BUILT-IN 3D METAL SHADER MILESTONE (8th Self-Illuminated Shader!): Quantum Aurora Plasma Vortex Core!
+        ("material_create", {"name": "QuantumAuroraVortex", "baseColor": [0.06, 0.72, 0.64, 1.0], "metallic": 0.0, "roughness": 0.04, "clearcoat": 1.0, "iridescence": 0.55, "doubleSided": True, "surfacePattern": "auroraPlasmaCore", "patternScale": 1.15}),
+        # Parisian Eiffel Tower Bronze-Brown Wrought Iron, Gilded Trim & Champagne Lights
+        ("material_create", {"name": "EiffelBronzeIron", "baseColor": [0.34, 0.26, 0.20, 1.0], "metallic": 0.86, "roughness": 0.32, "surfacePattern": "brushedMetal", "patternScale": 1.4}),
+        ("material_create", {"name": "Parisian24kGold", "baseColor": [0.98, 0.78, 0.28, 1.0], "metallic": 0.98, "roughness": 0.14, "surfacePattern": "goldFiligree", "patternScale": 1.8}),
+        ("material_create", {"name": "EiffelChampagneBeacon", "baseColor": [1.0, 0.88, 0.52, 1.0], "metallic": 0.0, "roughness": 0.14, "emissive": [1.0, 0.74, 0.26], "emissiveStrength": 9.5}),
+        # Champ de Mars Wet Mirror Esplanade & Reflecting Pool
+        ("material_create", {"name": "ParisianWetCobbles", "baseColor": [0.22, 0.22, 0.24, 1.0], "metallic": 0.08, "roughness": 0.20, "clearcoat": 0.85, "clearcoatRoughness": 0.06, "surfacePattern": "cobblestone", "patternScale": 0.78}),
+        ("material_create", {"name": "EsplanadeMirrorPool", "baseColor": [0.02, 0.06, 0.14, 1.0], "metallic": 0.18, "roughness": 0.03, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "surfacePattern": "waterRipples", "patternScale": 0.45}),
+        ("material_create", {"name": "HaussmannLimestone", "baseColor": [0.84, 0.80, 0.72, 1.0], "metallic": 0.02, "roughness": 0.36, "surfacePattern": "marble", "patternScale": 0.9}),
+        ("material_create", {"name": "ParisIronLamp", "baseColor": [0.08, 0.11, 0.10, 1.0], "metallic": 0.88, "roughness": 0.34}),
+
+        # Rain-Kissed Parisian Champ de Mars Esplanade
+        ("object_add_primitive", {"kind": "plane", "name": "ChampDeMarsPlaza", "size": 160.0, "translation": [0.0, 0.0, -24.0], "material": "ParisianWetCobbles"}),
+
+        # Soaring Centerpiece Landmark: V7.5 Parisian Eiffel Tower glowing in Champagne Gold!
+        ("object_add_eiffel_tower", {
+            "name": "ParisEiffelTower",
+            "height": 18.5,
+            "ironMaterial": "EiffelBronzeIron",
+            "trimMaterial": "Parisian24kGold",
+            "beaconMaterial": "EiffelChampagneBeacon",
+            "translation": [0.0, 0.0, -24.5],
+            "rotationDegrees": [0.0, 16.0, 0.0]
+        }),
+
+        # Symmetrical Reflecting Pool mirroring BOTH the Eiffel Tower & the Quantum Aurora Portal!
+        ("scene_create_reflection_pool", {
+            "targetObject": "ParisEiffelTower",
+            "width": 5.8,
+            "length": 14.5,
+            "waterMaterial": "EsplanadeMirrorPool",
+            "rimMaterial": "HaussmannLimestone"
+        }),
+
+        # Foreground Left-Center Hero: V7.5 Monumental Astral Portal Ring Gate in `gildedArtNouveau` (#49) + 50TH SHADER `auroraPlasmaCore` (#50)!
+        ("object_add_astral_portal", {
+            "name": "GrandAstralPortal",
+            "radius": 2.45,
+            "ringMaterial": "MuchaArtNouveauPortal",
+            "chevronMaterial": "Parisian24kGold",
+            "vortexMaterial": "QuantumAuroraVortex",
+            "translation": [-3.45, 0.0, 0.6],
+            "rotationDegrees": [0.0, 28.0, 0.0]
+        }),
+
+        # Foreground Right Balance: Classic Parisian Haussmann Lamp Boulevard + Ornate Art-Nouveau Gazebo Pavilion!
+        ("object_add_gazebo", {
+            "name": "ChampDeMarsPavilion",
+            "radius": 2.2,
+            "height": 4.4,
+            "stoneMaterial": "HaussmannLimestone",
+            "ironMaterial": "MuchaArtNouveauPortal",
+            "roofMaterial": "Parisian24kGold",
+            "translation": [5.1, 0.0, -2.0]
+        }),
+
+        # Symmetric Boulevard of Classic Parisian Street Lanterns via V7.2 `scene_create_boulevard`!
+        ("object_add_lantern_post", {"name": "ParisLampSource", "height": 3.4, "baseRadius": 0.16, "armReach": 0.42, "translation": [-8.2, 0.0, -3.0], "ironMaterial": "ParisIronLamp", "glassMaterial": "EiffelChampagneBeacon"}),
+        ("scene_create_boulevard", {"object": "ParisLampSource", "pairs": 3, "halfWidth": 8.4, "startZ": -3.0, "stepZ": -7.2, "y": 0.0, "faceInward": True, "namePrefix": "ParisStreetLamp"}),
+
+        # Starry Royal Indigo & Copper `imperialTwilight` (#12) 1024px Dusk Sky Dome!
+        ("environment_set", {
+            "preset": "imperialTwilight",
+            "backgroundColor": [0.04, 0.06, 0.16],
+            "exposureStops": -0.40,
+            "ambientIntensity": 0.24,
+            "hdriRotationDegrees": 14.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        # Eiffel Champagne Uplights + Real Emerald-Cyan Portal Spill Light + Soft Golden Rim!
+        ("object_add_light", {"name": "ParisDuskRim", "kind": "directional", "position": [22.0, 10.0, -16.0], "target": [0.0, 5.0, -18.0], "color": [1.0, 0.66, 0.36], "intensity": 3.2, "castsShadows": True}),
+        ("object_add_light", {"name": "EiffelTowerUplight", "kind": "point", "position": [0.0, 5.5, -21.0], "color": [1.0, 0.72, 0.32], "intensity": 180.0, "castsShadows": False}),
+        ("object_add_light", {"name": "PortalAuroraSpill", "kind": "point", "position": [-2.6, 3.2, 3.0], "color": [0.16, 0.94, 0.80], "intensity": 42.0, "castsShadows": False}),
+        ("object_add_light", {"name": "PortalRingKey", "kind": "area", "position": [-0.5, 4.2, 8.2], "target": [-3.6, 2.8, 1.6], "color": [1.0, 0.88, 0.68], "intensity": 16.0, "areaWidth": 2.6, "areaHeight": 2.0, "castsShadows": False}),
+        # AgX + Kodak 2383 + Panavision Anamorphic Glare + 6-Point Starburst + Parisian Blue-Hour Mist
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.11, "anamorphicGlare": 0.48, "chromaticAberration": 0.09, "vignetteIntensity": 0.24}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.008,
+            "fogColor": [0.14, 0.14, 0.28],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.4,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.48
+        }),
+        ("object_add_camera", {"name": "ParisMilestoneCam", "position": [0.35, 2.55, 12.2], "target": [-0.25, 4.45, -14.0], "focalLengthMM": 24.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ParisMilestoneCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 12.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("ParisianAstralPortalEiffel", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3664,6 +3772,7 @@ if __name__ == "__main__":
         ("DutchWindmillTulipCanals", build_dutch_windmill_tulip_canals),
         ("CyberRainStormSkyline", build_cyber_rain_storm_skyline),
         ("VenetianCarnivalGondolaPiazza", build_venetian_carnival_gondola_piazza),
+        ("ParisianAstralPortalEiffel", build_parisian_astral_portal_eiffel),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3671,4 +3780,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.4 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.5 GRAND MILESTONE showcase example(s) successfully!")

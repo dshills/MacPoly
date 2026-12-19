@@ -152,6 +152,7 @@
 		7F7342946ED4681BD49422B5 /* OffscreenRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C615A7274AC8C853FAB4749 /* OffscreenRenderer.swift */; };
 		80C7DAEE86648F12F03D75EA /* libPolyCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6FE960E1E25D8F100D6F4845 /* libPolyCore.a */; };
 		8310EA2679032FD762C6F831 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
+		84BE6652E34AC78E37576E5C /* MythicLandmarkGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A85D66E387088D3D19BCBFE /* MythicLandmarkGenerators.swift */; };
 		84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */; };
 		8829E6AC9AE377878DCCD252 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
 		886B624135F3E6D3B9564C49 /* MonumentalEngineeringGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B13467244353C65264D73FA /* MonumentalEngineeringGenerators.swift */; };
@@ -934,6 +935,7 @@
 		18E37AC7745C37C2D31EA840 /* OBJExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OBJExchange.swift; sourceTree = "<group>"; };
 		19BF30AC30BE589393D71D64 /* SceneEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneEvaluator.swift; sourceTree = "<group>"; };
 		1A2285BB619E65822C9D0985 /* MCPLiveBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPLiveBridge.swift; sourceTree = "<group>"; };
+		1A85D66E387088D3D19BCBFE /* MythicLandmarkGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MythicLandmarkGenerators.swift; sourceTree = "<group>"; };
 		1A87CF0F57BC76850687C8B0 /* pg_modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_modeling.cpp; sourceTree = "<group>"; };
 		1E1CFABB5D3879A0FDD49335 /* PolyEvaluationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyEvaluationTests.swift; sourceTree = "<group>"; };
 		1E7B3FB9DF4CB9A156962701 /* ExchangeSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeSheets.swift; sourceTree = "<group>"; };
@@ -1647,6 +1649,7 @@
 				A7F83C3E20C4A4BC45BF4C9C /* MediterraneanHeritageGenerators.swift */,
 				2B867F015D5447C6D3D3F745 /* MeshHandle.swift */,
 				2B13467244353C65264D73FA /* MonumentalEngineeringGenerators.swift */,
+				1A85D66E387088D3D19BCBFE /* MythicLandmarkGenerators.swift */,
 				FACBBE0F01BDF53A5771F570 /* MythicRelicGenerators.swift */,
 				A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */,
 				7918ED962CC549971BAC8828 /* NordicFantasyGenerators.swift */,
@@ -2576,6 +2579,7 @@
 				6A76082532F22D29CFA57795 /* MediterraneanHeritageGenerators.swift in Sources */,
 				5569663C177CA5D7A77E00C5 /* MeshHandle.swift in Sources */,
 				886B624135F3E6D3B9564C49 /* MonumentalEngineeringGenerators.swift in Sources */,
+				84BE6652E34AC78E37576E5C /* MythicLandmarkGenerators.swift in Sources */,
 				EB78F9B90ACAD3D2C4A68006 /* MythicRelicGenerators.swift in Sources */,
 				84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */,
 				C7E0883CE2AA39285F13CD93 /* NordicFantasyGenerators.swift in Sources */,

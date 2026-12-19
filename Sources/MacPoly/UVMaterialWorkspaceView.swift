@@ -923,6 +923,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case aerospaceTitaniumHex = "Titanium Hex Armor"
     case venetianMuranoSwirl = "Murano Swirl Glass"
     case italianRenaissanceFresco = "Renaissance Fresco"
+    case muchaGildedNouveau = "Gilded Art-Nouveau"
+    case quantumAuroraPlasma = "Quantum Aurora Core"
 
     public var id: String { rawValue }
 
@@ -985,6 +987,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .aerospaceTitaniumHex: return Color(red: 0.56, green: 0.62, blue: 0.70)
         case .venetianMuranoSwirl: return Color(red: 0.18, green: 0.48, blue: 0.86)
         case .italianRenaissanceFresco: return Color(red: 0.84, green: 0.58, blue: 0.36)
+        case .muchaGildedNouveau: return Color(red: 0.88, green: 0.72, blue: 0.24)
+        case .quantumAuroraPlasma: return Color(red: 0.14, green: 0.92, blue: 0.76)
         }
     }
 
@@ -1870,6 +1874,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
+        case .muchaGildedNouveau:
+            copy.baseColorFactor = SIMD4<Double>(0.08, 0.32, 0.34, 1.0)
+            copy.metallicFactor = 0.74
+            copy.roughnessFactor = 0.20
+            copy.clearcoatFactor = 0.80
+            copy.clearcoatRoughness = 0.06
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .gildedArtNouveau
+            copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .quantumAuroraPlasma:
+            copy.baseColorFactor = SIMD4<Double>(0.10, 0.88, 0.74, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.04
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.01
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.45
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .auroraPlasmaCore
+            copy.patternScale = 0.9
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = true
         }
         return copy
     }

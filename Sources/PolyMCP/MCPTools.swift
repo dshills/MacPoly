@@ -3317,6 +3317,66 @@ internal struct MCPToolRegistry: Sendable {
                     "postMaterial": MCPSchemaBuilder.string("Optional custom mooring post material.")
                 ]
             )
+        ),
+        // V7.5 GRAND MILESTONE: 220 Native MCP Tools · 50 Built-In 3D Metal Shaders · 14 Procedural HDRI Domes!
+        MCPToolSchema(
+            name: "object_add_eiffel_tower",
+            description: "Create an iconic Parisian wrought-iron Eiffel Tower with 4 sweeping exponential lattice piers, grand arches, 2 champagne-lit observation decks, summit lighthouse crown & broadcast spire (3 material slots: 0=wrought iron lattice, 1=gilded arches/trim, 2=glowing champagne lights & beacon).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default EiffelIronTower)."),
+                    "height": MCPSchemaBuilder.number("Total tower height in meters (default 17.5)."),
+                    "ironMaterial": MCPSchemaBuilder.string("Material for slot 0 (wrought iron lattice & spire)."),
+                    "trimMaterial": MCPSchemaBuilder.string("Material for slot 1 (base footings, decorative arches & deck railings)."),
+                    "beaconMaterial": MCPSchemaBuilder.string("Material for slot 2 (champagne deck lights & summit lighthouse beacon)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_astral_portal",
+            description: "Create a monumental carved Stargate/astral ring portal atop a stepped ceremonial dais with 9 gilded chevron housings & a shimmering double-sided quantum aurora energy vortex disc (3 material slots: 0=carved portal ring & dais, 1=gilded chevron housings, 2=quantum aurora plasma vortex).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default AstralPortal)."),
+                    "radius": MCPSchemaBuilder.number("Portal ring radius in meters (default 3.2)."),
+                    "ringMaterial": MCPSchemaBuilder.string("Material for slot 0 (carved portal ring & dais)."),
+                    "chevronMaterial": MCPSchemaBuilder.string("Material for slot 1 (gilded chevron housings & step trim)."),
+                    "vortexMaterial": MCPSchemaBuilder.string("Material for slot 2 (quantum aurora plasma event horizon)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_auto_compose_hero_shot",
+            description: "Intelligent AI Cinematographer: computes the visible scene's exact world bounding box, places and activates a golden-ratio 3/4 establishing hero camera with calibrated focal length & focus distance, and enables Cinema AgX post-processing in one call.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "cameraName": MCPSchemaBuilder.string("Name for the composed hero camera (default AutoHeroCam)."),
+                    "azimuthDegrees": MCPSchemaBuilder.number("Horizontal camera angle around Y in degrees (default 28.0)."),
+                    "elevationDegrees": MCPSchemaBuilder.number("Vertical elevation angle in degrees (default 18.0)."),
+                    "focalLengthMM": MCPSchemaBuilder.number("Cinema lens focal length in mm (default 35.0)."),
+                    "colorLook": MCPSchemaBuilder.string("Optional Cinema Color Grading LUT (default kodak2383).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_export_all_formats",
+            description: "One-click Master Publisher: exports the active scene simultaneously to .macpoly, .glb, .usdz, .obj, and a hardware path-traced .png preview inside the specified output directory.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputDirectory": MCPSchemaBuilder.string("Destination directory where all 5 master deliverables will be written."),
+                    "baseName": MCPSchemaBuilder.string("Base filename stem (defaults to active document name)."),
+                    "width": MCPSchemaBuilder.integer("Preview PNG width (default 640)."),
+                    "height": MCPSchemaBuilder.integer("Preview PNG height (default 400)."),
+                    "spp": MCPSchemaBuilder.integer("Preview PNG path tracer samples per pixel (default 24).")
+                ],
+                required: ["outputDirectory"]
+            )
         )
     ]
 
@@ -3666,6 +3726,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_bell_campanile": return try await handleObjectAddBellCampanile(arguments)
             case "scene_align_objects_row": return try await handleSceneAlignObjectsRow(arguments)
             case "scene_create_canal_corridor": return try await handleSceneCreateCanalCorridor(arguments)
+
+            // V7.5 GRAND MILESTONE: 220 Native MCP Tools · 50 Built-In 3D Metal Shaders · 14 Procedural HDRI Domes!
+            case "object_add_eiffel_tower": return try await handleObjectAddEiffelTower(arguments)
+            case "object_add_astral_portal": return try await handleObjectAddAstralPortal(arguments)
+            case "scene_auto_compose_hero_shot": return try await handleSceneAutoComposeHeroShot(arguments)
+            case "scene_export_all_formats": return try await handleSceneExportAllFormats(arguments)
 
             default:
                 return .error(
@@ -13178,7 +13244,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.4"),
+            "studioVersion": .string("MacPoly V7.5"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -13902,6 +13968,160 @@ internal struct MCPToolRegistry: Sendable {
             "leftQuay": .string(leftQuay.name),
             "rightQuay": .string(rightQuay.name),
             "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V7.5 GRAND MILESTONE: Eiffel Tower, Astral Portal, AI Hero Shot Composer & 5-Format Publisher (220 Native MCP Tools!)
+
+    private func handleObjectAddEiffelTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 17.5
+        let ironMat: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let trimMat: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let beaconMat: MaterialID? = try args["beaconMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MythicLandmarkGenerators.eiffelIronTower(height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "EiffelIronTower", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ironMat, trimMat, beaconMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Eiffel Tower")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddAstralPortal(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 3.2
+        let ringMat: MaterialID? = try args["ringMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let chevMat: MaterialID? = try args["chevronMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let vorMat: MaterialID? = try args["vortexMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MythicLandmarkGenerators.crystalAstralPortal(radius: radius)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AstralPortal", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ringMat, chevMat, vorMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Astral Portal")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneAutoComposeHeroShot(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var minPt = SIMD3<Double>(repeating: .greatestFiniteMagnitude)
+        var maxPt = SIMD3<Double>(repeating: -.greatestFiniteMagnitude)
+        var foundMesh = false
+        for obj in snapshot.objects.values where obj.viewportVisible {
+            if case .mesh(let m) = obj.kind, let mesh = snapshot.meshes[m.meshID] {
+                let half = (mesh.bounds.max - mesh.bounds.min) * 0.5
+                let sHalf = SIMD3<Double>(abs(obj.transform.scale.x) * half.x, abs(obj.transform.scale.y) * half.y, abs(obj.transform.scale.z) * half.z)
+                let c = obj.transform.translation + (mesh.bounds.min + mesh.bounds.max) * 0.5 * obj.transform.scale
+                minPt = simd_min(minPt, c - sHalf)
+                maxPt = simd_max(maxPt, c + sHalf)
+                foundMesh = true
+            }
+        }
+        let center = foundMesh ? (minPt + maxPt) * 0.5 : SIMD3<Double>(0, 1.0, 0)
+        let radius = foundMesh ? max(1.5, simd_length(maxPt - minPt) * 0.5) : 4.0
+        let focalMM = max(16.0, min(120.0, args["focalLengthMM"]?.doubleValue ?? 35.0))
+        let azRad = (args["azimuthDegrees"]?.doubleValue ?? 28.0) * .pi / 180.0
+        let elRad = (args["elevationDegrees"]?.doubleValue ?? 18.0) * .pi / 180.0
+        let dist = radius * (focalMM / 22.0) * 1.45
+        let camPos = center + SIMD3<Double>(
+            sin(azRad) * cos(elRad) * dist,
+            sin(elRad) * dist,
+            cos(azRad) * cos(elRad) * dist
+        )
+        let camName = args["cameraName"]?.stringValue ?? "AutoHeroCam"
+        let camRes = try await handleObjectAddCamera([
+            "name": .string(camName),
+            "position": .from(camPos),
+            "target": .from(center),
+            "focalLengthMM": .double(focalMM),
+            "setActive": .bool(true)
+        ])
+        if camRes.isError { return camRes }
+
+        var env = (await host.readSnapshot()).environment
+        env.postProcess.toneMapper = .agx
+        env.postProcess.ssaoEnabled = true
+        env.postProcess.bloomEnabled = true
+        env.postProcess.fxaaEnabled = true
+        if let lookStr = args["colorLook"]?.stringValue, let look = ColorGradeLook(rawValue: lookStr) {
+            env.postProcess.colorLook = look
+        } else {
+            env.postProcess.colorLook = .kodak2383
+        }
+        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Auto Compose Hero Shot")
+        return .json(.object([
+            "cameraName": .string(camName),
+            "position": .from(camPos),
+            "target": .from(center),
+            "focusDistance": .double(dist),
+            "focalLengthMM": .double(focalMM),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneExportAllFormats(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outDir = try requireString("outputDirectory", in: args)
+        try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+        let stem = args["baseName"]?.stringValue ?? (snapshot.name.isEmpty ? "MacPolyScene" : snapshot.name)
+        let macpolyPath = (outDir as NSString).appendingPathComponent("\(stem).macpoly")
+        let glbPath     = (outDir as NSString).appendingPathComponent("\(stem).glb")
+        let usdzPath    = (outDir as NSString).appendingPathComponent("\(stem).usdz")
+        let objPath     = (outDir as NSString).appendingPathComponent("\(stem).obj")
+        let pngPath     = (outDir as NSString).appendingPathComponent("\(stem).png")
+
+        let saveRes = try await handleSceneSave(["path": .string(macpolyPath)])
+        if saveRes.isError { return saveRes }
+        let glbRes = try await handleExportGLB(["outputPath": .string(glbPath), "allowLoss": .array([.string("all")])])
+        if glbRes.isError { return glbRes }
+        let usdzRes = try await handleExportUSDZ(["outputPath": .string(usdzPath), "allowLoss": .array([.string("all")])])
+        if usdzRes.isError { return usdzRes }
+        let objRes = try await handleExportOBJ(["outputPath": .string(objPath), "allowLoss": .array([.string("all")])])
+        if objRes.isError { return objRes }
+        let width = Int(args["width"]?.intValue ?? 640)
+        let height = Int(args["height"]?.intValue ?? 400)
+        let spp = Int(args["spp"]?.intValue ?? 24)
+        let pngRes = try await handleRenderFrame([
+            "engine": .string("pathtracer"),
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "spp": .int(Int64(spp)),
+            "denoise": .bool(true),
+            "outputPath": .string(pngPath),
+            "includeBase64Image": .bool(false)
+        ])
+        if pngRes.isError { return pngRes }
+
+        return .json(.object([
+            "macpolyPath": .string(macpolyPath),
+            "glbPath": .string(glbPath),
+            "usdzPath": .string(usdzPath),
+            "objPath": .string(objPath),
+            "pngPath": .string(pngPath),
+            "formatsExported": .int(5)
         ]))
     }
 

@@ -259,6 +259,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case brushedTitaniumHex
     case muranoSwirlGlass
     case renaissanceFresco
+    case gildedArtNouveau
+    case auroraPlasmaCore
 
     public var shaderCode: UInt32 {
         switch self {
@@ -311,6 +313,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .brushedTitaniumHex: return 46
         case .muranoSwirlGlass: return 47
         case .renaissanceFresco: return 48
+        case .gildedArtNouveau: return 49
+        case .auroraPlasmaCore: return 50
         }
     }
 
@@ -365,6 +369,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .brushedTitaniumHex: return "Aerospace Titanium Hex"
         case .muranoSwirlGlass: return "Venetian Murano Swirl"
         case .renaissanceFresco: return "Italian Renaissance Fresco"
+        case .gildedArtNouveau: return "Gilded Art-Nouveau Filigree"
+        case .auroraPlasmaCore: return "Quantum Aurora Plasma"
         }
     }
 }

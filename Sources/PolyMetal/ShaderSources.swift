@@ -1485,6 +1485,39 @@ static inline float3 applyProceduralSurfacePattern(
         float3 wall = mix(agedSienna, warmOchre, smoothstep(0.28f, 0.76f, plaster)) * (0.90f + 0.16f * fineLime);
         baseColor = saturate(mix(wall, trimCream, frescoTrim * 0.52f));
         roughness = clamp(0.72f + (1.0f - plaster) * 0.18f, 0.52f, 0.94f);
+    } else if (patternCode == 49u) {
+        // V7.5 49th Built-In 3D Shader: Alphonse Mucha / Vienna Secession Gilded Art-Nouveau Botanical Mosaic!
+        float2 uvA = float2((p.x + p.z * 0.7071f) * 2.4f, (p.y + p.z * 0.5f) * 2.4f);
+        float2 cell = floor(uvA);
+        float2 f = fract(uvA) - 0.5f;
+        float r = length(f);
+        float ang = atan2(f.y, f.x);
+        float whiplash = sin(ang * 4.0f + r * 12.0f + procNoise3(p * 2.0f) * 2.4f);
+        float vine = 1.0f - smoothstep(0.08f, 0.24f, abs(whiplash) * r);
+        float halo = 1.0f - smoothstep(0.02f, 0.055f, abs(r - 0.42f));
+        float goldMask = saturate(max(vine * 0.88f, halo));
+        float jewelSeed = procHash3(float3(cell.x, cell.y, 67.1f));
+        float3 jewelBg = (jewelSeed > 0.5f) ? mix(baseColor, float3(0.04f, 0.24f, 0.36f), 0.60f) : mix(baseColor, float3(0.08f, 0.34f, 0.26f), 0.60f);
+        float3 goldLeaf = float3(1.0f, 0.80f, 0.26f);
+        baseColor = saturate(mix(jewelBg, goldLeaf, goldMask));
+        roughness = clamp(mix(0.32f, 0.12f, goldMask), 0.06f, 0.55f);
+    } else if (patternCode == 50u) {
+        // V7.5 50TH BUILT-IN 3D METAL SHADER MILESTONE (8th Self-Illuminated Shader!): Quantum Aurora Plasma Core!
+        float3 q = p * 2.2f;
+        float w1 = procFBM3(q * 0.85f);
+        float w2 = procFBM3(q * 1.45f + float3(w1 * 2.2f, -w1 * 1.8f, w1 * 1.4f));
+        float rCyl = length(p.xy);
+        float vortex = sin(rCyl * 6.5f - atan2(p.y, p.x) * 3.0f + w2 * 7.5f);
+        float filament = pow(0.5f + 0.5f * vortex, 3.0f);
+        float corePulse = exp(-rCyl * rCyl * 0.28f);
+        float3 emerald = float3(0.10f, 0.96f, 0.68f);
+        float3 cyan    = float3(0.12f, 0.78f, 1.0f);
+        float3 violet  = float3(0.66f, 0.22f, 1.0f);
+        float3 plasma = mix(mix(violet, cyan, smoothstep(0.18f, 0.62f, w2)), emerald, smoothstep(0.45f, 0.92f, filament));
+        float3 energy = saturate(mix(baseColor * 0.25f, plasma, 0.85f) + float3(0.55f, 0.95f, 1.0f) * corePulse * 0.45f);
+        baseColor = energy;
+        roughness = 0.04f;
+        return plasma * (1.25f + filament * 3.6f + corePulse * 2.4f);
     }
     return float3(0.0f);
 }
@@ -1858,6 +1891,12 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         return 0.5f + 0.5f * sin(p.y * 6.0f + procNoise3(p * 2.2f) * 5.0f);
     } else if (patternCode == 48u) {
         return procFBM3(p * 2.0f) * 0.65f + procNoise3(p * 10.5f) * 0.35f;
+    } else if (patternCode == 49u) {
+        float2 f = fract(float2((p.x + p.z * 0.7071f) * 2.4f, (p.y + p.z * 0.5f) * 2.4f)) - 0.5f;
+        float r = length(f);
+        return 1.0f - smoothstep(0.06f, 0.22f, abs(sin(atan2(f.y, f.x) * 4.0f + r * 12.0f)) * r);
+    } else if (patternCode == 50u) {
+        return 0.5f + 0.5f * sin(length(p.xy) * 6.5f + procNoise3(p * 2.4f) * 5.0f);
     }
     return 0.0f;
 }
@@ -1929,6 +1968,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 46u) ? 0.018f :
                 (patternCode == 47u) ? 0.008f :
                 (patternCode == 48u) ? 0.012f :
+                (patternCode == 49u) ? 0.018f :
+                (patternCode == 50u) ? 0.010f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

@@ -3165,4 +3165,74 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.renaissanceFresco.shaderCode, 48)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 216, "Expected 216+ native MCP tools in MacPoly V7.4!")
     }
+
+    func testV75GrandMilestone50Shaders220ToolsEiffelPortalComposerAndAllFormatsExport() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matNouveau = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("MuchaGilded"),
+            "baseColor": .array([.double(0.08), .double(0.32), .double(0.34), .double(1.0)]),
+            "surfacePattern": .string("gildedArtNouveau"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(matNouveau.isError)
+
+        let matAurora = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("QuantumAurora"),
+            "baseColor": .array([.double(0.10), .double(0.88), .double(0.74), .double(1.0)]),
+            "surfacePattern": .string("auroraPlasmaCore"),
+            "patternScale": .double(0.9)
+        ])
+        XCTAssertFalse(matAurora.isError)
+
+        let eiffelRes = try await callTool(server: server, name: "object_add_eiffel_tower", arguments: [
+            "name": .string("TourEiffel"),
+            "height": .double(16.0),
+            "translation": .array([.double(0.0), .double(0.0), .double(-16.0)])
+        ])
+        XCTAssertFalse(eiffelRes.isError, "object_add_eiffel_tower failed: \(eiffelRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(eiffelRes.parsedText?["faceCount"]?.intValue ?? 0, 400)
+
+        let portalRes = try await callTool(server: server, name: "object_add_astral_portal", arguments: [
+            "name": .string("ChampDeMarsPortal"),
+            "radius": .double(3.0),
+            "ringMaterial": .string("MuchaGilded"),
+            "vortexMaterial": .string("QuantumAurora")
+        ])
+        XCTAssertFalse(portalRes.isError, "object_add_astral_portal failed: \(portalRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(portalRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let compRes = try await callTool(server: server, name: "scene_auto_compose_hero_shot", arguments: [
+            "cameraName": .string("AutoParisCam"),
+            "focalLengthMM": .double(28.0)
+        ])
+        XCTAssertFalse(compRes.isError, "scene_auto_compose_hero_shot failed: \(compRes.parsedText ?? .null)")
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly_v75_allfmt_\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: tmpDir) }
+        let expRes = try await callTool(server: server, name: "scene_export_all_formats", arguments: [
+            "outputDirectory": .string(tmpDir),
+            "baseName": .string("ParisMilestone"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(expRes.isError, "scene_export_all_formats failed: \(expRes.parsedText ?? .null)")
+        XCTAssertEqual(expRes.parsedText?["formatsExported"]?.intValue, 5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: expRes.parsedText?["glbPath"]?.stringValue ?? ""))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: expRes.parsedText?["usdzPath"]?.stringValue ?? ""))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: expRes.parsedText?["objPath"]?.stringValue ?? ""))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: expRes.parsedText?["pngPath"]?.stringValue ?? ""))
+
+        let auditRes = try await callTool(server: server, name: "scene_v7_grand_showcase_audit", arguments: [:])
+        XCTAssertFalse(auditRes.isError)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["nativeMCPToolCount"]?.intValue ?? 0, 220)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["builtIn3DMetalShaderCount"]?.intValue ?? 0, 50)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["proceduralHDRIDomeCount"]?.intValue ?? 0, 14)
+
+        XCTAssertEqual(ProceduralSurfacePattern.gildedArtNouveau.shaderCode, 49)
+        XCTAssertEqual(ProceduralSurfacePattern.auroraPlasmaCore.shaderCode, 50)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 220, "Expected 220+ native MCP tools in MacPoly V7.5 GRAND MILESTONE!")
+    }
 }
