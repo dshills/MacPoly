@@ -719,6 +719,22 @@ static inline void ptApplyProceduralSurfacePattern(
         float dimple = saturate(minD);
         baseColor = saturate(baseColor * (0.92f + 0.18f * dimple));
         roughness = clamp(roughness + (1.0f - dimple) * 0.08f, 0.06f, 0.65f);
+    } else if (patternCode == 10u) {
+        // V5.0 Architectural / Sci-Fi Hexagonal Honeycomb Tile Mosaic
+        float2 uvH = float2(p.x + p.y * 0.5f, p.z + p.y * 0.8660254f) * 2.2f;
+        float2 r = float2(1.0f, 1.7320508f);
+        float2 h = r * 0.5f;
+        float2 a = uvH - r * floor(uvH / r) - h;
+        float2 b = (uvH - h) - r * floor((uvH - h) / r) - h;
+        float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+        float2 cellID = floor((uvH - gv) * 2.0f + 0.5f);
+        float edgeDist = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
+        float grout = 1.0f - smoothstep(0.025f, 0.075f, edgeDist);
+        float cellRand = ptProcHash3(float3(cellID.x, cellID.y, 13.7f));
+        float3 tileCol = saturate(baseColor * (0.78f + 0.42f * cellRand));
+        float3 groutCol = baseColor * 0.28f + float3(0.04f, 0.04f, 0.045f);
+        baseColor = mix(tileCol, groutCol, grout);
+        roughness = clamp(mix(roughness + (cellRand - 0.5f) * 0.10f, 0.86f, grout), 0.06f, 0.94f);
     }
 }
 
@@ -792,6 +808,15 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
             }
         }
         return minD * minD;
+    } else if (patternCode == 10u) {
+        float2 uvH = float2(p.x + p.y * 0.5f, p.z + p.y * 0.8660254f) * 2.2f;
+        float2 r = float2(1.0f, 1.7320508f);
+        float2 h = r * 0.5f;
+        float2 a = uvH - r * floor(uvH / r) - h;
+        float2 b = (uvH - h) - r * floor((uvH - h) / r) - h;
+        float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+        float edgeDist = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
+        return smoothstep(0.020f, 0.085f, edgeDist);
     }
     return 0.0f;
 }
@@ -825,6 +850,7 @@ static inline float3 ptApplyProceduralSurfaceBump(
     float amp = (patternCode == 6u) ? 0.022f :
                 (patternCode == 8u) ? 0.024f :
                 (patternCode == 9u) ? 0.020f :
+                (patternCode == 10u) ? 0.018f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

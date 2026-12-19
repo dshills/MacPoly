@@ -1711,6 +1711,65 @@ def build_sahara_oasis_twilight():
     run_mcp_session("SaharaOasisTwilight", calls)
 
 
+def build_cappadocia_sunrise_balloons():
+    macpoly_path = os.path.join(EXAMPLES, "CappadociaSunriseBalloons.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CappadociaSunriseBalloons.usdz")
+    png_path = os.path.join(EXAMPLES, "CappadociaSunriseBalloons.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CappadociaSunriseBalloons"}),
+        # V5.0 30th Flagship Showcase! Backlit SSS Silk Hot-Air Balloon Fleet + Hex Mosaic Gold Trim + Rippled Canyon River + AgX Sunrise!
+        ("material_create", {"name": "CanyonSunriseRiver", "baseColor": [0.015, 0.045, 0.072, 1.0], "metallic": 0.12, "roughness": 0.020, "clearcoat": 1.0, "clearcoatRoughness": 0.014, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        ("material_create", {"name": "AnatoliaSandstone", "baseColor": [0.58, 0.36, 0.22, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "marble", "patternScale": 0.32}),
+        ("material_create", {"name": "SilkCrimsonSSS", "baseColor": [0.78, 0.08, 0.12, 1.0], "metallic": 0.0, "roughness": 0.38, "subsurface": 0.88, "subsurfaceColor": [1.0, 0.38, 0.14], "surfacePattern": "hexMosaic", "patternScale": 1.8}),
+        ("material_create", {"name": "SilkSapphireSSS", "baseColor": [0.09, 0.30, 0.72, 1.0], "metallic": 0.0, "roughness": 0.38, "subsurface": 0.86, "subsurfaceColor": [0.28, 0.68, 1.0], "surfacePattern": "checker", "patternScale": 1.6}),
+        ("material_create", {"name": "SilkAmberGoldSSS", "baseColor": [0.92, 0.54, 0.08, 1.0], "metallic": 0.0, "roughness": 0.38, "subsurface": 0.90, "subsurfaceColor": [1.0, 0.78, 0.22], "surfacePattern": "hexMosaic", "patternScale": 1.5}),
+        ("material_create", {"name": "SilkEmeraldSSS", "baseColor": [0.08, 0.52, 0.36, 1.0], "metallic": 0.0, "roughness": 0.38, "subsurface": 0.86, "subsurfaceColor": [0.24, 0.92, 0.58]}),
+        ("material_create", {"name": "WickerAndGoldTrim", "baseColor": [0.82, 0.58, 0.22, 1.0], "metallic": 0.55, "roughness": 0.32, "surfacePattern": "hammeredMetal", "patternScale": 3.5}),
+        ("material_create", {"name": "PropaneBurnerFlame", "baseColor": [1.0, 0.88, 0.48, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [22.0, 13.5, 3.2]}),
+        # Shimmering V4.8 Rippled Canyon Valley River
+        ("object_add_primitive", {"kind": "plane", "name": "CappadociaRiver", "size": 180.0, "translation": [0.0, 0.0, -25.0], "material": "CanyonSunriseRiver"}),
+        # Sculpted Cappadocia Sandstone Mesas & Fairy-Chimney Formations flanking the canyon!
+        ("object_add_cliff_island", {"name": "MesaLeft_FG", "radius": 15.0, "height": 8.4, "plateauRadius": 4.2, "seed": 313, "segments": 36, "translation": [-19.0, -0.4, -14.0], "material": "AnatoliaSandstone"}),
+        ("object_add_cliff_island", {"name": "MesaRight_FG", "radius": 16.0, "height": 9.2, "plateauRadius": 4.8, "seed": 419, "segments": 36, "translation": [20.5, -0.4, -16.0], "material": "AnatoliaSandstone"}),
+        ("object_add_cliff_island", {"name": "FairyChimney_C", "radius": 6.2, "height": 7.6, "plateauRadius": 1.1, "seed": 523, "segments": 28, "translation": [4.5, -0.3, -24.0], "material": "AnatoliaSandstone"}),
+        ("object_add_cliff_island", {"name": "DistantPlateau_L", "radius": 24.0, "height": 14.5, "plateauRadius": 8.0, "seed": 631, "segments": 36, "translation": [-26.0, -0.6, -48.0], "material": "AnatoliaSandstone"}),
+        ("object_add_cliff_island", {"name": "DistantPlateau_R", "radius": 26.0, "height": 15.5, "plateauRadius": 9.0, "seed": 743, "segments": 36, "translation": [24.0, -0.6, -52.0], "material": "AnatoliaSandstone"}),
+        # FLEET OF 5 BACKLIT SSS MONTGOLFIER HOT-AIR BALLOONS SOARING AT GOLDEN SUNRISE!
+        ("object_add_hot_air_balloon", {"name": "HeroCrimsonBalloon", "envelopeRadius": 3.0, "height": 9.2, "segments": 48, "translation": [-2.2, 5.2, -9.5], "silkMaterial": "SilkCrimsonSSS", "basketMaterial": "WickerAndGoldTrim", "flameMaterial": "PropaneBurnerFlame"}),
+        ("object_add_hot_air_balloon", {"name": "SapphireMidBalloon", "envelopeRadius": 2.6, "height": 8.0, "segments": 44, "translation": [6.4, 8.8, -14.5], "silkMaterial": "SilkSapphireSSS", "basketMaterial": "WickerAndGoldTrim", "flameMaterial": "PropaneBurnerFlame"}),
+        ("object_add_hot_air_balloon", {"name": "AmberSunriseBalloon", "envelopeRadius": 2.4, "height": 7.4, "segments": 40, "translation": [-9.8, 10.6, -21.0], "silkMaterial": "SilkAmberGoldSSS", "basketMaterial": "WickerAndGoldTrim", "flameMaterial": "PropaneBurnerFlame"}),
+        ("object_add_hot_air_balloon", {"name": "EmeraldValleyBalloon", "envelopeRadius": 2.2, "height": 6.8, "segments": 36, "translation": [1.8, 12.4, -27.5], "silkMaterial": "SilkEmeraldSSS", "basketMaterial": "WickerAndGoldTrim", "flameMaterial": "PropaneBurnerFlame"}),
+        ("object_add_hot_air_balloon", {"name": "HorizonCrimsonBalloon", "envelopeRadius": 2.1, "height": 6.5, "segments": 32, "translation": [12.5, 11.2, -32.0], "silkMaterial": "SilkCrimsonSSS", "basketMaterial": "WickerAndGoldTrim", "flameMaterial": "PropaneBurnerFlame"}),
+        # Golden Cappadocia Dawn Sky + V4.6 Panavision Anamorphic Burner Flares + AgX Cinema + Warm Valley Sunrise Mist!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.24, 0.13, 0.09],
+            "exposureStops": -0.22,
+            "ambientIntensity": 0.34,
+            "hdriRotationDegrees": 140.0,
+            "hdriBackgroundBlur": 0.05,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "CappadociaDawnKey", "kind": "directional", "position": [-24.0, 10.0, -30.0], "target": [0.0, 8.0, -10.0], "color": [1.0, 0.68, 0.32], "intensity": 3.6, "castsShadows": True}),
+        ("object_add_light", {"name": "HeroBurnerGlow", "kind": "point", "position": [-2.2, 7.6, -9.5], "color": [1.0, 0.72, 0.24], "intensity": 28.0, "range": 12.0, "castsShadows": False}),
+        ("object_add_light", {"name": "SapphireBurnerGlow", "kind": "point", "position": [6.4, 10.8, -14.5], "color": [1.0, 0.72, 0.24], "intensity": 22.0, "range": 10.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "anamorphicGlare": 0.58, "chromaticAberration": 0.15, "vignetteIntensity": 0.20}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.011,
+            "fogColor": [0.64, 0.42, 0.30],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 1.2,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.72
+        }),
+        ("object_add_camera", {"name": "CappadociaHeroCam", "position": [1.2, 4.2, 11.2], "target": [0.2, 8.8, -14.0], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CappadociaHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 21.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CappadociaSunriseBalloons", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1743,6 +1802,7 @@ if __name__ == "__main__":
         ("ArtDecoStarportNoir", build_art_deco_starport_noir),
         ("AlpineExpressViaduct", build_alpine_express_viaduct),
         ("SaharaOasisTwilight", build_sahara_oasis_twilight),
+        ("CappadociaSunriseBalloons", build_cappadocia_sunrise_balloons),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1750,4 +1810,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.9 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.0 showcase example(s) successfully!")

@@ -1604,5 +1604,24 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(obRes.isError, "object_add_obelisk failed: \(obRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 130, "Expected 130+ native MCP tools in V4.9")
+
+        // V5.0 Hex Mosaic Shader + Montgolfier Hot-Air Balloon & Versailles Crystal Chandelier (132 Tools!)
+        let hexMat = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("V50_HexMosaic"),
+            "baseColor": .array([.double(0.14), .double(0.55), .double(0.62), .double(1.0)]),
+            "roughness": .double(0.16),
+            "surfacePattern": .string("hexMosaic"),
+            "patternScale": .double(2.5)
+        ])
+        XCTAssertFalse(hexMat.isError, "V5.0 hexMosaic material_create failed: \(hexMat.parsedText ?? .null)")
+        let balloonRes = try await callTool(server: server, name: "object_add_hot_air_balloon", arguments: [
+            "name": .string("MontgolfierHero")
+        ])
+        XCTAssertFalse(balloonRes.isError, "object_add_hot_air_balloon failed: \(balloonRes.parsedText ?? .null)")
+        let chandRes = try await callTool(server: server, name: "object_add_chandelier", arguments: [
+            "name": .string("VersaillesChandelier")
+        ])
+        XCTAssertFalse(chandRes.isError, "object_add_chandelier failed: \(chandRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 132, "Expected 132+ native MCP tools in V5.0")
     }
 }

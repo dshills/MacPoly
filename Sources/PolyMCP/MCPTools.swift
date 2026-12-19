@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2023,6 +2023,42 @@ internal struct MCPToolRegistry: Sendable {
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gold pyramidion apex & trim).")
                 ]
             )
+        ),
+        // V5.0 Grand Aviation & Palace Atelier Generators (132 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_hot_air_balloon",
+            description: "Add a watertight 3-slot Montgolfier / Cappadocia Grand Hot-Air Balloon resting on gondola base Y = 0 (slot 0 = 16-gore scalloped silk envelope engineered for backlit SSS; slot 1 = woven wicker basket, cables, burner ring & equatorial trim band; slot 2 = blazing propane burner flame).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "envelopeRadius": MCPSchemaBuilder.number("Maximum balloon envelope radius in meters (default 2.4)."),
+                    "height": MCPSchemaBuilder.number("Total height from gondola base to crown in meters (default 7.4)."),
+                    "segments": MCPSchemaBuilder.integer("Azimuthal segments (24..64, default 48)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "silkMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (scalloped SSS silk envelope)."),
+                    "basketMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (wicker basket, cables & equatorial trim)."),
+                    "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing propane burner jet).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_chandelier",
+            description: "Add a watertight 3-slot Versailles Grand Ballroom Crystal & Brass Chandelier with finial at Y = 0 and ceiling canopy at Y = height (slot 0 = gilt-brass baluster column & curved candle arms; slot 1 = faceted crystal prism drops & finial; slot 2 = warm taper candle flames).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Outer candle-arm radius in meters (default 1.15)."),
+                    "height": MCPSchemaBuilder.number("Total drop height in meters (default 1.65)."),
+                    "arms": MCPSchemaBuilder.integer("Number of curved brass candle arms (4..16, default 8)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (12..32, default 20)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (gilt-brass column & arms)."),
+                    "crystalMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (spectral-dispersion crystal drops)."),
+                    "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing candle flames).")
+                ]
+            )
         )
     ]
 
@@ -2236,6 +2272,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.9 Ancient Monumental Architecture Generators (130 Native MCP Tools Milestone!)
             case "object_add_pyramid": return try await handleObjectAddPyramid(arguments)
             case "object_add_obelisk": return try await handleObjectAddObelisk(arguments)
+
+            // V5.0 Grand Aviation & Palace Atelier Generators (132 Native MCP Tools!)
+            case "object_add_hot_air_balloon": return try await handleObjectAddHotAirBalloon(arguments)
+            case "object_add_chandelier": return try await handleObjectAddChandelier(arguments)
 
             default:
                 return .error(
@@ -3628,7 +3668,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -9025,6 +9065,81 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Granite Obelisk (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddHotAirBalloon(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try SteampunkAviationGenerators.hotAirBalloon(
+            envelopeRadius: args["envelopeRadius"]?.doubleValue ?? 2.4,
+            height: args["height"]?.doubleValue ?? 7.4,
+            segments: Int(args["segments"]?.intValue ?? 48)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HotAirBalloon", in: snapshot)
+        let silkSlot: MaterialID? = try args["silkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let basketSlot: MaterialID? = try args["basketMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let flameSlot: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [silkSlot, basketSlot, flameSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Hot-Air Balloon (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddChandelier(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try SteampunkAviationGenerators.ornateChandelier(
+            radius: args["radius"]?.doubleValue ?? 1.15,
+            height: args["height"]?.doubleValue ?? 1.65,
+            arms: Int(args["arms"]?.intValue ?? 8),
+            segments: Int(args["segments"]?.intValue ?? 20)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CrystalChandelier", in: snapshot)
+        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let crystalSlot: MaterialID? = try args["crystalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let flameSlot: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [brassSlot, crystalSlot, flameSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Crystal Chandelier (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

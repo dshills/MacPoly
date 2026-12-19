@@ -218,6 +218,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Granite Obelisk", subtitle: "Stepped pedestal, tapered shaft & 24k gold apex", icon: "building.columns", tint: .orange) {
                 spawnMeshAsset(name: "AncientObelisk") { try AncientMonumentGenerators.ancientObelisk() }
             }
+            assetCard(title: "Montgolfier Balloon", subtitle: "16-gore scalloped silk envelope, wicker basket & flame", icon: "balloon.fill", tint: .red) {
+                spawnMeshAsset(name: "HotAirBalloon") { try SteampunkAviationGenerators.hotAirBalloon() }
+            }
+            assetCard(title: "Crystal Chandelier", subtitle: "Gilt-brass candle arms, spectral crystal drops & flames", icon: "lightbulb.max.fill", tint: .yellow) {
+                spawnMeshAsset(name: "CrystalChandelier") { try SteampunkAviationGenerators.ornateChandelier() }
+            }
         }
     }
 
@@ -332,6 +338,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "CappadociaSunriseBalloons": ("Cappadocia Sunrise Fleet (V5.0)", "30th Showcase! Glowing SSS hot-air balloon fleet over sandstone mesas, rippled river & sunrise mist"),
             "SaharaOasisTwilight": ("Sahara Oasis Twilight", "Gold-capped monumental pyramid, twin granite obelisks, rippled Nile pool & anamorphic torches"),
             "AlpineExpressViaduct": ("Alpine Express Viaduct", "Steam locomotive, 5-arch stone viaduct, V4.8 rippled sunset lake & hammered-brass headlamp flare"),
             "ArtDecoStarportNoir": ("Art-Deco Starport Noir", "1930s chrome retro rocket, stepped glowing skyscrapers, aurora sky & anamorphic plasma flare"),
@@ -385,7 +392,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]
