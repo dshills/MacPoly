@@ -159,6 +159,7 @@
 		9EA8E4234E4AE747298803F8 /* pg_bake.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3258653F655ADEF88EE6844E /* pg_bake.cpp */; };
 		9F7D64F02204F51C0EB95377 /* Text3DGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF945AB07EAD219B38C4DC1F /* Text3DGenerator.swift */; };
 		9FAE32B3FCB2521D9BDD78FF /* libPolyStorage.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 584EB3F1894CE16575658E62 /* libPolyStorage.a */; };
+		A1BC7047955A9966094EF538 /* ProductDesignGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = AECD3D0F5ABBA1B049678823 /* ProductDesignGenerators.swift */; };
 		A1F60BFF53AD3A0778911AE7 /* ShaderTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 382CE8CFA36D9DC3BF9F88E4 /* ShaderTypes.swift */; };
 		A25FCACCD99579614AFCF5D3 /* GLBImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7E044B5E54F108694CFF5B7 /* GLBImporter.swift */; };
 		A2961E23760BA2A84E8D0DEA /* CanonicalJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B7E25ED57BBA864E7F7654 /* CanonicalJSON.swift */; };
@@ -1001,6 +1002,7 @@
 		AA154BC781378CD28E6BD3C4 /* StudioRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRootView.swift; sourceTree = "<group>"; };
 		AB03460C55E2C3B5E54FDF9B /* ExportCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCommand.swift; sourceTree = "<group>"; };
 		AE562B5EAD7E44A958DEF4C8 /* ValidateInspectCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidateInspectCommands.swift; sourceTree = "<group>"; };
+		AECD3D0F5ABBA1B049678823 /* ProductDesignGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductDesignGenerators.swift; sourceTree = "<group>"; };
 		AF945AB07EAD219B38C4DC1F /* Text3DGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Text3DGenerator.swift; sourceTree = "<group>"; };
 		B406FCE8B7B053708D314CA3 /* Shaders */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Shaders; path = Sources/PolyMetal/Shaders; sourceTree = SOURCE_ROOT; };
 		B4C8125B15ED4D0DF535F126 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
@@ -1546,6 +1548,7 @@
 				581441B2001DE55512201140 /* ParametricMeshGenerators.swift */,
 				5BFE39023FBD79F431C3A0EE /* PolyCoreBootstrap.swift */,
 				5B40E14A443E3D16A1C5EE02 /* PrecisionStructuralGenerators.swift */,
+				AECD3D0F5ABBA1B049678823 /* ProductDesignGenerators.swift */,
 				CCAE9A85D25B282E339B6CD6 /* RenderSettings.swift */,
 				3BD5172F46A0A58282F4EA51 /* Resources.swift */,
 				86F12DC5ED0B1F87CD3E1F64 /* RiggingTypes.swift */,
@@ -2435,6 +2438,7 @@
 				1F0C826E433479CBF3712D90 /* ParametricMeshGenerators.swift in Sources */,
 				AD9B5FCE3403786B981E8CF0 /* PolyCoreBootstrap.swift in Sources */,
 				5E29F323955A8DFE20BBAFD5 /* PrecisionStructuralGenerators.swift in Sources */,
+				A1BC7047955A9966094EF538 /* ProductDesignGenerators.swift in Sources */,
 				4D51CB8BC7735BD282F09BBC /* RenderSettings.swift in Sources */,
 				FADB7C130959526B4EC40A1D /* Resources.swift in Sources */,
 				3BC5D7569642147253844E63 /* RiggingTypes.swift in Sources */,

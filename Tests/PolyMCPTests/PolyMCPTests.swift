@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 95 tools)
+        // tools/list (>= 100 tools — 100 Native MCP Tools Milestone!)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 95)
+        XCTAssertGreaterThanOrEqual(tools.count, 100)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1219,5 +1219,41 @@ final class PolyMCPTests: XCTestCase {
             "height": .double(3.0)
         ])
         XCTAssertFalse(postRes.isError, "object_add_lantern_post failed: \(postRes.parsedText ?? .null)")
+
+        // V3.3 Product Design Generators + Scatter + Batch Material Replace (100 MCP Tools Milestone!)
+        let wineRes = try await callTool(server: server, name: "object_add_wine_glass", arguments: [
+            "name": .string("CrystalGoblet")
+        ])
+        XCTAssertFalse(wineRes.isError, "object_add_wine_glass failed: \(wineRes.parsedText ?? .null)")
+
+        let chairRes = try await callTool(server: server, name: "object_add_midcentury_chair", arguments: [
+            "name": .string("LoungeChair")
+        ])
+        XCTAssertFalse(chairRes.isError, "object_add_midcentury_chair failed: \(chairRes.parsedText ?? .null)")
+
+        let lampRes = try await callTool(server: server, name: "object_add_pendant_lamp", arguments: [
+            "name": .string("BrassPendant")
+        ])
+        XCTAssertFalse(lampRes.isError, "object_add_pendant_lamp failed: \(lampRes.parsedText ?? .null)")
+
+        let scatterRes = try await callTool(server: server, name: "scene_scatter_objects", arguments: [
+            "sourceObject": .string("CrystalGoblet"),
+            "count": .int(5),
+            "radius": .double(1.2),
+            "seed": .int(77)
+        ])
+        XCTAssertFalse(scatterRes.isError, "scene_scatter_objects failed: \(scatterRes.parsedText ?? .null)")
+        XCTAssertEqual(scatterRes.parsedText?["scatteredCount"]?.intValue, 5)
+
+        let swapMatA = try await callTool(server: server, name: "material_create", arguments: ["name": .string("SwapMatA")])
+        let swapMatB = try await callTool(server: server, name: "material_create", arguments: ["name": .string("SwapMatB")])
+        XCTAssertFalse(swapMatA.isError || swapMatB.isError)
+        _ = try await callTool(server: server, name: "material_assign", arguments: ["object": .string("CrystalGoblet"), "material": .string("SwapMatA")])
+        let batchSwap = try await callTool(server: server, name: "scene_batch_material_replace", arguments: [
+            "fromMaterial": .string("SwapMatA"),
+            "toMaterial": .string("SwapMatB")
+        ])
+        XCTAssertFalse(batchSwap.isError, "scene_batch_material_replace failed: \(batchSwap.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(batchSwap.parsedText?["replacedSlotCount"]?.intValue ?? 0, 1)
     }
 }

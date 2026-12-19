@@ -610,6 +610,9 @@ public struct StudioRootView: View {
 
             Spacer()
 
+            // V3.3 Live Scene Statistics HUD Pill
+            sceneStatsBadge
+
             // Live Render Job Progress Indicator (REND-03)
             if let activeJob = jobManager.primaryActiveJob {
                 HStack(spacing: 6) {
@@ -962,5 +965,22 @@ public struct StudioRootView: View {
         }
         .padding(12)
         .frame(width: 310)
+    }
+
+    private var sceneStatsBadge: some View {
+        let snap = editorState.snapshot
+        let totalFaces = snap.objects.values.reduce(0) { acc, obj in
+            guard obj.viewportVisible, case .mesh(let m) = obj.kind,
+                  let mesh = snap.meshes[m.meshID] else { return acc }
+            return acc + mesh.faceCount
+        }
+        return Text("\(snap.objects.count) objs · \(totalFaces) faces · \(snap.materials.count) mats")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.08), in: Capsule())
+            .help("Live Scene Statistics (Objects · Visible Faces · Materials)")
+            .accessibilityIdentifier("macpoly.status.sceneStats")
     }
 }

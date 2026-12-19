@@ -834,4 +834,29 @@ final class PolyCoreTests: XCTestCase {
         let slots = Set(post.faces.map(\.materialSlot))
         XCTAssertTrue(slots.contains(0) && slots.contains(1), "Lantern post must assign slot 0 (iron) and slot 1 (glass)")
     }
+
+    func testV33ProductDesignGeneratorsWatertight() throws {
+        // 1. Thin-walled hollow Crystal Wine Glass (watertight, rests on Y = 0)
+        let glass = try ProductDesignGenerators.wineGlass(height: 0.24, bowlRadius: 0.048, stemHeight: 0.105, footRadius: 0.042, wallThickness: 0.0028, segments: 24)
+        let gReport = try glass.inspect().get()
+        XCTAssertTrue(gReport.isWatertight, "Wine glass must be watertight (boundary=\(gReport.boundaryEdges), nonManifold=\(gReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(gReport.signedVolume, 1e-6)
+        XCTAssertEqual(glass.bounds.min.y, 0.0, accuracy: 1e-4)
+
+        // 2. Mid-Century Modern Lounge Chair (watertight, 2 material slots: wood + upholstery)
+        let chair = try ProductDesignGenerators.midCenturyChair(seatWidth: 0.72, seatDepth: 0.68, seatHeight: 0.42, backHeight: 0.84)
+        let cReport = try chair.inspect().get()
+        XCTAssertTrue(cReport.isWatertight, "Mid-Century chair must be watertight (boundary=\(cReport.boundaryEdges), nonManifold=\(cReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(cReport.signedVolume, 0.04)
+        let cSlots = Set(chair.faces.map(\.materialSlot))
+        XCTAssertTrue(cSlots.contains(0) && cSlots.contains(1), "Chair must assign slot 0 (wood) and slot 1 (upholstery)")
+
+        // 3. Spun-Metal Dome Pendant Lamp (watertight, 2 material slots: metal shade + glowing bulb)
+        let lamp = try ProductDesignGenerators.pendantLamp(shadeRadius: 0.28, shadeHeight: 0.22, cordLength: 0.95, segments: 24)
+        let lReport = try lamp.inspect().get()
+        XCTAssertTrue(lReport.isWatertight, "Pendant lamp must be watertight (boundary=\(lReport.boundaryEdges), nonManifold=\(lReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(lReport.signedVolume, 0.001)
+        let lSlots = Set(lamp.faces.map(\.materialSlot))
+        XCTAssertTrue(lSlots.contains(0) && lSlots.contains(1), "Pendant lamp must assign slot 0 (metal) and slot 1 (bulb)")
+    }
 }

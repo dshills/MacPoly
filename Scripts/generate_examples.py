@@ -582,6 +582,80 @@ def build_venetian_canal_bridge():
     run_mcp_session("VenetianCanalBridge", calls)
 
 
+def build_midcentury_lounge():
+    macpoly_path = os.path.join(EXAMPLES, "MidCenturyLounge.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "MidCenturyLounge.usdz")
+    png_path = os.path.join(EXAMPLES, "MidCenturyLounge.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "MidCenturyLounge"}),
+        # Architectural Digest Mid-Century Modern PBR 2.0 material palette
+        ("material_create", {"name": "WalnutFloor", "baseColor": [0.24, 0.13, 0.06, 1.0], "metallic": 0.0, "roughness": 0.34, "clearcoat": 0.30, "clearcoatRoughness": 0.22}),
+        ("material_create", {"name": "CreamPlaster", "baseColor": [0.76, 0.71, 0.63, 1.0], "metallic": 0.0, "roughness": 0.78}),
+        ("material_create", {"name": "AccentPlaster", "baseColor": [0.44, 0.38, 0.32, 1.0], "metallic": 0.0, "roughness": 0.80}),
+        ("material_create", {"name": "WalnutWood", "baseColor": [0.24, 0.12, 0.05, 1.0], "metallic": 0.0, "roughness": 0.34, "clearcoat": 0.28}),
+        ("material_create", {"name": "TerracottaVelvet", "baseColor": [0.58, 0.16, 0.08, 1.0], "metallic": 0.0, "roughness": 0.86, "sheenColor": [0.88, 0.36, 0.22], "sheenRoughness": 0.42}),
+        ("material_create", {"name": "SageVelvet", "baseColor": [0.16, 0.32, 0.22, 1.0], "metallic": 0.0, "roughness": 0.86, "sheenColor": [0.36, 0.60, 0.42], "sheenRoughness": 0.44}),
+        ("material_create", {"name": "TravertineTop", "baseColor": [0.20, 0.16, 0.13, 1.0], "metallic": 0.04, "roughness": 0.18, "clearcoat": 0.65, "clearcoatRoughness": 0.08}),
+        ("material_create", {"name": "SpunBrass", "baseColor": [0.92, 0.72, 0.32, 1.0], "metallic": 0.96, "roughness": 0.18}),
+        ("material_create", {"name": "EdisonGlow", "baseColor": [1.0, 0.84, 0.48, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [5.5, 3.2, 1.0]}),
+        ("material_create", {"name": "LeadCrystal", "baseColor": [0.97, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 1.54, "dispersion": 0.35, "clearcoat": 1.0}),
+        ("material_create", {"name": "WovenRug", "baseColor": [0.58, 0.54, 0.48, 1.0], "metallic": 0.0, "roughness": 0.94, "sheenColor": [0.74, 0.70, 0.62], "sheenRoughness": 0.75}),
+        ("material_create", {"name": "PlantBark", "baseColor": [0.20, 0.13, 0.08, 1.0], "metallic": 0.0, "roughness": 0.85}),
+        ("material_create", {"name": "FiddleLeaf", "baseColor": [0.10, 0.30, 0.12, 1.0], "metallic": 0.0, "roughness": 0.46}),
+        ("material_create", {"name": "RiverPebble", "baseColor": [0.28, 0.26, 0.24, 1.0], "metallic": 0.0, "roughness": 0.65}),
+        # Warm walnut studio room (floor, rear plaster wall with recessed architectural arch niche, rug)
+        ("object_add_primitive", {"kind": "plane", "name": "StudioFloor", "size": 14.0, "translation": [0.0, 0.0, 0.0], "material": "WalnutFloor"}),
+        ("object_add_rounded_box", {"name": "BackWall", "width": 10.0, "height": 4.2, "depth": 0.28, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 2.1, -2.55], "material": "AccentPlaster"}),
+        ("object_add_rounded_box", {"name": "LeftWall", "width": 0.28, "height": 4.2, "depth": 8.0, "bevelRadius": 0.03, "segments": 2, "translation": [-3.6, 2.1, 0.8], "material": "CreamPlaster"}),
+        ("object_add_archway", {"name": "WallArchNiche", "style": "semicircular", "span": 2.2, "height": 2.85, "depth": 0.32, "archThickness": 0.24, "segments": 24, "translation": [0.0, 0.0, -2.25], "material": "CreamPlaster"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "AreaRug", "radius": 1.85, "height": 0.018, "segments": 48, "translation": [0.0, 0.009, 0.0], "material": "WovenRug"}),
+        # Sculpted Dark Emperador Marble & Spun-Brass Round Coffee Table
+        ("object_add_primitive", {"kind": "cylinder", "name": "TableTop", "radius": 0.62, "height": 0.055, "segments": 48, "translation": [0.0, 0.44, 0.0], "material": "TravertineTop"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "TablePedestal", "radius": 0.22, "height": 0.42, "segments": 32, "translation": [0.0, 0.21, 0.0], "material": "WalnutWood"}),
+        ("object_add_primitive", {"kind": "torus", "name": "TableBrassTrim", "majorRadius": 0.625, "minorRadius": 0.016, "majorSegments": 48, "minorSegments": 12, "translation": [0.0, 0.44, 0.0], "material": "SpunBrass"}),
+        # Pair of Designer Mid-Century Modern Lounge Chairs angled toward the coffee table
+        ("object_add_midcentury_chair", {"name": "ChairTerracotta", "seatWidth": 0.74, "seatDepth": 0.70, "seatHeight": 0.41, "backHeight": 0.85, "translation": [-1.18, 0.0, -0.35], "rotationDegrees": [0.0, 56.0, 0.0], "woodMaterial": "WalnutWood", "upholsteryMaterial": "TerracottaVelvet"}),
+        ("object_add_midcentury_chair", {"name": "ChairSage", "seatWidth": 0.74, "seatDepth": 0.70, "seatHeight": 0.41, "backHeight": 0.85, "translation": [1.18, 0.0, -0.35], "rotationDegrees": [0.0, -56.0, 0.0], "woodMaterial": "WalnutWood", "upholsteryMaterial": "SageVelvet"}),
+        # Thin-Walled Crystal Wine Glasses & Art Book resting on the dark marble table!
+        ("object_add_wine_glass", {"name": "WineGlass_L", "height": 0.25, "bowlRadius": 0.052, "stemHeight": 0.11, "footRadius": 0.044, "translation": [-0.18, 0.468, 0.12], "material": "LeadCrystal"}),
+        ("object_add_wine_glass", {"name": "WineGlass_R", "height": 0.25, "bowlRadius": 0.052, "stemHeight": 0.11, "footRadius": 0.044, "translation": [0.14, 0.468, 0.22], "material": "LeadCrystal"}),
+        ("object_add_rounded_box", {"name": "CoffeeTableBook", "width": 0.30, "height": 0.036, "depth": 0.24, "bevelRadius": 0.008, "segments": 2, "translation": [0.16, 0.486, -0.16], "rotationDegrees": [0.0, -18.0, 0.0], "material": "TerracottaVelvet"}),
+        # Spun-Brass Designer Pendant Lamp suspended over the coffee table!
+        ("object_add_pendant_lamp", {"name": "BrassDomePendant", "shadeRadius": 0.32, "shadeHeight": 0.24, "cordLength": 1.65, "translation": [0.0, 1.72, 0.0], "shadeMaterial": "SpunBrass", "bulbMaterial": "EdisonGlow"}),
+        # Indoor Sculpted Courtyard Tree in a Terracotta Planter + Scattered Decorative Pebbles!
+        ("object_add_primitive", {"kind": "cylinder", "name": "PlanterPot", "radius": 0.26, "height": 0.42, "segments": 28, "translation": [-2.05, 0.21, -1.45], "material": "TerracottaVelvet"}),
+        ("object_add_procedural_tree", {"name": "IndoorTree", "height": 2.05, "trunkRadius": 0.065, "branchDepth": 2, "seed": 314, "translation": [-2.05, 0.38, -1.45], "barkMaterial": "PlantBark", "foliageMaterial": "FiddleLeaf"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "PebbleSeed", "radius": 0.025, "translation": [-2.05, 0.42, -1.45], "material": "RiverPebble"}),
+        ("scene_scatter_objects", {"sourceObject": "PebbleSeed", "surfaceObject": "PlanterPot", "count": 9, "seed": 421, "minScale": 0.7, "maxScale": 1.3}),
+        # Warm golden-hour studio lighting + Edison pendant point light + soft golden air mist
+        ("environment_set", {
+            "preset": "courtyard",
+            "backgroundColor": [0.12, 0.10, 0.08],
+            "exposureStops": -0.62,
+            "ambientIntensity": 0.28,
+            "hdriRotationDegrees": 45.0,
+            "hdriBackgroundBlur": 0.35,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "PendantWarmLight", "kind": "point", "position": [0.0, 1.68, 0.0], "color": [1.0, 0.72, 0.36], "intensity": 12.0, "range": 7.5, "castsShadows": True}),
+        ("add_area_light", {"name": "WindowSunSoftbox", "position": [3.4, 2.2, 2.2], "target": [0.0, 0.55, 0.0], "width": 2.4, "height": 2.0, "color": [1.0, 0.88, 0.70], "intensity": 8.0, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.018,
+            "fogColor": [0.85, 0.72, 0.54],
+            "fogHeightFalloff": 0.25,
+            "fogBaseHeight": 0.5,
+            "fogStartDistance": 2.4,
+            "fogMaxOpacity": 0.35
+        }),
+        ("object_add_camera", {"name": "LoungeHeroCam", "position": [0.22, 1.32, 3.35], "target": [-0.08, 0.85, -0.35], "focalLengthMM": 35.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "LoungeHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 3.2, "focusDistance": 3.4, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("MidCenturyLounge", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -597,6 +671,7 @@ if __name__ == "__main__":
         ("JewelersAtelier", build_jewelers_atelier),
         ("CosmicObservatory", build_cosmic_observatory),
         ("VenetianCanalBridge", build_venetian_canal_bridge),
+        ("MidCenturyLounge", build_midcentury_lounge),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -604,4 +679,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.2 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.3 showcase example(s) successfully!")

@@ -1431,6 +1431,87 @@ internal struct MCPToolRegistry: Sendable {
                     "glassMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (glowing lantern glass).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_wine_glass",
+            description: "Add a watertight thin-walled crystal wine goblet resting on Y = 0 with hollow interior bowl engineered for physical dielectric Path Tracing.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Total glass height in meters (default 0.24)."),
+                    "bowlRadius": MCPSchemaBuilder.number("Outer bowl radius in meters (default 0.048)."),
+                    "stemHeight": MCPSchemaBuilder.number("Stem height in meters (default 0.105)."),
+                    "footRadius": MCPSchemaBuilder.number("Base foot radius in meters (default 0.042)."),
+                    "wallThickness": MCPSchemaBuilder.number("Glass wall thickness in meters (default 0.0028)."),
+                    "segments": MCPSchemaBuilder.integer("Radial revolution segments (16..64, default 32)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_midcentury_chair",
+            description: "Add a watertight Mid-Century Modern lounge chair resting on Y = 0 with splayed tapered wood legs, sculpted armrests (slot 0), and contoured upholstery cushions (slot 1).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "seatWidth": MCPSchemaBuilder.number("Seat width along X in meters (default 0.72)."),
+                    "seatDepth": MCPSchemaBuilder.number("Seat depth along Z in meters (default 0.68)."),
+                    "seatHeight": MCPSchemaBuilder.number("Seat height from floor in meters (default 0.42)."),
+                    "backHeight": MCPSchemaBuilder.number("Total backrest height in meters (default 0.84)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (wood frame & legs)."),
+                    "upholsteryMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (seat & back cushions).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_pendant_lamp",
+            description: "Add a watertight designer spun-metal dome pendant light fixture with ceiling canopy, suspension rod, thin-walled dome shade (slot 0), and glowing Edison bulb (slot 1).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "shadeRadius": MCPSchemaBuilder.number("Outer dome shade radius in meters (default 0.28)."),
+                    "shadeHeight": MCPSchemaBuilder.number("Dome shade height in meters (default 0.22)."),
+                    "cordLength": MCPSchemaBuilder.number("Suspension rod length above shade in meters (default 0.95)."),
+                    "segments": MCPSchemaBuilder.integer("Radial revolution segments (16..64, default 32)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] of shade bottom rim."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "shadeMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (metal shade & rod)."),
+                    "bulbMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (glowing bulb).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_scatter_objects",
+            description: "Deterministically scatter linked instances of a source mesh object over a rectangular or circular footprint (or the top surface of a target surface object) in a single atomic undoable batch transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "sourceObject": MCPSchemaBuilder.string("Name or UUID of the mesh object to instance."),
+                    "surfaceObject": MCPSchemaBuilder.string("Optional name or UUID of a surface object whose top bounds define the scatter region and resting Y height."),
+                    "center": MCPSchemaBuilder.vec3("Scatter center [x, y, z] when surfaceObject is omitted (default [0, 0, 0])."),
+                    "radius": MCPSchemaBuilder.number("Scatter radius in meters when surfaceObject is omitted (default 2.0)."),
+                    "count": MCPSchemaBuilder.integer("Number of scattered instances (1..128, default 12)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed (default 421)."),
+                    "minScale": MCPSchemaBuilder.number("Minimum uniform random scale (default 0.75)."),
+                    "maxScale": MCPSchemaBuilder.number("Maximum uniform random scale (default 1.25)."),
+                    "randomYaw": MCPSchemaBuilder.boolean("Randomize Y-axis rotation across [0..360°] (default true).")
+                ],
+                required: ["sourceObject"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_batch_material_replace",
+            description: "Atomically replace every material slot reference to `fromMaterial` with `toMaterial` across all mesh objects in the scene in one undoable batch transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "fromMaterial": MCPSchemaBuilder.string("Source material name or UUID to replace."),
+                    "toMaterial": MCPSchemaBuilder.string("Replacement material name or UUID.")
+                ],
+                required: ["fromMaterial", "toMaterial"]
+            )
         )
     ]
 
@@ -1579,6 +1660,13 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_arched_bridge": return try await handleObjectAddArchedBridge(arguments)
             case "object_add_boat_hull": return try await handleObjectAddBoatHull(arguments)
             case "object_add_lantern_post": return try await handleObjectAddLanternPost(arguments)
+
+            // V3.3 Product & Interior Design Generators + Scene Automation (100 MCP Tools Milestone!)
+            case "object_add_wine_glass": return try await handleObjectAddWineGlass(arguments)
+            case "object_add_midcentury_chair": return try await handleObjectAddMidCenturyChair(arguments)
+            case "object_add_pendant_lamp": return try await handleObjectAddPendantLamp(arguments)
+            case "scene_scatter_objects": return try await handleSceneScatterObjects(arguments)
+            case "scene_batch_material_replace": return try await handleSceneBatchMaterialReplace(arguments)
 
             default:
                 return .error(
@@ -7007,6 +7095,235 @@ internal struct MCPToolRegistry: Sendable {
             "vertexCount": .int(Int64(mesh.vertexCount)),
             "faceCount": .int(Int64(mesh.faceCount)),
             "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V3.3 Product & Interior Design Generators + Scene Automation (100 Tools Milestone)
+
+    private func handleObjectAddWineGlass(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ProductDesignGenerators.wineGlass(
+            height: args["height"]?.doubleValue ?? 0.24,
+            bowlRadius: args["bowlRadius"]?.doubleValue ?? 0.048,
+            stemHeight: args["stemHeight"]?.doubleValue ?? 0.105,
+            footRadius: args["footRadius"]?.doubleValue ?? 0.042,
+            wallThickness: args["wallThickness"]?.doubleValue ?? 0.0028,
+            segments: Int(args["segments"]?.intValue ?? 32)
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: "WineGlass",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Wine Glass"
+        )
+    }
+
+    private func handleObjectAddMidCenturyChair(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ProductDesignGenerators.midCenturyChair(
+            seatWidth: args["seatWidth"]?.doubleValue ?? 0.72,
+            seatDepth: args["seatDepth"]?.doubleValue ?? 0.68,
+            seatHeight: args["seatHeight"]?.doubleValue ?? 0.42,
+            backHeight: args["backHeight"]?.doubleValue ?? 0.84
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MidCenturyChair", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let fabricSlot: MaterialID? = try args["upholsteryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, fabricSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Mid-Century Chair (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPendantLamp(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ProductDesignGenerators.pendantLamp(
+            shadeRadius: args["shadeRadius"]?.doubleValue ?? 0.28,
+            shadeHeight: args["shadeHeight"]?.doubleValue ?? 0.22,
+            cordLength: args["cordLength"]?.doubleValue ?? 0.95,
+            segments: Int(args["segments"]?.intValue ?? 32)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PendantLamp", in: snapshot)
+        let shadeSlot: MaterialID? = try args["shadeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let bulbSlot: MaterialID? = try args["bulbMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [shadeSlot, bulbSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Pendant Lamp (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneScatterObjects(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let srcRef = try requireString("sourceObject", in: args)
+        let (srcObj, _, srcMesh) = try resolveMeshObject(srcRef, in: snapshot)
+        guard case .mesh(let srcMeshData) = srcObj.kind else {
+            throw MCPToolError(code: "INVALID_OBJECT", message: "Source object '\(srcObj.name)' is not a mesh.")
+        }
+        let count = max(1, min(128, Int(args["count"]?.intValue ?? 12)))
+        var rngState: UInt64 = UInt64(bitPattern: Int64(args["seed"]?.intValue ?? 421)) &+ 0x9E3779B97F4A7C15
+        func nextUnit() -> Double {
+            rngState &+= 0x9E3779B97F4A7C15
+            var z = rngState
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            z = z ^ (z >> 31)
+            return Double(z >> 11) / Double(1 << 53)
+        }
+
+        let minScale = max(0.05, args["minScale"]?.doubleValue ?? 0.75)
+        let maxScale = max(minScale, args["maxScale"]?.doubleValue ?? 1.25)
+        let randomYaw = args["randomYaw"]?.boolValue ?? true
+
+        var center = args["center"]?.vec3Value ?? .zero
+        var radius = max(0.05, args["radius"]?.doubleValue ?? 2.0)
+        var baseY = center.y
+
+        if let surfRef = args["surfaceObject"]?.stringValue {
+            let (surfObj, _, surfMesh) = try resolveMeshObject(surfRef, in: snapshot)
+            let b = surfMesh.bounds
+            let wm = snapshot.worldMatrix(objectID: surfObj.id)
+            let minW = wm * SIMD4<Double>(b.min.x, b.min.y, b.min.z, 1.0)
+            let maxW = wm * SIMD4<Double>(b.max.x, b.max.y, b.max.z, 1.0)
+            let cx = (minW.x + maxW.x) * 0.5
+            let cy = max(minW.y, maxW.y)
+            let cz = (minW.z + maxW.z) * 0.5
+            center = SIMD3<Double>(cx, cy, cz)
+            let spanX = abs(maxW.x - minW.x)
+            let spanZ = abs(maxW.z - minW.z)
+            radius = max(0.1, min(spanX, spanZ) * 0.42)
+            baseY = cy
+        }
+
+        let srcMinY = srcMesh.bounds.isValid ? srcMesh.bounds.min.y : 0.0
+        var cmds: [DocumentCommand] = []
+        var createdIDs: [String] = []
+        var usedNames = Set(snapshot.objects.values.map(\.name))
+
+        for i in 0..<count {
+            let angle = nextUnit() * 2.0 * .pi
+            let r = sqrt(nextUnit()) * radius
+            let s = minScale + nextUnit() * (maxScale - minScale)
+            let yawDeg = randomYaw ? (nextUnit() * 360.0) : 0.0
+            let pos = SIMD3<Double>(
+                center.x + cos(angle) * r,
+                baseY - srcMinY * s,
+                center.z + sin(angle) * r
+            )
+            let newID = ObjectID()
+            var candidate = "\(srcObj.name)_Scatter_\(i + 1)"
+            var suffix = 1
+            while usedNames.contains(candidate) {
+                candidate = "\(srcObj.name)_Scatter_\(i + 1)_\(suffix)"
+                suffix += 1
+            }
+            usedNames.insert(candidate)
+            let obj = SceneObject(
+                id: newID,
+                name: candidate,
+                collectionID: srcObj.collectionID,
+                transform: Transform(
+                    translation: pos,
+                    rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(0, yawDeg, 0)),
+                    scale: SIMD3<Double>(s, s, s)
+                ),
+                kind: .mesh(srcMeshData)
+            )
+            cmds.append(.addObject(object: obj, mesh: nil, meshName: nil))
+            createdIDs.append(newID.uuidString)
+        }
+
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: cmds, label: "Scatter \(count) × \(srcObj.name)"),
+            label: "Scatter \(count) × \(srcObj.name)"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "sourceObject": .string(srcObj.name),
+            "scatteredCount": .int(Int64(createdIDs.count)),
+            "objectIDs": .array(createdIDs.map { .string($0) }),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneBatchMaterialReplace(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let fromMat = try resolveMaterial(try requireString("fromMaterial", in: args), in: snapshot)
+        let toMat = try resolveMaterial(try requireString("toMaterial", in: args), in: snapshot)
+
+        var cmds: [DocumentCommand] = []
+        var affectedObjects: [String] = []
+        for obj in snapshot.objects.values.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+            guard case .mesh(let mData) = obj.kind else { continue }
+            var replaced = false
+            for (slotIdx, slotMat) in mData.materialSlots.enumerated() where slotMat == fromMat.id {
+                cmds.append(.assignMaterial(objectID: obj.id, slotIndex: slotIdx, materialID: toMat.id))
+                replaced = true
+            }
+            if replaced {
+                affectedObjects.append(obj.name)
+            }
+        }
+
+        let updated: DocumentSnapshot
+        if cmds.isEmpty {
+            updated = snapshot
+        } else {
+            let (u, _, _) = try await host.applyCommand(
+                .batch(commands: cmds, label: "Replace Material \(fromMat.name) → \(toMat.name)"),
+                label: "Replace Material \(fromMat.name) → \(toMat.name)"
+            )
+            updated = u
+        }
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "fromMaterial": .string(fromMat.name),
+            "toMaterial": .string(toMat.name),
+            "replacedSlotCount": .int(Int64(cmds.count)),
+            "affectedObjects": .array(affectedObjects.map { .string($0) }),
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))
