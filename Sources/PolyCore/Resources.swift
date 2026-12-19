@@ -245,6 +245,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case bioluminescentRunes
     case terracottaRoofTile
     case bioluminescentCoral
+    case venetianPlaster
+    case starryOpal
 
     public var shaderCode: UInt32 {
         switch self {
@@ -283,6 +285,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .bioluminescentRunes: return 32
         case .terracottaRoofTile: return 33
         case .bioluminescentCoral: return 34
+        case .venetianPlaster: return 35
+        case .starryOpal: return 36
         }
     }
 
@@ -323,6 +327,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .bioluminescentRunes: return "Glowing Arcane Runes"
         case .terracottaRoofTile: return "Mediterranean Barrel Tile"
         case .bioluminescentCoral: return "Bioluminescent Coral"
+        case .venetianPlaster: return "Venetian Marmorino Plaster"
+        case .starryOpal: return "Black Fire Opal"
         }
     }
 }

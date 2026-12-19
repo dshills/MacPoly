@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2852,6 +2852,54 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["look"]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_atlantis_temple",
+            description: "Add a watertight 3-slot Monumental Sunken Greco-Atlantean Classical Tholos Temple & Glowing Crystal Trident Altar resting on Y = 0 (slot 0 = stepped marble stylobate, 10 perimeter columns & circular entablature; slot 1 = gilded bronze dome ribs, Doric capitals & towering trident; slot 2 = radiant glowing crystal relic & dome oculus).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Tholos stylobate radius in meters (2.0..12.0, default 4.2)."),
+                    "height": MCPSchemaBuilder.number("Dome crown height in meters (3.6..18.0, default 7.2)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "marbleMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (marble stylobate, columns & entablature)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded bronze dome ribs, capitals & trident)."),
+                    "crystalMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing power crystal & dome oculus).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_guardian_dragon",
+            description: "Add a watertight 3-slot Majestic Winged Sculpted Guardian Dragon Monument perched on a stepped octagonal plinth resting on Y = 0, facing +Z (slot 0 = fire-opal/jade/bronze sculpted dragon body, serpentine tail & outstretched spread wings; slot 1 = gilded horns, wing spars, dorsal spines & plinth trim; slot 2 = glowing dragon eyes & chest heart crystal).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Monument height in meters (1.8..12.0, default 3.8)."),
+                    "wingspan": MCPSchemaBuilder.number("Outstretched wingspan in meters (2.0..14.0, default 4.6)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (sculpted dragon body & wings)."),
+                    "accentMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded horns, wing bones & plinth trim)."),
+                    "eyeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing dragon eyes & heart crystal).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "material_list_patterns",
+            description: "Return the complete catalog of MacPoly's built-in zero-texture infinite-resolution 3D procedural Metal PBR surface shaders (code, rawName, displayName, and whether self-illuminated).",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_export_glb_and_usdz",
+            description: "Atomically export the active scene simultaneously to BOTH Khronos glTF 2.0 (.glb) and Apple Quick Look / RealityKit (.usdz) inside a target directory with SHA-256 digests.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputDirectory": MCPSchemaBuilder.string("Destination folder path."),
+                    "baseName": MCPSchemaBuilder.string("Optional output filename stem (defaults to scene name).")
+                ],
+                required: ["outputDirectory"]
+            )
         )
     ]
 
@@ -3155,6 +3203,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_baroque_carriage": return try await handleObjectAddBaroqueCarriage(arguments)
             case "scene_clone_object_grid": return try await handleSceneCloneObjectGrid(arguments)
             case "scene_apply_studio_look": return try await handleSceneApplyStudioLook(arguments)
+
+            // V6.8 Mythic Atlantis, Guardian Dragon, 3x Voronoi Bump Speedup & 36-Shader Suite (188 Native MCP Tools!)
+            case "object_add_atlantis_temple": return try await handleObjectAddAtlantisTemple(arguments)
+            case "object_add_guardian_dragon": return try await handleObjectAddGuardianDragon(arguments)
+            case "material_list_patterns": return handleMaterialListPatterns()
+            case "scene_export_glb_and_usdz": return try await handleSceneExportGLBAndUSDZ(arguments)
 
             default:
                 return .error(
@@ -4547,7 +4601,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -12233,6 +12287,123 @@ internal struct MCPToolRegistry: Sendable {
             "toneMapper": .string(pp.toneMapper.rawValue),
             "colorLook": .string(pp.colorLook.rawValue),
             "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V6.8 Mythic Atlantis, Guardian Dragon, Shader Catalog & Dual GLB+USDZ Export (188 Native MCP Tools!)
+
+    private func handleObjectAddAtlantisTemple(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 4.2
+        let height = args["height"]?.doubleValue ?? 7.2
+        let marMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let crysMat: MaterialID? = try args["crystalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try AtlantisSanctuaryGenerators.atlantisTridentTemple(radius: radius, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AtlantisTemple", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [marMat, goldMat, crysMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Atlantis Temple"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddGuardianDragon(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 3.8
+        let wingspan = args["wingspan"]?.doubleValue ?? 4.6
+        let bodyMat: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let accMat: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let eyeMat: MaterialID? = try args["eyeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try AtlantisSanctuaryGenerators.guardianDragonStatue(height: height, wingspan: wingspan)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GuardianDragon", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodyMat, accMat, eyeMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Guardian Dragon Statue"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleMaterialListPatterns() -> MCPToolCallResult {
+        let emissiveSet: Set<ProceduralSurfacePattern> = [.obsidianLava, .bioluminescentCircuit, .bioluminescentRunes, .bioluminescentCoral]
+        let items: [JSONValue] = ProceduralSurfacePattern.allCases.filter { $0 != .none }.map { pat in
+            .object([
+                "code": .int(Int64(pat.shaderCode)),
+                "name": .string(pat.rawValue),
+                "displayName": .string(pat.displayName),
+                "selfIlluminated": .bool(emissiveSet.contains(pat))
+            ])
+        }
+        return .json(.object([
+            "count": .int(Int64(items.count)),
+            "patterns": .array(items)
+        ]))
+    }
+
+    private func handleSceneExportGLBAndUSDZ(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let dirPath = try requireString("outputDirectory", in: args)
+        let dirURL = resolvePathURL(dirPath)
+        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        let stem = args["baseName"]?.stringValue ?? (snapshot.name.isEmpty ? "Scene" : snapshot.name)
+        let allLosses = Set(ExchangeLossCode.allCases)
+        let glbURL = dirURL.appendingPathComponent("\(stem).glb")
+        _ = try GLBExporter.exportGLB(
+            snapshot: snapshot,
+            to: glbURL,
+            options: GLBExportOptions(approvedLosses: allLosses, evaluator: renderEngine.evaluator)
+        )
+        let (usdzData, _) = try USDExporter.exportUSDZ(
+            snapshot: snapshot,
+            options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: renderEngine.evaluator)
+        )
+        let usdzURL = dirURL.appendingPathComponent("\(stem).usdz")
+        try usdzData.write(to: usdzURL, options: .atomic)
+        let glbData = try Data(contentsOf: glbURL)
+        func hexDigest(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        return .json(.object([
+            "glbPath": .string(glbURL.path),
+            "glbBytes": .int(Int64(glbData.count)),
+            "glbSHA256": .string(hexDigest(glbData)),
+            "usdzPath": .string(usdzURL.path),
+            "usdzBytes": .int(Int64(usdzData.count)),
+            "usdzSHA256": .string(hexDigest(usdzData))
         ]))
     }
 

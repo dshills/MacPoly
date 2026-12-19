@@ -2642,4 +2642,73 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.bioluminescentCoral.shaderCode, 34)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 184, "Expected 184+ native MCP tools in V6.7!")
     }
+
+    func testV68_188ToolsAtlantisTempleGuardianDragonPatternCatalogAndDualExport() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("AtlantisTest")])
+
+        let catRes = try await callTool(server: server, name: "material_list_patterns", arguments: [:])
+        XCTAssertFalse(catRes.isError)
+        XCTAssertGreaterThanOrEqual(catRes.parsedText?["count"]?.intValue ?? 0, 36)
+
+        let plasRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("VenetianMarmorino"),
+            "baseColor": .array([.double(0.84), .double(0.80), .double(0.76), .double(1.0)]),
+            "surfacePattern": .string("venetianPlaster"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(plasRes.isError)
+
+        let opalRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("BlackFireOpal"),
+            "baseColor": .array([.double(0.10), .double(0.14), .double(0.28), .double(1.0)]),
+            "surfacePattern": .string("starryOpal"),
+            "patternScale": .double(2.0)
+        ])
+        XCTAssertFalse(opalRes.isError)
+
+        let tempRes = try await callTool(server: server, name: "object_add_atlantis_temple", arguments: [
+            "name": .string("PoseidonTholos"),
+            "marbleMaterial": .string("VenetianMarmorino")
+        ])
+        XCTAssertFalse(tempRes.isError, "object_add_atlantis_temple failed: \(tempRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(tempRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        let dragRes = try await callTool(server: server, name: "object_add_guardian_dragon", arguments: [
+            "name": .string("OpalGuardian"),
+            "translation": .array([.double(4.2), .double(0.0), .double(2.5)]),
+            "bodyMaterial": .string("BlackFireOpal")
+        ])
+        XCTAssertFalse(dragRes.isError, "object_add_guardian_dragon failed: \(dragRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(dragRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v68-dual-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let expRes = try await callTool(server: server, name: "scene_export_glb_and_usdz", arguments: [
+            "outputDirectory": .string(tmpDir.path),
+            "baseName": .string("AtlantisRelic")
+        ])
+        XCTAssertFalse(expRes.isError, "scene_export_glb_and_usdz failed: \(expRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(expRes.parsedText?["glbBytes"]?.intValue ?? 0, 1000)
+        XCTAssertGreaterThan(expRes.parsedText?["usdzBytes"]?.intValue ?? 0, 1000)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("AtlantisCam"),
+            "position": .array([.double(0.0), .double(2.8), .double(11.0)]),
+            "target": .array([.double(0.0), .double(2.4), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("AtlantisCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.8 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.venetianPlaster.shaderCode, 35)
+        XCTAssertEqual(ProceduralSurfacePattern.starryOpal.shaderCode, 36)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 188, "Expected 188+ native MCP tools in V6.8!")
+    }
 }

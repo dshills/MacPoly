@@ -2853,6 +2853,65 @@ def build_santorini_sunset_villa():
     run_mcp_session("SantoriniSunsetVilla", calls)
 
 
+def build_atlantis_bioluminescent_temple():
+    macpoly_path = os.path.join(EXAMPLES, "AtlantisBioluminescentTemple.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "AtlantisBioluminescentTemple.usdz")
+    png_path = os.path.join(EXAMPLES, "AtlantisBioluminescentTemple.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "AtlantisBioluminescentTemple"}),
+        # V6.8 48th Flagship Showcase (188 Native MCP Tools · 36 Built-In 3D Metal Shaders · 3x Faster Voronoi Micro-Bump!)
+        # Sunken Abyssal Sanctuary of Atlantis featuring Self-Illuminated `bioluminescentCoral` (#34) Reefs,
+        # Burnished `venetianPlaster` (#35) Atlantean Trident Temple & Black Fire-Opal (`starryOpal` #36) Winged Guardian Dragon!
+        ("material_create", {"name": "AbyssalReefFloor", "baseColor": [0.06, 0.14, 0.22, 1.0], "metallic": 0.08, "roughness": 0.28, "clearcoat": 0.60, "surfacePattern": "cobblestone", "patternScale": 0.52}),
+        ("material_create", {"name": "BioluminescentBrainCoral", "baseColor": [0.14, 0.24, 0.34, 1.0], "metallic": 0.06, "roughness": 0.56, "surfacePattern": "bioluminescentCoral", "patternScale": 0.95}),
+        ("material_create", {"name": "AtlantisVenetianMarble", "baseColor": [0.76, 0.84, 0.86, 1.0], "metallic": 0.04, "roughness": 0.24, "clearcoat": 0.55, "surfacePattern": "venetianPlaster", "patternScale": 0.85}),
+        ("material_create", {"name": "AtlanteanOrichalcumGold", "baseColor": [0.98, 0.78, 0.28, 1.0], "metallic": 0.99, "roughness": 0.11, "surfacePattern": "hammeredMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "TridentAquaCrystal", "baseColor": [0.22, 0.96, 1.0, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [1.4, 7.2, 8.8]}),
+        ("material_create", {"name": "BlackFireOpalDragon", "baseColor": [0.10, 0.14, 0.28, 1.0], "metallic": 0.34, "roughness": 0.06, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "iridescence": 0.92, "iridescenceThicknessNM": 520.0, "surfacePattern": "starryOpal", "patternScale": 1.65}),
+        ("material_create", {"name": "DragonAmberFireEyes", "baseColor": [1.0, 0.72, 0.18, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [7.5, 3.8, 0.65]}),
+        # Sunken Paved Sanctuary Seabed
+        ("object_add_primitive", {"kind": "plane", "name": "AtlantisSeabed", "size": 140.0, "translation": [0.0, 0.0, -18.0], "material": "AbyssalReefFloor"}),
+        # V6.8 HERO 1: Monumental Sunken Greco-Atlantean Circular Tholos Temple & Blazing Crystal Trident Altar!
+        ("object_add_atlantis_temple", {"name": "PoseidonTridentTemple", "radius": 4.2, "height": 7.4, "translation": [-1.4, 0.0, -5.8], "rotationDegrees": [0.0, 16.0, 0.0], "marbleMaterial": "AtlantisVenetianMarble", "goldMaterial": "AtlanteanOrichalcumGold", "crystalMaterial": "TridentAquaCrystal"}),
+        # V6.8 HERO 2: Winged Black Fire-Opal (`starryOpal` #36) Guardian Dragon Monument perched heroically on foreground right!
+        ("object_add_guardian_dragon", {"name": "OpalGuardianDragon", "height": 3.55, "wingspan": 4.05, "translation": [2.75, 0.0, -1.2], "rotationDegrees": [0.0, -34.0, 0.0], "bodyMaterial": "BlackFireOpalDragon", "accentMaterial": "AtlanteanOrichalcumGold", "eyeMaterial": "DragonAmberFireEyes"}),
+        # Self-Illuminated `bioluminescentCoral` (#34) Glowing Brain-Coral Reef Mounds casting real ray-traced cyan/magenta light!
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BioCoralMound_L1", "radius": 1.45, "translation": [-4.8, 0.55, 0.2], "scale": [1.3, 0.72, 1.1], "material": "BioluminescentBrainCoral"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BioCoralMound_L2", "radius": 1.15, "translation": [-6.2, 0.40, -3.4], "scale": [1.2, 0.85, 1.2], "material": "BioluminescentBrainCoral"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BioCoralMound_R1", "radius": 1.35, "translation": [6.0, 0.45, -3.2], "scale": [1.3, 0.78, 1.1], "material": "BioluminescentBrainCoral"}),
+        ("object_add_coral_reef", {"name": "StaghornCoral_L", "height": 2.4, "spread": 2.0, "seed": 681, "translation": [-3.6, 0.0, 1.6], "coralMaterial": "BioluminescentBrainCoral", "tipMaterial": "TridentAquaCrystal"}),
+        ("object_add_coral_reef", {"name": "StaghornCoral_R", "height": 2.2, "spread": 1.8, "seed": 689, "translation": [5.1, 0.0, 1.0], "coralMaterial": "BioluminescentBrainCoral", "tipMaterial": "DragonAmberFireEyes"}),
+        # Deep Abyssal Ocean Lighting + Overhead Turquoise Sunbeam Caustic Key + Trident Crystal Core Light + Moonlight Teal LUT!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.008, 0.036, 0.068],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.16,
+            "hdriRotationDegrees": 180.0,
+            "hdriBackgroundBlur": 0.18,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AbyssalSunbeamShaft", "kind": "directional", "position": [10.0, 18.0, 4.0], "target": [0.0, 2.0, -4.0], "color": [0.36, 0.86, 1.0], "intensity": 4.4, "castsShadows": True}),
+        ("object_add_light", {"name": "TridentAltarRadiance", "kind": "point", "position": [-1.4, 4.2, -5.8], "color": [0.22, 0.94, 1.0], "intensity": 42.0, "range": 16.0, "castsShadows": True}),
+        ("object_add_light", {"name": "DragonWarmGoldKey", "kind": "area", "position": [5.2, 4.0, 4.2], "target": [2.2, 1.8, -0.8], "color": [1.0, 0.82, 0.56], "intensity": 18.0, "areaWidth": 2.6, "areaHeight": 2.2, "castsShadows": False}),
+        # V6.0 `moonlightTeal` LUT + AgX + Abyssal Underwater Fog + 6-Point Starburst + Panavision Anamorphic Glare!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "moonlightTeal", "filmGrain": 0.11, "anamorphicGlare": 0.52, "chromaticAberration": 0.14, "vignetteIntensity": 0.28}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.022,
+            "fogColor": [0.02, 0.14, 0.24],
+            "fogHeightFalloff": 0.04,
+            "fogBaseHeight": 6.0,
+            "fogStartDistance": 6.0,
+            "fogMaxOpacity": 0.72
+        }),
+        ("object_add_camera", {"name": "AtlantisHeroCam", "position": [0.25, 2.45, 7.2], "target": [0.20, 2.55, -4.2], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "AtlantisHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 8.2, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("AtlantisBioluminescentTemple", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2903,6 +2962,7 @@ if __name__ == "__main__":
         ("EmeraldForestVikingFjord", build_emerald_forest_viking_fjord),
         ("KintsugiCelestialSanctuary", build_kintsugi_celestial_sanctuary),
         ("SantoriniSunsetVilla", build_santorini_sunset_villa),
+        ("AtlantisBioluminescentTemple", build_atlantis_bioluminescent_temple),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2910,4 +2970,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.7 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.8 showcase example(s) successfully!")

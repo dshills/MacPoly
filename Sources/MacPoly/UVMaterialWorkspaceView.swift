@@ -909,6 +909,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case glowingArcaneRunes = "Arcane Runes"
     case mediterraneanBarrelTile = "Terracotta Tile"
     case bioluminescentReefCoral = "Bio-Coral Glow"
+    case venetianMarmorino = "Venetian Plaster"
+    case australianFireOpal = "Black Fire Opal"
 
     public var id: String { rawValue }
 
@@ -957,6 +959,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .glowingArcaneRunes: return Color(red: 0.24, green: 0.68, blue: 0.96)
         case .mediterraneanBarrelTile: return Color(red: 0.76, green: 0.34, blue: 0.18)
         case .bioluminescentReefCoral: return Color(red: 0.12, green: 0.88, blue: 0.74)
+        case .venetianMarmorino: return Color(red: 0.86, green: 0.82, blue: 0.76)
+        case .australianFireOpal: return Color(red: 0.16, green: 0.24, blue: 0.56)
         }
     }
 
@@ -1614,6 +1618,39 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceColor = SIMD3<Double>(0.10, 0.92, 0.76)
             copy.surfacePattern = .bioluminescentCoral
             copy.patternScale = 1.6
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .venetianMarmorino:
+            copy.baseColorFactor = SIMD4<Double>(0.86, 0.82, 0.76, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.34
+            copy.clearcoatFactor = 0.45
+            copy.clearcoatRoughness = 0.16
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .venetianPlaster
+            copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .australianFireOpal:
+            copy.baseColorFactor = SIMD4<Double>(0.10, 0.14, 0.26, 1.0)
+            copy.metallicFactor = 0.32
+            copy.roughnessFactor = 0.06
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.45
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.90
+            copy.iridescenceThicknessNM = 520.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .starryOpal
+            copy.patternScale = 2.0
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

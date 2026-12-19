@@ -1224,6 +1224,29 @@ static inline float3 ptApplyProceduralSurfacePattern(
         baseColor = saturate(mix(coralBody, bioGlow, grooveGlow * 0.85f));
         roughness = clamp(mix(0.76f, 0.24f, grooveGlow), 0.18f, 0.92f);
         return bioGlow * (grooveGlow * 3.8f);
+    } else if (patternCode == 35u) {
+        // V6.8 35th Built-In 3D Shader: Burnished Venetian Marmorino Lime Plaster (Troweled Clouds & Satin Sheen)!
+        float t1 = ptProcFBM3(p * 1.45f);
+        float t2 = ptProcFBM3(p * 3.2f + float3(t1 * 1.6f, -t1 * 1.2f, t1 * 0.9f));
+        float trowel = smoothstep(0.28f, 0.74f, t1 * 0.60f + t2 * 0.40f);
+        float burnish = smoothstep(0.55f, 0.85f, t2);
+        float3 warmLime = baseColor * (0.86f + 0.24f * trowel);
+        float3 mineralVeil = mix(warmLime, baseColor * 1.16f + float3(0.03f, 0.025f, 0.02f), burnish * 0.55f);
+        baseColor = saturate(mineralVeil);
+        roughness = clamp(mix(max(roughness, 0.44f), 0.14f, burnish), 0.10f, 0.82f);
+    } else if (patternCode == 36u) {
+        // V6.8 36th Built-In 3D Shader: Precious Australian Black Fire-Opal Gemstone Flash!
+        float2 uvO = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 4.8f + float2(ptProcNoise3(p * 2.2f) * 0.45f);
+        float2 cell = floor(uvO);
+        float2 f = fract(uvO) - 0.5f;
+        float id = ptProcHash3(float3(cell.x, cell.y, 91.3f));
+        float id2 = ptProcHash3(float3(cell.x + 17.1f, cell.y - 11.7f, 43.1f));
+        float fleck = smoothstep(0.46f, 0.12f, length(f)) * step(0.48f, id);
+        float phase = id * 6.283185f + id2 * 3.14159f + dot(p, float3(1.8f, 2.2f, 1.5f));
+        float3 fireFlash = 0.55f + 0.45f * cos(phase + float3(0.0f, 2.0944f, 4.1888f));
+        float3 deepOpal = baseColor * (0.18f + 0.22f * ptProcFBM3(p * 3.5f)) + float3(0.01f, 0.03f, 0.08f);
+        baseColor = saturate(mix(deepOpal, fireFlash * 1.15f, fleck * 0.92f));
+        roughness = clamp(0.04f + (1.0f - fleck) * 0.08f, 0.02f, 0.22f);
     }
     return float3(0.0f);
 }
@@ -1407,27 +1430,21 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float stitchY = fract(f.y + vx * 0.55f);
         return sin(stitchY * 3.14159265f) * sin(vx * 3.14159265f);
     } else if (patternCode == 19u) {
-        float3 q = p * 2.6f;
-        float3 cellBase = floor(q);
-        float3 f = fract(q);
-        float d1 = 8.0f;
-        float d2 = 8.0f;
+        // V6.8 3x-Faster 9-Cell Tri-Projected Cobblestone Micro-Bump Height!
+        float2 q = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 2.6f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        ptProcHash3(id + float3(5.3f, 2.1f, 8.7f)),
-                        ptProcHash3(id + float3(1.9f, 9.4f, 3.1f)),
-                        ptProcHash3(id + float3(7.1f, 4.3f, 6.2f))
-                    );
-                    float d = length(nb + 0.22f + 0.56f * rnd - f);
-                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(ptProcHash3(float3(id.x, id.y, 5.3f)), ptProcHash3(float3(id.x, id.y, 19.4f)));
+                float d = length(nb + 0.22f + 0.56f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
         }
-        return smoothstep(0.045f, 0.16f, d2 - d1) * (0.75f + 0.25f * ptProcNoise3(p * 8.0f));
+        return smoothstep(0.045f, 0.16f, d2 - d1) * (0.78f + 0.22f * ptProcNoise3(p * 8.0f));
     } else if (patternCode == 20u) {
         float2 uvZ = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 2.6f;
         float2 cell = floor(uvZ);
@@ -1581,6 +1598,10 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
     } else if (patternCode == 34u) {
         float3 w = p * 2.8f + float3(ptProcNoise3(p * 1.9f) * 1.65f);
         return 0.5f + 0.5f * sin(w.x * 3.6f + cos(w.y * 3.2f + sin(w.z * 3.4f)));
+    } else if (patternCode == 35u) {
+        return ptProcNoise3(p * 2.4f) * 0.65f + ptProcNoise3(p * 6.5f) * 0.35f;
+    } else if (patternCode == 36u) {
+        return ptProcNoise3(p * 5.2f) * 0.5f;
     }
     return 0.0f;
 }
@@ -1639,6 +1660,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 32u) ? 0.022f :
                 (patternCode == 33u) ? 0.026f :
                 (patternCode == 34u) ? 0.024f :
+                (patternCode == 35u) ? 0.009f :
+                (patternCode == 36u) ? 0.008f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
