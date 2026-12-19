@@ -196,6 +196,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 return (SIMD3<Float>(0.12, 0.56, 0.44), SIMD3<Float>(0.04, 0.08, 0.12))
             case .cosmicNebula:
                 return (SIMD3<Float>(0.48, 0.24, 0.58), SIMD3<Float>(0.08, 0.14, 0.28))
+            case .marsDustSky:
+                return (SIMD3<Float>(0.92, 0.48, 0.26), SIMD3<Float>(0.34, 0.16, 0.09))
+            case .emeraldForest:
+                return (SIMD3<Float>(0.42, 0.68, 0.34), SIMD3<Float>(0.14, 0.24, 0.10))
             case .keyFillRim:
                 return (SIMD3<Float>(0.80, 0.84, 0.90), SIMD3<Float>(0.16, 0.16, 0.18))
             case .transparent:

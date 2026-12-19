@@ -848,6 +848,85 @@ public enum HDRILoader {
                 col += SIMD3<Float>(0.78, 0.86, 1.0) * (pinpoint2 * (0.55 + galBand * 0.85))
             }
             return col
+
+        case .marsDustSky:
+            // V6.4 Authentic Martian Butterscotch-Ochre Dust Sky & Pale Sapphire Solar Halo HDRI Dome (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.58, 0.21, -0.78))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                // Butterscotch-ochre dusty horizon -> burnt sienna mid-sky -> thin-atmosphere violet-indigo zenith
+                let horizon = SIMD3<Float>(1.42, 0.56, 0.23)
+                let midSky  = SIMD3<Float>(0.68, 0.26, 0.13)
+                let zenith  = SIMD3<Float>(0.08, 0.06, 0.13)
+                var col = simd_mix(horizon, midSky, SIMD3<Float>(repeating: smoothstep(0.0, 0.28, y)))
+                col = simd_mix(col, zenith, SIMD3<Float>(repeating: smoothstep(0.24, 0.85, y)))
+
+                // Wispy Martian high-altitude dust cirrus streaks
+                let dustWave = 0.5 + 0.5 * sin(az * 4.5 + y * 16.0 + sin(az * 9.0) * 0.9)
+                let dustBand = smoothstep(0.02, 0.18, y) * (1.0 - smoothstep(0.22, 0.52, y))
+                col += SIMD3<Float>(0.42, 0.18, 0.08) * (dustWave * dustBand * 0.45)
+
+                // Authentic NASA Perseverance blue-scattering Martian solar halo + crisp sun disc
+                let broadWarmHalo = pow(cosSun, 5.0)
+                let blueMieHalo   = pow(cosSun, 26.0)
+                let sunDisc       = smoothstep(0.9980, 0.9994, cosSun)
+                col += SIMD3<Float>(0.85, 0.36, 0.16) * (broadWarmHalo * 0.65)
+                col += SIMD3<Float>(0.78, 1.38, 2.25) * (blueMieHalo * 1.85)
+                col += SIMD3<Float>(16.0, 18.5, 22.0) * sunDisc
+
+                // Faint upper-zenith stars visible through thin Martian CO2 atmosphere
+                if y > 0.42 {
+                    let elev = asin(min(max(y, 0.0), 1.0))
+                    let gAz = floor((az + Float.pi) * 145.0)
+                    let gEl = floor(elev * 145.0)
+                    let h = sin(gAz * 127.1 + gEl * 311.7) * 43758.5453
+                    let seed = h - floor(h)
+                    if seed > 0.978 {
+                        let fA = ((az + Float.pi) * 145.0) - gAz - 0.5
+                        let fE = (elev * 145.0) - gEl - 0.5
+                        let pt = exp(-(fA * fA + fE * fE) * 60.0)
+                        col += SIMD3<Float>(0.92, 0.94, 1.0) * (pt * smoothstep(0.42, 0.72, y) * 1.4)
+                    }
+                }
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.65, -y)
+                let rustHorizon = SIMD3<Float>(0.44, 0.16, 0.07)
+                let craterNadir = SIMD3<Float>(0.14, 0.05, 0.025)
+                return simd_mix(rustHorizon, craterNadir, SIMD3<Float>(repeating: gT))
+            }
+
+        case .emeraldForest:
+            // V6.4 Sunlit Pacific Northwest / Studio Ghibli Emerald Forest Canopy HDRI Dome (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.48, 0.54, -0.69))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                // Clear azure sky glimpsed through dappled multi-octave emerald canopy leaves
+                let skyZenith  = SIMD3<Float>(0.24, 0.62, 1.25)
+                let skyHorizon = SIMD3<Float>(0.76, 0.92, 0.84)
+                var skyCol = simd_mix(skyHorizon, skyZenith, SIMD3<Float>(repeating: smoothstep(0.0, 0.65, y)))
+                skyCol += SIMD3<Float>(1.4, 1.15, 0.62) * (pow(cosSun, 10.0) * 1.2)
+                skyCol += SIMD3<Float>(18.0, 14.5, 8.2) * smoothstep(0.9965, 0.9992, cosSun)
+
+                // Procedural dappled foliage canopy density (denser near horizon, open clearings near zenith)
+                let f1 = 0.5 + 0.5 * sin(dir.x * 11.0 + dir.z * 9.5 + sin(dir.y * 14.0 + az * 6.0) * 1.3)
+                let f2 = 0.5 + 0.5 * cos(dir.x * 23.0 - dir.z * 19.0 + dir.y * 17.0)
+                let f3 = 0.5 + 0.5 * sin((dir.x - dir.z) * 37.0 + dir.y * 29.0)
+                let leafNoise = f1 * 0.52 + f2 * 0.30 + f3 * 0.18
+                let canopyMask = smoothstep(0.32, 0.68, leafNoise + (1.0 - smoothstep(0.05, 0.72, y)) * 0.38)
+                // Sunlit translucent chartreuse leaf rim vs deep moss shadow foliage
+                let deepLeaf = SIMD3<Float>(0.035, 0.14, 0.045)
+                let litLeaf  = SIMD3<Float>(0.22, 0.54, 0.12)
+                let leafCol  = simd_mix(deepLeaf, litLeaf, SIMD3<Float>(repeating: pow(cosSun, 1.6) * 0.85 + f2 * 0.25))
+                return simd_mix(skyCol, leafCol, SIMD3<Float>(repeating: canopyMask * 0.88))
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                let fernMist  = SIMD3<Float>(0.10, 0.22, 0.08)
+                let humusDeep = SIMD3<Float>(0.03, 0.06, 0.025)
+                return simd_mix(fernMist, humusDeep, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }

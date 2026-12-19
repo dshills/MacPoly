@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -477,7 +477,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -2619,6 +2619,60 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object"]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_mars_habitat",
+            description: "Add a watertight 3-slot Pressurized Martian Colony Geodesic Habitat Base resting on Y = 0 (slot 0 = ceramic thermal pressure dome & airlock; slot 1 = titanium foundation plinth, meridian ribs, hatch & roof telemetry comms dish; slot 2 = glowing panoramic observation bay windows & strobe beacons).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Dome base radius in meters (1.2..12.0, default 3.2)."),
+                    "height": MCPSchemaBuilder.number("Total dome height in meters (1.4..12.0, default 3.6)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (thermal composite dome & airlock shell)."),
+                    "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (titanium plinth, ribs, hatch & comms dish)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing panoramic observation windows & beacons).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_mech_walker",
+            description: "Add a watertight 3-slot Articulated Sci-Fi Heavy Bipedal Exo-Mech Walker planted on Y = 0, facing +Z (slot 0 = sloped armored command torso, shoulder weapon pods & leg armor plating; slot 1 = gunmetal titanium reverse-joint hydraulics, waist turret & twin barrels; slot 2 = glowing panoramic optic visor & rear thruster vents).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Walker height in meters (1.6..12.0, default 3.8)."),
+                    "width": MCPSchemaBuilder.number("Shoulder span width in meters (1.0..8.0, default 2.4)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "armorMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (armored command cockpit & limb plating)."),
+                    "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (titanium hydraulics, joints & autocannon barrels)."),
+                    "visorMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing panoramic optic visor & thruster vents).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_align_to_grid",
+            description: "Atomically snap one or multiple objects' world translations onto a clean modular architectural grid spacing (e.g. 0.5m, 1.0m, 2.0m).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID"), description: "Objects to snap (defaults to all visible mesh objects)."),
+                    "gridSize": MCPSchemaBuilder.number("Grid step increment in meters (0.05..50.0, default 1.0)."),
+                    "snapY": MCPSchemaBuilder.boolean("Whether to also snap vertical Y coordinate (default false, preserving ground contact).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_rim_backdrop_lights",
+            description: "Atomically add a bounds-calibrated 3-point cinema Key + Rim + Fill area-light rig targeted precisely around a named hero object (or whole scene) with style presets ('sciFi', 'warmHero', 'noir', 'martian').",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "targetObject": MCPSchemaBuilder.string("Optional hero object name or UUID to frame (defaults to all visible meshes)."),
+                    "style": MCPSchemaBuilder.string("Lighting palette preset (default 'warmHero').", enumValues: ["sciFi", "warmHero", "noir", "martian"]),
+                    "intensityScale": MCPSchemaBuilder.number("Overall intensity multiplier (0.1..10.0, default 1.0).")
+                ]
+            )
         )
     ]
 
@@ -2898,6 +2952,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_cyber_kiosk": return try await handleObjectAddCyberKiosk(arguments)
             case "scene_duplicate_radial": return try await handleSceneDuplicateRadial(arguments)
             case "scene_mirror_object": return try await handleSceneMirrorObject(arguments)
+
+            // V6.4 170+ Native MCP Tools Milestone: Planetary Frontier, 10 HDRI Domes & Shaders #26-#27 (172 Native MCP Tools!)
+            case "object_add_mars_habitat": return try await handleObjectAddMarsHabitat(arguments)
+            case "object_add_mech_walker": return try await handleObjectAddMechWalker(arguments)
+            case "scene_align_to_grid": return try await handleSceneAlignToGrid(arguments)
+            case "scene_create_rim_backdrop_lights": return try await handleSceneCreateRimBackdropLights(arguments)
 
             default:
                 return .error(
@@ -4290,7 +4350,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -4369,7 +4429,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, or transparent."
                 )
             }
             env.preset = preset
@@ -11336,6 +11396,167 @@ internal struct MCPToolRegistry: Sendable {
             "pivot": .double(pivot),
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V6.4 Planetary Frontier Generators, Grid Snap & Hero 3-Point Rig (172 Native MCP Tools!)
+
+    private func handleObjectAddMarsHabitat(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 3.2
+        let height = args["height"]?.doubleValue ?? 3.6
+        let hullMat: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let frameMat: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MarsFrontierGenerators.marsHabitatDome(radius: radius, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MarsHabitatDome", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullMat, frameMat, glassMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Mars Habitat Dome"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddMechWalker(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 3.8
+        let width = args["width"]?.doubleValue ?? 2.4
+        let armorMat: MaterialID? = try args["armorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let frameMat: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let visorMat: MaterialID? = try args["visorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MarsFrontierGenerators.mechWalker(height: height, width: width)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ExoMechWalker", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [armorMat, frameMat, visorMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Exo-Mech Walker"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneAlignToGrid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let gridSize = max(0.05, min(50.0, args["gridSize"]?.doubleValue ?? 1.0))
+        let snapY = args["snapY"]?.boolValue ?? false
+        let targetIDs: [ObjectID]
+        if let raw = args["objects"]?.arrayValue, !raw.isEmpty {
+            targetIDs = try raw.compactMap { v in
+                guard let s = v.stringValue else { return nil }
+                return try resolveObject(s, in: snapshot).id
+            }
+        } else {
+            targetIDs = snapshot.objectOrder.filter { oid in
+                guard let o = snapshot.objects[oid], o.viewportVisible else { return false }
+                return o.kind.meshData != nil
+            }
+        }
+        var updatedTransforms: [ObjectID: Transform] = [:]
+        for oid in targetIDs {
+            guard let obj = snapshot.objects[oid] else { continue }
+            var xf = obj.transform
+            xf.translation.x = (xf.translation.x / gridSize).rounded() * gridSize
+            xf.translation.z = (xf.translation.z / gridSize).rounded() * gridSize
+            if snapY {
+                xf.translation.y = (xf.translation.y / gridSize).rounded() * gridSize
+            }
+            updatedTransforms[oid] = xf
+        }
+        let (updated, _, _) = try await host.applyCommand(
+            .transformObjects(transforms: updatedTransforms, label: "Snap to \(gridSize)m Grid"),
+            label: "Snap to Grid"
+        )
+        return .json(.object([
+            "gridSize": .double(gridSize),
+            "snapY": .bool(snapY),
+            "snappedCount": .int(Int64(updatedTransforms.count)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateRimBackdropLights(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let style = (args["style"]?.stringValue ?? "warmHero")
+        let scale = max(0.1, min(10.0, args["intensityScale"]?.doubleValue ?? 1.0))
+        var bMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
+        var bMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
+        var found = false
+        if let targetRef = args["targetObject"]?.stringValue {
+            let obj = try resolveObject(targetRef, in: snapshot)
+            let b = computeWorldBounds(of: obj.id, in: snapshot)
+            if b.isValid { bMin = b.min; bMax = b.max; found = true }
+        } else {
+            for oid in snapshot.objectOrder {
+                guard let o = snapshot.objects[oid], o.viewportVisible, o.kind.meshData != nil else { continue }
+                let b = computeWorldBounds(of: oid, in: snapshot)
+                if b.isValid { bMin = simd_min(bMin, b.min); bMax = simd_max(bMax, b.max); found = true }
+            }
+        }
+        if !found { bMin = SIMD3(-1, 0, -1); bMax = SIMD3(1, 2, 1) }
+        let center = (bMin + bMax) * 0.5
+        let radius = max(1.0, simd_length(bMax - bMin) * 0.5)
+        let palette: (key: SIMD3<Double>, rim: SIMD3<Double>, fill: SIMD3<Double>) = {
+            switch style {
+            case "sciFi":    return (SIMD3(0.75, 0.92, 1.0), SIMD3(1.0, 0.25, 0.68), SIMD3(0.20, 0.72, 1.0))
+            case "noir":     return (SIMD3(1.0, 0.92, 0.78), SIMD3(0.32, 0.54, 0.96), SIMD3(0.45, 0.48, 0.58))
+            case "martian":  return (SIMD3(1.0, 0.76, 0.54), SIMD3(0.55, 0.78, 1.0), SIMD3(0.95, 0.44, 0.22))
+            default:         return (SIMD3(1.0, 0.90, 0.76), SIMD3(0.52, 0.76, 1.0), SIMD3(0.95, 0.78, 0.56))
+            }
+        }()
+        let specs: [(String, SIMD3<Double>, SIMD3<Double>, Double, Bool)] = [
+            ("HeroRig_Key",  center + SIMD3( radius * 2.2, radius * 2.0,  radius * 2.0), palette.key,  26.0 * scale * (radius * 0.45), true),
+            ("HeroRig_Rim",  center + SIMD3(-radius * 1.9, radius * 1.7, -radius * 2.1), palette.rim,  32.0 * scale * (radius * 0.45), false),
+            ("HeroRig_Fill", center + SIMD3(-radius * 2.4, radius * 1.1,  radius * 1.6), palette.fill, 12.0 * scale * (radius * 0.45), false)
+        ]
+        var cmds: [DocumentCommand] = []
+        var names: [String] = []
+        for (base, pos, color, intensity, shadows) in specs {
+            let lName = makeUniqueName(base: base, in: snapshot)
+            let xf = CameraMath.cameraWorldTransform(eye: pos, target: center)
+            let light = LightData(kind: .area(width: radius * 1.2, height: radius * 0.9), color: color, intensity: intensity, range: nil, castsShadows: shadows)
+            let obj = SceneObject(id: ObjectID(), name: lName, collectionID: snapshot.rootCollectionID, transform: xf, kind: .light(light))
+            cmds.append(.addObject(object: obj, mesh: nil, meshName: nil))
+            names.append(lName)
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Hero 3-Point Rig (\(style))"), label: "Create Hero 3-Point Rig")
+        return .json(.object([
+            "style": .string(style),
+            "targetCenter": .from(center),
+            "targetRadius": .double(radius),
+            "createdLights": .array(names.map { .string($0) }),
+            "revision": .int(Int64(updated.revision))
         ]))
     }
 

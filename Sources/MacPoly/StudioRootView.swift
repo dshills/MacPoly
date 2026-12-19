@@ -25,6 +25,8 @@ public struct StudioRootView: View {
     @State private var beautySnapSamples: Int = 64
     @State private var beautySnapStatus: String? = nil
     @State private var beautySnapBusy: Bool = false
+    @State private var turntableSpinActive: Bool = false
+    @State private var turntableSpinTask: Task<Void, Never>? = nil
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -495,6 +497,8 @@ public struct StudioRootView: View {
                     ("Courtyard", EnvironmentPreset.courtyard),
                     ("Aurora Night", EnvironmentPreset.auroraNight),
                     ("Cosmic Nebula", EnvironmentPreset.cosmicNebula),
+                    ("Martian Sky", EnvironmentPreset.marsDustSky),
+                    ("Emerald Canopy", EnvironmentPreset.emeraldForest),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in
@@ -1091,9 +1095,37 @@ public struct StudioRootView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             }
+
+            Divider()
+
+            Button {
+                toggleLiveTurntableSpin()
+            } label: {
+                Label(turntableSpinActive ? "Stop Live Turntable Spin" : "Live 60 FPS Turntable Spin", systemImage: turntableSpinActive ? "stop.circle.fill" : "arrow.triangle.2.circlepath.camera.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(turntableSpinActive ? .red : .accentColor)
+            .controlSize(.small)
+            .help("Continuously orbit the live Metal viewport around your scene at 60 FPS for hands-free showcase inspection")
         }
         .padding(14)
         .frame(width: 310)
+    }
+
+    private func toggleLiveTurntableSpin() {
+        turntableSpinActive.toggle()
+        turntableSpinTask?.cancel()
+        turntableSpinTask = nil
+        guard turntableSpinActive else { return }
+        editorState.editorCamera.activeSceneCameraID = nil
+        turntableSpinTask = Task { @MainActor in
+            while !Task.isCancelled && turntableSpinActive {
+                editorState.editorCamera.yaw += 0.011
+                editorState.reevaluateScene()
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
     }
 
     private func toolButton(_ tool: StudioTool, help: String, action: (() -> Void)? = nil) -> some View {

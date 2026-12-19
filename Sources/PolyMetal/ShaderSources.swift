@@ -1091,6 +1091,56 @@ static inline float3 applyProceduralSurfacePattern(
         float bevel = smoothstep(0.02f, 0.08f, edgeD);
         baseColor = saturate(mix(baseColor, spectrum, 0.72f) * (0.78f + 0.32f * bevel));
         roughness = clamp(0.06f + facetID * 0.10f + (1.0f - bevel) * 0.16f, 0.04f, 0.42f);
+    } else if (patternCode == 26u) {
+        // V6.4 26th Built-In 3D Shader: Cracked Desert / Martian Desiccation Regolith & Wind-Blown Strata!
+        float3 q = p * 1.85f + float3(procFBM3(p * 1.4f) * 0.48f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        float3 bestID = cellBase;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(3.1f, 7.9f, 2.3f)),
+                        procHash3(id + float3(8.7f, 1.3f, 5.9f)),
+                        procHash3(id + float3(4.7f, 6.1f, 9.3f))
+                    );
+                    float d = length(nb + 0.18f + 0.64f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; bestID = id; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float crackDist = d2 - d1;
+        float plateMask = smoothstep(0.025f, 0.115f, crackDist);
+        float rimCup = smoothstep(0.08f, 0.24f, crackDist) * (1.0f - smoothstep(0.24f, 0.46f, crackDist));
+        float tileVar = 0.84f + 0.30f * procHash3(bestID + float3(19.1f, 5.7f, 11.3f));
+        float sandRipple = 0.88f + 0.24f * sin(p.x * 11.0f + p.z * 6.5f + procNoise3(p * 3.8f) * 3.2f);
+        float grit = 0.86f + 0.28f * procFBM3(p * 7.5f);
+        float3 crustCol = saturate(baseColor * tileVar * sandRipple * grit * (0.94f + 0.14f * rimCup));
+        float3 fissureCol = baseColor * 0.24f;
+        baseColor = mix(fissureCol, crustCol, plateMask);
+        roughness = clamp(mix(0.96f, max(roughness, 0.72f) + (tileVar - 1.0f) * 0.12f, plateMask), 0.55f, 0.98f);
+    } else if (patternCode == 27u) {
+        // V6.4 27th Built-In 3D Shader: Hand-Woven Natural Cane / Rattan Basketweave!
+        float2 uvR = float2(p.x + p.y * 0.7071f, p.z + p.y * 0.7071f) * 5.2f;
+        float2 cell = floor(uvR);
+        float2 f = fract(uvR);
+        bool horizOver = (fmod(abs(cell.x + cell.y), 2.0f) < 1.0f);
+        float stripCoord = horizOver ? f.y : f.x;
+        float alongCoord = horizOver ? f.x : f.y;
+        float caneProfile = sin(clamp((stripCoord - 0.08f) / 0.84f, 0.0f, 1.0f) * 3.14159265f);
+        float archLift = 0.72f + 0.28f * sin(alongCoord * 3.14159265f);
+        float caneMask = smoothstep(0.06f, 0.22f, caneProfile);
+        float fiber = 0.88f + 0.22f * sin(stripCoord * 38.0f + procNoise3(p * 12.0f) * 2.5f);
+        float caneTone = 0.88f + 0.24f * procHash3(float3(horizOver ? cell.y : cell.x, horizOver ? 7.3f : 23.1f, 3.7f));
+        float3 strandCol = saturate(baseColor * caneTone * fiber * (0.65f + 0.42f * caneProfile * archLift));
+        float3 gapShadow = baseColor * 0.18f;
+        baseColor = mix(gapShadow, strandCol, caneMask);
+        roughness = clamp(mix(0.94f, max(roughness * 0.82f, 0.36f), caneMask), 0.26f, 0.96f);
     }
     return float3(0.0f);
 }
@@ -1366,6 +1416,40 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float tilt = (procHash3(float3(cell.x, cell.y, upperTri ? 31.7f : 73.1f)) - 0.5f);
         float edgeD = min(min(f.x, f.y), abs(1.0f - f.x - f.y));
         return smoothstep(0.02f, 0.09f, edgeD) * (0.75f + tilt * (f.x - f.y));
+    } else if (patternCode == 26u) {
+        float3 q = p * 1.85f + float3(procNoise3(p * 1.4f) * 0.42f);
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(3.1f, 7.9f, 2.3f)),
+                        procHash3(id + float3(8.7f, 1.3f, 5.9f)),
+                        procHash3(id + float3(4.7f, 6.1f, 9.3f))
+                    );
+                    float d = length(nb + 0.18f + 0.64f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float crackDist = d2 - d1;
+        float plate = smoothstep(0.025f, 0.13f, crackDist);
+        float ripple = 0.15f * sin(p.x * 11.0f + p.z * 6.5f);
+        return plate * (0.82f + 0.18f * procNoise3(p * 6.5f) + ripple);
+    } else if (patternCode == 27u) {
+        float2 uvR = float2(p.x + p.y * 0.7071f, p.z + p.y * 0.7071f) * 5.2f;
+        float2 cell = floor(uvR);
+        float2 f = fract(uvR);
+        bool horizOver = (fmod(abs(cell.x + cell.y), 2.0f) < 1.0f);
+        float sCoord = horizOver ? f.y : f.x;
+        float aCoord = horizOver ? f.x : f.y;
+        float cane = sin(clamp((sCoord - 0.08f) / 0.84f, 0.0f, 1.0f) * 3.14159265f);
+        return cane * (0.65f + 0.35f * sin(aCoord * 3.14159265f));
     }
     return 0.0f;
 }
@@ -1414,6 +1498,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 23u) ? 0.014f :
                 (patternCode == 24u) ? 0.018f :
                 (patternCode == 25u) ? 0.020f :
+                (patternCode == 26u) ? 0.028f :
+                (patternCode == 27u) ? 0.022f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

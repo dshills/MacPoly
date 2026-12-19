@@ -97,6 +97,10 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case auroraNight
     /// V5.6 Deep-Space Milky Way & Crimson-Gold-Sapphire Cosmic Nebula HDRI dome.
     case cosmicNebula
+    /// V6.4 Martian Butterscotch-Ochre Dust Sky & Pale Sapphire Sunset Halo HDRI dome.
+    case marsDustSky
+    /// V6.4 Sunlit Pacific Northwest / Studio Ghibli Emerald Forest Canopy HDRI dome.
+    case emeraldForest
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

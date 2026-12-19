@@ -2612,6 +2612,69 @@ def build_neo_tokyo_cyber_alley():
     run_mcp_session("NeoTokyoCyberAlley", calls)
 
 
+def build_red_planet_colony_outpost():
+    macpoly_path = os.path.join(EXAMPLES, "RedPlanetColonyOutpost.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "RedPlanetColonyOutpost.usdz")
+    png_path = os.path.join(EXAMPLES, "RedPlanetColonyOutpost.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "RedPlanetColonyOutpost"}),
+        # V6.4 44th Flagship Showcase (172 Native MCP Tools · 10 Procedural HDRI Sky Domes · 27 Built-In 3D Metal Shaders!)
+        # Martian Crater Basin beneath MacPoly's 1024x512 `marsDustSky` butterscotch-ochre sky & pale sapphire solar Mie halo!
+        ("material_create", {"name": "MartianCrackedFloor", "baseColor": [0.56, 0.20, 0.09, 1.0], "metallic": 0.0, "roughness": 0.88, "surfacePattern": "crackedEarth", "patternScale": 0.36}),
+        ("material_create", {"name": "MartianMesaRock", "baseColor": [0.46, 0.16, 0.08, 1.0], "metallic": 0.0, "roughness": 0.90, "surfacePattern": "crackedEarth", "patternScale": 0.42}),
+        ("material_create", {"name": "MarsDustSand", "baseColor": [0.68, 0.28, 0.13, 1.0], "metallic": 0.0, "roughness": 0.92, "surfacePattern": "crackedEarth", "patternScale": 0.50}),
+        ("material_create", {"name": "HabCeramicWhite", "baseColor": [0.90, 0.87, 0.82, 1.0], "metallic": 0.06, "roughness": 0.30, "clearcoat": 0.35, "surfacePattern": "brushedMetal", "patternScale": 1.8}),
+        ("material_create", {"name": "TitaniumRibFrame", "baseColor": [0.30, 0.32, 0.36, 1.0], "metallic": 0.90, "roughness": 0.26, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "HabWarmInteriorGlow", "baseColor": [1.0, 0.78, 0.42, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [4.4, 2.3, 0.75]}),
+        ("material_create", {"name": "MechOchreArmor", "baseColor": [0.76, 0.30, 0.09, 1.0], "metallic": 0.52, "roughness": 0.28, "clearcoat": 0.35, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "MechGunmetalJoints", "baseColor": [0.14, 0.16, 0.19, 1.0], "metallic": 0.92, "roughness": 0.28, "surfacePattern": "carbonWeave", "patternScale": 3.0}),
+        ("material_create", {"name": "MechCyanOptic", "baseColor": [0.18, 0.92, 1.0, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [0.65, 4.8, 6.8]}),
+        ("material_create", {"name": "SolarGoldCircuit", "baseColor": [0.06, 0.16, 0.32, 1.0], "metallic": 0.78, "roughness": 0.16, "clearcoat": 0.90, "surfacePattern": "circuitTrace", "patternScale": 1.6}),
+        ("material_create", {"name": "GoldKaptonFoil", "baseColor": [0.96, 0.72, 0.20, 1.0], "metallic": 0.96, "roughness": 0.20, "surfacePattern": "hammeredMetal", "patternScale": 3.2}),
+        # Cracked-Earth Martian Crater Basin Floor + Surrounding Red Canyon Mesas!
+        ("object_add_primitive", {"kind": "plane", "name": "MartianBasinFloor", "size": 140.0, "translation": [0.0, 0.0, -18.0], "material": "MartianCrackedFloor"}),
+        ("object_add_terrain", {"name": "OlympusRimMesas_L", "style": "canyonMesa", "width": 38.0, "depth": 22.0, "maxHeight": 10.0, "resolution": 56, "seed": 641, "translation": [-19.0, -0.3, -24.0], "valleyMaterial": "MarsDustSand", "rockMaterial": "MartianMesaRock", "snowMaterial": "MarsDustSand"}),
+        ("object_add_terrain", {"name": "OlympusRimMesas_R", "style": "canyonMesa", "width": 40.0, "depth": 24.0, "maxHeight": 11.0, "resolution": 56, "seed": 649, "translation": [21.0, -0.3, -28.0], "valleyMaterial": "MarsDustSand", "rockMaterial": "MartianMesaRock", "snowMaterial": "MarsDustSand"}),
+        # V6.4 HERO 1: Pressurized Martian Colony Geodesic Habitat Base glowing warmly against the dusty sky!
+        ("object_add_mars_habitat", {"name": "AresPrimeHabitat", "radius": 3.2, "height": 3.6, "translation": [-3.0, 0.0, -4.6], "rotationDegrees": [0.0, 22.0, 0.0], "hullMaterial": "HabCeramicWhite", "frameMaterial": "TitaniumRibFrame", "glassMaterial": "HabWarmInteriorGlow"}),
+        # Companion Secondary Habitat Dome in mid-background for authentic multi-module colony scale!
+        ("object_add_mars_habitat", {"name": "AresBioModule", "radius": 2.3, "height": 2.6, "translation": [-9.2, 0.0, -10.5], "rotationDegrees": [0.0, 48.0, 0.0], "hullMaterial": "HabCeramicWhite", "frameMaterial": "TitaniumRibFrame", "glassMaterial": "HabWarmInteriorGlow"}),
+        # V6.4 HERO 2: Heavy Industrial NASA-Orange & Gunmetal Exo-Mech Walker in heroic 3/4 stride on foreground right!
+        ("object_add_mech_walker", {"name": "ValkyrieExoMech", "height": 3.8, "width": 2.35, "translation": [3.25, 0.0, -1.25], "rotationDegrees": [0.0, -44.0, 0.0], "armorMaterial": "MechOchreArmor", "frameMaterial": "MechGunmetalJoints", "visorMaterial": "MechCyanOptic"}),
+        # Deployed Exploration Rover parked clearly in front of the colony + High-Altitude Orbital Relay Satellite in upper sky!
+        ("object_add_lunar_rover", {"name": "PerseveranceScout", "length": 1.85, "width": 1.18, "translation": [0.25, 0.0, 2.05], "rotationDegrees": [0.0, 34.0, 0.0], "chassisMaterial": "GoldKaptonFoil", "wheelMaterial": "MechGunmetalJoints", "accentMaterial": "MechCyanOptic"}),
+        ("object_add_satellite", {"name": "MarsRelayOrbiter", "bodyRadius": 0.48, "panelSpan": 4.2, "translation": [-0.4, 7.6, -18.5], "rotationDegrees": [16.0, -24.0, -20.0], "foilMaterial": "GoldKaptonFoil", "panelMaterial": "SolarGoldCircuit", "dishMaterial": "HabCeramicWhite"}),
+        # V6.4 1024x512 Martian Dust Sky Dome + Low Grazing Solar Key + Warm Habitat Spill + Cool Martian Zenith Fill!
+        ("environment_set", {
+            "preset": "marsDustSky",
+            "backgroundColor": [0.42, 0.16, 0.07],
+            "exposureStops": -0.48,
+            "ambientIntensity": 0.30,
+            "hdriRotationDegrees": 14.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "MartianLowSun", "kind": "directional", "position": [18.0, 6.4, -14.0], "target": [0.0, 1.5, -2.0], "color": [1.0, 0.76, 0.52], "intensity": 6.2, "castsShadows": True}),
+        ("object_add_light", {"name": "HabWarmAirlockSpill", "kind": "point", "position": [-1.4, 1.45, -1.0], "color": [1.0, 0.70, 0.32], "intensity": 14.0, "range": 9.0, "castsShadows": False}),
+        ("object_add_light", {"name": "MartianFrontRim", "kind": "area", "position": [-6.5, 4.8, 7.5], "target": [1.5, 1.8, -1.5], "color": [0.76, 0.84, 1.0], "intensity": 16.0, "areaWidth": 4.0, "areaHeight": 3.0, "castsShadows": False}),
+        # Kodak 2383 + AgX + Subtle Martian Dust Haze + 6-Point Starburst + Panavision Anamorphic Glare!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.38, "chromaticAberration": 0.10, "vignetteIntensity": 0.26}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.011,
+            "fogColor": [0.58, 0.24, 0.11],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.4,
+            "fogStartDistance": 9.5,
+            "fogMaxOpacity": 0.54
+        }),
+        ("object_add_camera", {"name": "MarsColonyHeroCam", "position": [0.35, 2.05, 7.85], "target": [-0.10, 1.75, -3.5], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "MarsColonyHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 8.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("RedPlanetColonyOutpost", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2658,6 +2721,7 @@ if __name__ == "__main__":
         ("VolcanicMayanSanctuary", build_volcanic_mayan_sanctuary),
         ("GatsbyJazzLounge", build_gatsby_jazz_lounge),
         ("NeoTokyoCyberAlley", build_neo_tokyo_cyber_alley),
+        ("RedPlanetColonyOutpost", build_red_planet_colony_outpost),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2665,4 +2729,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.3 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.4 showcase example(s) successfully!")

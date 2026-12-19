@@ -2355,4 +2355,88 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.holographicPrism.shaderCode, 25)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 168, "Expected 168+ native MCP tools in V6.3!")
     }
+
+    func testV64_172ToolsMarsFrontier10HDRIDomesAndShaders26_27() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("MarsTest")])
+
+        let regRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("MarsRegolith"),
+            "baseColor": .array([.double(0.62), .double(0.22), .double(0.10), .double(1.0)]),
+            "roughness": .double(0.88),
+            "surfacePattern": .string("crackedEarth"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(regRes.isError, "crackedEarth material failed: \(regRes.parsedText ?? .null)")
+
+        let ratRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("RattanWeave"),
+            "baseColor": .array([.double(0.72), .double(0.52), .double(0.28), .double(1.0)]),
+            "roughness": .double(0.55),
+            "surfacePattern": .string("wovenRattan"),
+            "patternScale": .double(2.0)
+        ])
+        XCTAssertFalse(ratRes.isError, "wovenRattan material failed: \(ratRes.parsedText ?? .null)")
+
+        let habRes = try await callTool(server: server, name: "object_add_mars_habitat", arguments: [
+            "name": .string("AresHab"),
+            "translation": .array([.double(-2.3), .double(0.0), .double(-3.7)]),
+            "hullMaterial": .string("MarsRegolith")
+        ])
+        XCTAssertFalse(habRes.isError, "object_add_mars_habitat failed: \(habRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(habRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let mechRes = try await callTool(server: server, name: "object_add_mech_walker", arguments: [
+            "name": .string("TitanMech"),
+            "translation": .array([.double(2.6), .double(0.0), .double(1.4)]),
+            "armorMaterial": .string("RattanWeave")
+        ])
+        XCTAssertFalse(mechRes.isError, "object_add_mech_walker failed: \(mechRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(mechRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let gridRes = try await callTool(server: server, name: "scene_align_to_grid", arguments: [
+            "objects": .array([.string("AresHab"), .string("TitanMech")]),
+            "gridSize": .double(1.0)
+        ])
+        XCTAssertFalse(gridRes.isError, "scene_align_to_grid failed: \(gridRes.parsedText ?? .null)")
+        XCTAssertEqual(gridRes.parsedText?["snappedCount"]?.intValue, 2)
+
+        let rigRes = try await callTool(server: server, name: "scene_create_rim_backdrop_lights", arguments: [
+            "targetObject": .string("TitanMech"),
+            "style": .string("martian")
+        ])
+        XCTAssertFalse(rigRes.isError, "scene_create_rim_backdrop_lights failed: \(rigRes.parsedText ?? .null)")
+
+        let envMars = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("marsDustSky"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envMars.isError, "marsDustSky environment_set failed: \(envMars.parsedText ?? .null)")
+
+        let envForest = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("emeraldForest"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envForest.isError, "emeraldForest environment_set failed: \(envForest.parsedText ?? .null)")
+
+        _ = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("marsDustSky"), "hdriVisibleInBackground": .bool(true)])
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("MarsCam"),
+            "position": .array([.double(0.0), .double(2.5), .double(9.0)]),
+            "target": .array([.double(0.0), .double(1.6), .double(-1.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MarsCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.4 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.crackedEarth.shaderCode, 26)
+        XCTAssertEqual(ProceduralSurfacePattern.wovenRattan.shaderCode, 27)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 172, "Expected 172+ native MCP tools in V6.4!")
+    }
 }

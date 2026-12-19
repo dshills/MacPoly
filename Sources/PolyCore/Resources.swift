@@ -236,6 +236,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case bioluminescentCircuit
     case artDecoChevron
     case holographicPrism
+    case crackedEarth
+    case wovenRattan
 
     public var shaderCode: UInt32 {
         switch self {
@@ -265,6 +267,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .bioluminescentCircuit: return 23
         case .artDecoChevron: return 24
         case .holographicPrism: return 25
+        case .crackedEarth: return 26
+        case .wovenRattan: return 27
         }
     }
 
@@ -296,6 +300,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .bioluminescentCircuit: return "Cyber Neon Matrix"
         case .artDecoChevron: return "Art-Deco Gatsby Fan"
         case .holographicPrism: return "Holographic Prism Foil"
+        case .crackedEarth: return "Cracked Desert Earth"
+        case .wovenRattan: return "Woven Natural Rattan"
         }
     }
 }

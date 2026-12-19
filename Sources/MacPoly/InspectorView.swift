@@ -2033,6 +2033,8 @@ public struct InspectorView: View {
                     Text("Courtyard").tag(EnvironmentPreset.courtyard)
                     Text("Aurora Night").tag(EnvironmentPreset.auroraNight)
                     Text("Cosmic Nebula").tag(EnvironmentPreset.cosmicNebula)
+                    Text("Martian Dust Sky").tag(EnvironmentPreset.marsDustSky)
+                    Text("Emerald Canopy").tag(EnvironmentPreset.emeraldForest)
                     Text("Transparent").tag(EnvironmentPreset.transparent)
                 }
                 .controlSize(.small)

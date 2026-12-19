@@ -302,6 +302,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Neo-Tokyo Kiosk", subtitle: "Cyberpunk street ramen stall, neon signs & chrome stools", icon: "storefront.fill", tint: .pink) {
                 spawnMeshAsset(name: "NeoTokyoKiosk") { try CyberpunkMetropolisGenerators.cyberKiosk() }
             }
+            assetCard(title: "Mars Habitat Dome", subtitle: "Pressurized geodesic colony base, airlock & comms dish", icon: "globe.americas.fill", tint: .orange) {
+                spawnMeshAsset(name: "MarsHabitatDome") { try MarsFrontierGenerators.marsHabitatDome() }
+            }
+            assetCard(title: "Exo-Mech Walker", subtitle: "Armored reverse-joint planetary walker & twin pods", icon: "figure.walk.motion", tint: .yellow) {
+                spawnMeshAsset(name: "ExoMechWalker") { try MarsFrontierGenerators.mechWalker() }
+            }
         }
     }
 
@@ -400,6 +406,8 @@ public struct AssetLibraryView: View {
                 studioCard(title: "Architectural Courtyard", subtitle: "Stone bounce + open zenith", preset: .courtyard, bg: SIMD3<Double>(0.24, 0.26, 0.30), showSky: true, tint: .yellow)
                 studioCard(title: "Aurora Night Sky", subtitle: "Emerald-violet aurora + pinpoint starfield", preset: .auroraNight, bg: SIMD3<Double>(0.008, 0.015, 0.032), showSky: true, tint: .mint)
                 studioCard(title: "Cosmic Nebula", subtitle: "Hubble magenta-gold-sapphire Milky Way sky", preset: .cosmicNebula, bg: SIMD3<Double>(0.006, 0.006, 0.018), showSky: true, tint: .purple)
+                studioCard(title: "Martian Dust Sky", subtitle: "Ochre Mars dust horizon & blue solar Mie halo", preset: .marsDustSky, bg: SIMD3<Double>(0.42, 0.16, 0.07), showSky: true, tint: .orange)
+                studioCard(title: "Emerald Canopy", subtitle: "Sunlit Pacific Northwest dappled forest dome", preset: .emeraldForest, bg: SIMD3<Double>(0.08, 0.22, 0.08), showSky: true, tint: .green)
                 studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
             }
         }
@@ -417,6 +425,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "RedPlanetColonyOutpost": ("Red Planet Colony Outpost (V6.4)", "44th Showcase (172 MCP Tools · 10 HDRI Domes · 27 3D Shaders!): Martian Dust Sky, Cracked Earth regolith, Mars Habitat Dome & Heavy Exo-Mech Walker"),
             "NeoTokyoCyberAlley": ("Neo-Tokyo Cyber Alley (V6.3)", "43rd Showcase (25 3D Shaders · 168 MCP Tools!): Self-Illuminated Cyber Neon Matrix towers, Holographic Prism Hover-Bike & Street Ramen Kiosk"),
             "GatsbyJazzLounge": ("Gatsby Jazz Lounge (V6.2)", "42nd Showcase: Art-Deco Gatsby Fan walls, Wurlitzer Neon Jukebox, Brass-Horn Gramophone, Italian Chrome Espresso Machine & 6-Point Starburst"),
             "VolcanicMayanSanctuary": ("Volcanic Mayan Sanctuary (V6.1)", "41st Showcase: Self-Illuminated Volcanic Magma River (obsidianLava), Chichen Itza Pyramid (aztecCarving), Moonlight Teal LUT & 1024px Nebula"),
@@ -484,7 +493,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

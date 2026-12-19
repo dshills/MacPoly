@@ -900,6 +900,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case cyberNeonMatrix = "Cyber Neon Matrix"
     case gatsbyArtDecoFan = "Gatsby Art-Deco"
     case holographicPrismFoil = "Holographic Foil"
+    case martianCrackedRegolith = "Martian Regolith"
+    case wovenNaturalRattan = "Woven Rattan"
 
     public var id: String { rawValue }
 
@@ -939,6 +941,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .cyberNeonMatrix: return Color(red: 0.08, green: 0.88, blue: 0.98)
         case .gatsbyArtDecoFan: return Color(red: 0.08, green: 0.42, blue: 0.32)
         case .holographicPrismFoil: return Color(red: 0.72, green: 0.56, blue: 0.98)
+        case .martianCrackedRegolith: return Color(red: 0.68, green: 0.28, blue: 0.14)
+        case .wovenNaturalRattan: return Color(red: 0.72, green: 0.54, blue: 0.30)
         }
     }
 
@@ -1449,6 +1453,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .holographicPrism
             copy.patternScale = 2.0
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .martianCrackedRegolith:
+            copy.baseColorFactor = SIMD4<Double>(0.58, 0.20, 0.09, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.88
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.1
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .crackedEarth
+            copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .wovenNaturalRattan:
+            copy.baseColorFactor = SIMD4<Double>(0.68, 0.48, 0.24, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.56
+            copy.clearcoatFactor = 0.15
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .wovenRattan
+            copy.patternScale = 2.2
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
