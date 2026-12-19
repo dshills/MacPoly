@@ -42,8 +42,8 @@ find_or_build_cli() {
     for candidate in \
         "$DERIVED_DATA/Build/Products/Release/macpoly" \
         "$DERIVED_DATA/Build/Products/Debug/macpoly" \
-        "$DERIVED_DATA/Build/Products/Release/MacPoly.app/Contents/MacOS/macpoly" \
-        "$DERIVED_DATA/Build/Products/Debug/MacPoly.app/Contents/MacOS/macpoly"; do
+        "$DERIVED_DATA/Build/Products/Release/MacPoly.app/Contents/Helpers/macpoly" \
+        "$DERIVED_DATA/Build/Products/Debug/MacPoly.app/Contents/Helpers/macpoly"; do
         if [ -x "$candidate" ]; then
             echo "$candidate"
             return 0

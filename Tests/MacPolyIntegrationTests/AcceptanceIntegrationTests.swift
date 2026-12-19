@@ -44,7 +44,7 @@ final class AcceptanceIntegrationTests: XCTestCase {
         if FileManager.default.isExecutableFile(atPath: direct.path) {
             return direct
         }
-        let embedded = productsDir.appendingPathComponent("MacPoly.app/Contents/MacOS/macpoly", isDirectory: false)
+        let embedded = productsDir.appendingPathComponent("MacPoly.app/Contents/Helpers/macpoly", isDirectory: false)
         if FileManager.default.isExecutableFile(atPath: embedded.path) {
             return embedded
         }

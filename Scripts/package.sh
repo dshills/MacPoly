@@ -125,9 +125,10 @@ STAGED_APP="$STAGE_DIR/MacPoly.app"
 ditto "$BUILT_APP" "$STAGED_APP"
 
 # Ensure bundled CLI and NOTICES.md are present in the staged bundle
-if [ ! -f "$STAGED_APP/Contents/MacOS/macpoly" ] && [ -f "$BUILT_CLI" ]; then
-    cp -f "$BUILT_CLI" "$STAGED_APP/Contents/MacOS/macpoly"
-    chmod +x "$STAGED_APP/Contents/MacOS/macpoly"
+mkdir -p "$STAGED_APP/Contents/Helpers"
+if [ ! -f "$STAGED_APP/Contents/Helpers/macpoly" ] && [ -f "$BUILT_CLI" ]; then
+    cp -f "$BUILT_CLI" "$STAGED_APP/Contents/Helpers/macpoly"
+    chmod +x "$STAGED_APP/Contents/Helpers/macpoly"
 fi
 
 if [ -f "$ROOT_DIR/docs/NOTICES.md" ] && [ ! -f "$STAGED_APP/Contents/Resources/NOTICES.md" ]; then
@@ -146,7 +147,7 @@ check_required_path() {
 }
 
 check_required_path "Contents/MacOS/MacPoly"
-check_required_path "Contents/MacOS/macpoly"
+check_required_path "Contents/Helpers/macpoly"
 check_required_path "Contents/Resources/Examples"
 check_required_path "Contents/Resources/Docs"
 check_required_path "Contents/Resources/Shaders"
@@ -158,7 +159,7 @@ fi
 echo "  [OK] NOTICES.md present"
 
 # Verify arm64 architecture and macOS 15.0+ deployment target on both binaries
-for bin_rel in "Contents/MacOS/MacPoly" "Contents/MacOS/macpoly"; do
+for bin_rel in "Contents/MacOS/MacPoly" "Contents/Helpers/macpoly"; do
     bin_path="$STAGED_APP/$bin_rel"
     archs="$(lipo -archs "$bin_path" 2>/dev/null || true)"
     if [[ "$archs" != *"arm64"* ]]; then
@@ -191,8 +192,8 @@ if [ -d "$STAGED_APP/Contents/Frameworks" ]; then
 fi
 
 # 2. Sign bundled macpoly CLI executable
-echo "  -> Signing Contents/MacOS/macpoly (identity=$SIGN_IDENTITY)"
-sign_binary "$STAGED_APP/Contents/MacOS/macpoly" 0
+echo "  -> Signing Contents/Helpers/macpoly (identity=$SIGN_IDENTITY)"
+sign_binary "$STAGED_APP/Contents/Helpers/macpoly" 0
 
 # 3. Sign main MacPoly.app bundle with entitlements
 echo "  -> Signing MacPoly.app (identity=$SIGN_IDENTITY)"
@@ -265,12 +266,12 @@ echo "=== Generating SHA-256 Checksums & Packaging Manifest ==="
 
 DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 APP_BIN_SHA256="$(shasum -a 256 "$STAGED_APP/Contents/MacOS/MacPoly" | awk '{print $1}')"
-CLI_BIN_SHA256="$(shasum -a 256 "$STAGED_APP/Contents/MacOS/macpoly" | awk '{print $1}')"
+CLI_BIN_SHA256="$(shasum -a 256 "$STAGED_APP/Contents/Helpers/macpoly" | awk '{print $1}')"
 
 cat > "$DIST_DIR/checksums.sha256" <<EOF
 ${DMG_SHA256}  ${DMG_NAME}
 ${APP_BIN_SHA256}  MacPoly.app/Contents/MacOS/MacPoly
-${CLI_BIN_SHA256}  MacPoly.app/Contents/MacOS/macpoly
+${CLI_BIN_SHA256}  MacPoly.app/Contents/Helpers/macpoly
 EOF
 
 python3 - "$ROOT_DIR" "$DIST_DIR/package-manifest.json" "$VERSION" "$BUILD_NUM" \

@@ -184,9 +184,10 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           set -euo pipefail
-          mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Helpers"
+          mkdir -p "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
           if [ -f "${BUILT_PRODUCTS_DIR}/macpoly" ]; then
-            cp -f "${BUILT_PRODUCTS_DIR}/macpoly" "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/macpoly"
+            cp -f "${BUILT_PRODUCTS_DIR}/macpoly" "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
+            chmod +x "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
           fi
           if [ -d "${SRCROOT}/Examples" ]; then
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples"

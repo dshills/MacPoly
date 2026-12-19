@@ -236,7 +236,7 @@ If an embedded image inside a `.macpoly` package is missing or fails SHA-256 ver
 
 ## 8. Bundled `macpoly` Command-Line Tool
 
-The bundled `macpoly` CLI lives at `MacPoly.app/Contents/MacOS/macpoly` and shares the exact evaluation, storage, export, and Metal render engines as the GUI (`AUTO-01`):
+The bundled `macpoly` CLI lives at `MacPoly.app/Contents/Helpers/macpoly` and shares the exact evaluation, storage, export, and Metal render engines as the GUI (`AUTO-01`):
 
 ```sh
 macpoly validate Windmill.macpoly --json
