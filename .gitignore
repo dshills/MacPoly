@@ -1,0 +1,6 @@
+.build/
+.DS_Store
+MacPoly.xcodeproj/xcuserdata/
+MacPoly.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcresult
+*.log

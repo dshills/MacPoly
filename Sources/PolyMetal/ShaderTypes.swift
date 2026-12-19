@@ -1,0 +1,487 @@
+import Foundation
+import simd
+import PolyCore
+
+// MARK: - PolyMetal Errors
+
+public enum PolyMetalError: Error, Sendable, Equatable, LocalizedError {
+    case noMetalDevice
+    case commandQueueCreationFailed
+    case shaderLibraryCompilationFailed(String)
+    case shaderFunctionNotFound(String)
+    case pipelineCreationFailed(String)
+    case invalidDimensions(width: Int, height: Int)
+    case invalidSampleCount(Int)
+    case textureAllocationFailed(width: Int, height: Int)
+    case commandExecutionFailed(String)
+    case imageEncodingFailed(String)
+    case blockingSceneErrors([String])
+
+    public var errorDescription: String? {
+        switch self {
+        case .noMetalDevice:
+            return "No usable Metal GPU device is available. Menus and recovery remain active; save a copy or reopen on a supported Mac."
+        case .commandQueueCreationFailed:
+            return "Failed to create Metal command queue."
+        case .shaderLibraryCompilationFailed(let detail):
+            return "Failed to compile MacPoly Metal shader library: \(detail)"
+        case .shaderFunctionNotFound(let name):
+            return "Required Metal shader function '\(name)' was not found."
+        case .pipelineCreationFailed(let detail):
+            return "Failed to create Metal render pipeline: \(detail)"
+        case .invalidDimensions(let w, let h):
+            return "Render dimensions \(w)x\(h) are outside supported bounds (\(RenderSettings.minDimension)...\(RenderSettings.maxDimension))."
+        case .invalidSampleCount(let s):
+            return "Unsupported spatial sample count \(s); expected 1 or 4."
+        case .textureAllocationFailed(let w, let h):
+            return "Failed to allocate Metal texture of size \(w)x\(h)."
+        case .commandExecutionFailed(let detail):
+            return "Metal GPU command execution failed: \(detail)"
+        case .imageEncodingFailed(let detail):
+            return "Failed to encode sRGB PNG output: \(detail)"
+        case .blockingSceneErrors(let messages):
+            return "Scene contains blocking evaluation errors: \(messages.joined(separator: "; "))"
+        }
+    }
+}
+
+// MARK: - Diagnostic & Overlay Configuration
+
+/// Unlit diagnostic rendering modes for color-management and shader verification (`T13`).
+public enum DiagnosticRenderMode: UInt32, Sendable, Hashable, Codable {
+    case none = 0
+    /// Outputs exact linear base color (`baseColorFactor * sRGB_decoded(baseColorTex)`).
+    case unlitBaseColor = 1
+    /// Outputs exact linear data channels (`R = occlusion, G = roughness, B = metallic, A = 1`).
+    case unlitLinearData = 2
+    /// Outputs encoded world-space normal (`N * 0.5 + 0.5`).
+    case worldNormals = 3
+    /// Outputs texture coordinates `(u, v, 0, 1)`.
+    case uvCoords = 4
+}
+
+/// Independent editor overlay visibility flags (`REND-01`). Never enabled in offscreen final renders.
+public struct OverlayOptions: Sendable, Hashable, Codable {
+    public var showGrid: Bool
+    public var showAxes: Bool
+    public var showNormals: Bool
+    public var showOutlines: Bool
+    public var showOrigin: Bool
+    public var showGizmos: Bool
+    public var showIcons: Bool
+    public var showEditCage: Bool
+    public var showSafeFrame: Bool
+
+    public init(
+        showGrid: Bool = true,
+        showAxes: Bool = true,
+        showNormals: Bool = false,
+        showOutlines: Bool = true,
+        showOrigin: Bool = true,
+        showGizmos: Bool = true,
+        showIcons: Bool = true,
+        showEditCage: Bool = true,
+        showSafeFrame: Bool = true
+    ) {
+        self.showGrid = showGrid
+        self.showAxes = showAxes
+        self.showNormals = showNormals
+        self.showOutlines = showOutlines
+        self.showOrigin = showOrigin
+        self.showGizmos = showGizmos
+        self.showIcons = showIcons
+        self.showEditCage = showEditCage
+        self.showSafeFrame = showSafeFrame
+    }
+
+    public static let none = OverlayOptions(
+        showGrid: false,
+        showAxes: false,
+        showNormals: false,
+        showOutlines: false,
+        showOrigin: false,
+        showGizmos: false,
+        showIcons: false,
+        showEditCage: false,
+        showSafeFrame: false
+    )
+}
+
+/// 3D transform gizmo kind shown in the viewport overlay.
+public enum GizmoKind: Sendable, Hashable {
+    case none
+    case translate
+    case rotate
+    case scale
+}
+
+/// Active gizmo state for overlay drawing.
+public struct GizmoOverlayState: Sendable, Hashable {
+    public var kind: GizmoKind
+    public var worldPosition: SIMD3<Double>
+    public var worldOrientation: simd_double3x3
+    public var scale: Double
+    public var activeAxis: Axis3D?
+
+    public init(
+        kind: GizmoKind = .none,
+        worldPosition: SIMD3<Double> = .zero,
+        worldOrientation: simd_double3x3 = matrix_identity_double3x3,
+        scale: Double = 1.0,
+        activeAxis: Axis3D? = nil
+    ) {
+        self.kind = kind
+        self.worldPosition = worldPosition
+        self.worldOrientation = worldOrientation
+        self.scale = scale
+        self.activeAxis = activeAxis
+    }
+
+    public static func == (lhs: GizmoOverlayState, rhs: GizmoOverlayState) -> Bool {
+        lhs.kind == rhs.kind &&
+        lhs.worldPosition == rhs.worldPosition &&
+        lhs.scale == rhs.scale &&
+        lhs.activeAxis == rhs.activeAxis &&
+        lhs.worldOrientation.columns.0 == rhs.worldOrientation.columns.0 &&
+        lhs.worldOrientation.columns.1 == rhs.worldOrientation.columns.1 &&
+        lhs.worldOrientation.columns.2 == rhs.worldOrientation.columns.2
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(worldPosition)
+        hasher.combine(scale)
+        hasher.combine(activeAxis)
+    }
+}
+
+/// Sculpt brush cursor ring projected onto the mesh surface (`GEO-04`).
+public struct BrushCursorOverlayState: Sendable, Hashable {
+    public var worldPosition: SIMD3<Double>
+    public var worldNormal: SIMD3<Double>
+    public var radiusMeters: Double
+    public var color: SIMD4<Float>
+
+    public init(
+        worldPosition: SIMD3<Double>,
+        worldNormal: SIMD3<Double>,
+        radiusMeters: Double,
+        color: SIMD4<Float> = SIMD4<Float>(0.25, 0.78, 1.0, 0.95)
+    ) {
+        self.worldPosition = worldPosition
+        self.worldNormal = worldNormal
+        self.radiusMeters = radiusMeters
+        self.color = color
+    }
+}
+
+/// Snap target diamond marker rendered before commit (`SCN-04`).
+public struct SnapMarkerOverlayState: Sendable, Hashable {
+    public var worldPosition: SIMD3<Double>
+    public var sizeMeters: Double
+    public var color: SIMD4<Float>
+
+    public init(
+        worldPosition: SIMD3<Double>,
+        sizeMeters: Double = 0.08,
+        color: SIMD4<Float> = SIMD4<Float>(1.0, 0.85, 0.15, 1.0)
+    ) {
+        self.worldPosition = worldPosition
+        self.sizeMeters = sizeMeters
+        self.color = color
+    }
+}
+
+/// Non-mesh scene objects (cameras, lights, empties) passed for viewport wireframe icons (`REND-01`).
+public struct SceneIconOverlayItem: Sendable, Hashable {
+    public enum Kind: Sendable, Hashable {
+        case camera(focalLengthMM: Double, aspectRatio: Double)
+        case directionalLight
+        case pointLight
+        case spotLight(outerConeRadians: Double)
+        case empty
+    }
+
+    public var objectID: ObjectID
+    public var kind: Kind
+    public var worldMatrix: simd_double4x4
+    public var isSelected: Bool
+
+    public init(objectID: ObjectID, kind: Kind, worldMatrix: simd_double4x4, isSelected: Bool = false) {
+        self.objectID = objectID
+        self.kind = kind
+        self.worldMatrix = worldMatrix
+        self.isSelected = isSelected
+    }
+
+    public static func == (lhs: SceneIconOverlayItem, rhs: SceneIconOverlayItem) -> Bool {
+        lhs.objectID == rhs.objectID &&
+        lhs.kind == rhs.kind &&
+        lhs.isSelected == rhs.isSelected &&
+        lhs.worldMatrix.columns.0 == rhs.worldMatrix.columns.0 &&
+        lhs.worldMatrix.columns.1 == rhs.worldMatrix.columns.1 &&
+        lhs.worldMatrix.columns.2 == rhs.worldMatrix.columns.2 &&
+        lhs.worldMatrix.columns.3 == rhs.worldMatrix.columns.3
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(objectID)
+        hasher.combine(kind)
+        hasher.combine(isSelected)
+    }
+}
+
+/// Complete transient overlay state supplied by the editor to `MetalViewportRenderer`.
+public struct ViewportOverlayContext: Sendable {
+    public var options: OverlayOptions
+    public var selection: SelectionState
+    public var gizmo: GizmoOverlayState?
+    public var brushCursor: BrushCursorOverlayState?
+    public var snapMarker: SnapMarkerOverlayState?
+    public var sceneIcons: [SceneIconOverlayItem]
+    public var show3DCursor: Bool
+    public var highContrast: Bool
+
+    public init(
+        options: OverlayOptions = OverlayOptions(),
+        selection: SelectionState = SelectionState(),
+        gizmo: GizmoOverlayState? = nil,
+        brushCursor: BrushCursorOverlayState? = nil,
+        snapMarker: SnapMarkerOverlayState? = nil,
+        sceneIcons: [SceneIconOverlayItem] = [],
+        show3DCursor: Bool = true,
+        highContrast: Bool = false
+    ) {
+        self.options = options
+        self.selection = selection
+        self.gizmo = gizmo
+        self.brushCursor = brushCursor
+        self.snapMarker = snapMarker
+        self.sceneIcons = sceneIcons
+        self.show3DCursor = show3DCursor
+        self.highContrast = highContrast
+    }
+}
+
+// MARK: - GPU Shared Uniform Structs (Exact MSL Alignment, 16-byte Multiples)
+
+public enum ShaderBufferIndex {
+    public static let vertices: Int = 0
+    public static let frameUniforms: Int = 1
+    public static let instanceUniforms: Int = 2
+    public static let materialUniforms: Int = 3
+    public static let lights: Int = 4
+    public static let resolveUniforms: Int = 0
+}
+
+public enum ShaderTextureIndex {
+    public static let baseColor: Int = 0
+    public static let metallicRoughness: Int = 1
+    public static let normal: Int = 2
+    public static let occlusion: Int = 3
+    public static let emissive: Int = 4
+    public static let shadowMap: Int = 5
+}
+
+public enum ShaderConstants {
+    public static let maxLights: Int = 16
+    public static let shadowMapSize: Int = 2048
+}
+
+/// Frame-wide uniforms shared between vertex and fragment stages (288 bytes).
+public struct FrameUniforms: Sendable {
+    public var viewProjMatrix: simd_float4x4
+    public var viewMatrix: simd_float4x4
+    public var lightViewProjMatrix: simd_float4x4
+    /// rgb = linear background color, w = 1.0 when transparentBackground is active.
+    public var backgroundColor: SIMD4<Float>
+    /// rgb = environment sky zenith linear color, w = ambient intensity.
+    public var envSkyColor: SIMD4<Float>
+    /// rgb = environment ground nadir linear color, w = linear exposure multiplier (`exp2(exposureStops)`).
+    public var envGroundColor: SIMD4<Float>
+    /// x = width, y = height, z = jitterNdcX, w = jitterNdcY.
+    public var viewportParams: SIMD4<Float>
+    /// x = shadowEnabled (0/1), y = shadowTexelSize, z = depthBias, w = normalBias.
+    public var shadowParams: SIMD4<Float>
+    public var lightCount: UInt32
+    /// 0 = wireframe, 1 = solid, 2 = materialPreview, 3 = sceneLit.
+    public var shadingMode: UInt32
+    public var diagnosticMode: UInt32
+    /// bit0 = xRay, bit1 = studioPreviewOverride, bit2 = highContrast.
+    public var flags: UInt32
+
+    public static let flagXRay: UInt32 = 1 << 0
+    public static let flagStudioOverride: UInt32 = 1 << 1
+    public static let flagHighContrast: UInt32 = 1 << 2
+
+    public init(
+        viewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
+        viewMatrix: simd_float4x4 = matrix_identity_float4x4,
+        lightViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
+        backgroundColor: SIMD4<Float> = SIMD4<Float>(0.12, 0.125, 0.135, 0.0),
+        envSkyColor: SIMD4<Float> = SIMD4<Float>(0.95, 0.97, 1.0, 0.35),
+        envGroundColor: SIMD4<Float> = SIMD4<Float>(0.22, 0.21, 0.20, 1.0),
+        viewportParams: SIMD4<Float> = SIMD4<Float>(1920, 1080, 0, 0),
+        shadowParams: SIMD4<Float> = SIMD4<Float>(0, 1.0 / 2048.0, 0.0015, 0.01),
+        lightCount: UInt32 = 0,
+        shadingMode: UInt32 = 3,
+        diagnosticMode: UInt32 = 0,
+        flags: UInt32 = 0
+    ) {
+        self.viewProjMatrix = viewProjMatrix
+        self.viewMatrix = viewMatrix
+        self.lightViewProjMatrix = lightViewProjMatrix
+        self.backgroundColor = backgroundColor
+        self.envSkyColor = envSkyColor
+        self.envGroundColor = envGroundColor
+        self.viewportParams = viewportParams
+        self.shadowParams = shadowParams
+        self.lightCount = lightCount
+        self.shadingMode = shadingMode
+        self.diagnosticMode = diagnosticMode
+        self.flags = flags
+    }
+}
+
+/// Per-instance draw uniforms (144 bytes).
+public struct InstanceUniforms: Sendable {
+    public var modelMatrix: simd_float4x4
+    public var normalMatrixCol0: SIMD4<Float>
+    public var normalMatrixCol1: SIMD4<Float>
+    public var normalMatrixCol2: SIMD4<Float>
+    /// rgb = selection or error tint, w = blend strength [0, 1].
+    public var selectionTint: SIMD4<Float>
+    public var pickID: UInt32
+    /// bit0 = hasNegativeScale, bit1 = isSelected, bit2 = isActive, bit3 = hasInvalidModifier, bit4 = xRay.
+    public var flags: UInt32
+    /// 0 = write pickID, 1 = write faceIDLo, 2 = write vertexIDLo.
+    public var pickMode: UInt32
+    public var pad0: UInt32
+
+    public static let flagNegativeScale: UInt32 = 1 << 0
+    public static let flagSelected: UInt32 = 1 << 1
+    public static let flagActive: UInt32 = 1 << 2
+    public static let flagInvalidModifier: UInt32 = 1 << 3
+    public static let flagXRay: UInt32 = 1 << 4
+
+    public init(
+        modelMatrix: simd_float4x4 = matrix_identity_float4x4,
+        normalMatrix: simd_float3x3 = matrix_identity_float3x3,
+        selectionTint: SIMD4<Float> = .zero,
+        pickID: UInt32 = 0,
+        flags: UInt32 = 0,
+        pickMode: UInt32 = 0
+    ) {
+        self.modelMatrix = modelMatrix
+        self.normalMatrixCol0 = SIMD4<Float>(normalMatrix.columns.0, 0.0)
+        self.normalMatrixCol1 = SIMD4<Float>(normalMatrix.columns.1, 0.0)
+        self.normalMatrixCol2 = SIMD4<Float>(normalMatrix.columns.2, 0.0)
+        self.selectionTint = selectionTint
+        self.pickID = pickID
+        self.flags = flags
+        self.pickMode = pickMode
+        self.pad0 = 0
+    }
+}
+
+/// Per-material PBR uniforms (64 bytes).
+public struct MaterialUniforms: Sendable {
+    public var baseColorFactor: SIMD4<Float>
+    /// rgb = linear emissive factor, w = alphaCutoff.
+    public var emissiveFactor: SIMD4<Float>
+    /// x = metallicFactor, y = roughnessFactor, z = normalScale, w = occlusionStrength.
+    public var pbrParams: SIMD4<Float>
+    public var flags: UInt32
+    public var pad0: UInt32
+    public var pad1: UInt32
+    public var pad2: UInt32
+
+    public static let flagHasBaseColorTex: UInt32 = 1 << 0
+    public static let flagHasMetallicRoughnessTex: UInt32 = 1 << 1
+    public static let flagHasNormalTex: UInt32 = 1 << 2
+    public static let flagHasOcclusionTex: UInt32 = 1 << 3
+    public static let flagHasEmissiveTex: UInt32 = 1 << 4
+    public static let flagAlphaModeMask: UInt32 = 1 << 5
+    public static let flagDoubleSided: UInt32 = 1 << 6
+    public static let flagHasMissingTexture: UInt32 = 1 << 7
+
+    public init(
+        baseColorFactor: SIMD4<Float> = SIMD4<Float>(0.5, 0.5, 0.5, 1.0),
+        emissiveFactor: SIMD3<Float> = .zero,
+        alphaCutoff: Float = 0.5,
+        metallicFactor: Float = 0.0,
+        roughnessFactor: Float = 0.5,
+        normalScale: Float = 1.0,
+        occlusionStrength: Float = 1.0,
+        flags: UInt32 = 0
+    ) {
+        self.baseColorFactor = baseColorFactor
+        self.emissiveFactor = SIMD4<Float>(emissiveFactor, alphaCutoff)
+        self.pbrParams = SIMD4<Float>(metallicFactor, roughnessFactor, normalScale, occlusionStrength)
+        self.flags = flags
+        self.pad0 = 0
+        self.pad1 = 0
+        self.pad2 = 0
+    }
+}
+
+/// Light uniform entry (64 bytes, array up to 16).
+public struct LightUniform: Sendable {
+    /// xyz = camera-relative position, w = kind (0 = directional, 1 = point, 2 = spot).
+    public var positionAndKind: SIMD4<Float>
+    /// xyz = normalized world light travel direction, w = range (<= 0 means infinite).
+    public var directionAndRange: SIMD4<Float>
+    /// rgb = linear light color, w = intensity (lux for directional, candela for punctual).
+    public var colorAndIntensity: SIMD4<Float>
+    /// x = innerCos, y = outerCos, z = castsShadows (1.0/0.0), w = 0.
+    public var spotParams: SIMD4<Float>
+
+    public init(
+        position: SIMD3<Float> = .zero,
+        kind: UInt32 = 0,
+        direction: SIMD3<Float> = SIMD3<Float>(0, -1, 0),
+        range: Float = 0.0,
+        color: SIMD3<Float> = SIMD3<Float>(1, 1, 1),
+        intensity: Float = 0.0,
+        innerCos: Float = 1.0,
+        outerCos: Float = 0.0,
+        castsShadows: Bool = false
+    ) {
+        self.positionAndKind = SIMD4<Float>(position, Float(kind))
+        self.directionAndRange = SIMD4<Float>(direction, range)
+        self.colorAndIntensity = SIMD4<Float>(color, intensity)
+        self.spotParams = SIMD4<Float>(innerCos, outerCos, castsShadows ? 1.0 : 0.0, 0.0)
+    }
+}
+
+/// Linear HDR -> sRGB resolve pass uniforms (16 bytes).
+public struct ResolveUniforms: Sendable {
+    public var exposureLinear: Float
+    public var sampleWeight: Float
+    /// bit0 = transparentBackground, bit1 = applyToneMap, bit2 = encodeSRGB.
+    public var flags: UInt32
+    public var pad0: UInt32
+
+    public static let flagTransparentBackground: UInt32 = 1 << 0
+    public static let flagApplyToneMap: UInt32 = 1 << 1
+    public static let flagEncodeSRGB: UInt32 = 1 << 2
+
+    public init(exposureLinear: Float = 1.0, sampleWeight: Float = 1.0, flags: UInt32 = 0) {
+        self.exposureLinear = exposureLinear
+        self.sampleWeight = sampleWeight
+        self.flags = flags
+        self.pad0 = 0
+    }
+}
+
+/// Vertex structure for lines, grids, gizmos, icons, and edit-mode vertex points (32 bytes).
+public struct OverlayVertex: Sendable {
+    /// xyz = camera-relative position, w = point size (for point primitives).
+    public var position: SIMD4<Float>
+    public var color: SIMD4<Float>
+
+    public init(position: SIMD3<Float>, color: SIMD4<Float>, pointSize: Float = 6.0) {
+        self.position = SIMD4<Float>(position, pointSize)
+        self.color = color
+    }
+}

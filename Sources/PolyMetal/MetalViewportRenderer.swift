@@ -1,0 +1,746 @@
+import Foundation
+import Metal
+import MetalKit
+import os
+import simd
+import PolyCore
+import PolyEvaluation
+
+/// Telemetry snapshot for the opt-in viewport diagnostics panel (`ARCH-03` / `T20`).
+public struct ViewportDiagnosticsSnapshot: Sendable, Equatable {
+    public var isDeviceAvailable: Bool
+    public var deviceName: String
+    public var libraryOrigin: ShaderLibraryOrigin?
+    public var drawableWidth: Int
+    public var drawableHeight: Int
+    public var backingScaleFactor: Double
+    public var renderedFrameCount: UInt64
+    public var skippedNilDrawableCount: UInt64
+    public var lastFrameDurationMs: Double
+    public var lastPresentedIntervalMs: Double
+    public var lastPickDurationMs: Double
+    public var cacheStats: GPUCacheStats
+
+    public init(
+        isDeviceAvailable: Bool = false,
+        deviceName: String = "Unavailable",
+        libraryOrigin: ShaderLibraryOrigin? = nil,
+        drawableWidth: Int = 0,
+        drawableHeight: Int = 0,
+        backingScaleFactor: Double = 1.0,
+        renderedFrameCount: UInt64 = 0,
+        skippedNilDrawableCount: UInt64 = 0,
+        lastFrameDurationMs: Double = 0.0,
+        lastPresentedIntervalMs: Double = 0.0,
+        lastPickDurationMs: Double = 0.0,
+        cacheStats: GPUCacheStats = GPUCacheStats()
+    ) {
+        self.isDeviceAvailable = isDeviceAvailable
+        self.deviceName = deviceName
+        self.libraryOrigin = libraryOrigin
+        self.drawableWidth = drawableWidth
+        self.drawableHeight = drawableHeight
+        self.backingScaleFactor = backingScaleFactor
+        self.renderedFrameCount = renderedFrameCount
+        self.skippedNilDrawableCount = skippedNilDrawableCount
+        self.lastFrameDurationMs = lastFrameDurationMs
+        self.lastPresentedIntervalMs = lastPresentedIntervalMs
+        self.lastPickDurationMs = lastPickDurationMs
+        self.cacheStats = cacheStats
+    }
+}
+
+/// Thread-safe timing box updated from Metal completion/presentation handlers.
+private final class PresentationTimingBox: @unchecked Sendable {
+    private let lock = OSAllocatedUnfairLock(initialState: (lastPresentedTime: Double(0.0), lastIntervalMs: Double(0.0)))
+
+    func recordPresentation(timestamp: Double) -> Double {
+        lock.withLock { state in
+            let intervalMs: Double
+            if state.lastPresentedTime > 0.0 && timestamp > state.lastPresentedTime {
+                intervalMs = (timestamp - state.lastPresentedTime) * 1000.0
+            } else {
+                intervalMs = 0.0
+            }
+            state.lastPresentedTime = timestamp
+            state.lastIntervalMs = intervalMs
+            return intervalMs
+        }
+    }
+
+    var lastIntervalMs: Double {
+        lock.withLock { $0.lastIntervalMs }
+    }
+}
+
+/// Live Metal viewport renderer driving an `MTKView` with draw-on-invalidation when idle,
+/// bounded in-flight frames, Retina 1x/2x support, device-loss resilience (`PLAT-01`),
+/// `OSSignpost` telemetry (`T20`), and hybrid GPU/CPU picking (`UI-03` / `REND-01`).
+@MainActor
+public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
+    private static let signposter = OSSignposter(subsystem: "com.macpoly.PolyMetal", category: "Viewport")
+    private static let maxInFlightFrames = 3
+
+    // MARK: - Device & Pipeline State
+
+    public private(set) var device: (any MTLDevice)?
+    public private(set) var commandQueue: (any MTLCommandQueue)?
+    public private(set) var pipelines: PipelineCatalog?
+    public private(set) var resourceCache: GPUResourceCache?
+    public private(set) var sceneEncoder: SceneRenderEncoder?
+
+    public private(set) var isDeviceAvailable: Bool = false
+    public private(set) var deviceFailureMessage: String?
+
+    private weak var attachedView: MTKView?
+    private let inFlightSemaphore = DispatchSemaphore(value: maxInFlightFrames)
+    private let presentationTiming = PresentationTimingBox()
+
+    // Cached offscreen intermediate textures resized lazily on drawable size change
+    private var hdrColorTexture: (any MTLTexture)?
+    private var depthTexture: (any MTLTexture)?
+    private var shadowMapTexture: (any MTLTexture)?
+    private var pickIDTexture: (any MTLTexture)?
+    private var pickDepthTexture: (any MTLTexture)?
+    private var cachedTargetWidth: Int = 0
+    private var cachedTargetHeight: Int = 0
+
+    // Latest GPU pick buffer snapshot (automatically invalidated on camera/packet/size change)
+    private var cachedPickSnapshot: GPUPickBufferSnapshot?
+
+    // MARK: - Viewport Configuration & Scene State
+
+    public var currentPacket: RenderPacket? {
+        didSet {
+            invalidatePickCache()
+            requestRedraw()
+        }
+    }
+
+    public var shadingMode: ShadingMode = .solid {
+        didSet {
+            if shadingMode != oldValue { requestRedraw() }
+        }
+    }
+
+    public var xRayEnabled: Bool = false {
+        didSet {
+            if xRayEnabled != oldValue { requestRedraw() }
+        }
+    }
+
+    public var overlayContext: ViewportOverlayContext = ViewportOverlayContext() {
+        didSet { requestRedraw() }
+    }
+
+    public var diagnosticMode: DiagnosticRenderMode = .none {
+        didSet {
+            if diagnosticMode != oldValue { requestRedraw() }
+        }
+    }
+
+    public var viewportMetrics: ViewportMetrics = ViewportMetrics(
+        boundsWidth: 1280,
+        boundsHeight: 720,
+        drawableWidth: 1280,
+        drawableHeight: 720,
+        origin: .bottomLeft
+    )
+
+    // Telemetry counters
+    private var renderedFrameCount: UInt64 = 0
+    private var skippedNilDrawableCount: UInt64 = 0
+    private var lastFrameDurationMs: Double = 0.0
+    private var lastPickDurationMs: Double = 0.0
+    private var needsRedrawFlag: Bool = true
+
+    /// Callback invoked when device availability changes (e.g. device loss or recovery).
+    public var onDeviceStateChanged: (@MainActor (Bool, String?) -> Void)?
+
+    // MARK: - Initialization & Device Lifecycle (PLAT-01)
+
+    public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), bundle: Bundle = .main) {
+        super.init()
+        configureWithDevice(device, bundle: bundle)
+    }
+
+    /// Initializes or recovers the Metal stack on a device. Never crashes if `device == nil` (`PLAT-01`).
+    @discardableResult
+    public func configureWithDevice(_ newDevice: (any MTLDevice)?, bundle: Bundle = .main) -> Bool {
+        releaseRenderTargets()
+        cachedPickSnapshot = nil
+
+        guard let dev = newDevice else {
+            self.device = nil
+            self.commandQueue = nil
+            self.pipelines = nil
+            self.resourceCache = nil
+            self.sceneEncoder = nil
+            self.isDeviceAvailable = false
+            self.deviceFailureMessage = PolyMetalError.noMetalDevice.localizedDescription
+            onDeviceStateChanged?(false, deviceFailureMessage)
+            return false
+        }
+
+        do {
+            guard let queue = dev.makeCommandQueue() else {
+                throw PolyMetalError.commandQueueCreationFailed
+            }
+            let catalog = try PipelineCatalog(device: dev, bundle: bundle)
+            let cache = try GPUResourceCache(device: dev)
+            let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
+
+            self.device = dev
+            self.commandQueue = queue
+            self.pipelines = catalog
+            self.resourceCache = cache
+            self.sceneEncoder = encoder
+            self.isDeviceAvailable = true
+            self.deviceFailureMessage = nil
+            if let view = attachedView {
+                view.device = dev
+                requestRedraw()
+            }
+            onDeviceStateChanged?(true, nil)
+            return true
+        } catch {
+            self.device = nil
+            self.commandQueue = nil
+            self.pipelines = nil
+            self.resourceCache = nil
+            self.sceneEncoder = nil
+            self.isDeviceAvailable = false
+            self.deviceFailureMessage = error.localizedDescription
+            onDeviceStateChanged?(false, deviceFailureMessage)
+            return false
+        }
+    }
+
+    /// Handles runtime device loss or display GPU removal cleanly without resetting selection (`PLAT-01` / `T00`).
+    public func handleDeviceLoss(reason: String = "Metal GPU device became unavailable.") {
+        releaseRenderTargets()
+        cachedPickSnapshot = nil
+        device = nil
+        commandQueue = nil
+        pipelines = nil
+        resourceCache = nil
+        sceneEncoder = nil
+        isDeviceAvailable = false
+        deviceFailureMessage = "\(reason) Menus, Save Copy, and recovery remain available."
+        onDeviceStateChanged?(false, deviceFailureMessage)
+    }
+
+    /// Attaches this renderer to an `MTKView`, enabling draw-on-invalidation when idle (`REND-01`).
+    public func attach(to view: MTKView) {
+        attachedView = view
+        view.device = device
+        view.colorPixelFormat = .bgra8Unorm
+        view.depthStencilPixelFormat = .invalid // Managed via our own Depth32Float texture
+        view.framebufferOnly = false
+        view.isPaused = true
+        view.enableSetNeedsDisplay = true
+        view.autoResizeDrawable = true
+        view.delegate = self
+
+        updateViewportMetrics(from: view)
+        requestRedraw()
+    }
+
+    /// Marks the viewport dirty so `MTKView` renders on the next display pass.
+    public func requestRedraw() {
+        needsRedrawFlag = true
+        attachedView?.needsDisplay = true
+    }
+
+    public func invalidatePickCache() {
+        cachedPickSnapshot = nil
+    }
+
+    public func currentPickContextToken() -> PickContextToken? {
+        guard let packet = currentPacket else { return nil }
+        return PickContextToken(packet: packet, viewport: viewportMetrics)
+    }
+
+    public func diagnostics() -> ViewportDiagnosticsSnapshot {
+        ViewportDiagnosticsSnapshot(
+            isDeviceAvailable: isDeviceAvailable,
+            deviceName: device?.name ?? "Unavailable",
+            libraryOrigin: pipelines?.libraryOrigin,
+            drawableWidth: viewportMetrics.drawableWidth,
+            drawableHeight: viewportMetrics.drawableHeight,
+            backingScaleFactor: viewportMetrics.backingScaleX,
+            renderedFrameCount: renderedFrameCount,
+            skippedNilDrawableCount: skippedNilDrawableCount,
+            lastFrameDurationMs: lastFrameDurationMs,
+            lastPresentedIntervalMs: presentationTiming.lastIntervalMs,
+            lastPickDurationMs: lastPickDurationMs,
+            cacheStats: resourceCache?.stats() ?? GPUCacheStats()
+        )
+    }
+
+    // MARK: - MTKViewDelegate
+
+    public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        updateViewportMetrics(from: view, overrideDrawableSize: size)
+        invalidatePickCache()
+        requestRedraw()
+    }
+
+    public func draw(in view: MTKView) {
+        updateViewportMetrics(from: view)
+        guard isDeviceAvailable,
+              let dev = device,
+              let queue = commandQueue,
+              let encoder = sceneEncoder,
+              let packet = currentPacket else {
+            return
+        }
+
+        let drawableW = Int(view.drawableSize.width)
+        let drawableH = Int(view.drawableSize.height)
+        guard drawableW >= 1, drawableH >= 1 else {
+            skippedNilDrawableCount += 1
+            return
+        }
+
+        guard let drawable = view.currentDrawable else {
+            skippedNilDrawableCount += 1
+            return
+        }
+
+        let signpostID = Self.signposter.makeSignpostID()
+        let state = Self.signposter.beginInterval("ViewportFrame", id: signpostID)
+        let frameStart = CFAbsoluteTimeGetCurrent()
+
+        guard ensureRenderTargets(device: dev, width: drawableW, height: drawableH) else {
+            Self.signposter.endInterval("ViewportFrame", state)
+            return
+        }
+
+        inFlightSemaphore.wait()
+
+        guard let cmdBuf = queue.makeCommandBuffer(),
+              let hdrTex = hdrColorTexture,
+              let depthTex = depthTexture else {
+            inFlightSemaphore.signal()
+            Self.signposter.endInterval("ViewportFrame", state)
+            return
+        }
+        cmdBuf.label = "MacPoly.ViewportFrame"
+
+        let sem = inFlightSemaphore
+        cmdBuf.addCompletedHandler { _ in
+            sem.signal()
+        }
+
+        let timingBox = presentationTiming
+        drawable.addPresentedHandler { presentedDrawable in
+            _ = timingBox.recordPresentation(timestamp: presentedDrawable.presentedTime)
+        }
+
+        let setup = encoder.buildLightingAndFrame(
+            packet: packet,
+            width: drawableW,
+            height: drawableH,
+            shadingMode: shadingMode,
+            diagnosticMode: diagnosticMode,
+            transparentBackground: false,
+            xRay: xRayEnabled,
+            jitterPixels: .zero,
+            forRender: false,
+            highContrast: overlayContext.highContrast
+        )
+
+        // 1. Directional Shadow Map
+        if setup.hasShadowLight, let shadowTex = ensureShadowMap(device: dev) {
+            encoder.encodeShadowPass(
+                commandBuffer: cmdBuf,
+                packet: packet,
+                frameUniforms: setup.frame,
+                shadowMap: shadowTex,
+                forRender: false
+            )
+        }
+
+        // 2. Main Linear HDR Scene Pass
+        let metrics = encoder.encodeScenePass(
+            commandBuffer: cmdBuf,
+            packet: packet,
+            frameUniforms: setup.frame,
+            lights: setup.lights,
+            colorTarget: hdrTex,
+            depthTarget: depthTex,
+            shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
+            shadingMode: shadingMode,
+            xRay: xRayEnabled,
+            forRender: false,
+            includeSelectionTint: true
+        )
+
+        // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm)
+        encoder.encodeResolvePass(
+            commandBuffer: cmdBuf,
+            linearSource: hdrTex,
+            outputTarget: drawable.texture,
+            exposureStops: packet.environment.exposureStops,
+            transparentBackground: false,
+            applyToneMap: diagnosticMode == .none,
+            encodeSRGB: true
+        )
+
+        // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
+        encoder.encodeOverlaysPass(
+            commandBuffer: cmdBuf,
+            packet: packet,
+            frameUniforms: setup.frame,
+            colorTarget: drawable.texture,
+            depthTarget: depthTex,
+            overlayContext: overlayContext,
+            xRay: xRayEnabled
+        )
+
+        cmdBuf.present(drawable)
+        cmdBuf.commit()
+
+        let frameMs = (CFAbsoluteTimeGetCurrent() - frameStart) * 1000.0
+        lastFrameDurationMs = frameMs
+        renderedFrameCount += 1
+        needsRedrawFlag = false
+        resourceCache?.recordFrameMetrics(
+            drawCalls: metrics.drawCalls,
+            triangleCount: metrics.triangleCount,
+            milliseconds: frameMs
+        )
+
+        Self.signposter.endInterval("ViewportFrame", state)
+    }
+
+    // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)
+
+    public func pickObject(
+        at viewPoint: SIMD2<Double>,
+        expectedContext: PickContextToken? = nil,
+        useGPUIDPass: Bool = true
+    ) -> PickOutcome<ObjectPickHit> {
+        let signpostID = Self.signposter.makeSignpostID()
+        let state = Self.signposter.beginInterval("PickObject", id: signpostID)
+        let start = CFAbsoluteTimeGetCurrent()
+        defer {
+            lastPickDurationMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+            Self.signposter.endInterval("PickObject", state)
+        }
+
+        guard let packet = currentPacket else { return .empty }
+        let currentToken = PickContextToken(packet: packet, viewport: viewportMetrics)
+        if let expected = expectedContext, expected != currentToken {
+            return .stale
+        }
+
+        var gpuSnapshot: GPUPickBufferSnapshot? = nil
+        if useGPUIDPass && isDeviceAvailable {
+            gpuSnapshot = ensureGPUPickSnapshot(packet: packet, token: currentToken)
+        }
+
+        return PickService.pickObject(
+            at: viewPoint,
+            viewport: viewportMetrics,
+            packet: packet,
+            gpuPickBuffer: gpuSnapshot,
+            expectedContext: expectedContext
+        )
+    }
+
+    public func pickComponent(
+        at viewPoint: SIMD2<Double>,
+        activeObjectID: ObjectID,
+        domain: ComponentDomain,
+        xRay: Bool? = nil,
+        hitRadiusPoints: Double = PickService.defaultHitRadiusPoints,
+        expectedContext: PickContextToken? = nil
+    ) -> PickOutcome<ComponentPickHit> {
+        let signpostID = Self.signposter.makeSignpostID()
+        let state = Self.signposter.beginInterval("PickComponent", id: signpostID)
+        let start = CFAbsoluteTimeGetCurrent()
+        defer {
+            lastPickDurationMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
+            Self.signposter.endInterval("PickComponent", state)
+        }
+
+        guard let packet = currentPacket else { return .empty }
+        return PickService.pickComponent(
+            at: viewPoint,
+            viewport: viewportMetrics,
+            packet: packet,
+            activeObjectID: activeObjectID,
+            domain: domain,
+            xRay: xRay ?? xRayEnabled,
+            hitRadiusPoints: hitRadiusPoints,
+            expectedContext: expectedContext
+        )
+    }
+
+    public func boxSelectObjects(
+        rect: CGRect,
+        expectedContext: PickContextToken? = nil,
+        useGPUIDPass: Bool = true
+    ) -> PickOutcome<[ObjectID]> {
+        guard let packet = currentPacket else { return .empty }
+        let currentToken = PickContextToken(packet: packet, viewport: viewportMetrics)
+        if let expected = expectedContext, expected != currentToken {
+            return .stale
+        }
+        var gpuSnapshot: GPUPickBufferSnapshot? = nil
+        if useGPUIDPass && isDeviceAvailable {
+            gpuSnapshot = ensureGPUPickSnapshot(packet: packet, token: currentToken)
+        }
+        return PickService.boxSelectObjects(
+            rect: rect,
+            viewport: viewportMetrics,
+            packet: packet,
+            gpuPickBuffer: gpuSnapshot,
+            expectedContext: expectedContext
+        )
+    }
+
+    public func boxSelectComponents(
+        rect: CGRect,
+        activeObjectID: ObjectID,
+        domain: ComponentDomain,
+        xRay: Bool? = nil,
+        expectedContext: PickContextToken? = nil
+    ) -> PickOutcome<[UInt64]> {
+        guard let packet = currentPacket else { return .empty }
+        return PickService.boxSelectComponents(
+            rect: rect,
+            viewport: viewportMetrics,
+            packet: packet,
+            activeObjectID: activeObjectID,
+            domain: domain,
+            xRay: xRay ?? xRayEnabled,
+            expectedContext: expectedContext
+        )
+    }
+
+    // MARK: - Full-Quality Camera Preview Capture (for T16 Preview vs Final Verification)
+
+    /// Captures the viewport's full-quality BGRA8 resolve output without overlays (converted to RGBA8)
+    /// for pixel-level parity comparison against `OffscreenRenderer` (`REND-02` / `T16`).
+    public func renderCameraPreviewRGBA8(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        transparentBackground: Bool = false
+    ) throws -> [UInt8] {
+        guard isDeviceAvailable,
+              let dev = device,
+              let queue = commandQueue,
+              let encoder = sceneEncoder else {
+            throw PolyMetalError.noMetalDevice
+        }
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw PolyMetalError.invalidDimensions(width: width, height: height)
+        }
+
+        let hdrDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        hdrDesc.usage = [.renderTarget, .shaderRead]
+        hdrDesc.storageMode = .private
+        let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
+        depthDesc.usage = [.renderTarget]
+        depthDesc.storageMode = .private
+        let bgraDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        bgraDesc.usage = [.renderTarget, .shaderRead]
+        bgraDesc.storageMode = .shared
+
+        guard let hdrTex = dev.makeTexture(descriptor: hdrDesc),
+              let dTex = dev.makeTexture(descriptor: depthDesc),
+              let bgraTex = dev.makeTexture(descriptor: bgraDesc),
+              let cmdBuf = queue.makeCommandBuffer() else {
+            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+        }
+
+        let setup = encoder.buildLightingAndFrame(
+            packet: packet,
+            width: width,
+            height: height,
+            shadingMode: .sceneLit,
+            diagnosticMode: .none,
+            transparentBackground: transparentBackground,
+            xRay: false,
+            jitterPixels: .zero,
+            forRender: true
+        )
+
+        if setup.hasShadowLight, let shadowTex = ensureShadowMap(device: dev) {
+            encoder.encodeShadowPass(commandBuffer: cmdBuf, packet: packet, frameUniforms: setup.frame, shadowMap: shadowTex, forRender: true)
+        }
+        encoder.encodeScenePass(
+            commandBuffer: cmdBuf,
+            packet: packet,
+            frameUniforms: setup.frame,
+            lights: setup.lights,
+            colorTarget: hdrTex,
+            depthTarget: dTex,
+            shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
+            shadingMode: .sceneLit,
+            xRay: false,
+            forRender: true,
+            includeSelectionTint: false
+        )
+        encoder.encodeResolvePass(
+            commandBuffer: cmdBuf,
+            linearSource: hdrTex,
+            outputTarget: bgraTex,
+            exposureStops: packet.environment.exposureStops,
+            transparentBackground: setup.frame.backgroundColor.w > 0.5,
+            applyToneMap: true,
+            encodeSRGB: true
+        )
+
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        if cmdBuf.status != .completed {
+            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Viewport preview capture failed")
+        }
+
+        var bgra = [UInt8](repeating: 0, count: width * height * 4)
+        bgra.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                bgraTex.getBytes(base, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            }
+        }
+        // Swizzle BGRA -> RGBA for direct comparison against OffscreenRenderer RGBA8 output
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        for i in stride(from: 0, to: bgra.count, by: 4) {
+            rgba[i] = bgra[i + 2]
+            rgba[i + 1] = bgra[i + 1]
+            rgba[i + 2] = bgra[i]
+            rgba[i + 3] = bgra[i + 3]
+        }
+        return rgba
+    }
+
+    // MARK: - Internal Target Management
+
+    private func updateViewportMetrics(from view: MTKView, overrideDrawableSize: CGSize? = nil) {
+        let bounds = view.bounds.size
+        let dSize = overrideDrawableSize ?? view.drawableSize
+        let bw = max(Double(bounds.width), 1.0)
+        let bh = max(Double(bounds.height), 1.0)
+        let dw = max(Int(dSize.width.rounded()), 1)
+        let dh = max(Int(dSize.height.rounded()), 1)
+        let origin: ViewportOriginConvention = view.isFlipped ? .topLeft : .bottomLeft
+        viewportMetrics = ViewportMetrics(
+            boundsWidth: bw,
+            boundsHeight: bh,
+            drawableWidth: dw,
+            drawableHeight: dh,
+            origin: origin
+        )
+    }
+
+    private func ensureRenderTargets(device: any MTLDevice, width: Int, height: Int) -> Bool {
+        if cachedTargetWidth == width && cachedTargetHeight == height &&
+           hdrColorTexture != nil && depthTexture != nil {
+            return true
+        }
+        let hdrDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        hdrDesc.usage = [.renderTarget, .shaderRead]
+        hdrDesc.storageMode = .private
+
+        let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
+        depthDesc.usage = [.renderTarget]
+        depthDesc.storageMode = .private
+
+        guard let hdr = device.makeTexture(descriptor: hdrDesc),
+              let depth = device.makeTexture(descriptor: depthDesc) else {
+            return false
+        }
+        hdr.label = "MacPoly.Viewport.HDR"
+        depth.label = "MacPoly.Viewport.Depth"
+
+        hdrColorTexture = hdr
+        depthTexture = depth
+        pickIDTexture = nil
+        pickDepthTexture = nil
+        cachedTargetWidth = width
+        cachedTargetHeight = height
+        return true
+    }
+
+    private func ensureShadowMap(device: any MTLDevice) -> (any MTLTexture)? {
+        if let existing = shadowMapTexture { return existing }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .depth32Float,
+            width: ShaderConstants.shadowMapSize,
+            height: ShaderConstants.shadowMapSize,
+            mipmapped: false
+        )
+        desc.usage = [.renderTarget, .shaderRead]
+        desc.storageMode = .private
+        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
+        tex.label = "MacPoly.Viewport.ShadowMap"
+        shadowMapTexture = tex
+        return tex
+    }
+
+    private func ensureGPUPickSnapshot(packet: RenderPacket, token: PickContextToken) -> GPUPickBufferSnapshot? {
+        if let cached = cachedPickSnapshot, cached.context == token {
+            return cached
+        }
+        guard let dev = device, let queue = commandQueue, let encoder = sceneEncoder else {
+            return nil
+        }
+        let w = viewportMetrics.drawableWidth
+        let h = viewportMetrics.drawableHeight
+        guard w >= 1, h >= 1, w <= 8192, h <= 8192 else { return nil }
+
+        if pickIDTexture == nil || pickIDTexture?.width != w || pickIDTexture?.height != h {
+            let pDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Uint, width: w, height: h, mipmapped: false)
+            pDesc.usage = [.renderTarget, .shaderRead]
+            pDesc.storageMode = .shared
+            let dDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
+            dDesc.usage = [.renderTarget]
+            dDesc.storageMode = .private
+            pickIDTexture = dev.makeTexture(descriptor: pDesc)
+            pickDepthTexture = dev.makeTexture(descriptor: dDesc)
+        }
+        guard let pTex = pickIDTexture, let dTex = pickDepthTexture,
+              let cmdBuf = queue.makeCommandBuffer() else {
+            return nil
+        }
+
+        encoder.encodePickPass(
+            commandBuffer: cmdBuf,
+            packet: packet,
+            pickTexture: pTex,
+            depthTexture: dTex,
+            pickMode: 0,
+            activeObjectOnly: nil,
+            skipLocked: true
+        )
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        guard cmdBuf.status == .completed else { return nil }
+
+        var ids = [UInt32](repeating: 0, count: w * h)
+        ids.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                pTex.getBytes(base, bytesPerRow: w * MemoryLayout<UInt32>.stride, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            }
+        }
+        let snapshot = GPUPickBufferSnapshot(width: w, height: h, context: token, ids: ids)
+        cachedPickSnapshot = snapshot
+        return snapshot
+    }
+
+    private func releaseRenderTargets() {
+        hdrColorTexture = nil
+        depthTexture = nil
+        shadowMapTexture = nil
+        pickIDTexture = nil
+        pickDepthTexture = nil
+        cachedTargetWidth = 0
+        cachedTargetHeight = 0
+    }
+}

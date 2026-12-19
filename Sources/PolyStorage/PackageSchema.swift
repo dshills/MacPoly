@@ -1,0 +1,1937 @@
+import Foundation
+import CryptoKit
+import simd
+import PolyCore
+
+// MARK: - Manifest & Inventory Types (DOC-01)
+
+public struct InventoryEntry: Sendable, Hashable, Comparable {
+    public let path: String
+    public let bytes: UInt64
+    public let sha256: String
+
+    public init(path: String, bytes: UInt64, sha256: String) {
+        self.path = path
+        self.bytes = bytes
+        self.sha256 = sha256
+    }
+
+    public static func < (lhs: InventoryEntry, rhs: InventoryEntry) -> Bool {
+        lhs.path.utf8.lexicographicallyPrecedes(rhs.path.utf8)
+    }
+}
+
+public struct PackageManifest: Sendable, Hashable {
+    public var format: String
+    public var major: Int
+    public var minor: Int
+    public var minimumReaderVersion: String
+    public var requiredFeatures: [String]
+    public var documentID: DocumentID
+    public var generation: UInt64
+    public var appVersion: String?
+    public var savedAt: String?
+    public var inventory: [InventoryEntry]
+
+    public init(
+        format: String = PolyStorageModule.packageFormatTag,
+        major: Int = PolyStorageModule.currentSchemaMajor,
+        minor: Int = PolyStorageModule.currentSchemaMinor,
+        minimumReaderVersion: String = PolyStorageModule.currentMinimumReaderVersion,
+        requiredFeatures: [String] = [],
+        documentID: DocumentID,
+        generation: UInt64,
+        appVersion: String? = PolyStorageModule.version,
+        savedAt: String? = nil,
+        inventory: [InventoryEntry]
+    ) {
+        self.format = format
+        self.major = major
+        self.minor = minor
+        self.minimumReaderVersion = minimumReaderVersion
+        self.requiredFeatures = requiredFeatures.sorted()
+        self.documentID = documentID
+        self.generation = generation
+        self.appVersion = appVersion
+        self.savedAt = savedAt
+        self.inventory = inventory.sorted()
+    }
+}
+
+// MARK: - Load & Write Result Types
+
+public struct PackageLoadResult: Sendable {
+    public var snapshot: DocumentSnapshot
+    public var manifest: PackageManifest
+    public var fileIdentity: FileIdentity
+    public var wasMigrated: Bool
+    public var migratedFromVersion: String?
+    public var requiresRepair: Bool
+    public var diagnostics: [DiagnosticItem]
+
+    public init(
+        snapshot: DocumentSnapshot,
+        manifest: PackageManifest,
+        fileIdentity: FileIdentity,
+        wasMigrated: Bool = false,
+        migratedFromVersion: String? = nil,
+        requiresRepair: Bool = false,
+        diagnostics: [DiagnosticItem] = []
+    ) {
+        self.snapshot = snapshot
+        self.manifest = manifest
+        self.fileIdentity = fileIdentity
+        self.wasMigrated = wasMigrated
+        self.migratedFromVersion = migratedFromVersion
+        self.requiresRepair = requiresRepair
+        self.diagnostics = diagnostics
+    }
+}
+
+public struct PackageWriteOptions: Sendable {
+    /// When `true`, generates a distinct `DocumentID` while preserving all internal entity UUIDs (`DOC-01`).
+    public var isSaveCopy: Bool
+    /// Expected on-disk generation for conflict detection (`DOC-03`). Defaults to `snapshot.generation` if target exists.
+    public var expectedGeneration: UInt64?
+    /// Expected POSIX identity of target `manifest.json` captured at open or last save.
+    public var expectedFileIdentity: FileIdentity?
+    /// Optional Finder preview PNG bytes (`preview.png`, excluded from inventory).
+    public var previewPNGData: Data?
+    /// Optional RFC 3339 UTC timestamp in `manifest.json` (`savedAt`).
+    public var includeSavedAtTimestamp: Bool
+    public var appVersion: String
+    public var limits: StorageLimits
+
+    public init(
+        isSaveCopy: Bool = false,
+        expectedGeneration: UInt64? = nil,
+        expectedFileIdentity: FileIdentity? = nil,
+        previewPNGData: Data? = nil,
+        includeSavedAtTimestamp: Bool = false,
+        appVersion: String = PolyStorageModule.version,
+        limits: StorageLimits = .default
+    ) {
+        self.isSaveCopy = isSaveCopy
+        self.expectedGeneration = expectedGeneration
+        self.expectedFileIdentity = expectedFileIdentity
+        self.previewPNGData = previewPNGData
+        self.includeSavedAtTimestamp = includeSavedAtTimestamp
+        self.appVersion = appVersion
+        self.limits = limits
+    }
+}
+
+public struct PackageWriteResult: Sendable {
+    public let url: URL
+    public let documentID: DocumentID
+    public let generation: UInt64
+    public let writtenRevision: UInt64
+    public let manifest: PackageManifest
+    public let fileIdentity: FileIdentity
+
+    public init(
+        url: URL,
+        documentID: DocumentID,
+        generation: UInt64,
+        writtenRevision: UInt64,
+        manifest: PackageManifest,
+        fileIdentity: FileIdentity
+    ) {
+        self.url = url
+        self.documentID = documentID
+        self.generation = generation
+        self.writtenRevision = writtenRevision
+        self.manifest = manifest
+        self.fileIdentity = fileIdentity
+    }
+}
+
+// MARK: - Image Resource Metadata (scene.json resourceIndex)
+
+internal struct ImageResourceDescriptor: Sendable, Hashable {
+    let id: ImageID
+    let sha256: String
+    let format: ImageFormat
+    let displayName: String
+
+    var relativePath: String {
+        "images/\(sha256).\(format.fileExtension)"
+    }
+}
+
+// MARK: - Package Codec (Manifest, Scene, Material, Clip, Render)
+
+public enum PackageCodec {
+    public static func sha256Hex(_ data: Data) -> String {
+        let digest = SHA256.hash(data: data)
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func isValidSHA256Hex(_ s: String) -> Bool {
+        guard s.utf8.count == 64 else { return false }
+        return s.utf8.allSatisfy { b in
+            (b >= 0x30 && b <= 0x39) || (b >= 0x61 && b <= 0x66)
+        }
+    }
+
+    /// Derives a deterministic RFC 4122-shaped `ImageID` from a SHA-256 hex digest when an external fixture omits explicit image UUIDs.
+    public static func deterministicImageID(fromSHA256 sha256: String) -> ImageID {
+        let digest = Array(SHA256.hash(data: Data("macpoly.image.id:\(sha256)".utf8)))
+        var bytes = Array(digest.prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return ImageID(bytes16: bytes)
+    }
+
+    /// Derives a deterministic `KeyID` when an external clip fixture omits per-key UUIDs.
+    public static func deterministicKeyID(trackID: TrackID, tick: Int64) -> KeyID {
+        let digest = Array(SHA256.hash(data: Data("macpoly.key.id:\(trackID.uuidString):\(tick)".utf8)))
+        var bytes = Array(digest.prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return KeyID(bytes16: bytes)
+    }
+
+    // MARK: - Unknown Optional Field Helpers (DOC-02)
+
+    internal static func captureUnknownKeys(
+        from dict: [String: CanonicalJSONValue],
+        knownKeys: Set<String>,
+        prefix: String,
+        into storage: inout [String: Data],
+        limits: StorageLimits
+    ) -> Bool {
+        var lossless = true
+        for key in dict.keys.sorted() where !knownKeys.contains(key) {
+            let fullKey = "\(prefix)\(key)"
+            if let encoded = try? CanonicalJSONEncoder.encode(dict[key]!, memberName: fullKey, limits: limits) {
+                storage[fullKey] = encoded
+            } else {
+                lossless = false
+            }
+        }
+        return lossless
+    }
+
+    internal static func mergeUnknownKeys(
+        prefix: String,
+        from storage: [String: Data],
+        into dict: inout [String: CanonicalJSONValue],
+        limits: StorageLimits
+    ) throws {
+        for key in storage.keys.sorted() where key.hasPrefix(prefix) {
+            let fieldName = String(key.dropFirst(prefix.count))
+            guard !fieldName.isEmpty, dict[fieldName] == nil else { continue }
+            let val = try CanonicalJSONParser.parse(data: storage[key]!, memberName: key, limits: limits)
+            dict[fieldName] = val
+        }
+    }
+
+    // MARK: - Manifest Codec
+
+    private static let manifestKnownKeys: Set<String> = [
+        "format", "major", "minor", "minimumReaderVersion",
+        "requiredFeatures", "documentUUID", "generation",
+        "appVersion", "savedAt", "inventory"
+    ]
+
+    public static func encodeManifest(
+        _ manifest: PackageManifest,
+        unknownOptionalJSON: [String: Data] = [:],
+        limits: StorageLimits = .default
+    ) throws -> Data {
+        var obj: [String: CanonicalJSONValue] = [
+            "format": .string(manifest.format),
+            "major": .int64(Int64(manifest.major)),
+            "minor": .int64(Int64(manifest.minor)),
+            "minimumReaderVersion": .string(manifest.minimumReaderVersion),
+            "requiredFeatures": .array(manifest.requiredFeatures.sorted().map { .string($0) }),
+            "documentUUID": .string(manifest.documentID.uuidString),
+            "generation": .uint64(manifest.generation),
+            "inventory": .array(manifest.inventory.sorted().map { entry in
+                .object([
+                    "path": .string(entry.path),
+                    "bytes": .uint64(entry.bytes),
+                    "sha256": .string(entry.sha256)
+                ])
+            })
+        ]
+        if let appVersion = manifest.appVersion, !appVersion.isEmpty {
+            obj["appVersion"] = .string(appVersion)
+        }
+        if let savedAt = manifest.savedAt, !savedAt.isEmpty {
+            obj["savedAt"] = .string(savedAt)
+        }
+        try mergeUnknownKeys(prefix: "manifest:", from: unknownOptionalJSON, into: &obj, limits: limits)
+        return try CanonicalJSONEncoder.encode(.object(obj), memberName: "manifest.json", limits: limits)
+    }
+
+    public static func decodeManifest(
+        from dict: [String: CanonicalJSONValue],
+        unknownOptionalJSON: inout [String: Data],
+        limits: StorageLimits = .default
+    ) throws -> (manifest: PackageManifest, losslessUnknowns: Bool) {
+        let member = "manifest.json"
+
+        guard let format = dict["format"]?.stringValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing string field 'format'.")
+        }
+        guard format == PolyStorageModule.packageFormatTag else {
+            throw StorageError.unsupportedFormat(found: format, expected: PolyStorageModule.packageFormatTag)
+        }
+
+        guard let major = dict["major"]?.intValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing integer field 'major'.")
+        }
+        guard let minor = dict["minor"]?.intValue, minor >= 0 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing non-negative integer field 'minor'.")
+        }
+
+        // Check major version compatibility before allocating inventory
+        if major > PolyStorageModule.currentSchemaMajor {
+            throw StorageError.unsupportedMajorVersion(found: major, maxSupported: PolyStorageModule.currentSchemaMajor)
+        }
+        if major < 1 {
+            throw StorageError.unsupportedMajorVersion(found: major, maxSupported: PolyStorageModule.currentSchemaMajor)
+        }
+
+        guard let minReaderStr = dict["minimumReaderVersion"]?.stringValue,
+              let requiredReader = SemanticVersion(parsing: minReaderStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid 'minimumReaderVersion'.")
+        }
+        let currentReader = SemanticVersion(parsing: PolyStorageModule.version) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
+        if requiredReader > currentReader {
+            throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.version)
+        }
+
+        guard let featuresArr = dict["requiredFeatures"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing array field 'requiredFeatures'.")
+        }
+        var requiredFeatures: [String] = []
+        var unsupportedFeatures: [String] = []
+        for item in featuresArr {
+            guard let f = item.stringValue, !f.isEmpty else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid entry in 'requiredFeatures'.")
+            }
+            requiredFeatures.append(f)
+            if !PolyStorageModule.supportedRequiredFeatures.contains(f) {
+                unsupportedFeatures.append(f)
+            }
+        }
+        if !unsupportedFeatures.isEmpty {
+            throw StorageError.unsupportedRequiredFeatures(unsupportedFeatures.sorted())
+        }
+
+        guard let docUUIDStr = dict["documentUUID"]?.stringValue,
+              let documentID = DocumentID(uuidString: docUUIDStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid UUID field 'documentUUID'.")
+        }
+
+        guard let generation = dict["generation"]?.uint64Value, generation >= 1 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid integer field 'generation' (>= 1).")
+        }
+
+        let appVersion = dict["appVersion"]?.stringValue
+        let savedAt = dict["savedAt"]?.stringValue
+
+        guard let invArr = dict["inventory"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing array field 'inventory'.")
+        }
+        if invArr.count > limits.maxInventoryEntries {
+            throw StorageError.limitExceeded(
+                kind: "inventoryEntries",
+                measured: UInt64(invArr.count),
+                limit: UInt64(limits.maxInventoryEntries),
+                member: member
+            )
+        }
+
+        var entries: [InventoryEntry] = []
+        entries.reserveCapacity(invArr.count)
+        var totalPayloadBytes: UInt64 = 0
+        var rawPaths: [String] = []
+        rawPaths.reserveCapacity(invArr.count)
+
+        for (idx, item) in invArr.enumerated() {
+            guard let entryObj = item.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Inventory entry \(idx) must be an object.")
+            }
+            guard let path = entryObj["path"]?.stringValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Inventory entry \(idx) missing 'path'.")
+            }
+            try PackagePathValidator.validateRelativeMemberPath(path)
+            if path == "manifest.json" || path == "preview.png" {
+                throw StorageError.schemaValidationFailed(
+                    member: member,
+                    detail: "Inventory must exclude '\(path)'."
+                )
+            }
+            guard let byteCount = entryObj["bytes"]?.uint64Value else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Inventory entry '\(path)' missing non-negative 'bytes'.")
+            }
+            guard let sha = entryObj["sha256"]?.stringValue, isValidSHA256Hex(sha) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Inventory entry '\(path)' has invalid 'sha256'.")
+            }
+
+            if path.hasSuffix(".json") && byteCount > UInt64(limits.maxJSONMemberBytes) {
+                throw StorageError.limitExceeded(
+                    kind: "jsonMemberBytes",
+                    measured: byteCount,
+                    limit: UInt64(limits.maxJSONMemberBytes),
+                    member: path
+                )
+            }
+
+            let (nextTotal, overflow) = totalPayloadBytes.addingReportingOverflow(byteCount)
+            if overflow || nextTotal > limits.maxTotalPayloadBytes {
+                throw StorageError.limitExceeded(
+                    kind: "totalPayloadBytes",
+                    measured: overflow ? UInt64.max : nextTotal,
+                    limit: limits.maxTotalPayloadBytes,
+                    member: path
+                )
+            }
+            totalPayloadBytes = nextTotal
+            rawPaths.append(path)
+            entries.append(InventoryEntry(path: path, bytes: byteCount, sha256: sha))
+        }
+
+        try PackagePathValidator.validateCaseFoldedUniqueness(rawPaths)
+
+        let lossless = captureUnknownKeys(
+            from: dict,
+            knownKeys: manifestKnownKeys,
+            prefix: "manifest:",
+            into: &unknownOptionalJSON,
+            limits: limits
+        )
+
+        let manifest = PackageManifest(
+            format: format,
+            major: major,
+            minor: minor,
+            minimumReaderVersion: minReaderStr,
+            requiredFeatures: requiredFeatures,
+            documentID: documentID,
+            generation: generation,
+            appVersion: appVersion,
+            savedAt: savedAt,
+            inventory: entries
+        )
+        return (manifest, lossless)
+    }
+
+    // MARK: - Render Settings Codec (`render.json`)
+
+    private static let renderKnownKeys: Set<String> = [
+        "width", "height", "samples", "transparentBackground",
+        "activeCameraID", "activeClipID", "frameRange", "filePrefix",
+        "imageFormat", "colorSpace", "bitDepth"
+    ]
+
+    private static let forbiddenRenderPathKeys: Set<String> = [
+        "outputPath", "destinationPath", "outputDirectory", "absolutePath"
+    ]
+
+    public static func encodeRenderSettings(
+        _ settings: RenderSettings,
+        unknownOptionalJSON: [String: Data] = [:],
+        limits: StorageLimits = .default
+    ) throws -> Data {
+        do {
+            try settings.validate()
+        } catch {
+            throw StorageError.schemaValidationFailed(member: "render.json", detail: error.localizedDescription)
+        }
+
+        var obj: [String: CanonicalJSONValue] = [
+            "width": .int64(Int64(settings.width)),
+            "height": .int64(Int64(settings.height)),
+            "samples": .int64(Int64(settings.samplesPerPixel)),
+            "transparentBackground": .bool(settings.transparentBackground),
+            "activeCameraID": settings.activeCameraID.map { .string($0.uuidString) } ?? .null,
+            "activeClipID": settings.activeClipID.map { .string($0.uuidString) } ?? .null,
+            "imageFormat": .string("png"),
+            "colorSpace": .string("sRGB"),
+            "bitDepth": .int64(8)
+        ]
+
+        try mergeUnknownKeys(prefix: "render:", from: unknownOptionalJSON, into: &obj, limits: limits)
+
+        // Ensure no forbidden absolute path keys slipped in via unknownOptionalJSON
+        for forbidden in forbiddenRenderPathKeys {
+            if let val = obj[forbidden] {
+                throw StorageError.absolutePathProhibited(
+                    member: "render.json",
+                    key: forbidden,
+                    value: val.stringValue ?? "<non-string>"
+                )
+            }
+        }
+
+        return try CanonicalJSONEncoder.encode(.object(obj), memberName: "render.json", limits: limits)
+    }
+
+    public static func decodeRenderSettings(
+        from dict: [String: CanonicalJSONValue],
+        unknownOptionalJSON: inout [String: Data],
+        limits: StorageLimits = .default
+    ) throws -> (settings: RenderSettings, losslessUnknowns: Bool) {
+        let member = "render.json"
+
+        for forbidden in forbiddenRenderPathKeys {
+            if let val = dict[forbidden] {
+                throw StorageError.absolutePathProhibited(
+                    member: member,
+                    key: forbidden,
+                    value: val.stringValue ?? "<non-string>"
+                )
+            }
+        }
+        // Also reject any string field that carries an absolute filesystem path in render.json
+        for (k, v) in dict {
+            if let str = v.stringValue, PackagePathValidator.looksLikeAbsolutePath(str) {
+                throw StorageError.absolutePathProhibited(member: member, key: k, value: str)
+            }
+        }
+
+        guard let width = dict["width"]?.intValue,
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...4096).")
+        }
+        guard let height = dict["height"]?.intValue,
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...4096).")
+        }
+        guard let samples = dict["samples"]?.intValue, samples == 1 || samples == 4 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'samples' (must be 1 or 4).")
+        }
+        guard let transparent = dict["transparentBackground"]?.boolValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing boolean 'transparentBackground'.")
+        }
+
+        let activeCameraID: ObjectID? = try decodeNullableEntityID(dict["activeCameraID"], key: "activeCameraID", member: member)
+        let activeClipID: ClipID? = try decodeNullableEntityID(dict["activeClipID"], key: "activeClipID", member: member)
+
+        if let prefix = dict["filePrefix"]?.stringValue {
+            if prefix.contains("/") || prefix.contains("\\") || prefix.contains("..") {
+                throw StorageError.invalidPath(path: prefix, reason: "Invalid render filePrefix.")
+            }
+        }
+
+        let lossless = captureUnknownKeys(
+            from: dict,
+            knownKeys: renderKnownKeys,
+            prefix: "render:",
+            into: &unknownOptionalJSON,
+            limits: limits
+        )
+
+        let settings = RenderSettings(
+            width: width,
+            height: height,
+            samplesPerPixel: samples,
+            transparentBackground: transparent,
+            activeCameraID: activeCameraID,
+            activeClipID: activeClipID
+        )
+        return (settings, lossless)
+    }
+
+    // MARK: - Material Codec (`materials/<uuid>.json`)
+
+    private static let materialKnownKeys: Set<String> = [
+        "id", "name", "baseColorFactor", "metallicFactor", "roughnessFactor",
+        "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
+        "alphaMode", "alphaCutoff", "textures"
+    ]
+
+    public static func encodeMaterial(
+        _ material: MaterialResource,
+        images: [ImageID: ImageResource],
+        unknownOptionalJSON: [String: Data] = [:],
+        limits: StorageLimits = .default
+    ) throws -> Data {
+        let member = "materials/\(material.id.uuidString).json"
+        var obj: [String: CanonicalJSONValue] = [
+            "id": .string(material.id.uuidString),
+            "name": .string(material.name.isEmpty ? "Material" : material.name),
+            "baseColorFactor": .vec4(material.baseColorFactor),
+            "metallicFactor": .double(material.metallicFactor),
+            "roughnessFactor": .double(material.roughnessFactor),
+            "normalScale": .double(material.normalScale),
+            "occlusionStrength": .double(material.occlusionStrength),
+            "emissiveFactor": .vec3(material.emissiveFactor),
+            "doubleSided": .bool(material.doubleSided),
+            "alphaMode": .string(material.alphaMode.isOpaque ? "opaque" : "mask"),
+            "alphaCutoff": .double(material.alphaMode.alphaCutoff)
+        ]
+
+        var texturesObj: [String: CanonicalJSONValue] = [:]
+        func addTexture(_ key: String, _ binding: TextureBinding?, colorSpace: String) throws {
+            guard let binding else { return }
+            guard let img = images[binding.imageID] else {
+                throw StorageError.schemaValidationFailed(
+                    member: member,
+                    detail: "Texture binding '\(key)' references missing image \(binding.imageID.uuidString)."
+                )
+            }
+            texturesObj[key] = .object([
+                "imageSHA256": .string(img.sha256),
+                "imageExtension": .string(img.format.fileExtension),
+                "imageID": .string(binding.imageID.uuidString),
+                "colorSpace": .string(colorSpace),
+                "texCoord": .int64(0),
+                "sampler": .object([
+                    "wrapS": .string(binding.wrapS.rawValue),
+                    "wrapT": .string(binding.wrapT.rawValue),
+                    "minFilter": .string(binding.minFilter.rawValue),
+                    "magFilter": .string(binding.magFilter.rawValue)
+                ])
+            ])
+        }
+
+        try addTexture("baseColor", material.baseColorTexture, colorSpace: "srgb")
+        try addTexture("metallicRoughness", material.metallicRoughnessTexture, colorSpace: "linear")
+        try addTexture("normal", material.normalTexture, colorSpace: "linear")
+        try addTexture("occlusion", material.occlusionTexture, colorSpace: "linear")
+        try addTexture("emissive", material.emissiveTexture, colorSpace: "srgb")
+
+        if !texturesObj.isEmpty {
+            obj["textures"] = .object(texturesObj)
+        }
+
+        try mergeUnknownKeys(prefix: "material:\(material.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
+        return try CanonicalJSONEncoder.encode(.object(obj), memberName: member, limits: limits)
+    }
+
+    internal static func decodeMaterial(
+        from dict: [String: CanonicalJSONValue],
+        expectedID: MaterialID,
+        imageDescriptorsByID: [ImageID: ImageResourceDescriptor],
+        imageDescriptorsByDigestKey: [String: ImageResourceDescriptor],
+        discoveredImages: inout [ImageID: ImageResourceDescriptor],
+        unknownOptionalJSON: inout [String: Data],
+        limits: StorageLimits = .default
+    ) throws -> (material: MaterialResource, losslessUnknowns: Bool) {
+        let member = "materials/\(expectedID.uuidString).json"
+
+        guard let idStr = dict["id"]?.stringValue, let id = MaterialID(uuidString: idStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid material UUID 'id'.")
+        }
+        guard id == expectedID else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Material id \(id.uuidString) does not match filename \(expectedID.uuidString).")
+        }
+        guard let name = dict["name"]?.stringValue, !name.isEmpty else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing material 'name'.")
+        }
+
+        guard let baseColorVal = dict["baseColorFactor"] else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing 'baseColorFactor'.")
+        }
+        let baseColor = try baseColorVal.asVec4(member: member, path: "$.baseColorFactor")
+
+        guard let metallic = dict["metallicFactor"]?.doubleValue, (0.0...1.0).contains(metallic) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'metallicFactor'.")
+        }
+        guard let roughness = dict["roughnessFactor"]?.doubleValue, (0.0...1.0).contains(roughness) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'roughnessFactor'.")
+        }
+        guard let normalScale = dict["normalScale"]?.doubleValue, normalScale >= 0.0 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'normalScale'.")
+        }
+        guard let occlusionStrength = dict["occlusionStrength"]?.doubleValue, (0.0...1.0).contains(occlusionStrength) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'occlusionStrength'.")
+        }
+        guard let emissiveVal = dict["emissiveFactor"] else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing 'emissiveFactor'.")
+        }
+        let emissive = try emissiveVal.asVec3(member: member, path: "$.emissiveFactor")
+        guard let doubleSided = dict["doubleSided"]?.boolValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing boolean 'doubleSided'.")
+        }
+        guard let alphaModeStr = dict["alphaMode"]?.stringValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing 'alphaMode'.")
+        }
+        guard let alphaCutoff = dict["alphaCutoff"]?.doubleValue, (0.0...1.0).contains(alphaCutoff) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'alphaCutoff'.")
+        }
+
+        let alphaMode: AlphaMode
+        switch alphaModeStr {
+        case "opaque":
+            alphaMode = .opaque
+        case "mask":
+            alphaMode = .mask(cutoff: alphaCutoff)
+        default:
+            throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported alphaMode '\(alphaModeStr)'.")
+        }
+
+        func decodeBinding(_ slot: String) throws -> TextureBinding? {
+            guard let texturesDict = dict["textures"]?.objectValue,
+                  let slotVal = texturesDict[slot],
+                  !slotVal.isNull else {
+                return nil
+            }
+            guard let bObj = slotVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' must be an object or null.")
+            }
+            guard let sha = bObj["imageSHA256"]?.stringValue, isValidSHA256Hex(sha) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' has invalid 'imageSHA256'.")
+            }
+            guard let ext = bObj["imageExtension"]?.stringValue,
+                  let fmt: ImageFormat = (ext == "png" ? .png : (ext == "jpg" ? .jpeg : nil)) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' has invalid 'imageExtension'.")
+            }
+            guard let samplerObj = bObj["sampler"]?.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' missing 'sampler'.")
+            }
+            guard let wrapSStr = samplerObj["wrapS"]?.stringValue, let wrapS = SamplerWrap(rawValue: wrapSStr),
+                  let wrapTStr = samplerObj["wrapT"]?.stringValue, let wrapT = SamplerWrap(rawValue: wrapTStr),
+                  let minStr = samplerObj["minFilter"]?.stringValue, let minFilter = SamplerFilter(rawValue: minStr),
+                  let magStr = samplerObj["magFilter"]?.stringValue, let magFilter = SamplerFilter(rawValue: magStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' has invalid sampler settings.")
+            }
+
+            let digestKey = "\(sha).\(ext)"
+            let resolvedImageID: ImageID
+            if let explicitIDStr = bObj["imageID"]?.stringValue, let explicitID = ImageID(uuidString: explicitIDStr) {
+                resolvedImageID = explicitID
+                if imageDescriptorsByID[explicitID] == nil && discoveredImages[explicitID] == nil {
+                    discoveredImages[explicitID] = ImageResourceDescriptor(
+                        id: explicitID,
+                        sha256: sha,
+                        format: fmt,
+                        displayName: "\(sha.prefix(8)).\(ext)"
+                    )
+                }
+            } else if let existing = imageDescriptorsByDigestKey[digestKey] {
+                resolvedImageID = existing.id
+            } else {
+                let synthID = deterministicImageID(fromSHA256: sha)
+                resolvedImageID = synthID
+                if discoveredImages[synthID] == nil {
+                    discoveredImages[synthID] = ImageResourceDescriptor(
+                        id: synthID,
+                        sha256: sha,
+                        format: fmt,
+                        displayName: "\(sha.prefix(8)).\(ext)"
+                    )
+                }
+            }
+
+            return TextureBinding(
+                imageID: resolvedImageID,
+                wrapS: wrapS,
+                wrapT: wrapT,
+                minFilter: minFilter,
+                magFilter: magFilter
+            )
+        }
+
+        let baseTex = try decodeBinding("baseColor")
+        let mrTex = try decodeBinding("metallicRoughness")
+        let normTex = try decodeBinding("normal")
+        let occTex = try decodeBinding("occlusion")
+        let emissiveTex = try decodeBinding("emissive")
+
+        let lossless = captureUnknownKeys(
+            from: dict,
+            knownKeys: materialKnownKeys,
+            prefix: "material:\(id.uuidString):",
+            into: &unknownOptionalJSON,
+            limits: limits
+        )
+
+        let material = MaterialResource(
+            id: id,
+            name: name,
+            baseColorFactor: baseColor,
+            metallicFactor: metallic,
+            roughnessFactor: roughness,
+            normalScale: normalScale,
+            occlusionStrength: occlusionStrength,
+            emissiveFactor: emissive,
+            doubleSided: doubleSided,
+            alphaMode: alphaMode,
+            baseColorTexture: baseTex,
+            metallicRoughnessTexture: mrTex,
+            normalTexture: normTex,
+            occlusionTexture: occTex,
+            emissiveTexture: emissiveTex
+        )
+        return (material, lossless)
+    }
+
+    // MARK: - Animation Clip Codec (`clips/<uuid>.json`)
+
+    private static let clipKnownKeys: Set<String> = [
+        "id", "name", "ticksPerSecond", "fps", "startFrame",
+        "endFrame", "terminalFrame", "loop", "channels"
+    ]
+
+    public static func encodeClip(
+        _ clip: AnimationClip,
+        unknownOptionalJSON: [String: Data] = [:],
+        limits: StorageLimits = .default
+    ) throws -> Data {
+        let member = "clips/\(clip.id.uuidString).json"
+        var channelValues: [CanonicalJSONValue] = []
+        channelValues.reserveCapacity(clip.tracks.count)
+
+        for track in clip.tracks {
+            let propertyName: String
+            switch track.target {
+            case .objectTranslation: propertyName = "translation"
+            case .objectRotation: propertyName = "rotation"
+            case .objectScale: propertyName = "scale"
+            case .lightIntensity: propertyName = "lightIntensity"
+            case .cameraFocalLength: propertyName = "cameraFocalLength"
+            }
+
+            let sortedKeys = track.keyframes.sorted { $0.tick < $1.tick }
+            var keyValues: [CanonicalJSONValue] = []
+            keyValues.reserveCapacity(sortedKeys.count)
+            var lastTick: Int64?
+
+            for key in sortedKeys {
+                if let prev = lastTick, key.tick <= prev {
+                    throw StorageError.schemaValidationFailed(
+                        member: member,
+                        detail: "Duplicate or out-of-order tick \(key.tick) in track \(track.id.uuidString)."
+                    )
+                }
+                lastTick = key.tick
+
+                guard key.value.matches(target: track.target), key.value.isFinite else {
+                    throw StorageError.schemaValidationFailed(
+                        member: member,
+                        detail: "Invalid or non-finite keyframe value in track \(track.id.uuidString)."
+                    )
+                }
+
+                var kObj: [String: CanonicalJSONValue] = [
+                    "id": .string(key.id.uuidString),
+                    "tick": .decimalString(key.tick),
+                    "interpolation": .string(key.interpolation.rawValue)
+                ]
+
+                switch key.value {
+                case .scalar(let s):
+                    kObj["value"] = .double(s)
+                    if let inT = key.inTangent?.first { kObj["inTangent"] = .double(inT) }
+                    if let outT = key.outTangent?.first { kObj["outTangent"] = .double(outT) }
+                case .vec3(let v):
+                    kObj["value"] = .vec3(v)
+                    if let inT = key.inTangent, inT.count == 3 {
+                        kObj["inTangent"] = .array(inT.map { .double($0) })
+                    }
+                    if let outT = key.outTangent, outT.count == 3 {
+                        kObj["outTangent"] = .array(outT.map { .double($0) })
+                    }
+                case .quat(let q):
+                    if key.interpolation == .cubicHermite {
+                        throw StorageError.schemaValidationFailed(
+                            member: member,
+                            detail: "Rotation track \(track.id.uuidString) only supports 'step' or 'linear' interpolation."
+                        )
+                    }
+                    kObj["value"] = .quat(q)
+                }
+                keyValues.append(.object(kObj))
+            }
+
+            channelValues.append(.object([
+                "id": .string(track.id.uuidString),
+                "targetObjectID": .string(track.target.objectID.uuidString),
+                "property": .string(propertyName),
+                "keys": .array(keyValues)
+            ]))
+        }
+
+        var obj: [String: CanonicalJSONValue] = [
+            "id": .string(clip.id.uuidString),
+            "name": .string(clip.name.isEmpty ? "Clip" : clip.name),
+            "ticksPerSecond": .int64(TimeClock.ticksPerSecond),
+            "fps": .int64(Int64(clip.fps)),
+            "startFrame": .int64(Int64(clip.startFrame)),
+            "endFrame": .int64(Int64(clip.endFrame)),
+            "terminalFrame": clip.terminalKeyFrame.map { .int64(Int64($0)) } ?? .null,
+            "loop": .bool(true),
+            "channels": .array(channelValues)
+        ]
+
+        try mergeUnknownKeys(prefix: "clip:\(clip.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
+        return try CanonicalJSONEncoder.encode(.object(obj), memberName: member, limits: limits)
+    }
+
+    public static func decodeClip(
+        from dict: [String: CanonicalJSONValue],
+        expectedID: ClipID,
+        unknownOptionalJSON: inout [String: Data],
+        limits: StorageLimits = .default
+    ) throws -> (clip: AnimationClip, losslessUnknowns: Bool) {
+        let member = "clips/\(expectedID.uuidString).json"
+
+        guard let idStr = dict["id"]?.stringValue, let id = ClipID(uuidString: idStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid clip UUID 'id'.")
+        }
+        guard id == expectedID else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Clip id \(id.uuidString) does not match filename \(expectedID.uuidString).")
+        }
+        guard let name = dict["name"]?.stringValue, !name.isEmpty else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing clip 'name'.")
+        }
+        guard let tps = dict["ticksPerSecond"]?.int64Value, tps == TimeClock.ticksPerSecond else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported ticksPerSecond (expected \(TimeClock.ticksPerSecond)).")
+        }
+        guard let fps = dict["fps"]?.intValue, (TimeClock.minFPS...TimeClock.maxFPS).contains(fps) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid clip 'fps' (must be 1...120).")
+        }
+        guard let startFrame = dict["startFrame"]?.intValue,
+              let endFrame = dict["endFrame"]?.intValue,
+              endFrame >= startFrame else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid clip frame range.")
+        }
+
+        let terminalFrame: Int?
+        if let tfVal = dict["terminalFrame"], !tfVal.isNull {
+            guard let tf = tfVal.intValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid integer 'terminalFrame'.")
+            }
+            terminalFrame = tf
+        } else {
+            terminalFrame = nil
+        }
+
+        guard let channelsArr = dict["channels"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing array 'channels'.")
+        }
+
+        var tracks: [AnimationTrack] = []
+        tracks.reserveCapacity(channelsArr.count)
+        var seenTrackIDs = Set<TrackID>()
+
+        for (cIdx, cVal) in channelsArr.enumerated() {
+            guard let cObj = cVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(cIdx) must be an object.")
+            }
+            guard let trackIDStr = cObj["id"]?.stringValue, let trackID = TrackID(uuidString: trackIDStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(cIdx) missing valid UUID 'id'.")
+            }
+            guard seenTrackIDs.insert(trackID).inserted else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Duplicate channel id \(trackID.uuidString).")
+            }
+            guard let targetObjStr = cObj["targetObjectID"]?.stringValue, let targetObjID = ObjectID(uuidString: targetObjStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetObjectID'.")
+            }
+            guard let propStr = cObj["property"]?.stringValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing 'property'.")
+            }
+
+            let target: TrackTarget
+            switch propStr {
+            case "translation": target = .objectTranslation(targetObjID)
+            case "rotation": target = .objectRotation(targetObjID)
+            case "scale": target = .objectScale(targetObjID)
+            case "lightIntensity": target = .lightIntensity(targetObjID)
+            case "cameraFocalLength": target = .cameraFocalLength(targetObjID)
+            default:
+                throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported channel property '\(propStr)'.")
+            }
+
+            guard let keysArr = cObj["keys"]?.arrayValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing 'keys' array.")
+            }
+
+            var keyframes: [Keyframe] = []
+            keyframes.reserveCapacity(keysArr.count)
+            var lastTick: Int64?
+
+            for (kIdx, kVal) in keysArr.enumerated() {
+                guard let kObj = kVal.objectValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Key \(kIdx) in channel \(trackID.uuidString) must be an object.")
+                }
+                guard let tickStr = kObj["tick"]?.stringValue,
+                      let tick = CanonicalJSONValue.parseInt64DecimalString(tickStr) else {
+                    throw StorageError.schemaValidationFailed(
+                        member: member,
+                        detail: "Key \(kIdx) in channel \(trackID.uuidString) must encode Int64 'tick' as a canonical decimal string."
+                    )
+                }
+                if let prev = lastTick, tick <= prev {
+                    throw StorageError.schemaValidationFailed(
+                        member: member,
+                        detail: "Key ticks in channel \(trackID.uuidString) must be strictly ascending."
+                    )
+                }
+                lastTick = tick
+
+                guard let interpStr = kObj["interpolation"]?.stringValue,
+                      let interp = InterpolationMode(rawValue: interpStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid interpolation in channel \(trackID.uuidString).")
+                }
+
+                let keyID: KeyID
+                if let kidStr = kObj["id"]?.stringValue, let parsedKID = KeyID(uuidString: kidStr) {
+                    keyID = parsedKID
+                } else {
+                    keyID = deterministicKeyID(trackID: trackID, tick: tick)
+                }
+
+                guard let rawValue = kObj["value"] else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Key \(kIdx) missing 'value'.")
+                }
+
+                let value: KeyframeValue
+                var inTangent: [Double]?
+                var outTangent: [Double]?
+
+                switch target {
+                case .objectTranslation, .objectScale:
+                    let v = try rawValue.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].value")
+                    value = .vec3(v)
+                    if let tIn = kObj["inTangent"], !tIn.isNull {
+                        let tv = try tIn.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].inTangent")
+                        inTangent = [tv.x, tv.y, tv.z]
+                    }
+                    if let tOut = kObj["outTangent"], !tOut.isNull {
+                        let tv = try tOut.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].outTangent")
+                        outTangent = [tv.x, tv.y, tv.z]
+                    }
+                case .objectRotation:
+                    if interp == .cubicHermite {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Rotation tracks do not support cubicHermite interpolation.")
+                    }
+                    let q = try rawValue.asQuat(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].value")
+                    guard q.isFinite && q.length > 1e-12 else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid quaternion keyframe in channel \(trackID.uuidString).")
+                    }
+                    value = .quat(q)
+                case .lightIntensity, .cameraFocalLength:
+                    guard let s = rawValue.doubleValue else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Expected finite scalar value at key \(kIdx).")
+                    }
+                    value = .scalar(s)
+                    if let tIn = kObj["inTangent"], !tIn.isNull {
+                        guard let v = tIn.doubleValue else {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Expected finite scalar inTangent.")
+                        }
+                        inTangent = [v]
+                    }
+                    if let tOut = kObj["outTangent"], !tOut.isNull {
+                        guard let v = tOut.doubleValue else {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Expected finite scalar outTangent.")
+                        }
+                        outTangent = [v]
+                    }
+                }
+
+                keyframes.append(Keyframe(
+                    id: keyID,
+                    tick: tick,
+                    value: value,
+                    interpolation: interp,
+                    inTangent: inTangent,
+                    outTangent: outTangent
+                ))
+            }
+
+            tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes))
+        }
+
+        let lossless = captureUnknownKeys(
+            from: dict,
+            knownKeys: clipKnownKeys,
+            prefix: "clip:\(id.uuidString):",
+            into: &unknownOptionalJSON,
+            limits: limits
+        )
+
+        let clip = AnimationClip(
+            id: id,
+            name: name,
+            fps: fps,
+            startFrame: startFrame,
+            endFrame: endFrame,
+            terminalKeyFrame: terminalFrame,
+            tracks: tracks
+        )
+        return (clip, lossless)
+    }
+
+    // MARK: - Scene Codec (`scene.json`)
+
+    private static let sceneKnownKeys: Set<String> = [
+        "name", "displayUnit", "activeCameraID", "activeClipID",
+        "rootCollectionID", "cursor3D", "collections", "objects",
+        "environment", "resources"
+    ]
+
+    private static let collectionKnownKeys: Set<String> = [
+        "id", "name", "parentCollectionID", "childCollectionIDs",
+        "objectIDs", "viewportVisible", "renderEnabled", "locked"
+    ]
+
+    private static let objectKnownKeys: Set<String> = [
+        "id", "name", "kind", "collectionID", "parentID", "childOrder",
+        "transform", "viewportVisible", "renderEnabled", "locked",
+        "meshID", "materialSlots", "modifiers", "camera", "light"
+    ]
+
+    private static let environmentKnownKeys: Set<String> = [
+        "preset", "backgroundColor", "ambientColor", "ambientIntensity",
+        "exposureStops", "studioPreviewOverride"
+    ]
+
+    public static func encodeScene(
+        from snapshot: DocumentSnapshot,
+        limits: StorageLimits = .default
+    ) throws -> Data {
+        let member = "scene.json"
+        try validateSceneHierarchy(
+            collections: snapshot.collections,
+            objects: snapshot.objects,
+            limits: limits
+        )
+
+        // Emit collections in deterministic authored tree order (root first, then childCollectionIDs recursively).
+        var orderedCollections: [CollectionNode] = []
+        var visitedCollections = Set<CollectionID>()
+        func visitCollection(_ cid: CollectionID) {
+            guard visitedCollections.insert(cid).inserted, let node = snapshot.collections[cid] else { return }
+            orderedCollections.append(node)
+            for child in node.childCollectionIDs {
+                visitCollection(child)
+            }
+        }
+        visitCollection(snapshot.rootCollectionID)
+        for cid in snapshot.collections.keys.sorted() {
+            visitCollection(cid)
+        }
+
+        let collectionValues: [CanonicalJSONValue] = try orderedCollections.map { c in
+            var cObj: [String: CanonicalJSONValue] = [
+                "id": .string(c.id.uuidString),
+                "name": .string(c.name.isEmpty ? "Collection" : c.name),
+                "parentCollectionID": c.parentID.map { .string($0.uuidString) } ?? .null,
+                "childCollectionIDs": .array(c.childCollectionIDs.map { .string($0.uuidString) }),
+                "objectIDs": .array(c.objectIDs.map { .string($0.uuidString) }),
+                "viewportVisible": .bool(c.viewportVisible),
+                "renderEnabled": .bool(c.renderVisible),
+                "locked": .bool(c.locked)
+            ]
+            try mergeUnknownKeys(prefix: "scene.collection:\(c.id.uuidString):", from: snapshot.unknownOptionalJSON, into: &cObj, limits: limits)
+            return .object(cObj)
+        }
+
+        // Emit objects in authored `objectOrder` (plus any stray objects sorted by ID).
+        var orderedObjectIDs: [ObjectID] = []
+        var seenObj = Set<ObjectID>()
+        for oid in snapshot.objectOrder where snapshot.objects[oid] != nil {
+            if seenObj.insert(oid).inserted {
+                orderedObjectIDs.append(oid)
+            }
+        }
+        for oid in snapshot.objects.keys.sorted() {
+            if seenObj.insert(oid).inserted {
+                orderedObjectIDs.append(oid)
+            }
+        }
+
+        let objectValues: [CanonicalJSONValue] = try orderedObjectIDs.map { oid in
+            let o = snapshot.objects[oid]!
+            do {
+                try o.transform.validate()
+            } catch {
+                throw StorageError.schemaValidationFailed(
+                    member: member,
+                    detail: "Object '\(o.name)' (\(o.id.uuidString)) has invalid transform: \(error.localizedDescription)"
+                )
+            }
+
+            var oObj: [String: CanonicalJSONValue] = [
+                "id": .string(o.id.uuidString),
+                "name": .string(o.name.isEmpty ? "Object" : o.name),
+                "collectionID": .string(o.collectionID.uuidString),
+                "parentID": o.parentID.map { .string($0.uuidString) } ?? .null,
+                "childOrder": .int64(Int64(o.childOrder)),
+                "transform": .object([
+                    "translation": .vec3(o.transform.translation),
+                    "rotation": .quat(o.transform.rotation),
+                    "scale": .vec3(o.transform.scale)
+                ]),
+                "viewportVisible": .bool(o.viewportVisible),
+                "renderEnabled": .bool(o.renderVisible),
+                "locked": .bool(o.locked)
+            ]
+
+            switch o.kind {
+            case .empty:
+                oObj["kind"] = .string("empty")
+            case .mesh(let m):
+                oObj["kind"] = .string("mesh")
+                oObj["meshID"] = .string(m.meshID.uuidString)
+                oObj["materialSlots"] = .array(m.materialSlots.map { $0.map { .string($0.uuidString) } ?? .null })
+                oObj["modifiers"] = .array(try m.modifiers.map { try encodeModifier($0) })
+            case .camera(let cam):
+                oObj["kind"] = .string("camera")
+                var camObj: [String: CanonicalJSONValue] = [
+                    "sensorWidthMM": .double(36.0),
+                    "nearClip": .double(cam.nearClip),
+                    "farClip": .double(cam.farClip),
+                    "showSafeFrame": .bool(cam.showSafeFrame),
+                    "lockToView": .bool(cam.lockedToView)
+                ]
+                switch cam.projection {
+                case .perspective(let fl):
+                    camObj["projection"] = .string("perspective")
+                    camObj["focalLengthMM"] = .double(fl)
+                    camObj["orthographicWidth"] = .double(10.0)
+                case .orthographic(let w):
+                    camObj["projection"] = .string("orthographic")
+                    camObj["focalLengthMM"] = .double(36.0)
+                    camObj["orthographicWidth"] = .double(w)
+                }
+                oObj["camera"] = .object(camObj)
+            case .light(let light):
+                oObj["kind"] = .string("light")
+                var lObj: [String: CanonicalJSONValue] = [
+                    "color": .vec3(light.color),
+                    "intensity": .double(light.intensity),
+                    "range": light.range.map { .double($0) } ?? .null,
+                    "castsShadow": .bool(light.castsShadows)
+                ]
+                switch light.kind {
+                case .directional:
+                    lObj["lightType"] = .string("directional")
+                case .point:
+                    lObj["lightType"] = .string("point")
+                case .spot(let inner, let outer):
+                    lObj["lightType"] = .string("spot")
+                    lObj["innerConeAngleDegrees"] = .double(inner)
+                    lObj["outerConeAngleDegrees"] = .double(outer)
+                }
+                oObj["light"] = .object(lObj)
+            }
+
+            try mergeUnknownKeys(prefix: "scene.object:\(o.id.uuidString):", from: snapshot.unknownOptionalJSON, into: &oObj, limits: limits)
+            return .object(oObj)
+        }
+
+        var envObj: [String: CanonicalJSONValue] = [
+            "preset": .string(snapshot.environment.preset.rawValue),
+            "backgroundColor": .vec3(snapshot.environment.backgroundColor),
+            "ambientIntensity": .double(snapshot.environment.ambientIntensity),
+            "exposureStops": .double(snapshot.environment.exposureStops),
+            "studioPreviewOverride": .bool(snapshot.environment.studioPreviewOverride)
+        ]
+        try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
+
+        // Resource index sorted deterministically by ID / (sha256, id)
+        var meshNamesObj: [String: CanonicalJSONValue] = [:]
+        for mid in snapshot.meshNames.keys.sorted() {
+            if let nm = snapshot.meshNames[mid] {
+                meshNamesObj[mid.uuidString] = .string(nm)
+            }
+        }
+
+        let sortedImages = snapshot.images.values.sorted {
+            if $0.sha256 != $1.sha256 { return $0.sha256 < $1.sha256 }
+            return $0.id < $1.id
+        }
+        let imageResourceValues: [CanonicalJSONValue] = sortedImages.map { img in
+            .object([
+                "id": .string(img.id.uuidString),
+                "sha256": .string(img.sha256),
+                "extension": .string(img.format.fileExtension),
+                "displayName": .string(img.name)
+            ])
+        }
+
+        var resourcesObj: [String: CanonicalJSONValue] = [
+            "meshIDs": .array(snapshot.meshes.keys.sorted().map { .string($0.uuidString) }),
+            "materialIDs": .array(snapshot.materials.keys.sorted().map { .string($0.uuidString) }),
+            "clipIDs": .array(snapshot.clips.keys.sorted().map { .string($0.uuidString) }),
+            "imageResources": .array(imageResourceValues)
+        ]
+        if !meshNamesObj.isEmpty {
+            resourcesObj["meshNames"] = .object(meshNamesObj)
+        }
+
+        var sceneObj: [String: CanonicalJSONValue] = [
+            "name": .string(snapshot.name.isEmpty ? "Untitled" : snapshot.name),
+            "displayUnit": .string(snapshot.displayUnit.rawValue),
+            "activeCameraID": snapshot.renderSettings.activeCameraID.map { .string($0.uuidString) } ?? .null,
+            "activeClipID": snapshot.renderSettings.activeClipID.map { .string($0.uuidString) } ?? .null,
+            "rootCollectionID": .string(snapshot.rootCollectionID.uuidString),
+            "collections": .array(collectionValues),
+            "objects": .array(objectValues),
+            "environment": .object(envObj),
+            "resources": .object(resourcesObj)
+        ]
+
+        try mergeUnknownKeys(prefix: "scene:", from: snapshot.unknownOptionalJSON, into: &sceneObj, limits: limits)
+        return try CanonicalJSONEncoder.encode(.object(sceneObj), memberName: member, limits: limits)
+    }
+
+    internal struct DecodedScenePayload {
+        let name: String
+        let displayUnit: LengthUnit
+        let activeCameraID: ObjectID?
+        let activeClipID: ClipID?
+        let rootCollectionID: CollectionID
+        let collections: [CollectionID: CollectionNode]
+        let objects: [ObjectID: SceneObject]
+        let objectOrder: [ObjectID]
+        let environment: EnvironmentSettings
+        let meshNames: [MeshID: String]
+        let declaredMeshIDs: [MeshID]
+        let declaredMaterialIDs: [MaterialID]
+        let declaredClipIDs: [ClipID]
+        let imageDescriptors: [ImageResourceDescriptor]
+        let losslessUnknowns: Bool
+    }
+
+    internal static func decodeScene(
+        from dict: [String: CanonicalJSONValue],
+        unknownOptionalJSON: inout [String: Data],
+        limits: StorageLimits = .default
+    ) throws -> DecodedScenePayload {
+        let member = "scene.json"
+        var lossless = true
+
+        guard let name = dict["name"]?.stringValue, !name.isEmpty else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing scene 'name'.")
+        }
+        guard let unitStr = dict["displayUnit"]?.stringValue, let displayUnit = LengthUnit(rawValue: unitStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or missing 'displayUnit'.")
+        }
+
+        let activeCameraID: ObjectID? = try decodeNullableEntityID(dict["activeCameraID"], key: "activeCameraID", member: member)
+        let activeClipID: ClipID? = try decodeNullableEntityID(dict["activeClipID"], key: "activeClipID", member: member)
+
+        // Collections
+        guard let collectionsArr = dict["collections"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing 'collections' array.")
+        }
+        if collectionsArr.count > limits.maxObjects {
+            throw StorageError.limitExceeded(
+                kind: "collections",
+                measured: UInt64(collectionsArr.count),
+                limit: UInt64(limits.maxObjects),
+                member: member
+            )
+        }
+
+        var collections: [CollectionID: CollectionNode] = [:]
+        var collectionOrder: [CollectionID] = []
+        var explicitChildrenProvided = Set<CollectionID>()
+        var explicitObjectsProvided = Set<CollectionID>()
+
+        for (idx, cVal) in collectionsArr.enumerated() {
+            guard let cObj = cVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Collection \(idx) must be an object.")
+            }
+            guard let idStr = cObj["id"]?.stringValue, let cid = CollectionID(uuidString: idStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Collection \(idx) missing valid UUID 'id'.")
+            }
+            guard collections[cid] == nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Duplicate collection id \(cid.uuidString).")
+            }
+            guard let cName = cObj["name"]?.stringValue, !cName.isEmpty else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Collection \(cid.uuidString) missing 'name'.")
+            }
+            let parentID: CollectionID? = try decodeNullableEntityID(cObj["parentCollectionID"], key: "parentCollectionID", member: member)
+            let viewportVisible = cObj["viewportVisible"]?.boolValue ?? true
+            let renderVisible = cObj["renderEnabled"]?.boolValue ?? true
+            let locked = cObj["locked"]?.boolValue ?? false
+
+            var childIDs: [CollectionID] = []
+            if let arr = cObj["childCollectionIDs"]?.arrayValue {
+                explicitChildrenProvided.insert(cid)
+                for item in arr {
+                    guard let s = item.stringValue, let id = CollectionID(uuidString: s) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID in childCollectionIDs.")
+                    }
+                    childIDs.append(id)
+                }
+            }
+            var objIDs: [ObjectID] = []
+            if let arr = cObj["objectIDs"]?.arrayValue {
+                explicitObjectsProvided.insert(cid)
+                for item in arr {
+                    guard let s = item.stringValue, let id = ObjectID(uuidString: s) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID in objectIDs.")
+                    }
+                    objIDs.append(id)
+                }
+            }
+
+            if !captureUnknownKeys(from: cObj, knownKeys: collectionKnownKeys, prefix: "scene.collection:\(cid.uuidString):", into: &unknownOptionalJSON, limits: limits) {
+                lossless = false
+            }
+
+            collections[cid] = CollectionNode(
+                id: cid,
+                name: cName,
+                parentID: parentID,
+                childCollectionIDs: childIDs,
+                objectIDs: objIDs,
+                viewportVisible: viewportVisible,
+                renderVisible: renderVisible,
+                locked: locked
+            )
+            collectionOrder.append(cid)
+        }
+
+        // Reconstruct childCollectionIDs if not explicitly stored
+        for cid in collectionOrder {
+            if let pid = collections[cid]?.parentID {
+                guard collections[pid] != nil else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Collection \(cid.uuidString) references unknown parentCollectionID \(pid.uuidString).")
+                }
+                if !explicitChildrenProvided.contains(pid) {
+                    collections[pid]?.childCollectionIDs.append(cid)
+                }
+            }
+        }
+
+        // Determine rootCollectionID
+        let rootCollectionID: CollectionID
+        if let explicitRoot: CollectionID = try decodeNullableEntityID(dict["rootCollectionID"], key: "rootCollectionID", member: member) {
+            guard collections[explicitRoot] != nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "rootCollectionID \(explicitRoot.uuidString) not found in collections.")
+            }
+            rootCollectionID = explicitRoot
+        } else if let firstRoot = collectionOrder.first(where: { collections[$0]?.parentID == nil }) {
+            rootCollectionID = firstRoot
+        } else if collections.isEmpty {
+            let synthRoot = CollectionID()
+            collections[synthRoot] = CollectionNode(id: synthRoot, name: "Scene")
+            rootCollectionID = synthRoot
+        } else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "No root collection (parentCollectionID == null) found.")
+        }
+
+        // Objects
+        guard let objectsArr = dict["objects"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing 'objects' array.")
+        }
+        if objectsArr.count > limits.maxObjects {
+            throw StorageError.limitExceeded(
+                kind: "objects",
+                measured: UInt64(objectsArr.count),
+                limit: UInt64(limits.maxObjects),
+                member: member
+            )
+        }
+
+        var objects: [ObjectID: SceneObject] = [:]
+        objects.reserveCapacity(objectsArr.count)
+        var objectOrder: [ObjectID] = []
+        objectOrder.reserveCapacity(objectsArr.count)
+        var siblingCounts: [ObjectID?: Int] = [:]
+
+        for (idx, oVal) in objectsArr.enumerated() {
+            guard let oObj = oVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(idx) must be an object.")
+            }
+            guard let idStr = oObj["id"]?.stringValue, let oid = ObjectID(uuidString: idStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(idx) missing valid UUID 'id'.")
+            }
+            guard objects[oid] == nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Duplicate object id \(oid.uuidString).")
+            }
+            guard let oName = oObj["name"]?.stringValue, !oName.isEmpty else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) missing 'name'.")
+            }
+            guard let colStr = oObj["collectionID"]?.stringValue, let colID = CollectionID(uuidString: colStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) missing valid 'collectionID'.")
+            }
+            guard collections[colID] != nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) references unknown collection \(colID.uuidString).")
+            }
+            let parentID: ObjectID? = try decodeNullableEntityID(oObj["parentID"], key: "parentID", member: member)
+
+            let defaultChildOrder = siblingCounts[parentID] ?? 0
+            siblingCounts[parentID] = defaultChildOrder + 1
+            let childOrder = oObj["childOrder"]?.intValue ?? defaultChildOrder
+
+            guard let tfObj = oObj["transform"]?.objectValue,
+                  let tVal = tfObj["translation"],
+                  let rVal = tfObj["rotation"],
+                  let sVal = tfObj["scale"] else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) missing valid 'transform'.")
+            }
+            let translation = try tVal.asVec3(member: member, path: "$.objects[\(idx)].transform.translation")
+            let rotation = try rVal.asQuat(member: member, path: "$.objects[\(idx)].transform.rotation")
+            let scale = try sVal.asVec3(member: member, path: "$.objects[\(idx)].transform.scale")
+            let transform = Transform(translation: translation, rotation: rotation, scale: scale)
+            do {
+                try transform.validate()
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) invalid transform: \(error.localizedDescription)")
+            }
+
+            let viewportVisible = oObj["viewportVisible"]?.boolValue ?? true
+            let renderVisible = oObj["renderEnabled"]?.boolValue ?? true
+            let locked = oObj["locked"]?.boolValue ?? false
+
+            guard let kindStr = oObj["kind"]?.stringValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) missing 'kind'.")
+            }
+
+            let kind: ObjectKind
+            switch kindStr {
+            case "empty":
+                kind = .empty
+            case "mesh":
+                guard let meshIDStr = oObj["meshID"]?.stringValue, let meshID = MeshID(uuidString: meshIDStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Mesh object \(oid.uuidString) missing valid 'meshID'.")
+                }
+                var slots: [MaterialID?] = []
+                if let slotsArr = oObj["materialSlots"]?.arrayValue {
+                    for sItem in slotsArr {
+                        if sItem.isNull {
+                            slots.append(nil)
+                        } else if let s = sItem.stringValue, let mid = MaterialID(uuidString: s) {
+                            slots.append(mid)
+                        } else {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid materialSlot entry on object \(oid.uuidString).")
+                        }
+                    }
+                }
+                var modifiers: [ModifierSpec] = []
+                if let modsArr = oObj["modifiers"]?.arrayValue {
+                    for mVal in modsArr {
+                        modifiers.append(try decodeModifier(mVal, member: member))
+                    }
+                }
+                kind = .mesh(MeshObjectData(meshID: meshID, materialSlots: slots, modifiers: modifiers))
+            case "camera":
+                guard let camObj = oObj["camera"]?.objectValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Camera object \(oid.uuidString) missing 'camera' properties.")
+                }
+                guard let projStr = camObj["projection"]?.stringValue,
+                      let focalLength = camObj["focalLengthMM"]?.doubleValue, focalLength > 0,
+                      let orthoWidth = camObj["orthographicWidth"]?.doubleValue, orthoWidth > 0,
+                      let nearClip = camObj["nearClip"]?.doubleValue, nearClip > 0,
+                      let farClip = camObj["farClip"]?.doubleValue, farClip > nearClip else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid camera parameters on object \(oid.uuidString).")
+                }
+                let projection: CameraProjection
+                switch projStr {
+                case "perspective": projection = .perspective(focalLengthMM: focalLength)
+                case "orthographic": projection = .orthographic(width: orthoWidth)
+                default:
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported camera projection '\(projStr)'.")
+                }
+                let showSafeFrame = camObj["showSafeFrame"]?.boolValue ?? false
+                let lockToView = camObj["lockToView"]?.boolValue ?? false
+                kind = .camera(CameraData(
+                    projection: projection,
+                    nearClip: nearClip,
+                    farClip: farClip,
+                    showSafeFrame: showSafeFrame,
+                    lockedToView: lockToView
+                ))
+            case "light":
+                guard let lightObj = oObj["light"]?.objectValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Light object \(oid.uuidString) missing 'light' properties.")
+                }
+                guard let ltStr = lightObj["lightType"]?.stringValue,
+                      let colorVal = lightObj["color"],
+                      let intensity = lightObj["intensity"]?.doubleValue, intensity >= 0 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid light parameters on object \(oid.uuidString).")
+                }
+                let color = try colorVal.asVec3(member: member, path: "$.objects[\(idx)].light.color")
+                let range: Double?
+                if let rVal = lightObj["range"], !rVal.isNull {
+                    guard let r = rVal.doubleValue, r > 0 else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid light range on object \(oid.uuidString).")
+                    }
+                    range = r
+                } else {
+                    range = nil
+                }
+                let castsShadows = lightObj["castsShadow"]?.boolValue ?? true
+                let lightKind: LightKind
+                switch ltStr {
+                case "directional": lightKind = .directional
+                case "point": lightKind = .point
+                case "spot":
+                    guard let inner = lightObj["innerConeAngleDegrees"]?.doubleValue,
+                          let outer = lightObj["outerConeAngleDegrees"]?.doubleValue,
+                          inner >= 0, outer > 0, inner <= outer, outer <= 90 else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid spot cone angles on object \(oid.uuidString).")
+                    }
+                    lightKind = .spot(innerConeDegrees: inner, outerConeDegrees: outer)
+                default:
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported lightType '\(ltStr)'.")
+                }
+                kind = .light(LightData(
+                    kind: lightKind,
+                    color: color,
+                    intensity: intensity,
+                    range: range,
+                    castsShadows: castsShadows
+                ))
+            default:
+                throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported object kind '\(kindStr)'.")
+            }
+
+            if !captureUnknownKeys(from: oObj, knownKeys: objectKnownKeys, prefix: "scene.object:\(oid.uuidString):", into: &unknownOptionalJSON, limits: limits) {
+                lossless = false
+            }
+
+            objects[oid] = SceneObject(
+                id: oid,
+                name: oName,
+                collectionID: colID,
+                parentID: parentID,
+                childOrder: childOrder,
+                transform: transform,
+                viewportVisible: viewportVisible,
+                renderVisible: renderVisible,
+                locked: locked,
+                kind: kind
+            )
+            objectOrder.append(oid)
+
+            if !explicitObjectsProvided.contains(colID) {
+                collections[colID]?.objectIDs.append(oid)
+            }
+        }
+
+        // Validate hierarchy depth and acyclicity (DOC-02)
+        try validateSceneHierarchy(collections: collections, objects: objects, limits: limits)
+
+        // Environment
+        guard let envObj = dict["environment"]?.objectValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing 'environment' object.")
+        }
+        guard let presetStr = envObj["preset"]?.stringValue,
+              let bgVal = envObj["backgroundColor"],
+              let exposureStops = envObj["exposureStops"]?.doubleValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment' fields.")
+        }
+        let preset = EnvironmentPreset(rawValue: presetStr) ?? .studio
+        let bgColor = try bgVal.asVec3(member: member, path: "$.environment.backgroundColor")
+        let ambientIntensity = envObj["ambientIntensity"]?.doubleValue ?? 0.35
+        let studioOverride = envObj["studioPreviewOverride"]?.boolValue ?? false
+        if !captureUnknownKeys(from: envObj, knownKeys: environmentKnownKeys, prefix: "scene.environment:", into: &unknownOptionalJSON, limits: limits) {
+            lossless = false
+        }
+        let environment = EnvironmentSettings(
+            preset: preset,
+            backgroundColor: bgColor,
+            exposureStops: exposureStops,
+            ambientIntensity: ambientIntensity,
+            studioPreviewOverride: studioOverride
+        )
+
+        // Resources index
+        var meshNames: [MeshID: String] = [:]
+        var declaredMeshIDs: [MeshID] = []
+        var declaredMaterialIDs: [MaterialID] = []
+        var declaredClipIDs: [ClipID] = []
+        var imageDescriptors: [ImageResourceDescriptor] = []
+
+        if let resObj = dict["resources"]?.objectValue {
+            if let arr = resObj["meshIDs"]?.arrayValue {
+                for v in arr {
+                    guard let s = v.stringValue, let id = MeshID(uuidString: s) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID in resources.meshIDs.")
+                    }
+                    declaredMeshIDs.append(id)
+                }
+            }
+            if let namesObj = resObj["meshNames"]?.objectValue {
+                for (k, v) in namesObj {
+                    if let mid = MeshID(uuidString: k), let nm = v.stringValue {
+                        meshNames[mid] = nm
+                    }
+                }
+            }
+            if let arr = resObj["materialIDs"]?.arrayValue {
+                for v in arr {
+                    guard let s = v.stringValue, let id = MaterialID(uuidString: s) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID in resources.materialIDs.")
+                    }
+                    declaredMaterialIDs.append(id)
+                }
+            }
+            if let arr = resObj["clipIDs"]?.arrayValue {
+                for v in arr {
+                    guard let s = v.stringValue, let id = ClipID(uuidString: s) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID in resources.clipIDs.")
+                    }
+                    declaredClipIDs.append(id)
+                }
+            }
+            if let arr = resObj["imageResources"]?.arrayValue {
+                for item in arr {
+                    guard let iObj = item.objectValue,
+                          let sha = iObj["sha256"]?.stringValue, isValidSHA256Hex(sha),
+                          let ext = iObj["extension"]?.stringValue,
+                          let fmt: ImageFormat = (ext == "png" ? .png : (ext == "jpg" ? .jpeg : nil)) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid entry in resources.imageResources.")
+                    }
+                    let id: ImageID
+                    if let idStr = iObj["id"]?.stringValue, let parsed = ImageID(uuidString: idStr) {
+                        id = parsed
+                    } else {
+                        id = deterministicImageID(fromSHA256: sha)
+                    }
+                    let displayName = iObj["displayName"]?.stringValue ?? "\(sha.prefix(8)).\(ext)"
+                    imageDescriptors.append(ImageResourceDescriptor(id: id, sha256: sha, format: fmt, displayName: displayName))
+                }
+            }
+        }
+
+        if !captureUnknownKeys(from: dict, knownKeys: sceneKnownKeys, prefix: "scene:", into: &unknownOptionalJSON, limits: limits) {
+            lossless = false
+        }
+
+        return DecodedScenePayload(
+            name: name,
+            displayUnit: displayUnit,
+            activeCameraID: activeCameraID,
+            activeClipID: activeClipID,
+            rootCollectionID: rootCollectionID,
+            collections: collections,
+            objects: objects,
+            objectOrder: objectOrder,
+            environment: environment,
+            meshNames: meshNames,
+            declaredMeshIDs: declaredMeshIDs,
+            declaredMaterialIDs: declaredMaterialIDs,
+            declaredClipIDs: declaredClipIDs,
+            imageDescriptors: imageDescriptors,
+            losslessUnknowns: lossless
+        )
+    }
+
+    // MARK: - Modifiers Codec
+
+    private static let degToRad: Double = Double.pi / 180.0
+
+    private static func encodeModifier(_ mod: ModifierSpec) throws -> CanonicalJSONValue {
+        var obj: [String: CanonicalJSONValue] = [
+            "id": .string(mod.id.uuidString),
+            "name": .string(mod.name.isEmpty ? mod.kind.defaultName : mod.name),
+            "enabled": .bool(mod.enabled)
+        ]
+        switch mod.kind {
+        case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
+            obj["type"] = .string("mirror")
+            obj["axis"] = .string(axis.rawValue)
+            obj["weldCenter"] = .bool(weldCenter)
+            obj["weldTolerance"] = .double(weldTolerance)
+            obj["bisect"] = .bool(bisect)
+        case .array(let count, let offset, let rotationDegrees, let scale):
+            obj["type"] = .string("array")
+            obj["count"] = .int64(Int64(count))
+            obj["offset"] = .vec3(offset)
+            obj["rotationRadians"] = .vec3(rotationDegrees * degToRad)
+            obj["scale"] = .vec3(scale)
+        case .bevel(let width, let segments, let filter, let angleDegrees):
+            obj["type"] = .string("bevel")
+            obj["width"] = .double(width)
+            obj["segments"] = .int64(Int64(segments))
+            obj["filter"] = .string(filter.rawValue)
+            obj["angleDegrees"] = .double(angleDegrees)
+        case .solidify(let thickness, let offset, let createRim):
+            obj["type"] = .string("solidify")
+            obj["thickness"] = .double(thickness)
+            obj["solidifyOffset"] = .double(offset)
+            obj["createRim"] = .bool(createRim)
+        case .subdivide(let levels, let viewportLevels, let preserveBoundaries):
+            obj["type"] = .string("subdivision")
+            obj["levels"] = .int64(Int64(levels))
+            if let vp = viewportLevels {
+                obj["viewportLevels"] = .int64(Int64(vp))
+            }
+            obj["preserveBoundaries"] = .bool(preserveBoundaries)
+        }
+        return .object(obj)
+    }
+
+    private static func decodeModifier(_ value: CanonicalJSONValue, member: String) throws -> ModifierSpec {
+        guard let obj = value.objectValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Modifier entry must be an object.")
+        }
+        guard let idStr = obj["id"]?.stringValue, let id = ModifierID(uuidString: idStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Modifier missing valid UUID 'id'.")
+        }
+        guard let name = obj["name"]?.stringValue, !name.isEmpty else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Modifier \(id.uuidString) missing 'name'.")
+        }
+        guard let typeStr = obj["type"]?.stringValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Modifier \(id.uuidString) missing 'type'.")
+        }
+        let enabled = obj["enabled"]?.boolValue ?? true
+
+        let kind: ModifierKind
+        switch typeStr {
+        case "mirror":
+            guard let axisStr = obj["axis"]?.stringValue, let axis = Axis3D(rawValue: axisStr),
+                  let weldCenter = obj["weldCenter"]?.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid mirror modifier \(id.uuidString).")
+            }
+            let weldTol = obj["weldTolerance"]?.doubleValue ?? 1e-4
+            let bisect = obj["bisect"]?.boolValue ?? false
+            kind = .mirror(axis: axis, weldCenter: weldCenter, weldTolerance: weldTol, bisect: bisect)
+        case "array":
+            guard let count = obj["count"]?.intValue, (1...256).contains(count),
+                  let offVal = obj["offset"] else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid array modifier \(id.uuidString).")
+            }
+            let offset = try offVal.asVec3(member: member, path: "modifier.offset")
+            let rotDeg: SIMD3<Double>
+            if let rotVal = obj["rotationRadians"] {
+                let rad = try rotVal.asVec3(member: member, path: "modifier.rotationRadians")
+                func toCleanDeg(_ r: Double) -> Double {
+                    let d = r / degToRad
+                    let rounded = d.rounded()
+                    return abs(d - rounded) < 1e-11 ? rounded : d
+                }
+                rotDeg = SIMD3<Double>(toCleanDeg(rad.x), toCleanDeg(rad.y), toCleanDeg(rad.z))
+            } else {
+                rotDeg = .zero
+            }
+            let scale: SIMD3<Double>
+            if let sVal = obj["scale"] {
+                scale = try sVal.asVec3(member: member, path: "modifier.scale")
+            } else {
+                scale = SIMD3<Double>(1, 1, 1)
+            }
+            kind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale)
+        case "bevel":
+            guard let width = obj["width"]?.doubleValue, width > 0,
+                  let segs = obj["segments"]?.intValue, (1...8).contains(segs),
+                  let filterStr = obj["filter"]?.stringValue, let filter = BevelFilter(rawValue: filterStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid bevel modifier \(id.uuidString).")
+            }
+            let angle = obj["angleDegrees"]?.doubleValue ?? 30.0
+            kind = .bevel(width: width, segments: segs, filter: filter, angleDegrees: angle)
+        case "solidify":
+            guard let thickness = obj["thickness"]?.doubleValue,
+                  let createRim = obj["createRim"]?.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid solidify modifier \(id.uuidString).")
+            }
+            let offset = obj["solidifyOffset"]?.doubleValue ?? -1.0
+            kind = .solidify(thickness: thickness, offset: offset, createRim: createRim)
+        case "subdivision":
+            guard let levels = obj["levels"]?.intValue, (0...3).contains(levels),
+                  let preserve = obj["preserveBoundaries"]?.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid subdivision modifier \(id.uuidString).")
+            }
+            let vpLevels: Int?
+            if let vpVal = obj["viewportLevels"], !vpVal.isNull {
+                guard let vp = vpVal.intValue, (0...3).contains(vp) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid viewportLevels on modifier \(id.uuidString).")
+                }
+                vpLevels = vp
+            } else {
+                vpLevels = nil
+            }
+            kind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve)
+        default:
+            throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
+        }
+
+        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind)
+    }
+
+    // MARK: - Hierarchy & Limit Validation (DOC-02)
+
+    public static func validateSceneHierarchy(
+        collections: [CollectionID: CollectionNode],
+        objects: [ObjectID: SceneObject],
+        limits: StorageLimits
+    ) throws {
+        if objects.count > limits.maxObjects {
+            throw StorageError.limitExceeded(
+                kind: "objects",
+                measured: UInt64(objects.count),
+                limit: UInt64(limits.maxObjects),
+                member: "scene.json"
+            )
+        }
+        // Verify collection acyclicity and depth <= maxHierarchyDepth
+        for (cid, _) in collections {
+            var depth = 1
+            var current = collections[cid]?.parentID
+            var visited = Set<CollectionID>([cid])
+            while let pid = current {
+                guard visited.insert(pid).inserted else {
+                    throw StorageError.schemaValidationFailed(
+                        member: "scene.json",
+                        detail: "Cycle detected in collection hierarchy at \(cid.uuidString)."
+                    )
+                }
+                guard let parent = collections[pid] else {
+                    throw StorageError.schemaValidationFailed(
+                        member: "scene.json",
+                        detail: "Missing parent collection \(pid.uuidString)."
+                    )
+                }
+                depth += 1
+                if depth > limits.maxHierarchyDepth {
+                    throw StorageError.limitExceeded(
+                        kind: "hierarchyDepth",
+                        measured: UInt64(depth),
+                        limit: UInt64(limits.maxHierarchyDepth),
+                        member: "scene.json"
+                    )
+                }
+                current = parent.parentID
+            }
+        }
+
+        // Verify object acyclicity and depth <= maxHierarchyDepth
+        for (oid, _) in objects {
+            var depth = 1
+            var current = objects[oid]?.parentID
+            var visited = Set<ObjectID>([oid])
+            while let pid = current {
+                guard visited.insert(pid).inserted else {
+                    throw StorageError.schemaValidationFailed(
+                        member: "scene.json",
+                        detail: "Cycle detected in object transform hierarchy at \(oid.uuidString)."
+                    )
+                }
+                guard let parent = objects[pid] else {
+                    throw StorageError.schemaValidationFailed(
+                        member: "scene.json",
+                        detail: "Object \(oid.uuidString) references missing parent \(pid.uuidString)."
+                    )
+                }
+                depth += 1
+                if depth > limits.maxHierarchyDepth {
+                    throw StorageError.limitExceeded(
+                        kind: "hierarchyDepth",
+                        measured: UInt64(depth),
+                        limit: UInt64(limits.maxHierarchyDepth),
+                        member: "scene.json"
+                    )
+                }
+                current = parent.parentID
+            }
+        }
+    }
+
+    private static func decodeNullableEntityID<ID: EntityID>(
+        _ value: CanonicalJSONValue?,
+        key: String,
+        member: String
+    ) throws -> ID? {
+        guard let value, !value.isNull else { return nil }
+        guard let str = value.stringValue, let id = ID(uuidString: str) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID for field '\(key)'.")
+        }
+        return id
+    }
+}

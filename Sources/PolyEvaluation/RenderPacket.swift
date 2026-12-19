@@ -1,0 +1,456 @@
+import Foundation
+import simd
+import PolyCore
+
+// MARK: - Evaluation Statistics (ARCH-03)
+
+/// Telemetry counters for a single scene evaluation and current cache residency.
+public struct EvaluationStats: Sendable, Equatable {
+    public var meshEvaluations: Int
+    public var meshCacheHits: Int
+    public var displayTriangulations: Int
+    public var displayCacheHits: Int
+    public var lastEvaluationMilliseconds: Double
+    public var visibleTriangleCount: Int
+    public var cachedMeshCount: Int
+    public var estimatedCacheBytes: Int
+
+    public init(
+        meshEvaluations: Int = 0,
+        meshCacheHits: Int = 0,
+        displayTriangulations: Int = 0,
+        displayCacheHits: Int = 0,
+        lastEvaluationMilliseconds: Double = 0.0,
+        visibleTriangleCount: Int = 0,
+        cachedMeshCount: Int = 0,
+        estimatedCacheBytes: Int = 0
+    ) {
+        self.meshEvaluations = meshEvaluations
+        self.meshCacheHits = meshCacheHits
+        self.displayTriangulations = displayTriangulations
+        self.displayCacheHits = displayCacheHits
+        self.lastEvaluationMilliseconds = lastEvaluationMilliseconds
+        self.visibleTriangleCount = visibleTriangleCount
+        self.cachedMeshCount = cachedMeshCount
+        self.estimatedCacheBytes = estimatedCacheBytes
+    }
+}
+
+// MARK: - Camera Override & Evaluated Camera (SURF-03 / SCN-01)
+
+/// Independent editor viewport camera parameters that do not mutate authored scene cameras (`SURF-03`).
+public struct CameraOverride: Sendable, Equatable {
+    public var position: SIMD3<Double>
+    public var viewMatrix: simd_double4x4
+    public var projection: CameraProjection
+    public var near: Double
+    public var far: Double
+    public var aspectRatio: Double
+    public var showSafeFrame: Bool
+    public var name: String
+
+    public init(
+        position: SIMD3<Double>,
+        viewMatrix: simd_double4x4,
+        projection: CameraProjection = .perspective(focalLengthMM: 36.0),
+        near: Double = 0.05,
+        far: Double = 1000.0,
+        aspectRatio: Double = 16.0 / 9.0,
+        showSafeFrame: Bool = false,
+        name: String = "Editor Camera"
+    ) {
+        self.position = position
+        self.viewMatrix = viewMatrix
+        self.projection = projection
+        self.near = near
+        self.far = far
+        self.aspectRatio = max(aspectRatio, 1e-6)
+        self.showSafeFrame = showSafeFrame
+        self.name = name
+    }
+
+    public static func lookAt(
+        eye: SIMD3<Double>,
+        target: SIMD3<Double>,
+        up: SIMD3<Double> = SIMD3<Double>(0, 1, 0),
+        projection: CameraProjection = .perspective(focalLengthMM: 36.0),
+        near: Double = 0.05,
+        far: Double = 1000.0,
+        aspectRatio: Double = 16.0 / 9.0,
+        showSafeFrame: Bool = false,
+        name: String = "Editor Camera"
+    ) -> CameraOverride {
+        CameraOverride(
+            position: eye,
+            viewMatrix: CameraMath.lookAt(eye: eye, target: target, up: up),
+            projection: projection,
+            near: near,
+            far: far,
+            aspectRatio: aspectRatio,
+            showSafeFrame: showSafeFrame,
+            name: name
+        )
+    }
+}
+
+/// Immutable evaluated camera matrices and optics for viewport and offscreen rendering.
+public struct EvaluatedCamera: Sendable, Equatable {
+    public let objectID: ObjectID?
+    public let name: String
+    public let position: SIMD3<Double>
+    public let forward: SIMD3<Double>
+    public let up: SIMD3<Double>
+    public let viewMatrix: simd_double4x4
+    public let projMatrix: simd_double4x4
+    public let viewProjMatrix: simd_double4x4
+    /// Camera-relative Float32 view matrix (`V * T(+cameraPositionWorld)`), pairing with `RenderInstance.cameraRelativeModelMatrix`.
+    public let cameraRelativeViewMatrix: simd_float4x4
+    public let projMatrixFloat: simd_float4x4
+    public let cameraRelativeViewProjMatrix: simd_float4x4
+    public let projection: CameraProjection
+    public let focalLengthMM: Double?
+    public let orthoWidth: Double?
+    public let near: Double
+    public let far: Double
+    public let aspectRatio: Double
+    public let showSafeFrame: Bool
+
+    public init(
+        objectID: ObjectID?,
+        name: String,
+        position: SIMD3<Double>,
+        forward: SIMD3<Double>,
+        up: SIMD3<Double>,
+        viewMatrix: simd_double4x4,
+        projMatrix: simd_double4x4,
+        projection: CameraProjection,
+        near: Double,
+        far: Double,
+        aspectRatio: Double,
+        showSafeFrame: Bool
+    ) {
+        self.objectID = objectID
+        self.name = name
+        self.position = position
+        self.forward = forward
+        self.up = up
+        self.viewMatrix = viewMatrix
+        self.projMatrix = projMatrix
+        self.viewProjMatrix = projMatrix * viewMatrix
+
+        var shiftToWorld = matrix_identity_double4x4
+        shiftToWorld.columns.3 = SIMD4<Double>(position.x, position.y, position.z, 1.0)
+        let crViewDouble = viewMatrix * shiftToWorld
+        let crView = RenderMathHelpers.toFloat4x4(crViewDouble)
+        let projF = RenderMathHelpers.toFloat4x4(projMatrix)
+
+        self.cameraRelativeViewMatrix = crView
+        self.projMatrixFloat = projF
+        self.cameraRelativeViewProjMatrix = projF * crView
+
+        self.projection = projection
+        switch projection {
+        case .perspective(let fl):
+            self.focalLengthMM = fl
+            self.orthoWidth = nil
+        case .orthographic(let w):
+            self.focalLengthMM = nil
+            self.orthoWidth = w
+        }
+        self.near = near
+        self.far = far
+        self.aspectRatio = aspectRatio
+        self.showSafeFrame = showSafeFrame
+    }
+}
+
+// MARK: - Evaluated Light (SURF-03)
+
+/// Immutable evaluated scene light in world and camera-relative coordinates.
+public struct EvaluatedLight: Sendable, Equatable {
+    public let objectID: ObjectID
+    public let name: String
+    public let kind: LightKind
+    public let worldPosition: SIMD3<Double>
+    public let cameraRelativePosition: SIMD3<Float>
+    public let worldDirection: SIMD3<Double>
+    public let linearColor: SIMD3<Double>
+    /// Intensity in lux (directional) or candela (point/spot), including animated intensity tracks.
+    public let intensity: Double
+    public let range: Double?
+    public let innerCosine: Double
+    public let outerCosine: Double
+    public let castsShadows: Bool
+    public let viewportVisible: Bool
+    public let renderVisible: Bool
+
+    public init(
+        objectID: ObjectID,
+        name: String,
+        kind: LightKind,
+        worldPosition: SIMD3<Double>,
+        cameraRelativePosition: SIMD3<Float>,
+        worldDirection: SIMD3<Double>,
+        linearColor: SIMD3<Double>,
+        intensity: Double,
+        range: Double?,
+        innerCosine: Double,
+        outerCosine: Double,
+        castsShadows: Bool,
+        viewportVisible: Bool,
+        renderVisible: Bool
+    ) {
+        self.objectID = objectID
+        self.name = name
+        self.kind = kind
+        self.worldPosition = worldPosition
+        self.cameraRelativePosition = cameraRelativePosition
+        self.worldDirection = worldDirection
+        self.linearColor = linearColor
+        self.intensity = intensity
+        self.range = range
+        self.innerCosine = innerCosine
+        self.outerCosine = outerCosine
+        self.castsShadows = castsShadows
+        self.viewportVisible = viewportVisible
+        self.renderVisible = renderVisible
+    }
+}
+
+// MARK: - Evaluated Render Mesh & Instance
+
+/// Shared evaluated geometry and triangulated display buffers keyed by `contentKey`.
+/// Linked instances sharing identical base geometry and enabled modifier settings reference one `EvaluatedRenderMesh`.
+public struct EvaluatedRenderMesh: Sendable {
+    public let contentKey: String
+    public let evaluatedMeshHash: String
+    public let meshHandle: MeshHandle
+    public let displayMesh: DisplayMeshHandle
+    public let localBounds: BoundingBox3d
+    public let triangleCount: Int
+    public let vertexCount: Int
+    public let isReadOnlyPreview: Bool
+
+    public init(
+        contentKey: String,
+        evaluatedMeshHash: String,
+        meshHandle: MeshHandle,
+        displayMesh: DisplayMeshHandle,
+        localBounds: BoundingBox3d,
+        triangleCount: Int,
+        vertexCount: Int,
+        isReadOnlyPreview: Bool
+    ) {
+        self.contentKey = contentKey
+        self.evaluatedMeshHash = evaluatedMeshHash
+        self.meshHandle = meshHandle
+        self.displayMesh = displayMesh
+        self.localBounds = localBounds
+        self.triangleCount = triangleCount
+        self.vertexCount = vertexCount
+        self.isReadOnlyPreview = isReadOnlyPreview
+    }
+}
+
+/// Drawable and exportable mesh instance referencing a shared entry in `RenderPacket.meshes`.
+public struct RenderInstance: Sendable {
+    public let objectID: ObjectID
+    /// Compact 1-based per-packet pick identifier (`0` reserved for background).
+    public let pickID: UInt32
+    public let name: String
+    public let contentKey: String
+    public let worldMatrix: simd_double4x4
+    /// Camera-relative Float32 model matrix (`T(-cameraPositionWorld) * worldMatrix`) per `SCN-01`.
+    public let cameraRelativeModelMatrix: simd_float4x4
+    /// Inverse-transpose upper-left 3x3 normal matrix (`SCN-01`).
+    public let normalMatrix: simd_float3x3
+    /// True when the world transform has negative determinant (reflected winding).
+    public let hasNegativeScale: Bool
+    public let worldBounds: BoundingBox3d
+    public let materialSlots: [MaterialID?]
+    public let viewportVisible: Bool
+    public let renderVisible: Bool
+    public let locked: Bool
+    public let isSelected: Bool
+    public let isActive: Bool
+    public let hasInvalidModifier: Bool
+    public let firstFailingModifierID: ModifierID?
+    public let usedReducedViewportLevel: Bool
+    /// Content key in `RenderPacket.meshes` for the base edit cage overlay, if applicable.
+    public let editCageContentKey: String?
+
+    public init(
+        objectID: ObjectID,
+        pickID: UInt32,
+        name: String,
+        contentKey: String,
+        worldMatrix: simd_double4x4,
+        cameraRelativeModelMatrix: simd_float4x4,
+        normalMatrix: simd_float3x3,
+        hasNegativeScale: Bool,
+        worldBounds: BoundingBox3d,
+        materialSlots: [MaterialID?],
+        viewportVisible: Bool,
+        renderVisible: Bool,
+        locked: Bool,
+        isSelected: Bool,
+        isActive: Bool,
+        hasInvalidModifier: Bool,
+        firstFailingModifierID: ModifierID?,
+        usedReducedViewportLevel: Bool,
+        editCageContentKey: String?
+    ) {
+        self.objectID = objectID
+        self.pickID = pickID
+        self.name = name
+        self.contentKey = contentKey
+        self.worldMatrix = worldMatrix
+        self.cameraRelativeModelMatrix = cameraRelativeModelMatrix
+        self.normalMatrix = normalMatrix
+        self.hasNegativeScale = hasNegativeScale
+        self.worldBounds = worldBounds
+        self.materialSlots = materialSlots
+        self.viewportVisible = viewportVisible
+        self.renderVisible = renderVisible
+        self.locked = locked
+        self.isSelected = isSelected
+        self.isActive = isActive
+        self.hasInvalidModifier = hasInvalidModifier
+        self.firstFailingModifierID = firstFailingModifierID
+        self.usedReducedViewportLevel = usedReducedViewportLevel
+        self.editCageContentKey = editCageContentKey
+    }
+}
+
+// MARK: - Immutable Render Packet (ARCH-02 / REND-01 / IO-01)
+
+/// Immutable, thread-safe scene evaluation snapshot consumed identically by `PolyMetal` and `PolyExchange`.
+public struct RenderPacket: Sendable {
+    public let documentID: DocumentID
+    public let documentRevision: UInt64
+    public let packetSerial: UInt64
+    public let evaluatedTick: Int64
+    public let clipID: ClipID?
+    public let quality: EvaluationQuality
+    public let cameraPositionWorld: SIMD3<Double>
+    public let activeCamera: EvaluatedCamera
+    public let lights: [EvaluatedLight]
+    public let environment: EnvironmentSettings
+    public let meshes: [String: EvaluatedRenderMesh]
+    public let instances: [RenderInstance]
+    public let pickIDToObjectID: [UInt32: ObjectID]
+    public let materials: [MaterialID: MaterialResource]
+    public let images: [ImageID: ImageResource]
+    public let sceneBounds: BoundingBox3d
+    public let hasBlockingErrors: Bool
+    public let diagnostics: [DiagnosticItem]
+    public let stats: EvaluationStats
+    public let evaluatedPose: EvaluatedPose
+
+    public init(
+        documentID: DocumentID,
+        documentRevision: UInt64,
+        packetSerial: UInt64,
+        evaluatedTick: Int64,
+        clipID: ClipID?,
+        quality: EvaluationQuality,
+        cameraPositionWorld: SIMD3<Double>,
+        activeCamera: EvaluatedCamera,
+        lights: [EvaluatedLight],
+        environment: EnvironmentSettings,
+        meshes: [String: EvaluatedRenderMesh],
+        instances: [RenderInstance],
+        pickIDToObjectID: [UInt32: ObjectID],
+        materials: [MaterialID: MaterialResource],
+        images: [ImageID: ImageResource],
+        sceneBounds: BoundingBox3d,
+        hasBlockingErrors: Bool,
+        diagnostics: [DiagnosticItem],
+        stats: EvaluationStats,
+        evaluatedPose: EvaluatedPose
+    ) {
+        self.documentID = documentID
+        self.documentRevision = documentRevision
+        self.packetSerial = packetSerial
+        self.evaluatedTick = evaluatedTick
+        self.clipID = clipID
+        self.quality = quality
+        self.cameraPositionWorld = cameraPositionWorld
+        self.activeCamera = activeCamera
+        self.lights = lights
+        self.environment = environment
+        self.meshes = meshes
+        self.instances = instances
+        self.pickIDToObjectID = pickIDToObjectID
+        self.materials = materials
+        self.images = images
+        self.sceneBounds = sceneBounds
+        self.hasBlockingErrors = hasBlockingErrors
+        self.diagnostics = diagnostics
+        self.stats = stats
+        self.evaluatedPose = evaluatedPose
+    }
+
+    public func objectID(forPickID pickID: UInt32) -> ObjectID? {
+        pickIDToObjectID[pickID]
+    }
+
+    /// Convenience frustum culling query using the packet's active camera view-projection matrix.
+    public func frustumCulledInstances(forRender: Bool = false) -> [RenderInstance] {
+        SceneEvaluator.frustumCulledInstances(
+            in: self,
+            viewProj: activeCamera.viewProjMatrix,
+            forRender: forRender
+        )
+    }
+}
+
+// MARK: - Internal Precision Helpers
+
+internal enum RenderMathHelpers {
+    static func toFloat4x4(_ m: simd_double4x4) -> simd_float4x4 {
+        simd_float4x4(columns: (
+            SIMD4<Float>(Float(m.columns.0.x), Float(m.columns.0.y), Float(m.columns.0.z), Float(m.columns.0.w)),
+            SIMD4<Float>(Float(m.columns.1.x), Float(m.columns.1.y), Float(m.columns.1.z), Float(m.columns.1.w)),
+            SIMD4<Float>(Float(m.columns.2.x), Float(m.columns.2.y), Float(m.columns.2.z), Float(m.columns.2.w)),
+            SIMD4<Float>(Float(m.columns.3.x), Float(m.columns.3.y), Float(m.columns.3.z), Float(m.columns.3.w))
+        ))
+    }
+
+    static func toFloat3x3(_ m: simd_double3x3) -> simd_float3x3 {
+        simd_float3x3(columns: (
+            SIMD3<Float>(Float(m.columns.0.x), Float(m.columns.0.y), Float(m.columns.0.z)),
+            SIMD3<Float>(Float(m.columns.1.x), Float(m.columns.1.y), Float(m.columns.1.z)),
+            SIMD3<Float>(Float(m.columns.2.x), Float(m.columns.2.y), Float(m.columns.2.z))
+        ))
+    }
+
+    static func cameraRelativeModelMatrix(
+        worldMatrix: simd_double4x4,
+        cameraPositionWorld: SIMD3<Double>
+    ) -> simd_float4x4 {
+        let tx = worldMatrix.columns.3.x - cameraPositionWorld.x
+        let ty = worldMatrix.columns.3.y - cameraPositionWorld.y
+        let tz = worldMatrix.columns.3.z - cameraPositionWorld.z
+        return simd_float4x4(columns: (
+            SIMD4<Float>(Float(worldMatrix.columns.0.x), Float(worldMatrix.columns.0.y), Float(worldMatrix.columns.0.z), 0.0),
+            SIMD4<Float>(Float(worldMatrix.columns.1.x), Float(worldMatrix.columns.1.y), Float(worldMatrix.columns.1.z), 0.0),
+            SIMD4<Float>(Float(worldMatrix.columns.2.x), Float(worldMatrix.columns.2.y), Float(worldMatrix.columns.2.z), 0.0),
+            SIMD4<Float>(Float(tx), Float(ty), Float(tz), 1.0)
+        ))
+    }
+
+    static func normalMatrix(worldMatrix: simd_double4x4) -> simd_float3x3 {
+        let upper = worldMatrix.upperLeft3x3
+        let det = simd_determinant(upper)
+        guard det.isFinite && abs(det) > 1e-18 else {
+            return matrix_identity_float3x3
+        }
+        let invT = upper.inverse.transpose
+        let f = toFloat3x3(invT)
+        let finite = f.columns.0.x.isFinite && f.columns.0.y.isFinite && f.columns.0.z.isFinite
+            && f.columns.1.x.isFinite && f.columns.1.y.isFinite && f.columns.1.z.isFinite
+            && f.columns.2.x.isFinite && f.columns.2.y.isFinite && f.columns.2.z.isFinite
+        return finite ? f : matrix_identity_float3x3
+    }
+}

@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/render-manifest.schema.json",
+  "title": "MacPoly Render Sequence Manifest",
+  "description": "Schema for manifest.render.json written alongside a rendered PNG sequence (REND-03). Records canonical content/settings hash, renderer build identity, frame numbers, output dimensions, and SHA-256 digests so interrupted sequences can resume only verified matching frames.",
+  "$comment": "REND-03: Resuming a sequence requires contentHash, rendererBuild, dimensions, samples, transparentBackground, cameraID, and clipID to match exactly. Any changed source, renderer build, or render setting requires a fresh output set.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "contentHash",
+    "rendererBuild",
+    "documentUUID",
+    "cameraID",
+    "clipID",
+    "width",
+    "height",
+    "samples",
+    "transparentBackground",
+    "startFrame",
+    "endFrame",
+    "status",
+    "createdAt",
+    "updatedAt",
+    "frames"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "description": "Render manifest schema version.",
+      "type": "string",
+      "const": "1.0"
+    },
+    "contentHash": {
+      "description": "Canonical SHA-256 digest of the frozen scene snapshot, clip, camera, and render settings (excluding storage generation and timestamps).",
+      "$ref": "#/$defs/sha256Hex"
+    },
+    "rendererBuild": {
+      "description": "Identifier of the MacPoly renderer build and shader version that produced these frames (e.g. '1.0.0+100').",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "documentUUID": {
+      "description": "Document UUID of the source project snapshot.",
+      "$ref": "#/$defs/uuid"
+    },
+    "generation": {
+      "description": "Optional source package generation number at job submission.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "cameraID": {
+      "description": "UUID of the rendered camera, or null if default fallback camera was used.",
+      "$ref": "#/$defs/nullableUUID"
+    },
+    "cameraName": {
+      "description": "Optional human-readable camera name frozen at job submission.",
+      "oneOf": [
+        { "type": "string", "maxLength": 256 },
+        { "type": "null" }
+      ]
+    },
+    "clipID": {
+      "description": "UUID of the rendered animation clip, or null for non-animated output.",
+      "$ref": "#/$defs/nullableUUID"
+    },
+    "clipName": {
+      "description": "Optional human-readable clip name frozen at job submission.",
+      "oneOf": [
+        { "type": "string", "maxLength": 256 },
+        { "type": "null" }
+      ]
+    },
+    "width": {
+      "description": "Frame width in pixels (16..4096).",
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "height": {
+      "description": "Frame height in pixels (16..4096).",
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "samples": {
+      "description": "Spatial sample count per pixel (1 or 4).",
+      "type": "integer",
+      "enum": [1, 4]
+    },
+    "transparentBackground": {
+      "description": "Whether straight alpha transparency was enabled.",
+      "type": "boolean"
+    },
+    "startFrame": {
+      "description": "Inclusive starting frame index of the job.",
+      "type": "integer"
+    },
+    "endFrame": {
+      "description": "Inclusive ending frame index of the job.",
+      "type": "integer"
+    },
+    "status": {
+      "description": "Overall sequence job status.",
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "completed",
+        "cancelled",
+        "failed"
+      ]
+    },
+    "createdAt": {
+      "description": "UTC RFC 3339 timestamp when the render job began.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "description": "UTC RFC 3339 timestamp of the latest manifest update.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "frames": {
+      "description": "Ordered list of per-frame verification entries sorted by ascending frame number.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/frameEntry"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "nullableUUID": {
+      "oneOf": [
+        { "$ref": "#/$defs/uuid" },
+        { "type": "null" }
+      ]
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "frameEntry": {
+      "type": "object",
+      "description": "Verification record for one rendered PNG frame.",
+      "required": [
+        "frame",
+        "filename",
+        "bytes",
+        "sha256",
+        "width",
+        "height",
+        "status"
+      ],
+      "properties": {
+        "frame": {
+          "description": "Integer frame number.",
+          "type": "integer"
+        },
+        "filename": {
+          "description": "Relative single-segment PNG filename inside the sequence output directory (e.g. 'Turn-0012.png'). No path separators or '..'.",
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.png$",
+          "not": {
+            "pattern": "\\.\\."
+          }
+        },
+        "bytes": {
+          "description": "Exact byte size of the published PNG file.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "description": "Lowercase SHA-256 hex digest of the published PNG file bytes, or null if status == 'failed'.",
+          "oneOf": [
+            { "$ref": "#/$defs/sha256Hex" },
+            { "type": "null" }
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
+        },
+        "status": {
+          "type": "string",
+          "enum": ["verified", "failed"]
+        },
+        "renderDurationSeconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "error": {
+          "description": "Optional failure diagnostic message when status == 'failed'.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

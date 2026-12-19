@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/clip.schema.json",
+  "title": "MacPoly Animation Clip",
+  "description": "Schema for .macpoly/clips/<uuid>.json (ANIM-01, ANIM-02, DOC-01). Defines a named clip using signed 64-bit integer ticks at 27,720,000 ticks/second (encoded as decimal strings), integer frame rate 1..120 fps, inclusive start/end playback frames, optional terminal loop frame, and typed keyframe channels.",
+  "$comment": "Ticks are stored as base-10 strings to preserve exact signed 64-bit integer precision across JSON parsers. Each channel must have strictly ascending, unique ticks. Rotation tracks store normalized XYZW quaternions and permit only 'step' and 'linear' (shortest-arc slerp) interpolation. Cubic Hermite tangents are expressed in value units per second.",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "ticksPerSecond",
+    "fps",
+    "startFrame",
+    "endFrame",
+    "channels"
+  ],
+  "properties": {
+    "id": {
+      "description": "Stable RFC 4122 UUID matching clips/<id>.json.",
+      "$ref": "#/$defs/uuid"
+    },
+    "name": {
+      "description": "Human-readable clip name (e.g. 'Turn').",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "ticksPerSecond": {
+      "description": "Internal canonical clock resolution in ticks per second. Frozen at 27,720,000 (ANIM-01).",
+      "type": "integer",
+      "const": 27720000
+    },
+    "fps": {
+      "description": "Authored integer frame rate in frames per second (1..120, default 24).",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120,
+      "default": 24
+    },
+    "startFrame": {
+      "description": "Inclusive first displayed frame index (default 0).",
+      "type": "integer",
+      "default": 0
+    },
+    "endFrame": {
+      "description": "Inclusive last displayed frame index (>= startFrame).",
+      "type": "integer"
+    },
+    "terminalFrame": {
+      "description": "Optional terminal key frame index (typically endFrame + 1) used for seamless loop export and excluded from rendered frame sequences (ANIM-01).",
+      "oneOf": [
+        { "type": "integer" },
+        { "type": "null" }
+      ]
+    },
+    "loop": {
+      "description": "Whether interactive playback loops between startFrame and endFrame.",
+      "type": "boolean",
+      "default": true
+    },
+    "channels": {
+      "description": "Ordered list of animation channels targeting scene object properties.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/channel"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "int64String": {
+      "description": "Signed 64-bit integer encoded as a canonical base-10 decimal string (no leading '+' or unnecessary leading zeros).",
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]{0,18})$"
+    },
+    "vec3": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "items": false
+    },
+    "quaternionXYZW": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 },
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 },
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 },
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 }
+      ],
+      "minItems": 4,
+      "maxItems": 4,
+      "items": false
+    },
+    "scalarKey": {
+      "type": "object",
+      "required": ["tick", "interpolation", "value"],
+      "properties": {
+        "tick": { "$ref": "#/$defs/int64String" },
+        "interpolation": {
+          "type": "string",
+          "enum": ["step", "linear", "cubicHermite"]
+        },
+        "value": { "type": "number" },
+        "inTangent": {
+          "description": "Incoming Hermite slope in value units per second (used when interpolation == 'cubicHermite').",
+          "type": "number"
+        },
+        "outTangent": {
+          "description": "Outgoing Hermite slope in value units per second (used when interpolation == 'cubicHermite').",
+          "type": "number"
+        }
+      },
+      "additionalProperties": true
+    },
+    "vec3Key": {
+      "type": "object",
+      "required": ["tick", "interpolation", "value"],
+      "properties": {
+        "tick": { "$ref": "#/$defs/int64String" },
+        "interpolation": {
+          "type": "string",
+          "enum": ["step", "linear", "cubicHermite"]
+        },
+        "value": { "$ref": "#/$defs/vec3" },
+        "inTangent": {
+          "description": "Incoming Hermite slope vector in value units per second (used when interpolation == 'cubicHermite').",
+          "$ref": "#/$defs/vec3"
+        },
+        "outTangent": {
+          "description": "Outgoing Hermite slope vector in value units per second (used when interpolation == 'cubicHermite').",
+          "$ref": "#/$defs/vec3"
+        }
+      },
+      "additionalProperties": true
+    },
+    "rotationKey": {
+      "type": "object",
+      "description": "Orientation keyframe storing a normalized XYZW quaternion. Supports 'step' (hold) and 'linear' (shortest-arc slerp) only (ANIM-02).",
+      "required": ["tick", "interpolation", "value"],
+      "properties": {
+        "tick": { "$ref": "#/$defs/int64String" },
+        "interpolation": {
+          "type": "string",
+          "enum": ["step", "linear"]
+        },
+        "value": { "$ref": "#/$defs/quaternionXYZW" }
+      },
+      "additionalProperties": true
+    },
+    "channel": {
+      "type": "object",
+      "description": "Keyframe track animating one property of one target scene object. One value per channel per tick (ANIM-01).",
+      "required": [
+        "id",
+        "targetObjectID",
+        "property",
+        "keys"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "targetObjectID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "property": {
+          "type": "string",
+          "enum": [
+            "translation",
+            "rotation",
+            "scale",
+            "lightIntensity",
+            "cameraFocalLength"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "description": "Keyframes ordered by strictly ascending tick value."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "property": { "enum": ["translation", "scale"] }
+            },
+            "required": ["property"]
+          },
+          "then": {
+            "properties": {
+              "keys": {
+                "items": { "$ref": "#/$defs/vec3Key" }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "property": { "const": "rotation" }
+            },
+            "required": ["property"]
+          },
+          "then": {
+            "properties": {
+              "keys": {
+                "items": { "$ref": "#/$defs/rotationKey" }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "property": { "enum": ["lightIntensity", "cameraFocalLength"] }
+            },
+            "required": ["property"]
+          },
+          "then": {
+            "properties": {
+              "keys": {
+                "items": { "$ref": "#/$defs/scalarKey" }
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": true
+    }
+  }
+}

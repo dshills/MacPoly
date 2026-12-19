@@ -1,0 +1,292 @@
+import AppKit
+
+// MARK: - Native macOS Menu Bar Builder (UI-02 / PLAT-02)
+
+@MainActor
+public enum MainMenuBuilder {
+    public static func buildMainMenu(appDelegate: AppDelegate) -> NSMenu {
+        let mainMenu = NSMenu(title: "MainMenu")
+
+        mainMenu.addItem(buildAppMenu(appDelegate: appDelegate))
+        mainMenu.addItem(buildFileMenu(appDelegate: appDelegate))
+        mainMenu.addItem(buildEditMenu())
+        mainMenu.addItem(buildAddMenu())
+        mainMenu.addItem(buildObjectMeshMenu())
+        mainMenu.addItem(buildViewMenu())
+        mainMenu.addItem(buildWindowMenu())
+        mainMenu.addItem(buildHelpMenu(appDelegate: appDelegate))
+
+        return mainMenu
+    }
+
+    // MARK: - App Menu
+
+    private static func buildAppMenu(appDelegate: AppDelegate) -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "MacPoly")
+        menu.addItem(withTitle: "About MacPoly", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        let settings = NSMenuItem(title: "Settings…", action: #selector(AppDelegate.openSettingsWindow(_:)), keyEquivalent: ",")
+        settings.target = appDelegate
+        menu.addItem(settings)
+
+        menu.addItem(.separator())
+        let services = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        let servicesMenu = NSMenu(title: "Services")
+        services.submenu = servicesMenu
+        NSApp.servicesMenu = servicesMenu
+        menu.addItem(services)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Hide MacPoly", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(hideOthers)
+        menu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit MacPoly", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - File Menu
+
+    private static func buildFileMenu(appDelegate: AppDelegate) -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "File")
+
+        let newDefault = NSMenuItem(title: "New Default Scene", action: #selector(MacPolyDocumentController.newDefaultDocumentAction(_:)), keyEquivalent: "n")
+        menu.addItem(newDefault)
+
+        let newEmpty = NSMenuItem(title: "New Empty Scene", action: #selector(MacPolyDocumentController.newEmptyDocumentAction(_:)), keyEquivalent: "N")
+        newEmpty.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(newEmpty)
+
+        menu.addItem(withTitle: "Open…", action: #selector(NSDocumentController.openDocument(_:)), keyEquivalent: "o")
+
+        let openRecent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: "Open Recent")
+        recentMenu.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
+        openRecent.submenu = recentMenu
+        menu.addItem(openRecent)
+
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        menu.addItem(withTitle: "Save", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
+
+        let saveAs = NSMenuItem(title: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "S")
+        saveAs.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(saveAs)
+
+        let saveCopy = NSMenuItem(title: "Save Copy…", action: #selector(StudioWindowController.saveCopyAction(_:)), keyEquivalent: "S")
+        saveCopy.keyEquivalentModifierMask = [.command, .shift, .option]
+        menu.addItem(saveCopy)
+
+        menu.addItem(withTitle: "Duplicate", action: #selector(NSDocument.duplicate(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
+
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Export GLB (glTF 2.0)…", action: #selector(StudioWindowController.exportGLBAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Export Current Pose GLB…", action: #selector(StudioWindowController.exportCurrentPoseGLBAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Export Wavefront OBJ…", action: #selector(StudioWindowController.exportOBJAction(_:)), keyEquivalent: "")
+
+        let _ = appDelegate
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - Edit Menu
+
+    private static func buildEditMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Edit")
+
+        menu.addItem(withTitle: "Undo", action: #selector(StudioWindowController.performStudioUndo(_:)), keyEquivalent: "z")
+        let redo = NSMenuItem(title: "Redo", action: #selector(StudioWindowController.performStudioRedo(_:)), keyEquivalent: "Z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(redo)
+
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+
+        menu.addItem(.separator())
+        let dup = NSMenuItem(title: "Duplicate", action: #selector(StudioWindowController.duplicateObjectsAction(_:)), keyEquivalent: "D")
+        dup.keyEquivalentModifierMask = [.shift]
+        menu.addItem(dup)
+
+        let dupLinked = NSMenuItem(title: "Duplicate Linked", action: #selector(StudioWindowController.duplicateLinkedObjectsAction(_:)), keyEquivalent: "d")
+        dupLinked.keyEquivalentModifierMask = [.option]
+        menu.addItem(dupLinked)
+
+        menu.addItem(withTitle: "Delete", action: #selector(StudioWindowController.deleteSelectionAction(_:)), keyEquivalent: "\u{08}")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Select All", action: #selector(StudioWindowController.selectAllAction(_:)), keyEquivalent: "a")
+        menu.addItem(withTitle: "Invert Selection", action: #selector(StudioWindowController.invertSelectionAction(_:)), keyEquivalent: "i")
+
+        menu.addItem(.separator())
+        let palette = NSMenuItem(title: "Command Palette…", action: #selector(StudioWindowController.openCommandPaletteAction(_:)), keyEquivalent: "P")
+        palette.keyEquivalentModifierMask = [.command, .shift]
+        menu.addItem(palette)
+
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - Add Menu
+
+    private static func buildAddMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Add")
+
+        menu.addItem(withTitle: "Cube", action: #selector(StudioWindowController.addCubeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Plane", action: #selector(StudioWindowController.addPlaneAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "UV Sphere", action: #selector(StudioWindowController.addUVSphereAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Cylinder", action: #selector(StudioWindowController.addCylinderAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Cone", action: #selector(StudioWindowController.addConeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Torus", action: #selector(StudioWindowController.addTorusAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Empty", action: #selector(StudioWindowController.addEmptyAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Camera (From View)", action: #selector(StudioWindowController.addCameraAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Directional Light", action: #selector(StudioWindowController.addDirectionalLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Point Light", action: #selector(StudioWindowController.addPointLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Spot Light", action: #selector(StudioWindowController.addSpotLightAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Collection", action: #selector(StudioWindowController.addCollectionAction(_:)), keyEquivalent: "")
+
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - Object / Mesh Menu
+
+    private static func buildObjectMeshMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Mesh")
+
+        menu.addItem(withTitle: "Toggle Edit Mode (Tab)", action: #selector(StudioWindowController.toggleEditModeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Vertex Domain (1)", action: #selector(StudioWindowController.domainVertex(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Edge Domain (2)", action: #selector(StudioWindowController.domainEdge(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Face Domain (3)", action: #selector(StudioWindowController.domainFace(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Extrude Region (E)", action: #selector(StudioWindowController.meshExtrude(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Inset Faces (I)", action: #selector(StudioWindowController.meshInset(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Bevel Edges", action: #selector(StudioWindowController.meshBevel(_:)), keyEquivalent: "b")
+        menu.addItem(withTitle: "Loop Cut & Slide", action: #selector(StudioWindowController.meshLoopCut(_:)), keyEquivalent: "r")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Fill Boundary Loop", action: #selector(StudioWindowController.meshFillLoop(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Merge Vertices to Center (M)", action: #selector(StudioWindowController.meshMergeCenter(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Merge Vertices to Active", action: #selector(StudioWindowController.meshMergeActive(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Weld Vertices by Distance", action: #selector(StudioWindowController.meshWeldByDistance(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Split Selected Edges", action: #selector(StudioWindowController.meshSplitEdges(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Dissolve Edges", action: #selector(StudioWindowController.meshDissolveEdges(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Separate Selected Faces", action: #selector(StudioWindowController.meshSeparateFaces(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Join Selected Meshes", action: #selector(StudioWindowController.objectJoinAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Flip Normals", action: #selector(StudioWindowController.meshFlipNormals(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Recalculate Normals Outward", action: #selector(StudioWindowController.meshRecalculateNormals(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Triangulate Mesh", action: #selector(StudioWindowController.meshTriangulate(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Set Origin to Geometry", action: #selector(StudioWindowController.objectSetOriginGeometry(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Apply Scale", action: #selector(StudioWindowController.objectApplyScale(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Apply Rotation", action: #selector(StudioWindowController.objectApplyRotation(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Make Mesh Unique", action: #selector(StudioWindowController.objectMakeUnique(_:)), keyEquivalent: "")
+
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - View Menu
+
+    private static func buildViewMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "View")
+
+        menu.addItem(withTitle: "Frame Selection (F)", action: #selector(StudioWindowController.frameSelectionAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Frame Visible Scene (⇧F)", action: #selector(StudioWindowController.frameSceneAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Front (+Z)", action: #selector(StudioWindowController.viewFrontAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Back (-Z)", action: #selector(StudioWindowController.viewBackAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Left (-X)", action: #selector(StudioWindowController.viewLeftAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Right (+X)", action: #selector(StudioWindowController.viewRightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Top (+Y)", action: #selector(StudioWindowController.viewTopAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Bottom (-Y)", action: #selector(StudioWindowController.viewBottomAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Toggle Perspective / Orthographic", action: #selector(StudioWindowController.toggleProjectionAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Active Camera View", action: #selector(StudioWindowController.toggleActiveCameraAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Wireframe Shading", action: #selector(StudioWindowController.shadingWireframeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Solid Shading", action: #selector(StudioWindowController.shadingSolidAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Material Studio Preview", action: #selector(StudioWindowController.shadingMaterialAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Scene-Lit Shading", action: #selector(StudioWindowController.shadingLitAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        let xray = NSMenuItem(title: "Toggle X-Ray", action: #selector(StudioWindowController.toggleXRayAction(_:)), keyEquivalent: "z")
+        xray.keyEquivalentModifierMask = [.option]
+        menu.addItem(xray)
+
+        let vpOnly = NSMenuItem(title: "Toggle Viewport Only", action: #selector(StudioWindowController.toggleViewportOnlyAction(_:)), keyEquivalent: "f")
+        vpOnly.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(vpOnly)
+
+        let diag = NSMenuItem(title: "Toggle Local Diagnostics Panel", action: #selector(StudioWindowController.toggleDiagnosticsPanelAction(_:)), keyEquivalent: "d")
+        diag.keyEquivalentModifierMask = [.command, .option]
+        menu.addItem(diag)
+
+        menu.addItem(.separator())
+        let fullScreen = NSMenuItem(title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        menu.addItem(fullScreen)
+
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - Window Menu
+
+    private static func buildWindowMenu() -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Window")
+        menu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        menu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        NSApp.windowsMenu = menu
+        item.submenu = menu
+        return item
+    }
+
+    // MARK: - Help Menu (UI-04 / SHIP-01)
+
+    private static func buildHelpMenu(appDelegate: AppDelegate) -> NSMenuItem {
+        let item = NSMenuItem()
+        let menu = NSMenu(title: "Help")
+
+        let help = NSMenuItem(title: "MacPoly Help & 5-Minute Prop Tutorial", action: #selector(AppDelegate.openHelpTutorialWindow(_:)), keyEquivalent: "?")
+        help.target = appDelegate
+        menu.addItem(help)
+
+        let shortcuts = NSMenuItem(title: "Keyboard Shortcuts Overlay", action: #selector(AppDelegate.openShortcutOverlayWindow(_:)), keyEquivalent: "/")
+        shortcuts.keyEquivalentModifierMask = [.command]
+        shortcuts.target = appDelegate
+        menu.addItem(shortcuts)
+
+        let example = NSMenuItem(title: "Open Windmill Example", action: #selector(AppDelegate.openWindmillExampleAction(_:)), keyEquivalent: "")
+        example.target = appDelegate
+        menu.addItem(example)
+
+        let recovery = NSMenuItem(title: "Crash Recovery Guide", action: #selector(AppDelegate.openRecoveryGuideWindow(_:)), keyEquivalent: "")
+        recovery.target = appDelegate
+        menu.addItem(recovery)
+
+        NSApp.helpMenu = menu
+        item.submenu = menu
+        return item
+    }
+}

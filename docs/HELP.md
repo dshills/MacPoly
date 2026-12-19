@@ -1,0 +1,251 @@
+# MacPoly Offline Help & 5-Minute Prop Tutorial
+
+**Version:** 1.0 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`)
+**Offline Reference:** Bundled inside `MacPoly.app/Contents/Resources/Docs/HELP.md`
+
+MacPoly is a native macOS 3D studio for hard-surface props, stylized environments, and short mechanical animations. Everything runs locally and offline on Apple Silicon—no login, no cloud account, and no middle mouse button or numeric keypad required.
+
+---
+
+## 1. Getting Started & Workspaces
+
+When you launch MacPoly, a new document opens in a perspective viewport with a **2 m cube** at the origin, a **shot camera**, and a **directional key light**. Choose **File → New Empty Document** if you prefer starting from an empty scene.
+
+### Window Layout
+
+- **Left Sidebar:** Scene Tree (collections, parent-child hierarchy, visibility/render/lock toggles, search).
+- **Center Canvas:** Real-time Metal viewport with orientation widget, shading switcher, and overlays.
+- **Trailing Inspector:** Selection properties, transform fields, modifier stack, material slots, and active tool parameters.
+- **Bottom Drawer (Collapsible):** Timeline, dope sheet, and value curves.
+- **Top Toolbar:** Mode (`Object` / `Edit`), active tool, transform space (`Local` / `World`), snapping, shading mode, and **Render**.
+- **Status Strip:** Selection counts, active axis/snap constraints, background job progress, and clickable diagnostics.
+
+### Five Workspaces
+
+Switching workspaces keeps your model, selection, and undo history intact:
+
+1. **Model** — Object and component editing, scene tree, and modifier stack inspector.
+2. **Sculpt** — Brush shelf (`Draw`, `Smooth`, `Grab`, `Inflate`, `Mask`), radius/strength/falloff, X symmetry, and masks.
+3. **UV & Materials** — Split 2D UV editor synchronized with the 3D viewport, image well, checker overlay, and PBR material slots.
+4. **Animate** — Camera preview, timeline, dope sheet, and Hermite value curves.
+5. **Render** — Active camera framing, output resolution (`16..4096`), `1×`/`4×` sampling, job queue, and rendered results.
+
+> **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
+
+---
+
+## 2. Trackpad, Mouse & Keyboard-Only Controls
+
+Every workflow in MacPoly works comfortably on a MacBook trackpad or two-button mouse—no middle mouse button and no numeric keypad are needed (`UI-02`).
+
+### Viewport Navigation
+
+| Action | Trackpad / 2-Button Mouse | Optional 3-Button Mouse |
+| --- | --- | --- |
+| **Orbit around focus** | `Option` + drag | Middle-button drag |
+| **Pan in view plane** | Two-finger scroll, or `Shift` + `Option` + drag | `Shift` + middle-button drag |
+| **Zoom about cursor** | Pinch-to-zoom, or scroll wheel | Scroll wheel |
+| **Frame selected** | Press `F` | Press `F` |
+| **Frame visible scene** | Press `Shift-F` | Press `Shift-F` |
+| **Axis & Camera Views** | Click the **Orientation Widget** in the top-right viewport corner (Front, Back, Left, Right, Top, Bottom, Perspective/Ortho, Active Camera) | Same |
+
+### Keyboard-Only & VoiceOver Accessibility
+
+- **Command Palette (`⌘⇧P`):** Search and invoke any editor, modeling, UV, camera, or export command by name.
+- **Scene Tree & Component List:** Tab into the Scene Tree to browse objects and collections by keyboard. In Edit mode, open the **Searchable Component List** to select vertices, edges, or faces by persistent 64-bit ID.
+- **Focus Priority:** Typing in an inspector field, sheet, or dialog always takes priority over single-key viewport shortcuts.
+- **Visual Accessibility:** Selection, active, and hover states combine shape/line-weight cues with color. MacPoly respects macOS **Increase Contrast** and **Reduce Motion** settings.
+
+---
+
+## 3. Keyboard Shortcut Reference
+
+Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`⌘,`). Duplicate bindings within the same scope are prevented automatically.
+
+### Navigation & View
+
+| Shortcut | Action |
+| --- | --- |
+| `Option` + Drag | Orbit camera about focus point |
+| `Shift` + `Option` + Drag | Pan camera |
+| `F` | Frame current selection (10% margin) |
+| `Shift-F` | Frame all visible scene objects |
+| `⌘⇧P` | Open searchable Command Palette |
+| `⌘⌥F` | Toggle viewport-only focus mode (preserves pane sizes) |
+| `⌃⌘F` | macOS Full Screen |
+
+### Selection & Modes
+
+| Shortcut | Action |
+| --- | --- |
+| `Click` | Replace selection (nearest vertex/edge within 6 pt, or frontmost face/object) |
+| `Shift` + `Click` | Toggle element/object in selection |
+| Drag empty space | Box select |
+| `Double-click` (Edit Edge) | Select quad edge loop until pole or boundary |
+| `Tab` | Toggle between **Object** mode and **Edit** mode |
+| `1` / `2` / `3` (Edit mode) | Switch domain: **Vertex** (`1`), **Edge** (`2`), **Face** (`3`) |
+| `Option-Z` | Toggle **X-Ray** selection (include occluded components) |
+| `⌘A` | Select all in active domain |
+| `⌘I` | Invert selection |
+
+### Transforms & Precision
+
+| Shortcut | Action |
+| --- | --- |
+| `G` | Move (Grab) selection |
+| `R` | Rotate selection |
+| `S` | Scale selection |
+| `X` / `Y` / `Z` (during `G`/`R`/`S`) | Constrain transform to X, Y, or Z axis |
+| Type number + optional unit (`m`, `cm`, `mm`) | Enter exact numeric delta (e.g. `G`, `Y`, `25cm`, `Return`) |
+| `Return` | Commit active transform or tool preview |
+| `Escape` | Cancel active transform or tool preview (restores prior state) |
+| `Shift-Tab` | Toggle Snapping (Grid, Vertex, Edge Midpoint, Face Surface) |
+
+### Modeling (Edit Mode)
+
+| Shortcut | Action |
+| --- | --- |
+| `E` | **Extrude** selected face region |
+| `I` | **Inset** selected planar face region |
+| `⌘B` | **Bevel** selected manifold edges (width + 1–8 segments) |
+| `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
+| `M` | **Merge** vertices (to Active or Center) |
+| `Delete` / `⌫` | Delete selected domain elements (or dissolve edges via menu) |
+| `Shift-D` | Duplicate object (independent mesh copy) |
+| `Option-D` | Duplicate Linked (shares base mesh data) |
+
+### Animation & History
+
+| Shortcut | Action |
+| --- | --- |
+| `Space` | Play / Pause active animation clip |
+| `K` | Insert keyframe(s) for selected transform/property channels |
+| `←` / `→` | Step backward / forward one frame |
+| `⌘Z` | Undo named transaction in active document |
+| `⌘⇧Z` | Redo named transaction in active document |
+| `⌘S` / `⌘⇧S` | Save / Duplicate document |
+
+---
+
+## 4. Guided 5-Minute Prop Build Tutorial
+
+Build a beveled, mirrored, textured crate prop from scratch and export it as a game-ready `.glb` in five minutes—using only a trackpad and keyboard.
+
+### Minute 1 — Shape the Base Box
+
+1. Launch MacPoly (starts with a selected **2 m cube**). In the Inspector, confirm dimensions are `2.0 m × 2.0 m × 2.0 m`.
+2. Press **`Tab`** to enter **Edit Mode**, then press **`3`** for **Face** selection.
+3. Click the front face (`+Z`). Press **`I`** (**Inset**), type `0.15`, and press **`Return`** to create a 15 cm recessed border frame.
+4. With the new inner face still selected, press **`E`** (**Extrude**), type `-0.12`, and press **`Return`** to push the panel inward.
+
+### Minute 2 — Bevel Edges & Add a Mirror Modifier
+
+1. Press **`2`** for **Edge** selection. Hold **`Shift`** and click the four outer front perimeter edges.
+2. Press **`⌘B`** (**Bevel**). In the live tool inspector, set **Width** to `0.05 m` and **Segments** to `2`. Press **`Return`** to commit.
+3. Press **`Tab`** to return to **Object Mode**.
+4. In the **Modifier Inspector**, click **+ Add Modifier → Mirror**. Set **Axis** to `Z` and enable **Weld Center**. Your recessed panel now mirrors symmetrically onto the back face without duplicating base geometry.
+
+### Minute 3 — Unwrap UVs & Assign a Texture
+
+1. Switch to the **UV & Materials** workspace.
+2. Press **`Tab`** → **`2`** (Edge mode), select the seam loop around the perimeter, and choose **UV → Mark Seam**.
+3. Press **`⌘A`** (select all faces), then click **Unwrap (LSCM)** and **Pack Islands** (default `4 px` padding at `2048²`). Toggle the **Checkerboard** overlay to verify uniform texel density and zero flipped faces.
+4. In the **Material Inspector**, click **+ New Material**, drag any PNG or JPEG image into the **Base Color** image well, and adjust **Roughness** to `0.65`. MacPoly embeds the image inside the project package by SHA-256 digest.
+
+### Minute 4 — Save & Verify Editability
+
+1. Press **`⌘S`** and save as `Crate.macpoly`.
+2. Notice the base mesh and Mirror modifier remain completely non-destructive: press **`Tab`**, adjust the inset panel depth, and both sides update immediately.
+
+### Minute 5 — Export to GLB
+
+1. Choose **File → Export → glTF Binary (.glb)…**
+2. Review the **Conversion Preflight** dialog:
+   - Notice the `lighting` loss notice (glTF 2.0 core omits scene lights and the studio environment).
+   - Notice the informational note that the Mirror modifier will be evaluated at full quality on export while keeping your native stack intact.
+3. Check the approval box for **`lighting`**, click **Export**, and save `Crate.glb`. You can drop `Crate.glb` directly into Godot or Blender.
+
+### Recovering from Common Novice Mistakes (`UI-04`)
+
+- **Clicked a generated modifier face and can't edit it?** Generated geometry (such as the mirrored half) is marked read-only so you don't accidentally fight the stack. Either select the corresponding face on the **edit cage** (highlighted overlay) or click **Apply Through Here** in the Modifier Inspector to bake that prefix into an editable mesh.
+- **Bevel says "Unsupported Junction" or "Collision"?** Click the error badge in the status strip to highlight the exact edge/vertex IDs. Reduce width below the reported **Maximum Feasible Width**, or deselect the highlighted non-manifold/unsupported junction edges and retry.
+- **See a pink/black checker and a Missing Texture warning?** Click the warning in the status strip to jump straight to the affected material well, then click **Relink…** or **Replace…** to choose a valid PNG/JPEG file. Your work is never lost.
+
+---
+
+## 5. Reference Windmill Workflow Overview
+
+The bundled `Windmill.macpoly` example demonstrates the full 1.0 studio pipeline (`ACCEPTANCE.md §1`):
+
+1. **Tower & Sculpted Base:** Build a 2 m × 4 m tower from a cube on `Y = 0` with inset/extruded doorway panels, a beveled roof, and a triangulated stone base sculpted with **Draw**, **Smooth**, and **Inflate** brushes.
+2. **Linked Rotor Blades:** Create an Empty named `Rotor` at `(0, 3, 1.25) m`, parent one tapered blade (`+Y` from `0.25 m` to `2.25 m`), and create three **Duplicate Linked** (`Option-D`) instances rotated at `90°`, `180°`, and `270°` around local `+Z`, plus a `Tip` child marker at `(0, 2.25, 0) m`. Editing one blade profile updates all four; **Make Unique** isolates one copy (and Undo restores sharing).
+3. **UVs & Materials:** Mark blade seams, unwrap, pack, and assign a 4-quadrant directional texture plus a red tip material.
+4. **Seamless Loop Animation:** Create clip `Turn` at `24 fps`, playback range `0..47`, terminal key at frame `48`. Key `Rotor` around `+Z` at frames `0, 12, 24, 36, 48` (`0°, 90°, 180°, 270°, 360°`) using linear shortest-arc quaternion interpolation. Frame 48 closes the loop seamlessly without duplicating frame 0 in the rendered 48-frame PNG sequence.
+5. **Render & Automate:** Render 48 numbered `1920 × 1080` PNGs (`0..47`) from the shot camera, export `Windmill.glb` (approving `lighting` loss) for Godot/Blender, and export `Tower.obj` for static meter-scale handoff.
+
+---
+
+## 6. GLB & OBJ Conversion Limits and Loss Codes
+
+MacPoly never silently drops scene features on export. Every export runs a preflight check and classifies unavoidable format omissions using five stable **Loss Codes**:
+
+| Loss Code | Triggered When | Applies To |
+| --- | --- | --- |
+| `lighting` | Scene lights or studio environment lighting cannot be represented in the target format. | `.glb`, `.obj` |
+| `optics` | Animated camera focal length, animated light intensity, or camera-only properties are omitted. | `.glb`, `.obj` |
+| `materials` | PBR materials and embedded textures are omitted (OBJ exports geometry only). | `.obj` |
+| `animation` | Animation clips are omitted (OBJ export or GLB **Current Pose** export). | `.obj`, `.glb` (Current Pose) |
+| `hierarchy` | Parent-child transform hierarchy is flattened into baked world geometry. | `.obj` |
+
+- **Informational Conversions** (modifier evaluation, stripping UV pins/edit cages) do not require loss approval.
+- **Unsupported Imports** (e.g., glTF skins, morph targets, Draco compression, external URIs, cubic quaternion tracks, or malformed OBJ indices) are rejected cleanly with exact diagnostics instead of corrupting your active document.
+- See [COMPATIBILITY.md](COMPATIBILITY.md) for the complete `.glb` and `.obj` feature tables.
+
+---
+
+## 7. Recovery, Conflicts & Repair Mode
+
+### Crash & Abnormal Exit Recovery (`DOC-04`)
+
+MacPoly writes independent local recovery checkpoints within 30 seconds of your first unsaved commit (and on app backgrounding), retaining the **two most recent verified** checkpoints for every open or untitled document.
+
+- After an abnormal exit, MacPoly opens the **Document Recovery** sheet showing document name, revision, and timestamp.
+- Preview the recovered state and click **Open as Unsaved Copy**. Recovery never silently overwrites a newer saved file on disk.
+- If a persistent warning banner reports that checkpoint storage is unavailable (low disk space or permissions), save a copy immediately.
+
+### Save Conflicts (`DOC-03`)
+
+If another process modifies a `.macpoly` package while you have it open, MacPoly detects the changed `generation` before replacing the file and offers:
+- **Reload** — Discard local changes and open the newer on-disk version.
+- **Save Copy** — Write your changes to a new `.macpoly` file with a fresh document UUID.
+- **Cancel** — Keep your edits open without touching disk.
+
+### Repair Mode for Corrupt or Missing Images (`DOC-02`)
+
+If an embedded image inside a `.macpoly` package is missing or fails SHA-256 verification:
+1. MacPoly opens the document in **Repair Mode**, displaying a fallback checker and preserving original material references.
+2. Normal **Save** and final **Render** are paused for affected materials so broken assets are never published accidentally.
+3. Click the status-bar diagnostic to open each broken texture and choose **Relink…** or **Replace…**. Once all references verify, normal saving and rendering resume automatically.
+
+### Structural Corruption or Metal Device Failure
+
+- **Structural Corruption** (damaged `manifest.json`, `scene.json`, or `.mpmesh`): Editable open is blocked to protect your data. Use the recovery sheet to restore the latest verified checkpoint, or open readable non-manifold geometry in **Read-Only Preview** to inspect element IDs.
+- **Metal Initialization Failure** (`PLAT-01`): Menus, Recovery, and **File → Save Copy…** remain active even if no GPU is available so you can always rescue your work.
+
+---
+
+## 8. Bundled `macpoly` Command-Line Tool
+
+The bundled `macpoly` CLI lives at `MacPoly.app/Contents/MacOS/macpoly` and shares the exact evaluation, storage, export, and Metal render engines as the GUI (`AUTO-01`):
+
+```sh
+macpoly validate Windmill.macpoly --json
+macpoly inspect Windmill.macpoly --json
+macpoly export Windmill.macpoly --format glb --output Windmill.glb --allow-loss lighting
+macpoly render Windmill.macpoly --clip Turn --frame 12 --output Turn-0012.png
+macpoly render Windmill.macpoly --clip Turn --range 0:47 --output Frames --resume
+```
+
+- Use `--json` for machine-readable UTF-8 stdout (`Schemas/cli-result.schema.json`); progress streams to stderr.
+- `--resume` and `--overwrite` are mutually exclusive; existing outputs are never overwritten unless `--overwrite` is passed.
+- Exit codes: `0` success, `2` usage, `3` invalid input, `4` unsupported / unapproved loss, `5` I/O or collision, `6` Metal/render failure, `130` interrupted.

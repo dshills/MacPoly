@@ -1,0 +1,768 @@
+import Foundation
+import CryptoKit
+import simd
+
+// MARK: - Scene Hierarchy Types (SCN-02)
+
+public struct CollectionNode: Sendable, Hashable, Codable, Identifiable {
+    public let id: CollectionID
+    public var name: String
+    public var parentID: CollectionID?
+    public var childCollectionIDs: [CollectionID]
+    public var objectIDs: [ObjectID]
+    public var viewportVisible: Bool
+    public var renderVisible: Bool
+    public var locked: Bool
+
+    public init(
+        id: CollectionID = CollectionID(),
+        name: String,
+        parentID: CollectionID? = nil,
+        childCollectionIDs: [CollectionID] = [],
+        objectIDs: [ObjectID] = [],
+        viewportVisible: Bool = true,
+        renderVisible: Bool = true,
+        locked: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.parentID = parentID
+        self.childCollectionIDs = childCollectionIDs
+        self.objectIDs = objectIDs
+        self.viewportVisible = viewportVisible
+        self.renderVisible = renderVisible
+        self.locked = locked
+    }
+}
+
+public struct MeshObjectData: Sendable, Hashable, Codable {
+    public var meshID: MeshID
+    public var materialSlots: [MaterialID?]
+    public var modifiers: [ModifierSpec]
+
+    public init(
+        meshID: MeshID,
+        materialSlots: [MaterialID?] = [nil],
+        modifiers: [ModifierSpec] = []
+    ) {
+        self.meshID = meshID
+        self.materialSlots = materialSlots
+        self.modifiers = modifiers
+    }
+}
+
+public enum ObjectKind: Sendable, Hashable, Codable {
+    case mesh(MeshObjectData)
+    case empty
+    case camera(CameraData)
+    case light(LightData)
+
+    public var meshData: MeshObjectData? {
+        if case .mesh(let d) = self { return d }
+        return nil
+    }
+
+    public var cameraData: CameraData? {
+        if case .camera(let c) = self { return c }
+        return nil
+    }
+
+    public var lightData: LightData? {
+        if case .light(let l) = self { return l }
+        return nil
+    }
+}
+
+public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
+    public let id: ObjectID
+    public var name: String
+    public var collectionID: CollectionID
+    public var parentID: ObjectID?
+    public var childOrder: Int
+    public var transform: Transform
+    public var viewportVisible: Bool
+    public var renderVisible: Bool
+    public var locked: Bool
+    public var kind: ObjectKind
+
+    public init(
+        id: ObjectID = ObjectID(),
+        name: String,
+        collectionID: CollectionID,
+        parentID: ObjectID? = nil,
+        childOrder: Int = 0,
+        transform: Transform = .identity,
+        viewportVisible: Bool = true,
+        renderVisible: Bool = true,
+        locked: Bool = false,
+        kind: ObjectKind
+    ) {
+        self.id = id
+        self.name = name
+        self.collectionID = collectionID
+        self.parentID = parentID
+        self.childOrder = childOrder
+        self.transform = transform
+        self.viewportVisible = viewportVisible
+        self.renderVisible = renderVisible
+        self.locked = locked
+        self.kind = kind
+    }
+}
+
+// MARK: - DocumentSnapshot
+
+public struct DocumentSnapshot: Sendable, Equatable {
+    public var documentID: DocumentID
+    public var generation: UInt64
+    public var revision: UInt64
+    public var name: String
+    public var displayUnit: LengthUnit
+    public var rootCollectionID: CollectionID
+    public var collections: [CollectionID: CollectionNode]
+    public var objects: [ObjectID: SceneObject]
+    public var objectOrder: [ObjectID]
+    public var meshes: [MeshID: MeshHandle]
+    public var meshNames: [MeshID: String]
+    public var materials: [MaterialID: MaterialResource]
+    public var images: [ImageID: ImageResource]
+    public var clips: [ClipID: AnimationClip]
+    public var environment: EnvironmentSettings
+    public var renderSettings: RenderSettings
+    /// Unknown optional JSON members preserved round-trip per `DOC-02`.
+    public var unknownOptionalJSON: [String: Data]
+    public var isReadOnly: Bool
+    public var repairIssues: [DiagnosticItem]
+
+    public init(
+        documentID: DocumentID = DocumentID(),
+        generation: UInt64 = 0,
+        revision: UInt64 = 0,
+        name: String = "Untitled",
+        displayUnit: LengthUnit = .meters,
+        rootCollectionID: CollectionID,
+        collections: [CollectionID: CollectionNode],
+        objects: [ObjectID: SceneObject] = [:],
+        objectOrder: [ObjectID] = [],
+        meshes: [MeshID: MeshHandle] = [:],
+        meshNames: [MeshID: String] = [:],
+        materials: [MaterialID: MaterialResource] = [:],
+        images: [ImageID: ImageResource] = [:],
+        clips: [ClipID: AnimationClip] = [:],
+        environment: EnvironmentSettings = EnvironmentSettings(),
+        renderSettings: RenderSettings = RenderSettings(),
+        unknownOptionalJSON: [String: Data] = [:],
+        isReadOnly: Bool = false,
+        repairIssues: [DiagnosticItem] = []
+    ) {
+        self.documentID = documentID
+        self.generation = generation
+        self.revision = revision
+        self.name = name
+        self.displayUnit = displayUnit
+        self.rootCollectionID = rootCollectionID
+        self.collections = collections
+        self.objects = objects
+        self.objectOrder = objectOrder
+        self.meshes = meshes
+        self.meshNames = meshNames
+        self.materials = materials
+        self.images = images
+        self.clips = clips
+        self.environment = environment
+        self.renderSettings = renderSettings
+        self.unknownOptionalJSON = unknownOptionalJSON
+        self.isReadOnly = isReadOnly
+        self.repairIssues = repairIssues
+    }
+
+    // MARK: - Scene Templates (UI-01)
+
+    /// Default scene template: 2m cube at origin, framing perspective camera, and directional key light.
+    public static func makeDefault(name: String = "Untitled") -> DocumentSnapshot {
+        let rootCollectionID = CollectionID()
+        let cubeID = ObjectID()
+        let cameraID = ObjectID()
+        let lightID = ObjectID()
+        let cubeMeshID = MeshID()
+        let defaultMaterial = MaterialResource(name: "Default Material")
+
+        let cubeMesh = MeshHandle.cube(id: cubeMeshID, size: SIMD3<Double>(2.0, 2.0, 2.0))
+
+        let cubeObject = SceneObject(
+            id: cubeID,
+            name: "Cube",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 0,
+            transform: .identity,
+            kind: .mesh(MeshObjectData(meshID: cubeMeshID, materialSlots: [defaultMaterial.id], modifiers: []))
+        )
+
+        let cameraTransform = CameraMath.cameraWorldTransform(
+            eye: SIMD3<Double>(4.0, 3.0, 6.0),
+            target: .zero
+        )
+        let cameraObject = SceneObject(
+            id: cameraID,
+            name: "Camera",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 1,
+            transform: cameraTransform,
+            kind: .camera(CameraData(
+                projection: .perspective(focalLengthMM: 36.0),
+                nearClip: 0.05,
+                farClip: 1000.0,
+                showSafeFrame: true,
+                lockedToView: false
+            ))
+        )
+
+        let lightTransform = Transform(
+            translation: SIMD3<Double>(4.0, 6.0, 4.0),
+            rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45.0, 35.0, 0.0)),
+            scale: SIMD3<Double>(1, 1, 1)
+        )
+        let lightObject = SceneObject(
+            id: lightID,
+            name: "Key Light",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 2,
+            transform: lightTransform,
+            kind: .light(LightData(
+                kind: .directional,
+                color: SIMD3<Double>(1.0, 0.98, 0.95),
+                intensity: 5.0,
+                range: nil,
+                castsShadows: true
+            ))
+        )
+
+        let rootCollection = CollectionNode(
+            id: rootCollectionID,
+            name: "Scene",
+            parentID: nil,
+            childCollectionIDs: [],
+            objectIDs: [cubeID, cameraID, lightID]
+        )
+
+        var renderSettings = RenderSettings()
+        renderSettings.activeCameraID = cameraID
+
+        return DocumentSnapshot(
+            name: name,
+            displayUnit: .meters,
+            rootCollectionID: rootCollectionID,
+            collections: [rootCollectionID: rootCollection],
+            objects: [
+                cubeID: cubeObject,
+                cameraID: cameraObject,
+                lightID: lightObject
+            ],
+            objectOrder: [cubeID, cameraID, lightID],
+            meshes: [cubeMeshID: cubeMesh],
+            meshNames: [cubeMeshID: "Cube"],
+            materials: [defaultMaterial.id: defaultMaterial],
+            images: [:],
+            clips: [:],
+            environment: EnvironmentSettings(),
+            renderSettings: renderSettings
+        )
+    }
+
+    /// Empty scene template with only a root collection.
+    public static func makeEmpty(name: String = "Untitled") -> DocumentSnapshot {
+        let rootCollectionID = CollectionID()
+        let rootCollection = CollectionNode(id: rootCollectionID, name: "Scene")
+        return DocumentSnapshot(
+            name: name,
+            displayUnit: .meters,
+            rootCollectionID: rootCollectionID,
+            collections: [rootCollectionID: rootCollection]
+        )
+    }
+
+    /// Recommended initial selection (selects the starter Cube if present).
+    public var defaultInitialSelection: SelectionState {
+        if let firstMeshObj = objectOrder.first(where: { objects[$0]?.kind.meshData != nil }) {
+            return SelectionState(
+                mode: .object,
+                domain: .face,
+                selectedObjectIDs: [firstMeshObj],
+                activeObjectID: firstMeshObj
+            )
+        }
+        return SelectionState()
+    }
+
+    // MARK: - Hierarchy & Visibility Helpers (SCN-02)
+
+    public func effectiveViewportVisible(objectID: ObjectID) -> Bool {
+        guard let obj = objects[objectID], obj.viewportVisible else { return false }
+        return collectionChainViewportVisible(obj.collectionID)
+    }
+
+    public func effectiveRenderVisible(objectID: ObjectID) -> Bool {
+        guard let obj = objects[objectID], obj.renderVisible else { return false }
+        return collectionChainRenderVisible(obj.collectionID)
+    }
+
+    public func effectiveLocked(objectID: ObjectID) -> Bool {
+        guard let obj = objects[objectID] else { return false }
+        if obj.locked { return true }
+        return collectionChainLocked(obj.collectionID)
+    }
+
+    public func collectionChainViewportVisible(_ collectionID: CollectionID) -> Bool {
+        var current: CollectionID? = collectionID
+        var visited = Set<CollectionID>()
+        while let cid = current, visited.insert(cid).inserted {
+            guard let node = collections[cid] else { break }
+            if !node.viewportVisible { return false }
+            current = node.parentID
+        }
+        return true
+    }
+
+    public func collectionChainRenderVisible(_ collectionID: CollectionID) -> Bool {
+        var current: CollectionID? = collectionID
+        var visited = Set<CollectionID>()
+        while let cid = current, visited.insert(cid).inserted {
+            guard let node = collections[cid] else { break }
+            if !node.renderVisible { return false }
+            current = node.parentID
+        }
+        return true
+    }
+
+    public func collectionChainLocked(_ collectionID: CollectionID) -> Bool {
+        var current: CollectionID? = collectionID
+        var visited = Set<CollectionID>()
+        while let cid = current, visited.insert(cid).inserted {
+            guard let node = collections[cid] else { break }
+            if node.locked { return true }
+            current = node.parentID
+        }
+        return false
+    }
+
+    public func worldMatrix(objectID: ObjectID) -> simd_double4x4 {
+        var chain: [simd_double4x4] = []
+        var current: ObjectID? = objectID
+        var visited = Set<ObjectID>()
+        while let oid = current, visited.insert(oid).inserted, let obj = objects[oid] {
+            chain.append(obj.transform.matrix)
+            current = obj.parentID
+        }
+        var result = matrix_identity_double4x4
+        for mat in chain.reversed() {
+            result = result * mat
+        }
+        return result
+    }
+
+    public func worldTransform(objectID: ObjectID) throws -> Transform {
+        try Transform.decompose(matrix: worldMatrix(objectID: objectID))
+    }
+
+    public func isAncestor(_ candidateAncestor: ObjectID, of objectID: ObjectID) -> Bool {
+        if candidateAncestor == objectID { return true }
+        var current = objects[objectID]?.parentID
+        var visited = Set<ObjectID>([objectID])
+        while let oid = current, visited.insert(oid).inserted {
+            if oid == candidateAncestor { return true }
+            current = objects[oid]?.parentID
+        }
+        return false
+    }
+
+    public func childObjectIDs(of parentID: ObjectID) -> [ObjectID] {
+        objects.values
+            .filter { $0.parentID == parentID }
+            .sorted {
+                if $0.childOrder != $1.childOrder { return $0.childOrder < $1.childOrder }
+                return $0.id < $1.id
+            }
+            .map(\.id)
+    }
+
+    public func descendantObjectIDs(of parentID: ObjectID) -> [ObjectID] {
+        var result: [ObjectID] = []
+        var queue = childObjectIDs(of: parentID)
+        var visited = Set<ObjectID>([parentID])
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            guard visited.insert(next).inserted else { continue }
+            result.append(next)
+            queue.append(contentsOf: childObjectIDs(of: next))
+        }
+        return result
+    }
+
+    // MARK: - Resource Reference Queries
+
+    public func meshInstanceCount(meshID: MeshID) -> Int {
+        objects.values.reduce(0) { count, obj in
+            if case .mesh(let m) = obj.kind, m.meshID == meshID {
+                return count + 1
+            }
+            return count
+        }
+    }
+
+    public func objectsUsingMesh(_ meshID: MeshID) -> [ObjectID] {
+        objectOrder.filter { oid in
+            if case .mesh(let m) = objects[oid]?.kind {
+                return m.meshID == meshID
+            }
+            return false
+        }
+    }
+
+    public func objectsUsingMaterial(_ materialID: MaterialID) -> [ObjectID] {
+        objectOrder.filter { oid in
+            if case .mesh(let m) = objects[oid]?.kind {
+                return m.materialSlots.contains(materialID)
+            }
+            return false
+        }
+    }
+
+    public func materialsUsingImage(_ imageID: ImageID) -> [MaterialID] {
+        materials.values
+            .filter { $0.referencedImageIDs.contains(imageID) }
+            .map(\.id)
+            .sorted()
+    }
+
+    public func referencedMeshes() -> Set<MeshID> {
+        var set = Set<MeshID>()
+        for obj in objects.values {
+            if case .mesh(let m) = obj.kind {
+                set.insert(m.meshID)
+            }
+        }
+        return set
+    }
+
+    public func referencedMaterials() -> Set<MaterialID> {
+        var set = Set<MaterialID>()
+        for obj in objects.values {
+            if case .mesh(let m) = obj.kind {
+                for slot in m.materialSlots {
+                    if let matID = slot { set.insert(matID) }
+                }
+            }
+        }
+        return set
+    }
+
+    public func referencedImages() -> Set<ImageID> {
+        var set = Set<ImageID>()
+        for mat in materials.values {
+            set.formUnion(mat.referencedImageIDs)
+        }
+        return set
+    }
+
+    public func hasAnimationTracks(for objectID: ObjectID) -> Bool {
+        clips.values.contains { clip in
+            clip.tracks.contains { $0.target.objectID == objectID && !$0.keyframes.isEmpty }
+        }
+    }
+
+    public func hasTransformAnimationTracks(for objectID: ObjectID) -> Bool {
+        clips.values.contains { clip in
+            clip.tracks.contains {
+                $0.target.objectID == objectID && $0.target.isTransformChannel && !$0.keyframes.isEmpty
+            }
+        }
+    }
+
+    // MARK: - Canonical Semantic Hash (DOC-01)
+
+    /// Deterministic SHA-256 hex digest independent of `documentID`, `generation`, and `revision`.
+    public func semanticHash() -> String {
+        var hasher = SHA256()
+
+        func feedTag(_ tag: String) {
+            hasher.update(data: Data(tag.utf8))
+            hasher.update(data: Data([0]))
+        }
+
+        func feedString(_ s: String) {
+            var count = UInt64(s.utf8.count).littleEndian
+            withUnsafeBytes(of: &count) { hasher.update(bufferPointer: $0) }
+            hasher.update(data: Data(s.utf8))
+        }
+
+        func feedBool(_ b: Bool) {
+            let byte: UInt8 = b ? 1 : 0
+            hasher.update(data: Data([byte]))
+        }
+
+        func feedInt64(_ v: Int64) {
+            var le = v.littleEndian
+            withUnsafeBytes(of: &le) { hasher.update(bufferPointer: $0) }
+        }
+
+        func feedDouble(_ d: Double) {
+            let normalized = (d == 0.0) ? 0.0 : d
+            var bits = normalized.bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { hasher.update(bufferPointer: $0) }
+        }
+
+        func feedVec3(_ v: SIMD3<Double>) {
+            feedDouble(v.x); feedDouble(v.y); feedDouble(v.z)
+        }
+
+        func feedVec4(_ v: SIMD4<Double>) {
+            feedDouble(v.x); feedDouble(v.y); feedDouble(v.z); feedDouble(v.w)
+        }
+
+        func feedOptionalID<T: EntityID>(_ id: T?) {
+            if let id {
+                feedBool(true)
+                feedString(id.uuidString)
+            } else {
+                feedBool(false)
+            }
+        }
+
+        func feedTexture(_ binding: TextureBinding?) {
+            if let b = binding {
+                feedBool(true)
+                feedString(b.imageID.uuidString)
+                feedString(b.wrapS.rawValue)
+                feedString(b.wrapT.rawValue)
+                feedString(b.minFilter.rawValue)
+                feedString(b.magFilter.rawValue)
+            } else {
+                feedBool(false)
+            }
+        }
+
+        feedTag("macpoly.semantic.v1")
+        feedString(name)
+        feedString(displayUnit.rawValue)
+        feedString(rootCollectionID.uuidString)
+
+        // Collections sorted by ID
+        feedTag("collections")
+        for cid in collections.keys.sorted() {
+            let c = collections[cid]!
+            feedString(c.id.uuidString)
+            feedString(c.name)
+            feedOptionalID(c.parentID)
+            feedInt64(Int64(c.childCollectionIDs.count))
+            for child in c.childCollectionIDs { feedString(child.uuidString) }
+            feedInt64(Int64(c.objectIDs.count))
+            for oid in c.objectIDs { feedString(oid.uuidString) }
+            feedBool(c.viewportVisible)
+            feedBool(c.renderVisible)
+            feedBool(c.locked)
+        }
+
+        // Object order (authored order)
+        feedTag("objectOrder")
+        feedInt64(Int64(objectOrder.count))
+        for oid in objectOrder { feedString(oid.uuidString) }
+
+        // Objects sorted by ID
+        feedTag("objects")
+        for oid in objects.keys.sorted() {
+            let o = objects[oid]!
+            feedString(o.id.uuidString)
+            feedString(o.name)
+            feedString(o.collectionID.uuidString)
+            feedOptionalID(o.parentID)
+            feedInt64(Int64(o.childOrder))
+            feedVec3(o.transform.translation)
+            feedDouble(o.transform.rotation.x)
+            feedDouble(o.transform.rotation.y)
+            feedDouble(o.transform.rotation.z)
+            feedDouble(o.transform.rotation.w)
+            feedVec3(o.transform.scale)
+            feedBool(o.viewportVisible)
+            feedBool(o.renderVisible)
+            feedBool(o.locked)
+
+            switch o.kind {
+            case .empty:
+                feedTag("empty")
+            case .mesh(let m):
+                feedTag("mesh")
+                feedString(m.meshID.uuidString)
+                feedInt64(Int64(m.materialSlots.count))
+                for slot in m.materialSlots { feedOptionalID(slot) }
+                feedInt64(Int64(m.modifiers.count))
+                for mod in m.modifiers {
+                    feedString(mod.id.uuidString)
+                    feedString(mod.name)
+                    feedBool(mod.enabled)
+                    switch mod.kind {
+                    case .mirror(let axis, let weld, let tol, let bisect):
+                        feedTag("mirror"); feedString(axis.rawValue); feedBool(weld); feedDouble(tol); feedBool(bisect)
+                    case .array(let count, let off, let rot, let scl):
+                        feedTag("array"); feedInt64(Int64(count)); feedVec3(off); feedVec3(rot); feedVec3(scl)
+                    case .bevel(let width, let segs, let filter, let angle):
+                        feedTag("bevel"); feedDouble(width); feedInt64(Int64(segs)); feedString(filter.rawValue); feedDouble(angle)
+                    case .solidify(let thickness, let offset, let rim):
+                        feedTag("solidify"); feedDouble(thickness); feedDouble(offset); feedBool(rim)
+                    case .subdivide(let levels, let vpLevels, let preserve):
+                        feedTag("subdivide"); feedInt64(Int64(levels)); feedInt64(Int64(vpLevels ?? -1)); feedBool(preserve)
+                    }
+                }
+            case .camera(let cam):
+                feedTag("camera")
+                switch cam.projection {
+                case .perspective(let fl): feedTag("persp"); feedDouble(fl)
+                case .orthographic(let w): feedTag("ortho"); feedDouble(w)
+                }
+                feedDouble(cam.nearClip)
+                feedDouble(cam.farClip)
+                feedBool(cam.showSafeFrame)
+                feedBool(cam.lockedToView)
+            case .light(let l):
+                feedTag("light")
+                switch l.kind {
+                case .directional: feedTag("dir")
+                case .point: feedTag("point")
+                case .spot(let inner, let outer): feedTag("spot"); feedDouble(inner); feedDouble(outer)
+                }
+                feedVec3(l.color)
+                feedDouble(l.intensity)
+                feedBool(l.range != nil)
+                if let r = l.range { feedDouble(r) }
+                feedBool(l.castsShadows)
+            }
+        }
+
+        // Meshes sorted by ID
+        feedTag("meshes")
+        for mid in meshes.keys.sorted() {
+            let handle = meshes[mid]!
+            feedString(mid.uuidString)
+            feedString(meshNames[mid] ?? "")
+            hasher.update(data: handle.contentHashData)
+        }
+
+        // Materials sorted by ID
+        feedTag("materials")
+        for matID in materials.keys.sorted() {
+            let mat = materials[matID]!
+            feedString(mat.id.uuidString)
+            feedString(mat.name)
+            feedVec4(mat.baseColorFactor)
+            feedDouble(mat.metallicFactor)
+            feedDouble(mat.roughnessFactor)
+            feedDouble(mat.normalScale)
+            feedDouble(mat.occlusionStrength)
+            feedVec3(mat.emissiveFactor)
+            feedBool(mat.doubleSided)
+            switch mat.alphaMode {
+            case .opaque: feedTag("opaque")
+            case .mask(let c): feedTag("mask"); feedDouble(c)
+            }
+            feedTexture(mat.baseColorTexture)
+            feedTexture(mat.metallicRoughnessTexture)
+            feedTexture(mat.normalTexture)
+            feedTexture(mat.occlusionTexture)
+            feedTexture(mat.emissiveTexture)
+        }
+
+        // Images sorted by ID
+        feedTag("images")
+        for imgID in images.keys.sorted() {
+            let img = images[imgID]!
+            feedString(img.id.uuidString)
+            feedString(img.name)
+            feedString(img.sha256)
+            feedString(img.format.rawValue)
+            feedInt64(Int64(img.width))
+            feedInt64(Int64(img.height))
+            feedBool(img.isMissingOrCorrupt)
+        }
+
+        // Clips sorted by ID
+        feedTag("clips")
+        for cid in clips.keys.sorted() {
+            let clip = clips[cid]!
+            feedString(clip.id.uuidString)
+            feedString(clip.name)
+            feedInt64(Int64(clip.fps))
+            feedInt64(Int64(clip.startFrame))
+            feedInt64(Int64(clip.endFrame))
+            feedBool(clip.terminalKeyFrame != nil)
+            if let tk = clip.terminalKeyFrame { feedInt64(Int64(tk)) }
+            feedInt64(Int64(clip.tracks.count))
+            for track in clip.tracks {
+                feedString(track.id.uuidString)
+                switch track.target {
+                case .objectTranslation(let id): feedTag("t"); feedString(id.uuidString)
+                case .objectRotation(let id): feedTag("r"); feedString(id.uuidString)
+                case .objectScale(let id): feedTag("s"); feedString(id.uuidString)
+                case .lightIntensity(let id): feedTag("li"); feedString(id.uuidString)
+                case .cameraFocalLength(let id): feedTag("cf"); feedString(id.uuidString)
+                }
+                feedInt64(Int64(track.keyframes.count))
+                for key in track.keyframes {
+                    feedString(key.id.uuidString)
+                    feedInt64(key.tick)
+                    feedString(key.interpolation.rawValue)
+                    switch key.value {
+                    case .scalar(let s): feedTag("sc"); feedDouble(s)
+                    case .vec3(let v): feedTag("v3"); feedVec3(v)
+                    case .quat(let q):
+                        feedTag("q4")
+                        feedDouble(q.x); feedDouble(q.y); feedDouble(q.z); feedDouble(q.w)
+                    }
+                    if let tIn = key.inTangent {
+                        feedBool(true)
+                        feedInt64(Int64(tIn.count))
+                        for v in tIn { feedDouble(v) }
+                    } else {
+                        feedBool(false)
+                    }
+                    if let tOut = key.outTangent {
+                        feedBool(true)
+                        feedInt64(Int64(tOut.count))
+                        for v in tOut { feedDouble(v) }
+                    } else {
+                        feedBool(false)
+                    }
+                }
+            }
+        }
+
+        // Environment & Render settings
+        feedTag("environment")
+        feedString(environment.preset.rawValue)
+        feedVec3(environment.backgroundColor)
+        feedDouble(environment.exposureStops)
+        feedDouble(environment.ambientIntensity)
+        feedBool(environment.studioPreviewOverride)
+
+        feedTag("renderSettings")
+        feedInt64(Int64(renderSettings.width))
+        feedInt64(Int64(renderSettings.height))
+        feedInt64(Int64(renderSettings.samplesPerPixel))
+        feedBool(renderSettings.transparentBackground)
+        feedOptionalID(renderSettings.activeCameraID)
+        feedOptionalID(renderSettings.activeClipID)
+
+        // Unknown optional JSON members sorted by key
+        feedTag("unknownOptionalJSON")
+        for key in unknownOptionalJSON.keys.sorted() {
+            feedString(key)
+            let data = unknownOptionalJSON[key]!
+            feedInt64(Int64(data.count))
+            hasher.update(data: data)
+        }
+
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}

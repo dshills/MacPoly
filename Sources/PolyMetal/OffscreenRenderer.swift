@@ -1,0 +1,553 @@
+import Foundation
+import CoreGraphics
+import ImageIO
+import Metal
+import simd
+import UniformTypeIdentifiers
+import PolyCore
+import PolyEvaluation
+
+// MARK: - Offscreen Render Result & Comparison Metrics
+
+public struct OffscreenRenderOutput: Sendable {
+    public let width: Int
+    public let height: Int
+    public let samplesPerPixel: Int
+    public let transparentBackground: Bool
+    /// Straight-alpha 8-bit sRGB RGBA bytes (tightly packed `width * height * 4`).
+    public let rgba8SRGBBytes: [UInt8]
+    /// Color-tagged 8-bit sRGB PNG data (`CGColorSpace.sRGB`, straight alpha when transparent).
+    public let pngData: Data
+    public let renderTimeMilliseconds: Double
+
+    public init(
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool,
+        rgba8SRGBBytes: [UInt8],
+        pngData: Data,
+        renderTimeMilliseconds: Double
+    ) {
+        self.width = width
+        self.height = height
+        self.samplesPerPixel = samplesPerPixel
+        self.transparentBackground = transparentBackground
+        self.rgba8SRGBBytes = rgba8SRGBBytes
+        self.pngData = pngData
+        self.renderTimeMilliseconds = renderTimeMilliseconds
+    }
+}
+
+public struct ImageComparisonResult: Sendable, Equatable {
+    public let totalPixels: Int
+    public let matchingPixels: Int
+    public let mismatchedPixels: Int
+    public let maxChannelDelta: Int
+    public let matchFraction: Double
+
+    public init(totalPixels: Int, matchingPixels: Int, maxChannelDelta: Int) {
+        self.totalPixels = totalPixels
+        self.matchingPixels = matchingPixels
+        self.mismatchedPixels = max(0, totalPixels - matchingPixels)
+        self.maxChannelDelta = maxChannelDelta
+        self.matchFraction = totalPixels > 0 ? Double(matchingPixels) / Double(totalPixels) : 1.0
+    }
+}
+
+// MARK: - Offscreen Full-Quality PBR Renderer (REND-02)
+
+/// Full-quality offscreen Metal PBR renderer sharing the exact same shaders, lighting,
+/// shadows, exposure, tone mapping, and sRGB conversion as the viewport's camera preview,
+/// strictly excluding all editor overlays (`REND-02`).
+public final class OffscreenRenderer: @unchecked Sendable {
+    /// Four deterministic rotated-grid subpixel offsets in pixel units for 4x spatial supersampling (`REND-02`).
+    public static let rotatedGrid4xOffsets: [SIMD2<Float>] = [
+        SIMD2<Float>(-0.125, -0.375),
+        SIMD2<Float>( 0.375, -0.125),
+        SIMD2<Float>(-0.375,  0.125),
+        SIMD2<Float>( 0.125,  0.375)
+    ]
+
+    public let device: any MTLDevice
+    public let commandQueue: any MTLCommandQueue
+    public let pipelines: PipelineCatalog
+    public let cache: GPUResourceCache
+    public let sceneEncoder: SceneRenderEncoder
+
+    public init(
+        device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(),
+        pipelines: PipelineCatalog? = nil,
+        cache: GPUResourceCache? = nil,
+        bundle: Bundle = .main
+    ) throws {
+        guard let dev = device else {
+            throw PolyMetalError.noMetalDevice
+        }
+        guard let queue = dev.makeCommandQueue() else {
+            throw PolyMetalError.commandQueueCreationFailed
+        }
+        let catalog = try pipelines ?? PipelineCatalog(device: dev, bundle: bundle)
+        let resCache = try cache ?? GPUResourceCache(device: dev)
+        let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: resCache)
+
+        self.device = dev
+        self.commandQueue = queue
+        self.pipelines = catalog
+        self.cache = resCache
+        self.sceneEncoder = encoder
+    }
+
+    // MARK: - Full-Quality PBR PNG Render (REND-02)
+
+    public func renderFrame(
+        packet: RenderPacket,
+        settings: RenderSettings,
+        shadingMode: ShadingMode = .sceneLit,
+        rejectBlockingErrors: Bool = false
+    ) throws -> OffscreenRenderOutput {
+        let startTime = CFAbsoluteTimeGetCurrent()
+
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(settings.width),
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(settings.height) else {
+            throw PolyMetalError.invalidDimensions(width: settings.width, height: settings.height)
+        }
+        guard settings.samplesPerPixel == 1 || settings.samplesPerPixel == 4 else {
+            throw PolyMetalError.invalidSampleCount(settings.samplesPerPixel)
+        }
+        if rejectBlockingErrors && packet.hasBlockingErrors {
+            let msgs = packet.diagnostics.filter { $0.severity == .error }.map(\.message)
+            throw PolyMetalError.blockingSceneErrors(msgs.isEmpty ? ["Scene evaluation failed."] : msgs)
+        }
+
+        let rgbaBytes = try renderRGBA8SRGB(
+            packet: packet,
+            width: settings.width,
+            height: settings.height,
+            samplesPerPixel: settings.samplesPerPixel,
+            transparentBackground: settings.transparentBackground,
+            shadingMode: shadingMode,
+            forRender: true
+        )
+
+        let pngData = try Self.encodeSRGBPNG(
+            rgba8Bytes: rgbaBytes,
+            width: settings.width,
+            height: settings.height,
+            transparentBackground: settings.transparentBackground
+        )
+
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        return OffscreenRenderOutput(
+            width: settings.width,
+            height: settings.height,
+            samplesPerPixel: settings.samplesPerPixel,
+            transparentBackground: settings.transparentBackground,
+            rgba8SRGBBytes: rgbaBytes,
+            pngData: pngData,
+            renderTimeMilliseconds: elapsedMs
+        )
+    }
+
+    /// Renders straight-alpha 8-bit sRGB RGBA bytes (shared by `renderFrame` and preview-vs-final comparison).
+    public func renderRGBA8SRGB(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int = 1,
+        transparentBackground: Bool = false,
+        shadingMode: ShadingMode = .sceneLit,
+        forRender: Bool = true
+    ) throws -> [UInt8] {
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw PolyMetalError.invalidDimensions(width: width, height: height)
+        }
+        guard samplesPerPixel == 1 || samplesPerPixel == 4 else {
+            throw PolyMetalError.invalidSampleCount(samplesPerPixel)
+        }
+
+        let hdrTex = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.HDR")
+        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget], storage: .private, label: "MacPoly.Offscreen.Depth")
+        let outTex = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .shared, label: "MacPoly.Offscreen.OutRGBA8")
+
+        let baseSetup = sceneEncoder.buildLightingAndFrame(
+            packet: packet,
+            width: width,
+            height: height,
+            shadingMode: shadingMode,
+            diagnosticMode: .none,
+            transparentBackground: transparentBackground,
+            xRay: false,
+            jitterPixels: .zero,
+            forRender: forRender
+        )
+
+        let shadowMap: (any MTLTexture)?
+        if baseSetup.hasShadowLight {
+            shadowMap = try makeTexture(
+                pixelFormat: .depth32Float,
+                width: ShaderConstants.shadowMapSize,
+                height: ShaderConstants.shadowMapSize,
+                usage: [.renderTarget, .shaderRead],
+                storage: .private,
+                label: "MacPoly.Offscreen.ShadowMap"
+            )
+        } else {
+            shadowMap = nil
+        }
+
+        let effectiveTransparent = baseSetup.frame.backgroundColor.w > 0.5
+
+        guard let cmdBuf = commandQueue.makeCommandBuffer() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer.")
+        }
+        cmdBuf.label = "MacPoly.OffscreenRender"
+
+        // 1. Directional Shadow Map (shared across all subpixel samples)
+        if let shadowTex = shadowMap {
+            sceneEncoder.encodeShadowPass(
+                commandBuffer: cmdBuf,
+                packet: packet,
+                frameUniforms: baseSetup.frame,
+                shadowMap: shadowTex,
+                forRender: forRender
+            )
+        }
+
+        let resolveSource: any MTLTexture
+        if samplesPerPixel == 4 {
+            let accumTex = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.AccumLinear")
+            for (idx, jitter) in Self.rotatedGrid4xOffsets.enumerated() {
+                let sampleSetup = sceneEncoder.buildLightingAndFrame(
+                    packet: packet,
+                    width: width,
+                    height: height,
+                    shadingMode: shadingMode,
+                    diagnosticMode: .none,
+                    transparentBackground: transparentBackground,
+                    xRay: false,
+                    jitterPixels: jitter,
+                    forRender: forRender
+                )
+                sceneEncoder.encodeScenePass(
+                    commandBuffer: cmdBuf,
+                    packet: packet,
+                    frameUniforms: sampleSetup.frame,
+                    lights: sampleSetup.lights,
+                    colorTarget: hdrTex,
+                    depthTarget: depthTex,
+                    shadowMap: shadowMap,
+                    shadingMode: shadingMode,
+                    xRay: false,
+                    forRender: forRender,
+                    includeSelectionTint: false
+                )
+                sceneEncoder.encodeAccumulatePass(
+                    commandBuffer: cmdBuf,
+                    sampleHDR: hdrTex,
+                    accumTarget: accumTex,
+                    clearAccum: idx == 0,
+                    weight: 0.25
+                )
+            }
+            resolveSource = accumTex
+        } else {
+            sceneEncoder.encodeScenePass(
+                commandBuffer: cmdBuf,
+                packet: packet,
+                frameUniforms: baseSetup.frame,
+                lights: baseSetup.lights,
+                colorTarget: hdrTex,
+                depthTarget: depthTex,
+                shadowMap: shadowMap,
+                shadingMode: shadingMode,
+                xRay: false,
+                forRender: forRender,
+                includeSelectionTint: false
+            )
+            resolveSource = hdrTex
+        }
+
+        // 2. Final linear -> exposure -> ACES tone map -> sRGB resolve
+        sceneEncoder.encodeResolvePass(
+            commandBuffer: cmdBuf,
+            linearSource: resolveSource,
+            outputTarget: outTex,
+            exposureStops: packet.environment.exposureStops,
+            transparentBackground: effectiveTransparent,
+            applyToneMap: true,
+            encodeSRGB: true
+        )
+
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        if cmdBuf.status != .completed {
+            let msg = cmdBuf.error?.localizedDescription ?? "Unknown GPU execution error (status \(cmdBuf.status.rawValue))"
+            throw PolyMetalError.commandExecutionFailed(msg)
+        }
+
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        pixels.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                outTex.getBytes(base, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            }
+        }
+        return pixels
+    }
+
+    // MARK: - Unlit Linear HDR Diagnostic Render (T13)
+
+    /// Renders the scene in linear HDR (`RGBA16Float`) without tone mapping or sRGB display conversion
+    /// and returns exact `SIMD4<Float>` linear pixels (top-left origin, row-major).
+    public func renderDiagnosticLinear(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        mode: DiagnosticRenderMode = .unlitBaseColor,
+        shadingMode: ShadingMode = .sceneLit
+    ) throws -> [SIMD4<Float>] {
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
+              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
+            throw PolyMetalError.invalidDimensions(width: width, height: height)
+        }
+
+        let hdrTex = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .shared, label: "MacPoly.Diagnostic.HDR")
+        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget], storage: .private, label: "MacPoly.Diagnostic.Depth")
+
+        let setup = sceneEncoder.buildLightingAndFrame(
+            packet: packet,
+            width: width,
+            height: height,
+            shadingMode: shadingMode,
+            diagnosticMode: mode,
+            transparentBackground: false,
+            xRay: false,
+            jitterPixels: .zero,
+            forRender: true
+        )
+
+        let shadowMap: (any MTLTexture)?
+        if setup.hasShadowLight && mode == .none {
+            shadowMap = try makeTexture(
+                pixelFormat: .depth32Float,
+                width: ShaderConstants.shadowMapSize,
+                height: ShaderConstants.shadowMapSize,
+                usage: [.renderTarget, .shaderRead],
+                storage: .private,
+                label: "MacPoly.Diagnostic.ShadowMap"
+            )
+        } else {
+            shadowMap = nil
+        }
+
+        guard let cmdBuf = commandQueue.makeCommandBuffer() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer.")
+        }
+        if let shadowTex = shadowMap {
+            sceneEncoder.encodeShadowPass(
+                commandBuffer: cmdBuf,
+                packet: packet,
+                frameUniforms: setup.frame,
+                shadowMap: shadowTex,
+                forRender: true
+            )
+        }
+
+        sceneEncoder.encodeScenePass(
+            commandBuffer: cmdBuf,
+            packet: packet,
+            frameUniforms: setup.frame,
+            lights: setup.lights,
+            colorTarget: hdrTex,
+            depthTarget: depthTex,
+            shadowMap: shadowMap,
+            shadingMode: shadingMode,
+            xRay: false,
+            forRender: true,
+            includeSelectionTint: false
+        )
+
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        if cmdBuf.status != .completed {
+            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Diagnostic render failed")
+        }
+
+        var halfPixels = [Float16](repeating: 0, count: width * height * 4)
+        halfPixels.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                hdrTex.getBytes(base, bytesPerRow: width * 8, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            }
+        }
+
+        var result: [SIMD4<Float>] = []
+        result.reserveCapacity(width * height)
+        var i = 0
+        while i + 3 < halfPixels.count {
+            result.append(SIMD4<Float>(
+                Float(halfPixels[i]),
+                Float(halfPixels[i + 1]),
+                Float(halfPixels[i + 2]),
+                Float(halfPixels[i + 3])
+            ))
+            i += 4
+        }
+        return result
+    }
+
+    // MARK: - Offscreen R32Uint ID Pick Pass (T00 / T04)
+
+    public func renderObjectPickIDBuffer(
+        packet: RenderPacket,
+        viewport: ViewportMetrics,
+        pickMode: UInt32 = 0,
+        activeObjectOnly: ObjectID? = nil,
+        skipLocked: Bool = true
+    ) throws -> GPUPickBufferSnapshot {
+        let w = viewport.drawableWidth
+        let h = viewport.drawableHeight
+        guard w >= 1, h >= 1, w <= 8192, h <= 8192 else {
+            throw PolyMetalError.invalidDimensions(width: w, height: h)
+        }
+
+        let pickTex = try makeTexture(pixelFormat: .r32Uint, width: w, height: h, usage: [.renderTarget, .shaderRead], storage: .shared, label: "MacPoly.Pick.R32Uint")
+        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: w, height: h, usage: [.renderTarget], storage: .private, label: "MacPoly.Pick.Depth")
+
+        guard let cmdBuf = commandQueue.makeCommandBuffer() else {
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate MTLCommandBuffer for pick pass.")
+        }
+        sceneEncoder.encodePickPass(
+            commandBuffer: cmdBuf,
+            packet: packet,
+            pickTexture: pickTex,
+            depthTexture: depthTex,
+            pickMode: pickMode,
+            activeObjectOnly: activeObjectOnly,
+            skipLocked: skipLocked
+        )
+        cmdBuf.commit()
+        cmdBuf.waitUntilCompleted()
+        if cmdBuf.status != .completed {
+            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Pick pass failed")
+        }
+
+        var ids = [UInt32](repeating: 0, count: w * h)
+        ids.withUnsafeMutableBytes { raw in
+            if let base = raw.baseAddress {
+                pickTex.getBytes(base, bytesPerRow: w * MemoryLayout<UInt32>.stride, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+            }
+        }
+        return GPUPickBufferSnapshot(
+            width: w,
+            height: h,
+            context: PickContextToken(packet: packet, viewport: viewport),
+            ids: ids
+        )
+    }
+
+    // MARK: - Color-Tagged 8-bit sRGB PNG Encoding (Straight Alpha, REND-02 / T16)
+
+    public static func encodeSRGBPNG(
+        rgba8Bytes: [UInt8],
+        width: Int,
+        height: Int,
+        transparentBackground: Bool
+    ) throws -> Data {
+        guard width > 0, height > 0, rgba8Bytes.count == width * height * 4 else {
+            throw PolyMetalError.imageEncodingFailed("Pixel buffer size mismatch for \(width)x\(height).")
+        }
+        guard let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to create sRGB CGColorSpace.")
+        }
+
+        let alphaInfo: CGImageAlphaInfo = transparentBackground ? .last : .noneSkipLast
+        let bitmapInfo = CGBitmapInfo(rawValue: alphaInfo.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+
+        let rawData = Data(rgba8Bytes)
+        guard let provider = CGDataProvider(data: rawData as CFData),
+              let cgImage = CGImage(
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bitsPerPixel: 32,
+                  bytesPerRow: width * 4,
+                  space: srgbSpace,
+                  bitmapInfo: bitmapInfo,
+                  provider: provider,
+                  decode: nil,
+                  shouldInterpolate: false,
+                  intent: .defaultIntent
+              ) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to construct CGImage.")
+        }
+
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            mutableData as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            throw PolyMetalError.imageEncodingFailed("Failed to create PNG CGImageDestination.")
+        }
+
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            throw PolyMetalError.imageEncodingFailed("CGImageDestinationFinalize returned false.")
+        }
+        return mutableData as Data
+    }
+
+    // MARK: - Image Comparison Utility (T16 / Section 3 Acceptance Protocol)
+
+    /// Compares two tightly packed 8-bit sRGB RGBA buffers pixel-by-pixel against a per-channel tolerance (default `2` out of 255).
+    public static func compareSRGBImages(
+        lhsRGBA8: [UInt8],
+        rhsRGBA8: [UInt8],
+        channelTolerance: Int = 2
+    ) -> ImageComparisonResult {
+        let count = min(lhsRGBA8.count, rhsRGBA8.count) / 4
+        var matching = 0
+        var maxDelta = 0
+
+        for i in 0..<count {
+            let base = i * 4
+            let dr = abs(Int(lhsRGBA8[base]) - Int(rhsRGBA8[base]))
+            let dg = abs(Int(lhsRGBA8[base + 1]) - Int(rhsRGBA8[base + 1]))
+            let db = abs(Int(lhsRGBA8[base + 2]) - Int(rhsRGBA8[base + 2]))
+            let da = abs(Int(lhsRGBA8[base + 3]) - Int(rhsRGBA8[base + 3]))
+            let pixelMax = max(max(dr, dg), max(db, da))
+            if pixelMax > maxDelta { maxDelta = pixelMax }
+            if pixelMax <= channelTolerance {
+                matching += 1
+            }
+        }
+        return ImageComparisonResult(totalPixels: count, matchingPixels: matching, maxChannelDelta: maxDelta)
+    }
+
+    // MARK: - Texture Allocation Helper
+
+    private func makeTexture(
+        pixelFormat: MTLPixelFormat,
+        width: Int,
+        height: Int,
+        usage: MTLTextureUsage,
+        storage: MTLStorageMode,
+        label: String
+    ) throws -> any MTLTexture {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: pixelFormat,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        desc.usage = usage
+        desc.storageMode = storage
+        guard let tex = device.makeTexture(descriptor: desc) else {
+            throw PolyMetalError.textureAllocationFailed(width: width, height: height)
+        }
+        tex.label = label
+        return tex
+    }
+}

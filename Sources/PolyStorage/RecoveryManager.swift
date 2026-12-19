@@ -1,0 +1,1065 @@
+import Foundation
+import PolyCore
+
+// MARK: - Recovery Metadata Types (DOC-04)
+
+public struct RecoveryBlobReference: Sendable, Hashable {
+    public let relativePath: String
+    public let blobFileName: String
+    public let bytes: UInt64
+    public let sha256: String
+
+    public init(relativePath: String, blobFileName: String, bytes: UInt64, sha256: String) {
+        self.relativePath = relativePath
+        self.blobFileName = blobFileName
+        self.bytes = bytes
+        self.sha256 = sha256
+    }
+}
+
+public struct RecoveryCheckpointSummary: Sendable, Hashable {
+    public let documentID: DocumentID
+    public let documentName: String
+    public let revision: UInt64
+    public let sequence: UInt64
+    public let timestamp: Date
+    public let isUntitled: Bool
+    public let checkpointURL: URL
+    public let blobCount: Int
+
+    public init(
+        documentID: DocumentID,
+        documentName: String,
+        revision: UInt64,
+        sequence: UInt64,
+        timestamp: Date,
+        isUntitled: Bool,
+        checkpointURL: URL,
+        blobCount: Int
+    ) {
+        self.documentID = documentID
+        self.documentName = documentName
+        self.revision = revision
+        self.sequence = sequence
+        self.timestamp = timestamp
+        self.isUntitled = isUntitled
+        self.checkpointURL = checkpointURL
+        self.blobCount = blobCount
+    }
+}
+
+public struct RecoverableDocumentInfo: Sendable, Hashable {
+    public let documentID: DocumentID
+    public let documentName: String
+    public let revision: UInt64
+    public let timestamp: Date
+    public let isUntitled: Bool
+    public let checkpointURL: URL
+    public let checkpointSequence: UInt64
+    public let fellBackFromCorruptCheckpoint: Bool
+
+    public init(
+        documentID: DocumentID,
+        documentName: String,
+        revision: UInt64,
+        timestamp: Date,
+        isUntitled: Bool,
+        checkpointURL: URL,
+        checkpointSequence: UInt64,
+        fellBackFromCorruptCheckpoint: Bool
+    ) {
+        self.documentID = documentID
+        self.documentName = documentName
+        self.revision = revision
+        self.timestamp = timestamp
+        self.isUntitled = isUntitled
+        self.checkpointURL = checkpointURL
+        self.checkpointSequence = checkpointSequence
+        self.fellBackFromCorruptCheckpoint = fellBackFromCorruptCheckpoint
+    }
+}
+
+// MARK: - RecoveryManager Actor (DOC-04, ARCH-02)
+
+/// Manages independent local recovery checkpoints with shared SHA-256 image blob deduplication,
+/// retention of up to 2 verified checkpoints per document, per-document write coalescing,
+/// fallback from corrupt newest checkpoints, and clean-close retirement (`DOC-04`, `T03`).
+public actor RecoveryManager {
+    public static let maxRetainedCheckpointsPerDocument = 2
+
+    public let baseDirectory: URL
+    public let fileSystem: any StorageFileSystem
+    public let limits: StorageLimits
+
+    /// Persistent protection warning when storage or permissions prevent checkpoint creation (`DOC-04`).
+    public private(set) var protectionWarning: String?
+    private var warningHandler: (@Sendable (String?) -> Void)?
+
+    // Per-document coalescing state
+    private struct PendingRequest {
+        var snapshot: DocumentSnapshot
+        var isUntitled: Bool
+    }
+    private var inFlightDocuments: Set<DocumentID> = []
+    private var pendingRequests: [DocumentID: PendingRequest] = [:]
+    private var idleWaiters: [DocumentID: [CheckedContinuation<Void, Never>]] = [:]
+    private var sequenceCounters: [DocumentID: UInt64] = [:]
+    private var completedWriteCount: [DocumentID: Int] = [:]
+
+    public static func defaultBaseDirectory() -> URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return appSupport
+            .appendingPathComponent("MacPoly", isDirectory: true)
+            .appendingPathComponent("Recovery", isDirectory: true)
+    }
+
+    public init(
+        baseDirectory: URL = RecoveryManager.defaultBaseDirectory(),
+        fileSystem: any StorageFileSystem = LocalFileSystem(),
+        limits: StorageLimits = .default,
+        onProtectionWarningChanged: (@Sendable (String?) -> Void)? = nil
+    ) {
+        self.baseDirectory = baseDirectory
+        self.fileSystem = fileSystem
+        self.limits = limits
+        self.warningHandler = onProtectionWarningChanged
+    }
+
+    public func setProtectionWarningHandler(_ handler: (@Sendable (String?) -> Void)?) {
+        self.warningHandler = handler
+    }
+
+    /// Number of checkpoint write operations actually executed for `documentID` (useful for verifying coalescing in tests).
+    public func writeCount(for documentID: DocumentID) -> Int {
+        completedWriteCount[documentID] ?? 0
+    }
+
+    public var blobsDirectory: URL {
+        baseDirectory.appendingPathComponent("blobs", isDirectory: true)
+    }
+
+    public var documentsDirectory: URL {
+        baseDirectory.appendingPathComponent("documents", isDirectory: true)
+    }
+
+    public func documentRecoveryDirectory(for documentID: DocumentID) -> URL {
+        documentsDirectory.appendingPathComponent(documentID.uuidString, isDirectory: true)
+    }
+
+    // MARK: - Scheduling & Coalescing (DOC-04, ARCH-02)
+
+    /// Schedules a checkpoint without blocking the caller; coalesces concurrent requests for the same document
+    /// so at most one write runs at a time and at most one follow-up runs for the newest dirty revision.
+    public func scheduleCheckpoint(for snapshot: DocumentSnapshot, isUntitled: Bool = false) {
+        let docID = snapshot.documentID
+        if inFlightDocuments.contains(docID) {
+            // Coalesce: keep only the newest dirty revision
+            if let existing = pendingRequests[docID] {
+                if snapshot.revision >= existing.snapshot.revision {
+                    pendingRequests[docID] = PendingRequest(snapshot: snapshot, isUntitled: isUntitled)
+                }
+            } else {
+                pendingRequests[docID] = PendingRequest(snapshot: snapshot, isUntitled: isUntitled)
+            }
+            return
+        }
+
+        inFlightDocuments.insert(docID)
+        Task { [weak self] in
+            guard let self else { return }
+            await self.runCoalescedLoop(initialSnapshot: snapshot, isUntitled: isUntitled)
+        }
+    }
+
+    /// Writes a verified checkpoint directly (coordinating with any in-flight write for the same document)
+    /// and returns the resulting summary or throws on storage/permission failure.
+    public func writeCheckpoint(
+        for snapshot: DocumentSnapshot,
+        isUntitled: Bool = false
+    ) async throws -> RecoveryCheckpointSummary {
+        let docID = snapshot.documentID
+        // Wait if another write is currently active for this document
+        if inFlightDocuments.contains(docID) {
+            await waitForIdle(documentID: docID)
+        }
+
+        inFlightDocuments.insert(docID)
+        defer {
+            finishDocumentLoop(docID)
+        }
+
+        let seq = nextSequence(for: docID)
+        let fs = self.fileSystem
+        let base = self.baseDirectory
+        let lim = self.limits
+
+        do {
+            // Run disk I/O off the actor executor so the actor never blocks while waiting for disk (ARCH-02)
+            let summary = try await Task.detached(priority: .utility) {
+                try RecoveryIO.writeVerifiedCheckpoint(
+                    snapshot: snapshot,
+                    isUntitled: isUntitled,
+                    sequence: seq,
+                    baseDirectory: base,
+                    fileSystem: fs,
+                    limits: lim
+                )
+            }.value
+
+            completedWriteCount[docID, default: 0] += 1
+            updateProtectionWarning(nil)
+
+            // Process any coalesced follow-up that arrived while this write ran
+            if let followUp = pendingRequests.removeValue(forKey: docID) {
+                await drainPending(docID: docID, first: followUp)
+            }
+            return summary
+        } catch {
+            let msg = "Recovery checkpoint protection failed for '\(snapshot.name)': \(error.localizedDescription)"
+            updateProtectionWarning(msg)
+            throw error
+        }
+    }
+
+    /// Awaits until all active and coalesced checkpoint writes for `documentID` have finished.
+    public func waitForIdle(documentID: DocumentID) async {
+        guard inFlightDocuments.contains(documentID) else { return }
+        await withCheckedContinuation { continuation in
+            idleWaiters[documentID, default: []].append(continuation)
+        }
+    }
+
+    private func runCoalescedLoop(initialSnapshot: DocumentSnapshot, isUntitled: Bool) async {
+        let docID = initialSnapshot.documentID
+        var current: PendingRequest? = PendingRequest(snapshot: initialSnapshot, isUntitled: isUntitled)
+
+        while let req = current {
+            let seq = nextSequence(for: docID)
+            let fs = self.fileSystem
+            let base = self.baseDirectory
+            let lim = self.limits
+
+            do {
+                _ = try await Task.detached(priority: .utility) {
+                    try RecoveryIO.writeVerifiedCheckpoint(
+                        snapshot: req.snapshot,
+                        isUntitled: req.isUntitled,
+                        sequence: seq,
+                        baseDirectory: base,
+                        fileSystem: fs,
+                        limits: lim
+                    )
+                }.value
+                completedWriteCount[docID, default: 0] += 1
+                updateProtectionWarning(nil)
+            } catch {
+                let msg = "Recovery checkpoint protection failed for '\(req.snapshot.name)': \(error.localizedDescription)"
+                updateProtectionWarning(msg)
+            }
+
+            current = pendingRequests.removeValue(forKey: docID)
+        }
+
+        finishDocumentLoop(docID)
+    }
+
+    private func drainPending(docID: DocumentID, first: PendingRequest) async {
+        var current: PendingRequest? = first
+        while let req = current {
+            let seq = nextSequence(for: docID)
+            let fs = self.fileSystem
+            let base = self.baseDirectory
+            let lim = self.limits
+            do {
+                _ = try await Task.detached(priority: .utility) {
+                    try RecoveryIO.writeVerifiedCheckpoint(
+                        snapshot: req.snapshot,
+                        isUntitled: req.isUntitled,
+                        sequence: seq,
+                        baseDirectory: base,
+                        fileSystem: fs,
+                        limits: lim
+                    )
+                }.value
+                completedWriteCount[docID, default: 0] += 1
+                updateProtectionWarning(nil)
+            } catch {
+                let msg = "Recovery checkpoint protection failed for '\(req.snapshot.name)': \(error.localizedDescription)"
+                updateProtectionWarning(msg)
+            }
+            current = pendingRequests.removeValue(forKey: docID)
+        }
+    }
+
+    private func finishDocumentLoop(_ docID: DocumentID) {
+        inFlightDocuments.remove(docID)
+        let waiters = idleWaiters.removeValue(forKey: docID) ?? []
+        for w in waiters {
+            w.resume()
+        }
+    }
+
+    private func nextSequence(for docID: DocumentID) -> UInt64 {
+        if let existing = sequenceCounters[docID] {
+            let next = existing + 1
+            sequenceCounters[docID] = next
+            return next
+        }
+        // Scan existing checkpoint directories so sequences remain strictly monotonic across restarts
+        let docDir = documentRecoveryDirectory(for: docID)
+        var maxSeq: UInt64 = 0
+        if fileSystem.itemExists(at: docDir),
+           let children = try? fileSystem.contentsOfDirectory(at: docDir) {
+            for child in children {
+                if let seq = RecoveryIO.parseCheckpointSequence(fromDirectoryName: child.lastPathComponent) {
+                    maxSeq = max(maxSeq, seq)
+                }
+            }
+        }
+        let next = maxSeq + 1
+        sequenceCounters[docID] = next
+        return next
+    }
+
+    private func updateProtectionWarning(_ newWarning: String?) {
+        if protectionWarning != newWarning {
+            protectionWarning = newWarning
+            warningHandler?(newWarning)
+        }
+    }
+
+    // MARK: - Discovery, Recovery & Retirement (DOC-04, T03)
+
+    /// Scans the recovery store and returns the newest verified checkpoint per recoverable document.
+    /// Automatically falls back to the valid older checkpoint if the newest checkpoint is corrupt (`T03`).
+    public func discoverRecoverableDocuments() throws -> [RecoverableDocumentInfo] {
+        try RecoveryIO.discoverRecoverableDocuments(
+            baseDirectory: baseDirectory,
+            fileSystem: fileSystem,
+            limits: limits
+        )
+    }
+
+    /// Loads a recovered document as an **unsaved copy** with a brand-new `DocumentID` and `generation = 0`,
+    /// never mutating or replacing any original `.macpoly` file on disk (`DOC-04`).
+    public func openRecoveredCopy(from info: RecoverableDocumentInfo) throws -> PackageLoadResult {
+        try RecoveryIO.openRecoveredCopy(
+            from: info,
+            baseDirectory: baseDirectory,
+            fileSystem: fileSystem,
+            limits: limits
+        )
+    }
+
+    /// Retires all recovery checkpoints for `documentID` (called on verified clean close or explicit discard)
+    /// and garbage-collects unreferenced shared image blobs.
+    public func retireCheckpoints(for documentID: DocumentID) async throws {
+        await waitForIdle(documentID: documentID)
+        pendingRequests.removeValue(forKey: documentID)
+        sequenceCounters.removeValue(forKey: documentID)
+
+        let docDir = documentRecoveryDirectory(for: documentID)
+        if fileSystem.itemExists(at: docDir) {
+            try fileSystem.removeItem(at: docDir)
+        }
+        try RecoveryIO.garbageCollectUnreferencedBlobs(
+            baseDirectory: baseDirectory,
+            fileSystem: fileSystem,
+            limits: limits
+        )
+    }
+
+    /// Lists all checkpoint directory URLs currently stored for `documentID`, sorted newest first.
+    public func checkpointDirectories(for documentID: DocumentID) throws -> [URL] {
+        let docDir = documentRecoveryDirectory(for: documentID)
+        guard fileSystem.itemExists(at: docDir) else { return [] }
+        let entries = try fileSystem.contentsOfDirectory(at: docDir)
+        let parsed: [(seq: UInt64, url: URL)] = entries.compactMap { url in
+            guard let seq = RecoveryIO.parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else {
+                return nil
+            }
+            return (seq, url)
+        }
+        return parsed.sorted { $0.seq > $1.seq }.map(\.url)
+    }
+}
+
+// MARK: - RecoveryIO Implementation (Pure Synchronous Helper Executed Off-Actor)
+
+private struct CheckpointMetadata: Sendable {
+    let documentID: DocumentID
+    let documentName: String
+    let revision: UInt64
+    let generation: UInt64
+    let sequence: UInt64
+    let timestampEpochSeconds: Double
+    let isUntitled: Bool
+    let blobRefs: [RecoveryBlobReference]
+}
+
+private enum RecoveryIO {
+    static let metaFilename = "checkpoint-meta.json"
+
+    static func parseCheckpointSequence(fromDirectoryName name: String) -> UInt64? {
+        guard name.hasPrefix("checkpoint-") else { return nil }
+        let rest = name.dropFirst("checkpoint-".count)
+        let firstPart = rest.split(separator: "-", maxSplits: 1).first.map(String.init) ?? ""
+        return UInt64(firstPart)
+    }
+
+    static func writeVerifiedCheckpoint(
+        snapshot: DocumentSnapshot,
+        isUntitled: Bool,
+        sequence: UInt64,
+        baseDirectory: URL,
+        fileSystem: any StorageFileSystem,
+        limits: StorageLimits
+    ) throws -> RecoveryCheckpointSummary {
+        let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
+        let docDir = baseDirectory
+            .appendingPathComponent("documents", isDirectory: true)
+            .appendingPathComponent(snapshot.documentID.uuidString, isDirectory: true)
+
+        if !fileSystem.itemExists(at: blobsDir) {
+            try fileSystem.createDirectory(at: blobsDir, withIntermediateDirectories: true)
+        }
+        if !fileSystem.itemExists(at: docDir) {
+            try fileSystem.createDirectory(at: docDir, withIntermediateDirectories: true)
+        }
+
+        // 1. Persist valid images to shared content-addressed blobs/ directory (deduplicated by SHA-256)
+        var blobRefs: [RecoveryBlobReference] = []
+        var seenBlobNames = Set<String>()
+
+        for imgID in snapshot.images.keys.sorted() {
+            let img = snapshot.images[imgID]!
+            if img.isMissingOrCorrupt || img.encodedBytes.isEmpty {
+                continue
+            }
+            let sha = PackageCodec.sha256Hex(img.encodedBytes)
+            let ext = img.format.fileExtension
+            let blobName = "\(sha).\(ext)"
+            let relPath = "images/\(blobName)"
+
+            guard seenBlobNames.insert(blobName).inserted else { continue }
+
+            let blobURL = blobsDir.appendingPathComponent(blobName, isDirectory: false)
+            var needsWrite = true
+            if fileSystem.itemExists(at: blobURL) {
+                if let existing = try? fileSystem.readData(at: blobURL),
+                   existing.count == img.encodedBytes.count,
+                   PackageCodec.sha256Hex(existing) == sha {
+                    needsWrite = false
+                }
+            }
+
+            if needsWrite {
+                let tmpBlob = blobsDir.appendingPathComponent(".macpoly-staging-blob-\(UUID().uuidString.lowercased())", isDirectory: false)
+                defer {
+                    if fileSystem.itemExists(at: tmpBlob) {
+                        try? fileSystem.removeItem(at: tmpBlob)
+                    }
+                }
+                try fileSystem.writeData(img.encodedBytes, to: tmpBlob)
+                let readBack = try fileSystem.readData(at: tmpBlob)
+                guard readBack.count == img.encodedBytes.count && PackageCodec.sha256Hex(readBack) == sha else {
+                    throw StorageError.recoveryFailed(detail: "Shared image blob verification failed for \(blobName).")
+                }
+                try fileSystem.fsync(at: tmpBlob)
+                try fileSystem.replaceItem(at: blobURL, withItemAt: tmpBlob)
+            }
+
+            blobRefs.append(RecoveryBlobReference(
+                relativePath: relPath,
+                blobFileName: blobName,
+                bytes: UInt64(img.encodedBytes.count),
+                sha256: sha
+            ))
+        }
+        blobRefs.sort { $0.relativePath < $1.relativePath }
+
+        // 2. Encode structural members into memory
+        var localMembers: [String: Data] = [:]
+        localMembers["scene.json"] = try PackageCodec.encodeScene(from: snapshot, limits: limits)
+        localMembers["render.json"] = try PackageCodec.encodeRenderSettings(
+            snapshot.renderSettings,
+            unknownOptionalJSON: snapshot.unknownOptionalJSON,
+            limits: limits
+        )
+
+        for mid in snapshot.meshes.keys.sorted() {
+            let path = "meshes/\(mid.uuidString).mpmesh"
+            switch snapshot.meshes[mid]!.encodeMPMesh() {
+            case .success(let data): localMembers[path] = data
+            case .failure(let err):
+                throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
+            }
+        }
+        for matID in snapshot.materials.keys.sorted() {
+            let path = "materials/\(matID.uuidString).json"
+            localMembers[path] = try PackageCodec.encodeMaterial(
+                snapshot.materials[matID]!,
+                images: snapshot.images,
+                unknownOptionalJSON: snapshot.unknownOptionalJSON,
+                limits: limits
+            )
+        }
+        for clipID in snapshot.clips.keys.sorted() {
+            let path = "clips/\(clipID.uuidString).json"
+            localMembers[path] = try PackageCodec.encodeClip(
+                snapshot.clips[clipID]!,
+                unknownOptionalJSON: snapshot.unknownOptionalJSON,
+                limits: limits
+            )
+        }
+
+        let sortedPaths = localMembers.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var inventory: [InventoryEntry] = []
+        inventory.reserveCapacity(sortedPaths.count)
+        for path in sortedPaths {
+            let data = localMembers[path]!
+            inventory.append(InventoryEntry(
+                path: path,
+                bytes: UInt64(data.count),
+                sha256: PackageCodec.sha256Hex(data)
+            ))
+        }
+
+        let now = Date()
+        let manifest = PackageManifest(
+            documentID: snapshot.documentID,
+            generation: max(1, snapshot.generation),
+            inventory: inventory
+        )
+        let manifestData = try PackageCodec.encodeManifest(
+            manifest,
+            unknownOptionalJSON: snapshot.unknownOptionalJSON,
+            limits: limits
+        )
+
+        let meta = CheckpointMetadata(
+            documentID: snapshot.documentID,
+            documentName: snapshot.name.isEmpty ? "Untitled" : snapshot.name,
+            revision: snapshot.revision,
+            generation: snapshot.generation,
+            sequence: sequence,
+            timestampEpochSeconds: now.timeIntervalSince1970,
+            isUntitled: isUntitled,
+            blobRefs: blobRefs
+        )
+        let metaData = try encodeMetadata(meta, limits: limits)
+
+        // 3. Stage complete checkpoint atomically
+        let stagingURL = docDir.appendingPathComponent(".macpoly-staging-\(UUID().uuidString.lowercased())", isDirectory: true)
+        var committed = false
+        defer {
+            if !committed && fileSystem.itemExists(at: stagingURL) {
+                try? fileSystem.removeItem(at: stagingURL)
+            }
+        }
+
+        try fileSystem.createDirectory(at: stagingURL, withIntermediateDirectories: false)
+        var createdSubdirs = Set<String>()
+        for path in sortedPaths {
+            if let slashIdx = path.lastIndex(of: "/") {
+                let sub = String(path[..<slashIdx])
+                if createdSubdirs.insert(sub).inserted {
+                    try fileSystem.createDirectory(at: stagingURL.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
+                }
+            }
+            try fileSystem.writeData(localMembers[path]!, to: stagingURL.appendingPathComponent(path, isDirectory: false))
+        }
+
+        let stagedManifestURL = stagingURL.appendingPathComponent("manifest.json", isDirectory: false)
+        try fileSystem.writeData(manifestData, to: stagedManifestURL)
+        let stagedMetaURL = stagingURL.appendingPathComponent(metaFilename, isDirectory: false)
+        try fileSystem.writeData(metaData, to: stagedMetaURL)
+
+        // 4. Verify staged files + fsync before atomic publish
+        for entry in manifest.inventory {
+            let fileURL = stagingURL.appendingPathComponent(entry.path, isDirectory: false)
+            let readBack = try fileSystem.readData(at: fileURL)
+            guard UInt64(readBack.count) == entry.bytes && PackageCodec.sha256Hex(readBack) == entry.sha256 else {
+                throw StorageError.inventoryMismatch(member: entry.path, detail: "Staged recovery member failed verification.")
+            }
+            try fileSystem.fsync(at: fileURL)
+        }
+        try fileSystem.fsync(at: stagedManifestURL)
+        try fileSystem.fsync(at: stagedMetaURL)
+        for sub in createdSubdirs.sorted() {
+            try fileSystem.fsync(at: stagingURL.appendingPathComponent(sub, isDirectory: true))
+        }
+        try fileSystem.fsync(at: stagingURL)
+
+        // 5. Atomic publish into checkpoint-<seq>-<ms>
+        let seqStr = String(format: "%06llu", sequence)
+        let ms = UInt64(max(0, now.timeIntervalSince1970 * 1000.0))
+        let finalCheckpointURL = docDir.appendingPathComponent("checkpoint-\(seqStr)-\(ms)", isDirectory: true)
+        try fileSystem.replaceItem(at: finalCheckpointURL, withItemAt: stagingURL)
+        committed = true
+        try? fileSystem.fsync(at: docDir)
+
+        // 6. Enforce retention limit: retain at most 2 verified checkpoints per document
+        try pruneOldCheckpoints(
+            in: docDir,
+            baseDirectory: baseDirectory,
+            fileSystem: fileSystem,
+            limits: limits
+        )
+
+        return RecoveryCheckpointSummary(
+            documentID: snapshot.documentID,
+            documentName: meta.documentName,
+            revision: snapshot.revision,
+            sequence: sequence,
+            timestamp: now,
+            isUntitled: isUntitled,
+            checkpointURL: finalCheckpointURL,
+            blobCount: blobRefs.count
+        )
+    }
+
+    static func pruneOldCheckpoints(
+        in docDir: URL,
+        baseDirectory: URL,
+        fileSystem: any StorageFileSystem,
+        limits: StorageLimits
+    ) throws {
+        let entries = try fileSystem.contentsOfDirectory(at: docDir)
+        let checkpoints: [(seq: UInt64, url: URL)] = entries.compactMap { url in
+            guard let seq = parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else { return nil }
+            return (seq, url)
+        }.sorted { $0.seq > $1.seq }
+
+        var verifiedKept = 0
+        var removedAny = false
+        for cp in checkpoints {
+            if verifiedKept < RecoveryManager.maxRetainedCheckpointsPerDocument {
+                if (try? verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)) != nil {
+                    verifiedKept += 1
+                    continue
+                }
+            }
+            try? fileSystem.removeItem(at: cp.url)
+            removedAny = true
+        }
+
+        if removedAny {
+            try? garbageCollectUnreferencedBlobs(baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)
+        }
+    }
+
+    static func discoverRecoverableDocuments(
+        baseDirectory: URL,
+        fileSystem: any StorageFileSystem,
+        limits: StorageLimits
+    ) throws -> [RecoverableDocumentInfo] {
+        let docsDir = baseDirectory.appendingPathComponent("documents", isDirectory: true)
+        guard fileSystem.itemExists(at: docsDir) else { return [] }
+
+        let docEntries = try fileSystem.contentsOfDirectory(at: docsDir)
+        var results: [RecoverableDocumentInfo] = []
+
+        for docURL in docEntries {
+            guard let attrs = try? fileSystem.attributes(at: docURL),
+                  attrs.isDirectory, !attrs.isSymlink,
+                  let expectedDocID = DocumentID(uuidString: docURL.lastPathComponent) else {
+                continue
+            }
+
+            let children = (try? fileSystem.contentsOfDirectory(at: docURL)) ?? []
+            let checkpoints: [(seq: UInt64, url: URL)] = children.compactMap { url in
+                guard let seq = parseCheckpointSequence(fromDirectoryName: url.lastPathComponent) else { return nil }
+                return (seq, url)
+            }.sorted { $0.seq > $1.seq }
+
+            var skippedCorruptNewer = false
+            for cp in checkpoints {
+                if let meta = try? verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits),
+                   meta.documentID == expectedDocID {
+                    results.append(RecoverableDocumentInfo(
+                        documentID: meta.documentID,
+                        documentName: meta.documentName,
+                        revision: meta.revision,
+                        timestamp: Date(timeIntervalSince1970: meta.timestampEpochSeconds),
+                        isUntitled: meta.isUntitled,
+                        checkpointURL: cp.url,
+                        checkpointSequence: meta.sequence,
+                        fellBackFromCorruptCheckpoint: skippedCorruptNewer
+                    ))
+                    break
+                } else {
+                    skippedCorruptNewer = true
+                }
+            }
+        }
+
+        return results.sorted { $0.timestamp > $1.timestamp }
+    }
+
+    static func verifyCheckpoint(
+        at checkpointURL: URL,
+        baseDirectory: URL,
+        fileSystem: any StorageFileSystem,
+        limits: StorageLimits
+    ) throws -> CheckpointMetadata {
+        let attrs = try fileSystem.attributes(at: checkpointURL)
+        guard attrs.isDirectory && !attrs.isSymlink else {
+            throw StorageError.recoveryFailed(detail: "Invalid checkpoint directory.")
+        }
+
+        let metaURL = checkpointURL.appendingPathComponent(metaFilename, isDirectory: false)
+        guard fileSystem.itemExists(at: metaURL), !(try fileSystem.isSymlink(at: metaURL)) else {
+            throw StorageError.recoveryFailed(detail: "Missing checkpoint metadata.")
+        }
+        let metaData = try fileSystem.readData(at: metaURL)
+        let meta = try decodeMetadata(from: metaData, limits: limits)
+
+        let manifestURL = checkpointURL.appendingPathComponent("manifest.json", isDirectory: false)
+        guard fileSystem.itemExists(at: manifestURL), !(try fileSystem.isSymlink(at: manifestURL)) else {
+            throw StorageError.recoveryFailed(detail: "Missing checkpoint manifest.")
+        }
+        let manifestData = try fileSystem.readData(at: manifestURL)
+        let manifestDict = try CanonicalJSONParser.parseObject(data: manifestData, memberName: "manifest.json", limits: limits)
+        var ignoredUnknowns: [String: Data] = [:]
+        let (manifest, _) = try PackageCodec.decodeManifest(from: manifestDict, unknownOptionalJSON: &ignoredUnknowns, limits: limits)
+
+        // Verify every local inventory member (size + SHA-256 + structural parse)
+        for entry in manifest.inventory {
+            let fileURL = checkpointURL.appendingPathComponent(entry.path, isDirectory: false)
+            guard fileSystem.itemExists(at: fileURL), !(try fileSystem.isSymlink(at: fileURL)) else {
+                throw StorageError.missingRequiredMember(member: entry.path)
+            }
+            let data = try fileSystem.readData(at: fileURL)
+            guard UInt64(data.count) == entry.bytes && PackageCodec.sha256Hex(data) == entry.sha256 else {
+                throw StorageError.inventoryMismatch(member: entry.path, detail: "Checkpoint member digest mismatch.")
+            }
+            if entry.path.hasSuffix(".json") {
+                _ = try CanonicalJSONParser.parseObject(data: data, memberName: entry.path, limits: limits)
+            } else if entry.path.hasPrefix("meshes/") && entry.path.hasSuffix(".mpmesh") {
+                switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
+                case .success: break
+                case .failure(let err):
+                    throw StorageError.recoveryFailed(detail: "Corrupt mesh in checkpoint: \(err.localizedDescription)")
+                }
+            }
+        }
+
+        // Verify all referenced shared image blobs
+        let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
+        for blob in meta.blobRefs {
+            try PackagePathValidator.validateRelativeMemberPath(blob.blobFileName)
+            let blobURL = blobsDir.appendingPathComponent(blob.blobFileName, isDirectory: false)
+            guard fileSystem.itemExists(at: blobURL), !(try fileSystem.isSymlink(at: blobURL)) else {
+                throw StorageError.recoveryFailed(detail: "Missing shared image blob '\(blob.blobFileName)'.")
+            }
+            let blobData = try fileSystem.readData(at: blobURL)
+            guard UInt64(blobData.count) == blob.bytes && PackageCodec.sha256Hex(blobData) == blob.sha256 else {
+                throw StorageError.recoveryFailed(detail: "Corrupt shared image blob '\(blob.blobFileName)'.")
+            }
+        }
+
+        return meta
+    }
+
+    static func openRecoveredCopy(
+        from info: RecoverableDocumentInfo,
+        baseDirectory: URL,
+        fileSystem: any StorageFileSystem,
+        limits: StorageLimits
+    ) throws -> PackageLoadResult {
+        let meta = try verifyCheckpoint(
+            at: info.checkpointURL,
+            baseDirectory: baseDirectory,
+            fileSystem: fileSystem,
+            limits: limits
+        )
+
+        // Assemble a temporary verified in-memory / staged view? Better: read directly using PackageReader on a
+        // lightweight merged package, OR decode directly from checkpoint + blobs without writing to disk!
+        let manifestURL = info.checkpointURL.appendingPathComponent("manifest.json", isDirectory: false)
+        let manifestIdentity = try fileSystem.fileIdentity(at: manifestURL)
+        let manifestData = try fileSystem.readData(at: manifestURL)
+        let manifestDict = try CanonicalJSONParser.parseObject(data: manifestData, memberName: "manifest.json", limits: limits)
+
+        var unknownOptionalJSON: [String: Data] = [:]
+        var lossless = true
+        let (manifest, mLossless) = try PackageCodec.decodeManifest(from: manifestDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits)
+        lossless = lossless && mLossless
+
+        var jsonMembers: [String: [String: CanonicalJSONValue]] = [:]
+        var meshes: [MeshID: MeshHandle] = [:]
+
+        for entry in manifest.inventory {
+            let fileURL = info.checkpointURL.appendingPathComponent(entry.path, isDirectory: false)
+            let data = try fileSystem.readData(at: fileURL)
+            if entry.path.hasSuffix(".json") {
+                jsonMembers[entry.path] = try CanonicalJSONParser.parseObject(data: data, memberName: entry.path, limits: limits)
+            } else if entry.path.hasPrefix("meshes/") && entry.path.hasSuffix(".mpmesh") {
+                let stem = String(entry.path.dropFirst("meshes/".count).dropLast(".mpmesh".count))
+                guard let meshID = MeshID(uuidString: stem) else {
+                    throw StorageError.invalidPath(path: entry.path, reason: "Invalid mesh filename in checkpoint.")
+                }
+                switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
+                case .success(let res): meshes[meshID] = res.mesh
+                case .failure(let err):
+                    throw StorageError.corruptMesh(meshID: meshID, member: entry.path, detail: err.localizedDescription)
+                }
+            }
+        }
+
+        guard let sceneDict = jsonMembers["scene.json"] else {
+            throw StorageError.missingRequiredMember(member: "scene.json")
+        }
+        let decodedScene = try PackageCodec.decodeScene(from: sceneDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits)
+        lossless = lossless && decodedScene.losslessUnknowns
+
+        guard let renderDict = jsonMembers["render.json"] else {
+            throw StorageError.missingRequiredMember(member: "render.json")
+        }
+        var (renderSettings, rLossless) = try PackageCodec.decodeRenderSettings(from: renderDict, unknownOptionalJSON: &unknownOptionalJSON, limits: limits)
+        lossless = lossless && rLossless
+        if renderSettings.activeCameraID == nil { renderSettings.activeCameraID = decodedScene.activeCameraID }
+        if renderSettings.activeClipID == nil { renderSettings.activeClipID = decodedScene.activeClipID }
+
+        var descriptorsByID: [ImageID: ImageResourceDescriptor] = [:]
+        var descriptorsByDigestKey: [String: ImageResourceDescriptor] = [:]
+        for desc in decodedScene.imageDescriptors {
+            descriptorsByID[desc.id] = desc
+            descriptorsByDigestKey["\(desc.sha256).\(desc.format.fileExtension)"] = desc
+        }
+
+        var discoveredImages: [ImageID: ImageResourceDescriptor] = [:]
+        var materials: [MaterialID: MaterialResource] = [:]
+        for path in jsonMembers.keys.sorted() where path.hasPrefix("materials/") && path.hasSuffix(".json") {
+            let stem = String(path.dropFirst("materials/".count).dropLast(".json".count))
+            guard let matID = MaterialID(uuidString: stem) else { continue }
+            let (mat, matLossless) = try PackageCodec.decodeMaterial(
+                from: jsonMembers[path]!,
+                expectedID: matID,
+                imageDescriptorsByID: descriptorsByID,
+                imageDescriptorsByDigestKey: descriptorsByDigestKey,
+                discoveredImages: &discoveredImages,
+                unknownOptionalJSON: &unknownOptionalJSON,
+                limits: limits
+            )
+            lossless = lossless && matLossless
+            materials[matID] = mat
+        }
+
+        var clips: [ClipID: AnimationClip] = [:]
+        for path in jsonMembers.keys.sorted() where path.hasPrefix("clips/") && path.hasSuffix(".json") {
+            let stem = String(path.dropFirst("clips/".count).dropLast(".json".count))
+            guard let clipID = ClipID(uuidString: stem) else { continue }
+            let (clip, clipLossless) = try PackageCodec.decodeClip(
+                from: jsonMembers[path]!,
+                expectedID: clipID,
+                unknownOptionalJSON: &unknownOptionalJSON,
+                limits: limits
+            )
+            lossless = lossless && clipLossless
+            clips[clipID] = clip
+        }
+
+        // Load deduplicated image blobs from Recovery/blobs/
+        var allDescriptors = descriptorsByID
+        for (id, desc) in discoveredImages where allDescriptors[id] == nil {
+            allDescriptors[id] = desc
+        }
+
+        let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
+        var images: [ImageID: ImageResource] = [:]
+        var repairIssues: [DiagnosticItem] = []
+
+        for imgID in allDescriptors.keys.sorted() {
+            let desc = allDescriptors[imgID]!
+            let blobName = "\(desc.sha256).\(desc.format.fileExtension)"
+            let blobURL = blobsDir.appendingPathComponent(blobName, isDirectory: false)
+            if fileSystem.itemExists(at: blobURL),
+               let bytes = try? fileSystem.readData(at: blobURL),
+               PackageCodec.sha256Hex(bytes) == desc.sha256,
+               let header = try? ImageHeaderInspector.inspect(data: bytes, expectedFormat: desc.format, memberName: desc.relativePath, limits: limits) {
+                images[imgID] = ImageResource(
+                    id: imgID,
+                    name: desc.displayName,
+                    sha256: desc.sha256,
+                    format: header.format,
+                    width: header.width,
+                    height: header.height,
+                    encodedBytes: bytes,
+                    isMissingOrCorrupt: false,
+                    originalRelativePath: desc.relativePath
+                )
+            } else {
+                images[imgID] = ImageResource(
+                    id: imgID,
+                    name: desc.displayName,
+                    sha256: desc.sha256,
+                    format: desc.format,
+                    width: 0,
+                    height: 0,
+                    encodedBytes: Data(),
+                    isMissingOrCorrupt: true,
+                    originalRelativePath: desc.relativePath
+                )
+                repairIssues.append(DiagnosticItem(
+                    code: "STORAGE_IMAGE_MISSING",
+                    severity: .error,
+                    message: "Recovered image blob '\(blobName)' is missing or corrupt.",
+                    targetEntity: imgID.uuidString,
+                    suggestedAction: "Relink or replace image '\(desc.displayName)' before saving."
+                ))
+            }
+        }
+
+        // CRITICAL (DOC-04): Recovered content always opens as an unsaved copy with a FRESH DocumentID
+        // and generation = 0 so it never silently replaces a newer original!
+        let freshDocumentID = DocumentID()
+        let snapshot = DocumentSnapshot(
+            documentID: freshDocumentID,
+            generation: 0,
+            revision: meta.revision,
+            name: decodedScene.name,
+            displayUnit: decodedScene.displayUnit,
+            rootCollectionID: decodedScene.rootCollectionID,
+            collections: decodedScene.collections,
+            objects: decodedScene.objects,
+            objectOrder: decodedScene.objectOrder,
+            meshes: meshes,
+            meshNames: decodedScene.meshNames,
+            materials: materials,
+            images: images,
+            clips: clips,
+            environment: decodedScene.environment,
+            renderSettings: renderSettings,
+            unknownOptionalJSON: unknownOptionalJSON,
+            isReadOnly: !lossless,
+            repairIssues: repairIssues
+        )
+
+        var diagnostics = repairIssues
+        if info.fellBackFromCorruptCheckpoint {
+            diagnostics.append(DiagnosticItem(
+                code: "RECOVERY_FALLBACK_OLDER_CHECKPOINT",
+                severity: .warning,
+                message: "The newest recovery checkpoint was corrupt; recovered from the previous verified checkpoint (revision \(meta.revision)).",
+                suggestedAction: "Inspect the recovered copy and save it to a new location."
+            ))
+        }
+
+        var copyManifest = manifest
+        copyManifest.documentID = freshDocumentID
+
+        return PackageLoadResult(
+            snapshot: snapshot,
+            manifest: copyManifest,
+            fileIdentity: manifestIdentity,
+            wasMigrated: false,
+            migratedFromVersion: nil,
+            requiresRepair: !repairIssues.isEmpty,
+            diagnostics: diagnostics
+        )
+    }
+
+    static func garbageCollectUnreferencedBlobs(
+        baseDirectory: URL,
+        fileSystem: any StorageFileSystem,
+        limits: StorageLimits
+    ) throws {
+        let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
+        guard fileSystem.itemExists(at: blobsDir) else { return }
+
+        var referencedBlobs = Set<String>()
+        let docsDir = baseDirectory.appendingPathComponent("documents", isDirectory: true)
+        if fileSystem.itemExists(at: docsDir),
+           let docDirs = try? fileSystem.contentsOfDirectory(at: docsDir) {
+            for docURL in docDirs {
+                guard let cpDirs = try? fileSystem.contentsOfDirectory(at: docURL) else { continue }
+                for cpURL in cpDirs {
+                    let metaURL = cpURL.appendingPathComponent(metaFilename, isDirectory: false)
+                    if let data = try? fileSystem.readData(at: metaURL),
+                       let meta = try? decodeMetadata(from: data, limits: limits) {
+                        for ref in meta.blobRefs {
+                            referencedBlobs.insert(ref.blobFileName)
+                        }
+                    }
+                }
+            }
+        }
+
+        let existingBlobs = try fileSystem.contentsOfDirectory(at: blobsDir)
+        for blobURL in existingBlobs {
+            let name = blobURL.lastPathComponent
+            if name.hasPrefix(".macpoly-staging-") { continue }
+            if !referencedBlobs.contains(name) {
+                try? fileSystem.removeItem(at: blobURL)
+            }
+        }
+    }
+
+    // MARK: - Metadata JSON Codec
+
+    private static func encodeMetadata(_ meta: CheckpointMetadata, limits: StorageLimits) throws -> Data {
+        let obj: [String: CanonicalJSONValue] = [
+            "documentUUID": .string(meta.documentID.uuidString),
+            "documentName": .string(meta.documentName),
+            "revision": .decimalString(meta.revision),
+            "generation": .decimalString(meta.generation),
+            "sequence": .decimalString(meta.sequence),
+            "timestampEpochSeconds": .double(meta.timestampEpochSeconds),
+            "isUntitled": .bool(meta.isUntitled),
+            "blobRefs": .array(meta.blobRefs.map { ref in
+                .object([
+                    "relativePath": .string(ref.relativePath),
+                    "blobFileName": .string(ref.blobFileName),
+                    "bytes": .uint64(ref.bytes),
+                    "sha256": .string(ref.sha256)
+                ])
+            })
+        ]
+        return try CanonicalJSONEncoder.encode(.object(obj), memberName: metaFilename, limits: limits)
+    }
+
+    private static func decodeMetadata(from data: Data, limits: StorageLimits) throws -> CheckpointMetadata {
+        let dict = try CanonicalJSONParser.parseObject(data: data, memberName: metaFilename, limits: limits)
+        guard let docStr = dict["documentUUID"]?.stringValue,
+              let docID = DocumentID(uuidString: docStr),
+              let docName = dict["documentName"]?.stringValue,
+              let revStr = dict["revision"]?.stringValue,
+              let rev = CanonicalJSONValue.parseUInt64DecimalString(revStr),
+              let genStr = dict["generation"]?.stringValue,
+              let gen = CanonicalJSONValue.parseUInt64DecimalString(genStr),
+              let seqStr = dict["sequence"]?.stringValue,
+              let seq = CanonicalJSONValue.parseUInt64DecimalString(seqStr),
+              let ts = dict["timestampEpochSeconds"]?.doubleValue,
+              let isUntitled = dict["isUntitled"]?.boolValue,
+              let blobsArr = dict["blobRefs"]?.arrayValue else {
+            throw StorageError.recoveryFailed(detail: "Malformed checkpoint metadata.")
+        }
+
+        var refs: [RecoveryBlobReference] = []
+        for item in blobsArr {
+            guard let bObj = item.objectValue,
+                  let rel = bObj["relativePath"]?.stringValue,
+                  let name = bObj["blobFileName"]?.stringValue,
+                  let bytes = bObj["bytes"]?.uint64Value,
+                  let sha = bObj["sha256"]?.stringValue,
+                  PackageCodec.isValidSHA256Hex(sha) else {
+                throw StorageError.recoveryFailed(detail: "Malformed blob reference in checkpoint metadata.")
+            }
+            refs.append(RecoveryBlobReference(relativePath: rel, blobFileName: name, bytes: bytes, sha256: sha))
+        }
+
+        return CheckpointMetadata(
+            documentID: docID,
+            documentName: docName,
+            revision: rev,
+            generation: gen,
+            sequence: seq,
+            timestampEpochSeconds: ts,
+            isUntitled: isUntitled,
+            blobRefs: refs
+        )
+    }
+}

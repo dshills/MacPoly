@@ -1,0 +1,520 @@
+import Foundation
+
+// MARK: - Keymap & Command Registry (UI-02)
+
+public enum CommandScope: String, CaseIterable, Codable, Sendable, Hashable {
+    case global
+    case viewport
+    case objectMode
+    case editMode
+    case sculptMode
+    case uvEditor
+    case timeline
+    case outliner
+}
+
+public struct KeyModifiers: OptionSet, Codable, Sendable, Hashable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+
+    public static let command = KeyModifiers(rawValue: 1 << 0)
+    public static let shift = KeyModifiers(rawValue: 1 << 1)
+    public static let option = KeyModifiers(rawValue: 1 << 2)
+    public static let control = KeyModifiers(rawValue: 1 << 3)
+}
+
+public struct KeyShortcut: Sendable, Hashable, Codable, CustomStringConvertible {
+    public let key: String
+    public let modifiers: KeyModifiers
+
+    public init(key: String, modifiers: KeyModifiers = []) {
+        self.key = key.lowercased()
+        self.modifiers = modifiers
+    }
+
+    public var displayString: String {
+        var parts: [String] = []
+        if modifiers.contains(.control) { parts.append("⌃") }
+        if modifiers.contains(.option) { parts.append("⌥") }
+        if modifiers.contains(.shift) { parts.append("⇧") }
+        if modifiers.contains(.command) { parts.append("⌘") }
+        let keyLabel: String
+        switch key {
+        case " ": keyLabel = "Space"
+        case "tab": keyLabel = "Tab"
+        case "return": keyLabel = "↩"
+        case "escape": keyLabel = "⎋"
+        case "delete", "backspace": keyLabel = "⌫"
+        default: keyLabel = key.uppercased()
+        }
+        parts.append(keyLabel)
+        return parts.joined()
+    }
+
+    public var description: String { displayString }
+}
+
+public struct CommandDescriptor: Sendable, Hashable, Codable, Identifiable {
+    public let id: String
+    public let title: String
+    public let category: String
+    public let tooltip: String
+    public let scope: CommandScope
+    public let defaultShortcut: KeyShortcut?
+    public let menuPath: String?
+
+    public init(
+        id: String,
+        title: String,
+        category: String,
+        tooltip: String,
+        scope: CommandScope,
+        defaultShortcut: KeyShortcut? = nil,
+        menuPath: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.category = category
+        self.tooltip = tooltip
+        self.scope = scope
+        self.defaultShortcut = defaultShortcut
+        self.menuPath = menuPath
+    }
+}
+
+public struct CommandContext: Sendable, Hashable {
+    public var workspace: WorkspaceKind
+    public var mode: InteractionMode
+    public var domain: ComponentDomain
+    public var selection: SelectionState
+    public var hasActivePreview: Bool
+    public var isReadOnly: Bool
+    public var canUndo: Bool
+    public var canRedo: Bool
+    public var hasMetalDevice: Bool
+    public var isTextFieldFocused: Bool
+
+    public init(
+        workspace: WorkspaceKind = .model,
+        mode: InteractionMode = .object,
+        domain: ComponentDomain = .face,
+        selection: SelectionState = SelectionState(),
+        hasActivePreview: Bool = false,
+        isReadOnly: Bool = false,
+        canUndo: Bool = false,
+        canRedo: Bool = false,
+        hasMetalDevice: Bool = true,
+        isTextFieldFocused: Bool = false
+    ) {
+        self.workspace = workspace
+        self.mode = mode
+        self.domain = domain
+        self.selection = selection
+        self.hasActivePreview = hasActivePreview
+        self.isReadOnly = isReadOnly
+        self.canUndo = canUndo
+        self.canRedo = canRedo
+        self.hasMetalDevice = hasMetalDevice
+        self.isTextFieldFocused = isTextFieldFocused
+    }
+}
+
+public enum CommandAvailability: Sendable, Equatable {
+    case enabled
+    case disabled(reason: String)
+
+    public var isEnabled: Bool {
+        if case .enabled = self { return true }
+        return false
+    }
+
+    public var disabledReason: String? {
+        if case .disabled(let reason) = self { return reason }
+        return nil
+    }
+}
+
+/// User-customizable, resettable keymap enforcing unique shortcuts per scope (`UI-02`).
+public struct Keymap: Sendable, Codable, Equatable {
+    public struct BindingKey: Sendable, Hashable, Codable {
+        public let scope: CommandScope
+        public let shortcut: KeyShortcut
+
+        public init(scope: CommandScope, shortcut: KeyShortcut) {
+            self.scope = scope
+            self.shortcut = shortcut
+        }
+    }
+
+    /// Maps commandID -> bound shortcut (nil means explicitly unbound).
+    public private(set) var bindings: [String: KeyShortcut]
+    /// Tracks each command's scope for duplicate rejection.
+    public private(set) var commandScopes: [String: CommandScope]
+
+    public init(bindings: [String: KeyShortcut] = [:], commandScopes: [String: CommandScope] = [:]) {
+        self.bindings = bindings
+        self.commandScopes = commandScopes
+    }
+
+    public static func makeDefault(from registry: CommandRegistry) -> Keymap {
+        var map = Keymap()
+        for cmd in registry.allCommands {
+            map.commandScopes[cmd.id] = cmd.scope
+            if let sc = cmd.defaultShortcut {
+                map.bindings[cmd.id] = sc
+            }
+        }
+        return map
+    }
+
+    /// Binds `shortcut` to `commandID` in `scope`, rejecting duplicate bindings in the same scope (`UI-02`).
+    public mutating func bind(commandID: String, shortcut: KeyShortcut?, in scope: CommandScope) throws {
+        if let shortcut {
+            for (otherID, otherShortcut) in bindings where otherID != commandID {
+                let otherScope = commandScopes[otherID] ?? .global
+                if otherScope == scope && otherShortcut == shortcut {
+                    throw PolyCoreError.duplicateShortcut(
+                        shortcut: shortcut.displayString,
+                        scope: scope.rawValue,
+                        existingCommandID: otherID
+                    )
+                }
+            }
+            commandScopes[commandID] = scope
+            bindings[commandID] = shortcut
+        } else {
+            commandScopes[commandID] = scope
+            bindings.removeValue(forKey: commandID)
+        }
+    }
+
+    public func shortcut(for commandID: String) -> KeyShortcut? {
+        bindings[commandID]
+    }
+
+    public func commandID(for shortcut: KeyShortcut, activeScopes: [CommandScope]) -> String? {
+        for scope in activeScopes {
+            if let match = bindings.first(where: { (id, sc) in
+                sc == shortcut && (commandScopes[id] ?? .global) == scope
+            }) {
+                return match.key
+            }
+        }
+        return nil
+    }
+
+    public mutating func resetToDefaults(using registry: CommandRegistry) {
+        self = Keymap.makeDefault(from: registry)
+    }
+}
+
+/// Central searchable command palette and menu availability registry (`UI-02`).
+public final class CommandRegistry: @unchecked Sendable {
+    public typealias AvailabilityEvaluator = @Sendable (CommandContext) -> CommandAvailability
+
+    private var orderedIDs: [String] = []
+    private var descriptors: [String: CommandDescriptor] = [:]
+    private var evaluators: [String: AvailabilityEvaluator] = [:]
+
+    public init() {}
+
+    public func register(_ descriptor: CommandDescriptor, availability: AvailabilityEvaluator? = nil) {
+        if descriptors[descriptor.id] == nil {
+            orderedIDs.append(descriptor.id)
+        }
+        descriptors[descriptor.id] = descriptor
+        if let availability {
+            evaluators[descriptor.id] = availability
+        }
+    }
+
+    public var allCommands: [CommandDescriptor] {
+        orderedIDs.compactMap { descriptors[$0] }
+    }
+
+    public func descriptor(for id: String) -> CommandDescriptor? {
+        descriptors[id]
+    }
+
+    public func search(query: String) -> [CommandDescriptor] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return allCommands }
+        let terms = trimmed.split(separator: " ").map(String.init)
+        return allCommands.filter { cmd in
+            let haystack = "\(cmd.title) \(cmd.category) \(cmd.id) \(cmd.tooltip) \(cmd.defaultShortcut?.displayString ?? "")".lowercased()
+            return terms.allSatisfy { haystack.contains($0) }
+        }
+    }
+
+    public func evaluateAvailability(commandID: String, context: CommandContext) -> CommandAvailability {
+        guard let desc = descriptors[commandID] else {
+            return .disabled(reason: "Unknown command '\(commandID)'.")
+        }
+        // Focused text fields take priority over bare viewport shortcuts (`UI-02`)
+        if context.isTextFieldFocused && desc.scope != .global {
+            return .disabled(reason: "Text field is focused.")
+        }
+        if let evaluator = evaluators[commandID] {
+            return evaluator(context)
+        }
+        return .enabled
+    }
+
+    /// Creates the standard MacPoly 1.0 command registry matching `UI-02`.
+    public static func makeStandard() -> CommandRegistry {
+        let reg = CommandRegistry()
+
+        let requireEditable: AvailabilityEvaluator = { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Document is read-only. Save a copy to edit.") }
+            if !ctx.hasMetalDevice { return .disabled(reason: "Geometry editing is disabled until a Metal device is available.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            return .enabled
+        }
+
+        // Global commands
+        reg.register(CommandDescriptor(
+            id: "app.commandPalette",
+            title: "Command Palette",
+            category: "View",
+            tooltip: "Search and run any MacPoly command.",
+            scope: .global,
+            defaultShortcut: KeyShortcut(key: "p", modifiers: [.command, .shift]),
+            menuPath: "Edit > Command Palette"
+        ))
+
+        reg.register(CommandDescriptor(
+            id: "edit.undo",
+            title: "Undo",
+            category: "Edit",
+            tooltip: "Undo the last named edit in the active document.",
+            scope: .global,
+            defaultShortcut: KeyShortcut(key: "z", modifiers: [.command]),
+            menuPath: "Edit > Undo"
+        )) { ctx in
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview before undoing.") }
+            return ctx.canUndo ? .enabled : .disabled(reason: "Nothing to undo.")
+        }
+
+        reg.register(CommandDescriptor(
+            id: "edit.redo",
+            title: "Redo",
+            category: "Edit",
+            tooltip: "Redo the previously undone edit.",
+            scope: .global,
+            defaultShortcut: KeyShortcut(key: "z", modifiers: [.command, .shift]),
+            menuPath: "Edit > Redo"
+        )) { ctx in
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview before redoing.") }
+            return ctx.canRedo ? .enabled : .disabled(reason: "Nothing to redo.")
+        }
+
+        // Viewport navigation & framing
+        reg.register(CommandDescriptor(
+            id: "viewport.frameSelection",
+            title: "Frame Selection",
+            category: "Viewport",
+            tooltip: "Fit the current selection in the viewport with a 10% margin.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "f"),
+            menuPath: "View > Frame Selection"
+        ))
+
+        reg.register(CommandDescriptor(
+            id: "viewport.frameScene",
+            title: "Frame Visible Scene",
+            category: "Viewport",
+            tooltip: "Fit all visible scene objects in the viewport.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "f", modifiers: [.shift]),
+            menuPath: "View > Frame Visible Scene"
+        ))
+
+        reg.register(CommandDescriptor(
+            id: "mode.toggleEdit",
+            title: "Toggle Object / Edit Mode",
+            category: "Mode",
+            tooltip: "Switch between Object mode and Edit mode for the active mesh.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "tab"),
+            menuPath: "Mode > Toggle Edit Mode"
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            if ctx.selection.activeObjectID == nil {
+                return .disabled(reason: "Select a mesh object before entering Edit mode.")
+            }
+            return .enabled
+        }
+
+        // Component domains (1, 2, 3)
+        reg.register(CommandDescriptor(
+            id: "edit.domain.vertex",
+            title: "Vertex Domain",
+            category: "Edit Mode",
+            tooltip: "Switch component selection to vertices.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "1")
+        )) { ctx in
+            ctx.mode == .edit ? .enabled : .disabled(reason: "Enter Edit mode to select vertices.")
+        }
+
+        reg.register(CommandDescriptor(
+            id: "edit.domain.edge",
+            title: "Edge Domain",
+            category: "Edit Mode",
+            tooltip: "Switch component selection to edges.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "2")
+        )) { ctx in
+            ctx.mode == .edit ? .enabled : .disabled(reason: "Enter Edit mode to select edges.")
+        }
+
+        reg.register(CommandDescriptor(
+            id: "edit.domain.face",
+            title: "Face Domain",
+            category: "Edit Mode",
+            tooltip: "Switch component selection to faces.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "3")
+        )) { ctx in
+            ctx.mode == .edit ? .enabled : .disabled(reason: "Enter Edit mode to select faces.")
+        }
+
+        // Transforms (G, R, S)
+        reg.register(CommandDescriptor(
+            id: "transform.move",
+            title: "Move (Grab)",
+            category: "Transform",
+            tooltip: "Translate selected objects or components. Press X, Y, or Z to constrain axis.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "g")
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            if ctx.mode == .object && ctx.selection.selectedObjectIDs.isEmpty {
+                return .disabled(reason: "Select an object to move.")
+            }
+            if ctx.mode == .edit && ctx.selection.activeComponentCount == 0 {
+                return .disabled(reason: "Select at least one component to move.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "transform.rotate",
+            title: "Rotate",
+            category: "Transform",
+            tooltip: "Rotate selected objects or components.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "r")
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            if ctx.mode == .object && ctx.selection.selectedObjectIDs.isEmpty {
+                return .disabled(reason: "Select an object to rotate.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "transform.scale",
+            title: "Scale",
+            category: "Transform",
+            tooltip: "Scale selected objects or components.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "s")
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            if ctx.mode == .object && ctx.selection.selectedObjectIDs.isEmpty {
+                return .disabled(reason: "Select an object to scale.")
+            }
+            return .enabled
+        }
+
+        // Modeling tools (E, I, Cmd-B)
+        reg.register(CommandDescriptor(
+            id: "model.extrude",
+            title: "Extrude Region",
+            category: "Modeling",
+            tooltip: "Extrude selected faces outward along their average normal.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "e")
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to extrude.") }
+            guard !ctx.selection.selectedFaceIDs.isEmpty else {
+                return .disabled(reason: "Select at least one face to extrude.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "model.inset",
+            title: "Inset Faces",
+            category: "Modeling",
+            tooltip: "Inset selected planar faces inward by a uniform thickness.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "i")
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to inset faces.") }
+            guard !ctx.selection.selectedFaceIDs.isEmpty else {
+                return .disabled(reason: "Select at least one face to inset.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "model.bevel",
+            title: "Bevel Edges",
+            category: "Modeling",
+            tooltip: "Bevel selected manifold edges with configurable width and segments.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "b", modifiers: [.command])
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to bevel edges.") }
+            guard !ctx.selection.selectedEdgeIDs.isEmpty else {
+                return .disabled(reason: "Select at least one edge to bevel.")
+            }
+            return .enabled
+        }
+
+        // Animation (Space, K)
+        reg.register(CommandDescriptor(
+            id: "animate.playPause",
+            title: "Play / Pause Animation",
+            category: "Animation",
+            tooltip: "Toggle timeline playback.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: " ")
+        ))
+
+        reg.register(CommandDescriptor(
+            id: "animate.insertKey",
+            title: "Insert Keyframe",
+            category: "Animation",
+            tooltip: "Insert keyframes for selected channels at the current frame.",
+            scope: .viewport,
+            defaultShortcut: KeyShortcut(key: "k")
+        )) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            if ctx.selection.selectedObjectIDs.isEmpty {
+                return .disabled(reason: "Select an object to insert a keyframe.")
+            }
+            return .enabled
+        }
+
+        // Render
+        reg.register(CommandDescriptor(
+            id: "render.currentFrame",
+            title: "Render Frame",
+            category: "Render",
+            tooltip: "Render the active camera at the current frame.",
+            scope: .global,
+            defaultShortcut: KeyShortcut(key: "r", modifiers: [.command]),
+            menuPath: "Render > Render Frame"
+        )) { ctx in
+            ctx.hasMetalDevice ? .enabled : .disabled(reason: "Rendering is disabled until a valid Metal device exists.")
+        }
+
+        return reg
+    }
+}

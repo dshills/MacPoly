@@ -1,0 +1,964 @@
+import Foundation
+import simd
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+
+// MARK: - Top-Level Forwarding Helpers
+
+public func previewOBJBounds(
+    data: Data,
+    axisProfile: OBJAxisProfile = OBJAxisProfile()
+) throws -> BoundingBox3d {
+    try OBJExchange.previewOBJBounds(data: data, axisProfile: axisProfile)
+}
+
+public func importOBJ(
+    data: Data,
+    name: String = "Imported",
+    axisProfile: OBJAxisProfile = OBJAxisProfile(),
+    allowPartialPreview: Bool = false
+) throws -> ExchangeImportResult {
+    try OBJExchange.importOBJ(
+        data: data,
+        name: name,
+        axisProfile: axisProfile,
+        allowPartialPreview: allowPartialPreview
+    )
+}
+
+public func importOBJ(
+    from url: URL,
+    axisProfile: OBJAxisProfile = OBJAxisProfile(),
+    allowPartialPreview: Bool = false
+) throws -> ExchangeImportResult {
+    try OBJExchange.importOBJ(
+        from: url,
+        axisProfile: axisProfile,
+        allowPartialPreview: allowPartialPreview
+    )
+}
+
+public func preflightOBJExport(
+    snapshot: DocumentSnapshot,
+    options: OBJExportOptions = OBJExportOptions()
+) -> ExchangeConversionReport {
+    OBJExchange.preflightOBJExport(snapshot: snapshot, options: options)
+}
+
+public func exportOBJ(
+    snapshot: DocumentSnapshot,
+    options: OBJExportOptions = OBJExportOptions()
+) throws -> (data: Data, report: ExchangeConversionReport) {
+    try OBJExchange.exportOBJ(snapshot: snapshot, options: options)
+}
+
+public func exportOBJ(
+    snapshot: DocumentSnapshot,
+    to url: URL,
+    options: OBJExportOptions = OBJExportOptions()
+) throws -> ExchangeConversionReport {
+    try OBJExchange.exportOBJ(snapshot: snapshot, to: url, options: options)
+}
+
+// MARK: - OBJExchange (IO-02)
+
+public enum OBJExchange {
+
+    // MARK: - Bounds Preview (IO-02)
+
+    public static func previewOBJBounds(
+        data: Data,
+        axisProfile: OBJAxisProfile = OBJAxisProfile()
+    ) throws -> BoundingBox3d {
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw ExchangeError.invalidInput("OBJ data is not valid UTF-8.")
+        }
+
+        var bounds = BoundingBox3d.empty
+        for (lineNumber, rawLine) in enumerateLines(text) {
+            let trimmed = stripComment(rawLine).trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let parts = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard let directive = parts.first else { continue }
+            if directive == "v" {
+                let pos = try parsePosition(parts: parts, lineNumber: lineNumber)
+                let nativePos = axisProfile.toNativePosition(pos)
+                bounds = bounds.expanded(by: nativePos)
+            }
+        }
+        return bounds
+    }
+
+    // MARK: - OBJ Importer (IO-02)
+
+    public static func importOBJ(
+        from url: URL,
+        axisProfile: OBJAxisProfile = OBJAxisProfile(),
+        allowPartialPreview: Bool = false
+    ) throws -> ExchangeImportResult {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        } catch {
+            throw ExchangeError.ioFailure("Failed to read OBJ '\(url.lastPathComponent)': \(error.localizedDescription)")
+        }
+        let baseName = url.deletingPathExtension().lastPathComponent
+        return try importOBJ(
+            data: data,
+            name: baseName.isEmpty ? "Imported" : baseName,
+            axisProfile: axisProfile,
+            allowPartialPreview: allowPartialPreview
+        )
+    }
+
+    private struct OBJFaceCorner {
+        let vIndex: Int
+        let vtIndex: Int?
+        let vnIndex: Int?
+    }
+
+    private struct OBJFace {
+        let corners: [OBJFaceCorner]
+        let materialSlot: UInt32
+    }
+
+    private struct OBJGroupSection {
+        let name: String
+        var faces: [OBJFace] = []
+        var materialNames: [String] = []
+        var materialSlotByName: [String: UInt32] = [:]
+    }
+
+    public static func importOBJ(
+        data: Data,
+        name: String = "Imported",
+        axisProfile: OBJAxisProfile = OBJAxisProfile(),
+        allowPartialPreview: Bool = false
+    ) throws -> ExchangeImportResult {
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw ExchangeError.invalidInput("OBJ file is not valid UTF-8.")
+        }
+
+        var positions: [SIMD3<Double>] = []
+        var texCoords: [SIMD2<Double>] = []
+        var normals: [SIMD3<Double>] = []
+
+        var sections: [OBJGroupSection] = []
+        var sectionIndexByName: [String: Int] = [:]
+        var activeSectionName = name.isEmpty ? "Imported" : name
+        var activeMaterialName: String? = nil
+
+        var warnings: [DiagnosticItem] = []
+        var errors: [DiagnosticItem] = []
+        var informationalNotes: [String] = []
+        var ignoredMtlLibs: [String] = []
+        var totalTriangles = 0
+
+        func currentSectionIndex() -> Int {
+            if let existing = sectionIndexByName[activeSectionName] {
+                return existing
+            }
+            let idx = sections.count
+            sections.append(OBJGroupSection(name: activeSectionName))
+            sectionIndexByName[activeSectionName] = idx
+            return idx
+        }
+
+        for (lineNumber, rawLine) in enumerateLines(text) {
+            let trimmed = stripComment(rawLine).trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+
+            let parts = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard let directive = parts.first else { continue }
+
+            switch directive {
+            case "v":
+                let pos = try parsePosition(parts: parts, lineNumber: lineNumber)
+                positions.append(axisProfile.toNativePosition(pos))
+
+            case "vt":
+                guard parts.count >= 2 else {
+                    throw ExchangeError.invalidInput("Malformed texture coordinate 'vt' (expected at least 1 component).", line: lineNumber)
+                }
+                let u = try parseFiniteDouble(parts[1], context: "vt.u", lineNumber: lineNumber)
+                let v = (parts.count >= 3)
+                    ? try parseFiniteDouble(parts[2], context: "vt.v", lineNumber: lineNumber)
+                    : 0.0
+                texCoords.append(axisProfile.convertUV(SIMD2<Double>(u, v)))
+
+            case "vn":
+                guard parts.count >= 4 else {
+                    throw ExchangeError.invalidInput("Malformed vertex normal 'vn' (expected 3 components).", line: lineNumber)
+                }
+                let nx = try parseFiniteDouble(parts[1], context: "vn.x", lineNumber: lineNumber)
+                let ny = try parseFiniteDouble(parts[2], context: "vn.y", lineNumber: lineNumber)
+                let nz = try parseFiniteDouble(parts[3], context: "vn.z", lineNumber: lineNumber)
+                let rotated = axisProfile.toNativeDirection(SIMD3<Double>(nx, ny, nz))
+                normals.append(rotated.normalized() ?? rotated)
+
+            case "o":
+                let objName = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                activeSectionName = objName.isEmpty ? name : objName
+
+            case "g":
+                let grpName = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                activeSectionName = grpName.isEmpty ? name : grpName
+
+            case "usemtl":
+                let matName = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                activeMaterialName = matName.isEmpty ? nil : matName
+
+            case "mtllib":
+                // SECURITY (IO-02 / ARCH-04): NEVER read external material library paths!
+                let mtlPath = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
+                ignoredMtlLibs.append(mtlPath.isEmpty ? "(unnamed)" : mtlPath)
+                warnings.append(DiagnosticItem(
+                    code: "OBJ_MTLLIB_IGNORED",
+                    severity: .warning,
+                    message: "Ignored external material library directive 'mtllib \(mtlPath)' on line \(lineNumber); single-file OBJ import never loads external files.",
+                    suggestedAction: "Assign native materials after import or use self-contained GLB for materials and textures."
+                ))
+
+            case "s", "l", "p", "vp":
+                // Smoothing groups and non-surface directives are ignored safely.
+                break
+
+            case "f":
+                let vertexTokens = parts.dropFirst()
+                guard vertexTokens.count >= 3 else {
+                    throw ExchangeError.invalidInput("Face has fewer than 3 vertices.", line: lineNumber)
+                }
+
+                var corners: [OBJFaceCorner] = []
+                corners.reserveCapacity(vertexTokens.count)
+                var seenVertexIndices = Set<Int>()
+
+                for token in vertexTokens {
+                    let parsed = try parseFaceCorner(
+                        token: token,
+                        vertexCount: positions.count,
+                        texCoordCount: texCoords.count,
+                        normalCount: normals.count,
+                        lineNumber: lineNumber
+                    )
+                    guard seenVertexIndices.insert(parsed.vIndex).inserted else {
+                        throw ExchangeError.invalidInput(
+                            "Face repeats vertex index \(parsed.vIndex + 1) on line \(lineNumber).",
+                            line: lineNumber
+                        )
+                    }
+                    corners.append(parsed)
+                }
+
+                totalTriangles += (corners.count - 2)
+                guard totalTriangles <= ExchangeLimits.maxMeshTriangles else {
+                    throw ExchangeError.invalidInput(
+                        "OBJ triangle count (\(totalTriangles)) exceeds maximum allowed limit (\(ExchangeLimits.maxMeshTriangles)).",
+                        line: lineNumber
+                    )
+                }
+
+                let secIdx = currentSectionIndex()
+                let slotIdx: UInt32
+                if let matName = activeMaterialName {
+                    if let existingSlot = sections[secIdx].materialSlotByName[matName] {
+                        slotIdx = existingSlot
+                    } else {
+                        let newSlot = UInt32(sections[secIdx].materialNames.count)
+                        sections[secIdx].materialNames.append(matName)
+                        sections[secIdx].materialSlotByName[matName] = newSlot
+                        slotIdx = newSlot
+                    }
+                } else {
+                    slotIdx = 0
+                }
+
+                sections[secIdx].faces.append(OBJFace(corners: corners, materialSlot: slotIdx))
+
+            default:
+                // Unknown directive: ignore with a warning rather than silently misinterpreting
+                warnings.append(DiagnosticItem(
+                    code: "OBJ_UNKNOWN_DIRECTIVE",
+                    severity: .warning,
+                    message: "Ignored unsupported OBJ directive '\(directive)' on line \(lineNumber)."
+                ))
+            }
+        }
+
+        let nonEmptySections = sections.filter { !$0.faces.isEmpty }
+        guard !nonEmptySections.isEmpty else {
+            throw ExchangeError.invalidInput("OBJ file contains no faces.")
+        }
+
+        // Build isolated DocumentSnapshot with one SceneObject per non-empty group/object
+        let rootCollectionID = CollectionID()
+        var objects: [ObjectID: SceneObject] = [:]
+        var objectOrder: [ObjectID] = []
+        var meshes: [MeshID: MeshHandle] = [:]
+        var meshNames: [MeshID: String] = [:]
+        var materials: [MaterialID: MaterialResource] = [:]
+        var materialIDByName: [String: MaterialID] = [:]
+
+        var nameAllocator = UniqueNameAllocator()
+        var worldBounds = BoundingBox3d.empty
+        var isPartialPreview = false
+
+        for (orderIdx, sec) in nonEmptySections.enumerated() {
+            // Remap only vertices referenced by this group without spatially welding distinct vertex records
+            var localVertexRemap: [Int: UInt32] = [:]
+            var localPositions: [SIMD3<Double>] = []
+            var faceCornerCounts: [UInt32] = []
+            var faceVertexIndices: [UInt32] = []
+            var cornerUVs: [SIMD2<Float>] = []
+            var cornerNormals: [SIMD3<Float>] = []
+            var faceMaterialSlots: [UInt32] = []
+
+            var groupHasUVs = false
+            var groupHasNormals = false
+
+            for face in sec.faces {
+                faceCornerCounts.append(UInt32(face.corners.count))
+                faceMaterialSlots.append(face.materialSlot)
+                for corner in face.corners {
+                    let localIdx: UInt32
+                    if let existing = localVertexRemap[corner.vIndex] {
+                        localIdx = existing
+                    } else {
+                        localIdx = UInt32(localPositions.count)
+                        localVertexRemap[corner.vIndex] = localIdx
+                        localPositions.append(positions[corner.vIndex])
+                    }
+                    faceVertexIndices.append(localIdx)
+
+                    if let vtIdx = corner.vtIndex {
+                        groupHasUVs = true
+                        let uv = texCoords[vtIdx]
+                        cornerUVs.append(SIMD2<Float>(Float(uv.x), Float(uv.y)))
+                    } else {
+                        cornerUVs.append(.zero)
+                    }
+
+                    if let vnIdx = corner.vnIndex {
+                        groupHasNormals = true
+                        let n = normals[vnIdx]
+                        cornerNormals.append(SIMD3<Float>(Float(n.x), Float(n.y), Float(n.z)))
+                    } else {
+                        cornerNormals.append(.zero)
+                    }
+                }
+            }
+
+            let meshID = MeshID()
+            let buildResult = MeshHandle.buildFromRaw(
+                id: meshID,
+                positions: localPositions,
+                faceCornerCounts: faceCornerCounts,
+                faceVertexIndices: faceVertexIndices,
+                cornerUVs: groupHasUVs ? cornerUVs : nil,
+                cornerNormals: groupHasNormals ? cornerNormals : nil,
+                faceMaterialSlots: faceMaterialSlots,
+                allowReadOnlyFallback: allowPartialPreview
+            )
+
+            let handle: MeshHandle
+            switch buildResult {
+            case .success(let built):
+                handle = built.mesh
+                if built.mesh.isReadOnlyPreview {
+                    isPartialPreview = true
+                    warnings.append(contentsOf: built.diagnostics.map {
+                        DiagnosticItem(
+                            code: $0.code,
+                            severity: .warning,
+                            message: "Group '\(sec.name)' loaded as read-only preview: \($0.message)",
+                            targetEntity: sec.name
+                        )
+                    })
+                }
+            case .failure(let err):
+                if case .geometryFailure(_, let msg, let diags) = err {
+                    errors.append(contentsOf: diags)
+                    throw ExchangeError.invalidInput("OBJ group '\(sec.name)' failed mesh validation: \(msg)")
+                }
+                throw ExchangeError.invalidInput("OBJ group '\(sec.name)' failed mesh validation: \(err.localizedDescription)")
+            }
+
+            let uniqueName = nameAllocator.allocate(sec.name, fallback: "Mesh")
+            var slotMatIDs: [MaterialID?] = []
+            if sec.materialNames.isEmpty {
+                slotMatIDs = [nil]
+            } else {
+                for mName in sec.materialNames {
+                    if let existingID = materialIDByName[mName] {
+                        slotMatIDs.append(existingID)
+                    } else {
+                        let mat = MaterialResource(name: mName)
+                        materials[mat.id] = mat
+                        materialIDByName[mName] = mat.id
+                        slotMatIDs.append(mat.id)
+                    }
+                }
+            }
+
+            let oid = ObjectID()
+            let obj = SceneObject(
+                id: oid,
+                name: uniqueName,
+                collectionID: rootCollectionID,
+                parentID: nil,
+                childOrder: orderIdx,
+                transform: .identity,
+                kind: .mesh(MeshObjectData(
+                    meshID: meshID,
+                    materialSlots: slotMatIDs,
+                    modifiers: []
+                ))
+            )
+
+            meshes[meshID] = handle
+            meshNames[meshID] = uniqueName
+            objects[oid] = obj
+            objectOrder.append(oid)
+            worldBounds = worldBounds.union(handle.bounds)
+        }
+
+        if axisProfile.sourceUnit != .meters || axisProfile.upAxis != .y {
+            informationalNotes.append(
+                "Converted OBJ coordinates from \(axisProfile.sourceUnit.rawValue) (\(axisProfile.upAxis.rawValue.uppercased())-up) to meters (Y-up)."
+            )
+        }
+        if axisProfile.flipV {
+            informationalNotes.append("Flipped UV V coordinates from bottom-left OBJ space to top-left native space.")
+        }
+        if !ignoredMtlLibs.isEmpty {
+            informationalNotes.append("Omitted external material libraries (\(ignoredMtlLibs.joined(separator: ", "))).")
+        }
+
+        let rootCollection = CollectionNode(
+            id: rootCollectionID,
+            name: "Scene",
+            parentID: nil,
+            childCollectionIDs: [],
+            objectIDs: objectOrder
+        )
+
+        let snapshot = DocumentSnapshot(
+            documentID: DocumentID(),
+            generation: 0,
+            revision: 0,
+            name: name,
+            displayUnit: .meters,
+            rootCollectionID: rootCollectionID,
+            collections: [rootCollectionID: rootCollection],
+            objects: objects,
+            objectOrder: objectOrder,
+            meshes: meshes,
+            meshNames: meshNames,
+            materials: materials,
+            images: [:],
+            clips: [:],
+            environment: EnvironmentSettings(),
+            renderSettings: RenderSettings(),
+            isReadOnly: isPartialPreview,
+            repairIssues: isPartialPreview ? warnings : []
+        )
+
+        let report = ExchangeConversionReport(
+            losses: [],
+            informationalNotes: informationalNotes,
+            warnings: warnings,
+            errors: errors,
+            requiredLossCodes: [],
+            isBlocked: false
+        )
+
+        return ExchangeImportResult(
+            snapshot: snapshot,
+            bounds: worldBounds,
+            report: report,
+            isPartialPreview: isPartialPreview
+        )
+    }
+
+    // MARK: - OBJ Preflight & Exporter (IO-02)
+
+    private struct OBJExportPlan {
+        let packet: RenderPacket
+        let exportedMeshIDs: [ObjectID]
+        let report: ExchangeConversionReport
+    }
+
+    public static func preflightOBJExport(
+        snapshot: DocumentSnapshot,
+        options: OBJExportOptions = OBJExportOptions()
+    ) -> ExchangeConversionReport {
+        prepareOBJExportPlan(snapshot: snapshot, options: options).report
+    }
+
+    public static func exportOBJ(
+        snapshot: DocumentSnapshot,
+        options: OBJExportOptions = OBJExportOptions()
+    ) throws -> (data: Data, report: ExchangeConversionReport) {
+        let plan = prepareOBJExportPlan(snapshot: snapshot, options: options)
+        let report = plan.report
+
+        if report.isBlocked {
+            throw ExchangeError.blocked(report)
+        }
+        let unapproved = report.requiredLossCodes.subtracting(options.approvedLosses)
+        if !unapproved.isEmpty {
+            throw ExchangeError.unapprovedLosses(unapproved, report)
+        }
+
+        let text = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile)
+        return (data: Data(text.utf8), report: report)
+    }
+
+    public static func exportOBJ(
+        snapshot: DocumentSnapshot,
+        to url: URL,
+        options: OBJExportOptions = OBJExportOptions()
+    ) throws -> ExchangeConversionReport {
+        // Strictly validate & generate BEFORE touching destination file (T09: denied loss leaves previous output unchanged!)
+        let (data, report) = try exportOBJ(snapshot: snapshot, options: options)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            throw ExchangeError.ioFailure("Failed to write OBJ to '\(url.path)': \(error.localizedDescription)")
+        }
+        return report
+    }
+
+    private static func prepareOBJExportPlan(
+        snapshot: DocumentSnapshot,
+        options: OBJExportOptions
+    ) -> OBJExportPlan {
+        var losses: [ExchangeLossItem] = []
+        var informationalNotes: [String] = []
+        var warnings: [DiagnosticItem] = []
+        var errors: [DiagnosticItem] = []
+
+        let evaluator = options.evaluator ?? SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let instancesByID = Dictionary(uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) })
+
+        let allOrderedIDs = orderedObjectIDs(in: snapshot)
+        let scopeIDs: Set<ObjectID>
+        if let selected = options.selectedObjectIDs {
+            var expanded = Set<ObjectID>()
+            for oid in selected where snapshot.objects[oid] != nil {
+                expanded.insert(oid)
+                for desc in snapshot.descendantObjectIDs(of: oid) {
+                    expanded.insert(desc)
+                }
+            }
+            scopeIDs = expanded
+        } else {
+            scopeIDs = Set(allOrderedIDs)
+        }
+
+        var exportedMeshIDs: [ObjectID] = []
+        var omittedMaterialNames: [String] = []
+        var seenMaterialIDs = Set<MaterialID>()
+        var omittedLightNames: [String] = []
+        var omittedCameraNames: [String] = []
+        var flattenedHierarchyEntities: [String] = []
+        var objectsWithModifiers: [String] = []
+        var meshesWithPins: [String] = []
+        var checkedPinKeys = Set<String>()
+
+        for oid in allOrderedIDs where scopeIDs.contains(oid) {
+            guard let obj = snapshot.objects[oid] else { continue }
+            let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
+            let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
+
+            switch obj.kind {
+            case .light:
+                if renderVis { omittedLightNames.append(obj.name) }
+                continue
+            case .camera:
+                if renderVis { omittedCameraNames.append(obj.name) }
+                continue
+            case .empty:
+                if renderVis { flattenedHierarchyEntities.append(obj.name) }
+                continue
+            case .mesh(let meshData):
+                guard renderVis else { continue }
+                if !viewportVis {
+                    if options.includeHiddenRenderEnabled {
+                        warnings.append(DiagnosticItem(
+                            code: "OBJ_HIDDEN_RENDER_INCLUDED",
+                            severity: .warning,
+                            message: "Object '\(obj.name)' is hidden in the viewport but render-enabled; it will be included in the OBJ export.",
+                            targetEntity: oid.uuidString
+                        ))
+                    } else {
+                        continue
+                    }
+                }
+
+                if obj.parentID != nil {
+                    flattenedHierarchyEntities.append(obj.name)
+                }
+
+                guard let baseMesh = snapshot.meshes[meshData.meshID] else {
+                    errors.append(DiagnosticItem(
+                        code: "OBJ_MISSING_MESH",
+                        severity: .error,
+                        message: "Object '\(obj.name)' references missing mesh \(meshData.meshID.uuidString).",
+                        targetEntity: oid.uuidString
+                    ))
+                    continue
+                }
+                if baseMesh.isReadOnlyPreview {
+                    errors.append(DiagnosticItem(
+                        code: "OBJ_READ_ONLY_MESH",
+                        severity: .error,
+                        message: "Object '\(obj.name)' uses an unvalidated read-only preview mesh and cannot be exported.",
+                        targetEntity: oid.uuidString
+                    ))
+                    continue
+                }
+                guard let inst = instancesByID[oid] else {
+                    errors.append(DiagnosticItem(
+                        code: "OBJ_EVALUATION_FAILED",
+                        severity: .error,
+                        message: "Object '\(obj.name)' failed display evaluation or triangulation.",
+                        targetEntity: oid.uuidString
+                    ))
+                    continue
+                }
+                if inst.hasInvalidModifier {
+                    errors.append(DiagnosticItem(
+                        code: "OBJ_INVALID_MODIFIER_STACK",
+                        severity: .error,
+                        message: "Modifier stack failed on '\(obj.name)'. OBJ export is blocked to avoid exporting stale geometry.",
+                        targetEntity: (inst.firstFailingModifierID?.uuidString) ?? oid.uuidString
+                    ))
+                    continue
+                }
+                guard let evalMesh = packet.meshes[inst.contentKey] else {
+                    errors.append(DiagnosticItem(
+                        code: "OBJ_MISSING_EVALUATED_MESH",
+                        severity: .error,
+                        message: "Evaluated mesh unavailable for '\(obj.name)'.",
+                        targetEntity: oid.uuidString
+                    ))
+                    continue
+                }
+
+                if meshData.modifiers.contains(where: \.enabled) {
+                    objectsWithModifiers.append(obj.name)
+                }
+                if checkedPinKeys.insert(evalMesh.contentKey).inserted {
+                    let pinFlag = UInt32(PG_CORNER_UV_PINNED.rawValue)
+                    if evalMesh.meshHandle.corners.contains(where: { ($0.flags & pinFlag) != 0 }) {
+                        meshesWithPins.append(obj.name)
+                    }
+                }
+
+                for slot in meshData.materialSlots {
+                    if let matID = slot, seenMaterialIDs.insert(matID).inserted {
+                        let matName = snapshot.materials[matID]?.name ?? matID.uuidString
+                        omittedMaterialNames.append(matName)
+                    }
+                }
+
+                exportedMeshIDs.append(oid)
+            }
+        }
+
+        // Report losses per IO-02
+        if !omittedMaterialNames.isEmpty {
+            losses.append(ExchangeLossItem(
+                code: .materials,
+                message: "Single-file OBJ export omits material libraries and embedded images.",
+                affectedEntities: omittedMaterialNames
+            ))
+        }
+
+        let hasEnvironmentLighting = snapshot.environment.studioPreviewOverride
+            || (snapshot.environment.preset != .transparent && snapshot.environment.ambientIntensity > 0.0)
+            || abs(snapshot.environment.exposureStops) > 1e-9
+
+        if !omittedLightNames.isEmpty || (options.selectedObjectIDs == nil && hasEnvironmentLighting) {
+            var affected = omittedLightNames
+            if options.selectedObjectIDs == nil && hasEnvironmentLighting {
+                affected.append("Environment (\(snapshot.environment.preset.rawValue))")
+            }
+            losses.append(ExchangeLossItem(
+                code: .lighting,
+                message: "Wavefront OBJ export omits scene lights and studio environment settings.",
+                affectedEntities: affected
+            ))
+        }
+
+        // Optics loss: omitted cameras or animated focal-length / light-intensity tracks
+        var opticsEntities = omittedCameraNames
+        for clip in snapshot.clips.values {
+            for track in clip.tracks where !track.keyframes.isEmpty {
+                switch track.target {
+                case .cameraFocalLength(let oid), .lightIntensity(let oid):
+                    if scopeIDs.contains(oid) {
+                        opticsEntities.append("\(clip.name):\(snapshot.objects[oid]?.name ?? oid.uuidString)")
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        if !opticsEntities.isEmpty {
+            losses.append(ExchangeLossItem(
+                code: .optics,
+                message: "Wavefront OBJ export omits cameras and animated optics curves.",
+                affectedEntities: opticsEntities
+            ))
+        }
+
+        // Animation loss
+        var animatedClips: [String] = []
+        for clip in snapshot.clips.values.sorted(by: { $0.name < $1.name }) {
+            let affectsScope = clip.tracks.contains { !$0.keyframes.isEmpty && scopeIDs.contains($0.target.objectID) }
+            if affectsScope {
+                animatedClips.append(clip.name)
+            }
+        }
+        if !animatedClips.isEmpty {
+            losses.append(ExchangeLossItem(
+                code: .animation,
+                message: "Wavefront OBJ export omits animation clips and exports static geometry only.",
+                affectedEntities: animatedClips
+            ))
+        }
+
+        // Hierarchy loss (flattening parent-child transforms or omitting empty hierarchy nodes)
+        if !flattenedHierarchyEntities.isEmpty {
+            losses.append(ExchangeLossItem(
+                code: .hierarchy,
+                message: "Wavefront OBJ export flattens object hierarchy and bakes world transforms into vertex positions.",
+                affectedEntities: flattenedHierarchyEntities
+            ))
+        }
+
+        if !objectsWithModifiers.isEmpty {
+            informationalNotes.append(
+                "Evaluated modifier stacks at full quality for \(objectsWithModifiers.joined(separator: ", "))."
+            )
+        }
+        if !meshesWithPins.isEmpty {
+            informationalNotes.append(
+                "Removed native UV pin flags during OBJ export for \(meshesWithPins.joined(separator: ", "))."
+            )
+        }
+
+        let report = ExchangeConversionReport(
+            losses: losses,
+            informationalNotes: informationalNotes,
+            warnings: warnings,
+            errors: errors
+        )
+
+        return OBJExportPlan(packet: packet, exportedMeshIDs: exportedMeshIDs, report: report)
+    }
+
+    private static func encodeOBJ(
+        snapshot: DocumentSnapshot,
+        plan: OBJExportPlan,
+        profile: OBJAxisProfile
+    ) -> String {
+        let instancesByID = Dictionary(uniqueKeysWithValues: plan.packet.instances.map { ($0.objectID, $0) })
+        var lines: [String] = []
+        lines.append("# Exported by MacPoly PolyExchange \(PolyExchangeModule.version)")
+        lines.append("# Units: \(profile.sourceUnit.rawValue), Up-Axis: +\(profile.upAxis.rawValue.uppercased())")
+
+        var nameAllocator = UniqueNameAllocator()
+        var globalVertexOffset = 1 // 1-based Wavefront OBJ indexing
+
+        for oid in plan.exportedMeshIDs {
+            guard let inst = instancesByID[oid],
+                  let evalMesh = plan.packet.meshes[inst.contentKey] else { continue }
+
+            let dm = evalMesh.displayMesh
+            let vertices = dm.vertices
+            let indices = dm.indices
+            guard !vertices.isEmpty && indices.count >= 3 else { continue }
+
+            let sanitizedName = sanitizeOBJGroupName(nameAllocator.allocate(inst.name, fallback: "Mesh"))
+            lines.append("g \(sanitizedName)")
+
+            let worldMatrix = inst.worldMatrix
+            let upper3 = worldMatrix.upperLeft3x3
+            let det = simd_determinant(upper3)
+            let reverseWinding = det.isFinite && det < 0.0
+            let normalMat = worldMatrix.normalMatrix3x3
+
+            // Write positions, UVs, and normals
+            for v in vertices {
+                let localP = SIMD3<Double>(Double(v.position.x), Double(v.position.y), Double(v.position.z))
+                let worldP = worldMatrix.transformPoint(localP)
+                let outP = profile.fromNativePosition(worldP)
+                lines.append("v \(formatOBJFloat(outP.x)) \(formatOBJFloat(outP.y)) \(formatOBJFloat(outP.z))")
+            }
+
+            for v in vertices {
+                let uv = profile.convertUV(SIMD2<Double>(Double(v.uv.x), Double(v.uv.y)))
+                lines.append("vt \(formatOBJFloat(uv.x)) \(formatOBJFloat(uv.y))")
+            }
+
+            for v in vertices {
+                let localN = SIMD3<Double>(Double(v.normal.x), Double(v.normal.y), Double(v.normal.z))
+                let worldN = (normalMat * localN).normalized() ?? SIMD3<Double>(0, 1, 0)
+                let outN = profile.fromNativeDirection(worldN).normalized() ?? SIMD3<Double>(0, 1, 0)
+                lines.append("vn \(formatOBJFloat(outN.x)) \(formatOBJFloat(outN.y)) \(formatOBJFloat(outN.z))")
+            }
+
+            // Write triangles, reversing winding when det(worldMatrix3x3) < 0 (T09!)
+            let triCount = indices.count / 3
+            for t in 0..<triCount {
+                let a = Int(indices[t * 3]) + globalVertexOffset
+                let b = Int(indices[t * 3 + 1]) + globalVertexOffset
+                let c = Int(indices[t * 3 + 2]) + globalVertexOffset
+                if reverseWinding {
+                    lines.append("f \(a)/\(a)/\(a) \(c)/\(c)/\(c) \(b)/\(b)/\(b)")
+                } else {
+                    lines.append("f \(a)/\(a)/\(a) \(b)/\(b)/\(b) \(c)/\(c)/\(c)")
+                }
+            }
+
+            globalVertexOffset += vertices.count
+        }
+
+        lines.append("")
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: - Parsing & Formatting Helpers
+
+    private static func enumerateLines(_ text: String) -> [(lineNumber: Int, line: Substring)] {
+        var result: [(Int, Substring)] = []
+        var lineStart = text.startIndex
+        var idx = text.startIndex
+        var lineNumber = 1
+
+        while idx < text.endIndex {
+            let ch = text[idx]
+            if ch == "\n" || ch == "\r" || ch == "\r\n" {
+                result.append((lineNumber, text[lineStart..<idx]))
+                idx = text.index(after: idx)
+                lineStart = idx
+                lineNumber += 1
+            } else {
+                idx = text.index(after: idx)
+            }
+        }
+        if lineStart < text.endIndex {
+            result.append((lineNumber, text[lineStart..<text.endIndex]))
+        }
+        return result
+    }
+
+    private static func stripComment(_ line: Substring) -> Substring {
+        if let hashIdx = line.firstIndex(of: "#") {
+            return line[..<hashIdx]
+        }
+        return line
+    }
+
+    private static func parsePosition(parts: [Substring], lineNumber: Int) throws -> SIMD3<Double> {
+        guard parts.count >= 4 else {
+            throw ExchangeError.invalidInput("Malformed vertex position 'v' (expected 3 coordinates).", line: lineNumber)
+        }
+        let x = try parseFiniteDouble(parts[1], context: "v.x", lineNumber: lineNumber)
+        let y = try parseFiniteDouble(parts[2], context: "v.y", lineNumber: lineNumber)
+        let z = try parseFiniteDouble(parts[3], context: "v.z", lineNumber: lineNumber)
+        return SIMD3<Double>(x, y, z)
+    }
+
+    private static func parseFiniteDouble(_ token: Substring, context: String, lineNumber: Int) throws -> Double {
+        guard let value = Double(token), value.isFinite else {
+            throw ExchangeError.invalidInput("Invalid or non-finite numeric value '\(token)' for \(context).", line: lineNumber)
+        }
+        return value
+    }
+
+    private static func parseFaceCorner(
+        token: Substring,
+        vertexCount: Int,
+        texCoordCount: Int,
+        normalCount: Int,
+        lineNumber: Int
+    ) throws -> OBJFaceCorner {
+        let fields = token.split(separator: "/", omittingEmptySubsequences: false)
+        guard fields.count >= 1 && fields.count <= 3 else {
+            throw ExchangeError.invalidInput("Invalid face vertex reference '\(token)'.", line: lineNumber)
+        }
+
+        guard !fields[0].isEmpty else {
+            throw ExchangeError.invalidInput("Missing vertex index in face reference '\(token)'.", line: lineNumber)
+        }
+        let vIdx = try resolveOBJIndex(fields[0], count: vertexCount, kind: "vertex", lineNumber: lineNumber)
+
+        var vtIdx: Int? = nil
+        if fields.count >= 2 && !fields[1].isEmpty {
+            vtIdx = try resolveOBJIndex(fields[1], count: texCoordCount, kind: "texture coordinate", lineNumber: lineNumber)
+        }
+
+        var vnIdx: Int? = nil
+        if fields.count == 3 && !fields[2].isEmpty {
+            vnIdx = try resolveOBJIndex(fields[2], count: normalCount, kind: "normal", lineNumber: lineNumber)
+        }
+
+        return OBJFaceCorner(vIndex: vIdx, vtIndex: vtIdx, vnIndex: vnIdx)
+    }
+
+    private static func resolveOBJIndex(
+        _ token: Substring,
+        count: Int,
+        kind: String,
+        lineNumber: Int
+    ) throws -> Int {
+        guard let raw = Int(token) else {
+            throw ExchangeError.invalidInput("Non-integer \(kind) index '\(token)'.", line: lineNumber)
+        }
+        guard raw != 0 else {
+            throw ExchangeError.invalidInput("OBJ \(kind) index 0 is invalid (indices are 1-based or negative relative).", line: lineNumber)
+        }
+        let resolved = (raw > 0) ? (raw - 1) : (count + raw)
+        guard resolved >= 0 && resolved < count else {
+            throw ExchangeError.invalidInput(
+                "Out-of-bounds \(kind) index \(raw) (available count: \(count)).",
+                line: lineNumber
+            )
+        }
+        return resolved
+    }
+
+    private static func orderedObjectIDs(in snapshot: DocumentSnapshot) -> [ObjectID] {
+        var result: [ObjectID] = []
+        result.reserveCapacity(snapshot.objects.count)
+        var seen = Set<ObjectID>()
+        for oid in snapshot.objectOrder where snapshot.objects[oid] != nil {
+            if seen.insert(oid).inserted { result.append(oid) }
+        }
+        if result.count < snapshot.objects.count {
+            for oid in snapshot.objects.keys.sorted() {
+                if seen.insert(oid).inserted { result.append(oid) }
+            }
+        }
+        return result
+    }
+
+    private static func sanitizeOBJGroupName(_ name: String) -> String {
+        let cleaned = name.replacingOccurrences(of: " ", with: "_")
+            .replacingOccurrences(of: "\t", with: "_")
+            .replacingOccurrences(of: "\n", with: "_")
+            .replacingOccurrences(of: "\r", with: "_")
+        return cleaned.isEmpty ? "Mesh" : cleaned
+    }
+
+    private static func formatOBJFloat(_ value: Double) -> String {
+        let clean = abs(value) < 1e-12 ? 0.0 : value
+        return String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), clean)
+    }
+}

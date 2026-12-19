@@ -1,0 +1,867 @@
+import Foundation
+import PolyExchange
+
+// MARK: - Parsed CLI Commands
+
+internal enum ExportFormat: String, Sendable, Equatable {
+    case glb
+    case obj
+}
+
+internal enum RenderFrameSelection: Sendable, Equatable {
+    case single(frame: Int)
+    case range(start: Int, end: Int)
+}
+
+internal struct ValidateOptions: Sendable, Equatable {
+    let packagePath: String
+    let json: Bool
+}
+
+internal struct InspectOptions: Sendable, Equatable {
+    let packagePath: String
+    let json: Bool
+}
+
+internal struct ExportOptions: Sendable, Equatable {
+    let packagePath: String
+    let format: ExportFormat
+    let outputPath: String
+    let cameraQuery: String?
+    let objectQueries: [String]
+    let currentPoseFrame: Int?
+    let clipQuery: String?
+    let allowedLosses: Set<ExchangeLossCode>
+    let overwrite: Bool
+    let json: Bool
+}
+
+internal struct RenderOptions: Sendable, Equatable {
+    let packagePath: String
+    let clipQuery: String?
+    let frameSelection: RenderFrameSelection
+    let outputPath: String
+    let cameraQuery: String?
+    let width: Int?
+    let height: Int?
+    let samples: Int?
+    let transparent: Bool
+    let resume: Bool
+    let overwrite: Bool
+    let prefix: String?
+    let json: Bool
+}
+
+internal struct BenchmarkOptions: Sendable, Equatable {
+    let outputPath: String?
+    let seed: UInt32
+    let quick: Bool
+    let json: Bool
+}
+
+internal enum ParsedCLICommand: Sendable, Equatable {
+    case version
+    case help(topic: String?)
+    case validate(ValidateOptions)
+    case inspect(InspectOptions)
+    case export(ExportOptions)
+    case render(RenderOptions)
+    case benchmark(BenchmarkOptions)
+}
+
+internal struct CLIUsageError: Error, Sendable {
+    let command: CLICommandName?
+    let code: String
+    let message: String
+    let suggestedAction: String
+    let jsonRequested: Bool
+}
+
+// MARK: - Strict Zero-Dependency Argument Parser (AUTO-01)
+
+internal enum CLIArgumentParser {
+    static func parse(_ arguments: [String]) throws -> ParsedCLICommand {
+        // arguments[0] is executable path
+        let args = Array(arguments.dropFirst())
+        let jsonRequested = args.contains("--json")
+
+        guard let first = args.first else {
+            throw CLIUsageError(
+                command: nil,
+                code: "cli.missing_command",
+                message: "No command specified.",
+                suggestedAction: "Run 'macpoly --help' to see available commands.",
+                jsonRequested: jsonRequested
+            )
+        }
+
+        switch first {
+        case "--version", "-v", "version":
+            return .version
+        case "--help", "-h":
+            return .help(topic: nil)
+        case "help":
+            let topic = args.count >= 2 ? args[1] : nil
+            return .help(topic: topic)
+        case "validate":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "validate") }
+            return try .validate(parseValidate(Array(args.dropFirst())))
+        case "inspect":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "inspect") }
+            return try .inspect(parseInspect(Array(args.dropFirst())))
+        case "export":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "export") }
+            return try .export(parseExport(Array(args.dropFirst())))
+        case "render":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "render") }
+            return try .render(parseRender(Array(args.dropFirst())))
+        case "benchmark":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "benchmark") }
+            return try .benchmark(parseBenchmark(Array(args.dropFirst())))
+        default:
+            throw CLIUsageError(
+                command: nil,
+                code: "cli.unknown_command",
+                message: "Unknown command or option '\(first)'.",
+                suggestedAction: "Use one of: validate, inspect, export, render, benchmark, --version, --help.",
+                jsonRequested: jsonRequested
+            )
+        }
+    }
+
+    private static func hasHelpFlag(_ args: [String]) -> Bool {
+        for arg in args {
+            if arg == "--" { break }
+            if arg == "--help" || arg == "-h" { return true }
+        }
+        return false
+    }
+
+    /// Splits `--flag=value` into `("--flag", "value")`, leaving other tokens intact.
+    private static func splitFlagToken(_ token: String) -> (flag: String, inlineValue: String?) {
+        guard token.hasPrefix("--"), let eqIdx = token.firstIndex(of: "=") else {
+            return (token, nil)
+        }
+        let flag = String(token[..<eqIdx])
+        let value = String(token[token.index(after: eqIdx)...])
+        return (flag, value)
+    }
+
+    private static func nextValue(
+        flag: String,
+        inlineValue: String?,
+        args: [String],
+        index: inout Int,
+        command: CLICommandName?,
+        jsonRequested: Bool
+    ) throws -> String {
+        if let inlineValue {
+            if inlineValue.isEmpty {
+                throw CLIUsageError(
+                    command: command,
+                    code: "cli.missing_value",
+                    message: "Option '\(flag)' requires a non-empty value.",
+                    suggestedAction: "Provide a value after '\(flag)'.",
+                    jsonRequested: jsonRequested
+                )
+            }
+            return inlineValue
+        }
+        let nextIdx = index + 1
+        guard nextIdx < args.count else {
+            throw CLIUsageError(
+                command: command,
+                code: "cli.missing_value",
+                message: "Option '\(flag)' requires a value.",
+                suggestedAction: "Provide a value after '\(flag)'.",
+                jsonRequested: jsonRequested
+            )
+        }
+        index = nextIdx
+        return args[nextIdx]
+    }
+
+    // MARK: - validate
+
+    private static func parseValidate(_ args: [String]) throws -> ValidateOptions {
+        let jsonHint = args.contains("--json")
+        var json = false
+        var positional: [String] = []
+        var stopFlags = false
+        var i = 0
+        while i < args.count {
+            let token = args[i]
+            if !stopFlags && token == "--" {
+                stopFlags = true
+                i += 1
+                continue
+            }
+            if !stopFlags && token.hasPrefix("-") {
+                switch token {
+                case "--json":
+                    json = true
+                default:
+                    throw CLIUsageError(
+                        command: .validate,
+                        code: "cli.unknown_option",
+                        message: "Unknown option '\(token)' for 'validate'.",
+                        suggestedAction: "Usage: macpoly validate <package.macpoly> [--json]",
+                        jsonRequested: jsonHint
+                    )
+                }
+            } else {
+                positional.append(token)
+            }
+            i += 1
+        }
+        guard positional.count == 1 else {
+            throw CLIUsageError(
+                command: .validate,
+                code: positional.isEmpty ? "cli.missing_package" : "cli.unexpected_arguments",
+                message: positional.isEmpty
+                    ? "Missing required <package.macpoly> argument for 'validate'."
+                    : "Unexpected extra positional arguments for 'validate'.",
+                suggestedAction: "Usage: macpoly validate <package.macpoly> [--json]",
+                jsonRequested: json || jsonHint
+            )
+        }
+        return ValidateOptions(packagePath: positional[0], json: json)
+    }
+
+    // MARK: - inspect
+
+    private static func parseInspect(_ args: [String]) throws -> InspectOptions {
+        let jsonHint = args.contains("--json")
+        var json = false
+        var positional: [String] = []
+        var stopFlags = false
+        var i = 0
+        while i < args.count {
+            let token = args[i]
+            if !stopFlags && token == "--" {
+                stopFlags = true
+                i += 1
+                continue
+            }
+            if !stopFlags && token.hasPrefix("-") {
+                switch token {
+                case "--json":
+                    json = true
+                default:
+                    throw CLIUsageError(
+                        command: .inspect,
+                        code: "cli.unknown_option",
+                        message: "Unknown option '\(token)' for 'inspect'.",
+                        suggestedAction: "Usage: macpoly inspect <package.macpoly> [--json]",
+                        jsonRequested: jsonHint
+                    )
+                }
+            } else {
+                positional.append(token)
+            }
+            i += 1
+        }
+        guard positional.count == 1 else {
+            throw CLIUsageError(
+                command: .inspect,
+                code: positional.isEmpty ? "cli.missing_package" : "cli.unexpected_arguments",
+                message: positional.isEmpty
+                    ? "Missing required <package.macpoly> argument for 'inspect'."
+                    : "Unexpected extra positional arguments for 'inspect'.",
+                suggestedAction: "Usage: macpoly inspect <package.macpoly> [--json]",
+                jsonRequested: json || jsonHint
+            )
+        }
+        return InspectOptions(packagePath: positional[0], json: json)
+    }
+
+    // MARK: - export
+
+    private static func parseExport(_ args: [String]) throws -> ExportOptions {
+        let jsonHint = args.contains("--json")
+        var positional: [String] = []
+        var format: ExportFormat?
+        var outputPath: String?
+        var cameraQuery: String?
+        var objectQueries: [String] = []
+        var currentPoseFrame: Int?
+        var clipQuery: String?
+        var allowedLosses = Set<ExchangeLossCode>()
+        var overwrite = false
+        var json = false
+        var stopFlags = false
+
+        var i = 0
+        while i < args.count {
+            let token = args[i]
+            if !stopFlags && token == "--" {
+                stopFlags = true
+                i += 1
+                continue
+            }
+            if !stopFlags && token.hasPrefix("-") {
+                let (flag, inlineValue) = splitFlagToken(token)
+                switch flag {
+                case "--format":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+                    guard let parsed = ExportFormat(rawValue: val.lowercased()) else {
+                        throw CLIUsageError(
+                            command: .export,
+                            code: "cli.invalid_format",
+                            message: "Unsupported export format '\(val)'. Expected 'glb' or 'obj'.",
+                            suggestedAction: "Pass '--format glb' or '--format obj'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    format = parsed
+
+                case "--output", "-o":
+                    outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+
+                case "--camera":
+                    cameraQuery = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+
+                case "--object":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+                    objectQueries.append(val)
+
+                case "--current-pose":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+                    guard let frame = Int(val) else {
+                        throw CLIUsageError(
+                            command: .export,
+                            code: "cli.invalid_frame",
+                            message: "Invalid integer frame '\(val)' for '--current-pose'.",
+                            suggestedAction: "Provide a non-negative integer frame index for '--current-pose'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    currentPoseFrame = frame
+
+                case "--clip":
+                    clipQuery = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+
+                case "--allow-loss":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
+                    guard let lossCode = ExchangeLossCode(rawValue: val) else {
+                        let validList = ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")
+                        throw CLIUsageError(
+                            command: .export,
+                            code: "cli.invalid_loss_code",
+                            message: "Unknown loss code '\(val)'. Valid loss codes are: \(validList).",
+                            suggestedAction: "Pass one or more of: \(ExchangeLossCode.allCases.map { "--allow-loss \($0.rawValue)" }.joined(separator: " ")).",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    allowedLosses.insert(lossCode)
+
+                case "--overwrite":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .export,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--overwrite' does not take a value.",
+                            suggestedAction: "Remove '=...' from '--overwrite'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    overwrite = true
+
+                case "--json":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .export,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--json' does not take a value.",
+                            suggestedAction: "Remove '=...' from '--json'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    json = true
+
+                default:
+                    throw CLIUsageError(
+                        command: .export,
+                        code: "cli.unknown_option",
+                        message: "Unknown option '\(flag)' for 'export'.",
+                        suggestedAction: "Run 'macpoly export --help' for valid options.",
+                        jsonRequested: jsonHint
+                    )
+                }
+            } else {
+                positional.append(token)
+            }
+            i += 1
+        }
+
+        guard positional.count == 1 else {
+            throw CLIUsageError(
+                command: .export,
+                code: positional.isEmpty ? "cli.missing_package" : "cli.unexpected_arguments",
+                message: positional.isEmpty
+                    ? "Missing required <package.macpoly> argument for 'export'."
+                    : "Unexpected extra positional arguments for 'export'.",
+                suggestedAction: "Usage: macpoly export <package.macpoly> --format <glb|obj> --output <path> [...]",
+                jsonRequested: json || jsonHint
+            )
+        }
+        guard let format else {
+            throw CLIUsageError(
+                command: .export,
+                code: "cli.missing_format",
+                message: "Missing required '--format <glb|obj>' option.",
+                suggestedAction: "Specify '--format glb' or '--format obj'.",
+                jsonRequested: json || jsonHint
+            )
+        }
+        guard let outputPath, !outputPath.isEmpty else {
+            throw CLIUsageError(
+                command: .export,
+                code: "cli.missing_output",
+                message: "Missing required '--output <path>' option.",
+                suggestedAction: "Specify '--output <path>' for the exported file.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
+        return ExportOptions(
+            packagePath: positional[0],
+            format: format,
+            outputPath: outputPath,
+            cameraQuery: cameraQuery,
+            objectQueries: objectQueries,
+            currentPoseFrame: currentPoseFrame,
+            clipQuery: clipQuery,
+            allowedLosses: allowedLosses,
+            overwrite: overwrite,
+            json: json
+        )
+    }
+
+    // MARK: - render
+
+    private static func parseRender(_ args: [String]) throws -> RenderOptions {
+        let jsonHint = args.contains("--json")
+        var positional: [String] = []
+        var clipQuery: String?
+        var singleFrame: Int?
+        var frameRange: (start: Int, end: Int)?
+        var outputPath: String?
+        var cameraQuery: String?
+        var width: Int?
+        var height: Int?
+        var samples: Int?
+        var transparent = false
+        var resume = false
+        var overwrite = false
+        var prefix: String?
+        var json = false
+        var stopFlags = false
+
+        var i = 0
+        while i < args.count {
+            let token = args[i]
+            if !stopFlags && token == "--" {
+                stopFlags = true
+                i += 1
+                continue
+            }
+            if !stopFlags && token.hasPrefix("-") {
+                let (flag, inlineValue) = splitFlagToken(token)
+                switch flag {
+                case "--clip":
+                    clipQuery = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--frame":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Int(val) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_frame",
+                            message: "Invalid integer frame '\(val)' for '--frame'.",
+                            suggestedAction: "Provide an integer frame number, e.g. '--frame 12'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    singleFrame = parsed
+
+                case "--range":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    let parts = val.split(separator: ":", omittingEmptySubsequences: false)
+                    guard parts.count == 2, let start = Int(parts[0]), let end = Int(parts[1]) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_range_syntax",
+                            message: "Invalid range syntax '\(val)'. Expected '<start>:<end>' with integer endpoints.",
+                            suggestedAction: "Pass an inclusive integer range such as '--range 0:47'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    frameRange = (start, end)
+
+                case "--output", "-o":
+                    outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--camera":
+                    cameraQuery = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--width":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Int(val) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_width",
+                            message: "Invalid integer width '\(val)'.",
+                            suggestedAction: "Provide an integer width between 16 and 4096.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    width = parsed
+
+                case "--height":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Int(val) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_height",
+                            message: "Invalid integer height '\(val)'.",
+                            suggestedAction: "Provide an integer height between 16 and 4096.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    height = parsed
+
+                case "--samples":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Int(val), (parsed == 1 || parsed == 4) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_samples",
+                            message: "Invalid '--samples' value '\(val)'. Expected 1 or 4.",
+                            suggestedAction: "Specify '--samples 1' or '--samples 4'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    samples = parsed
+
+                case "--transparent":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--transparent' does not take a value.",
+                            suggestedAction: "Pass '--transparent' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    transparent = true
+
+                case "--resume":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--resume' does not take a value.",
+                            suggestedAction: "Pass '--resume' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    resume = true
+
+                case "--overwrite":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--overwrite' does not take a value.",
+                            suggestedAction: "Pass '--overwrite' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    overwrite = true
+
+                case "--prefix":
+                    prefix = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--json":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--json' does not take a value.",
+                            suggestedAction: "Pass '--json' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    json = true
+
+                default:
+                    throw CLIUsageError(
+                        command: .render,
+                        code: "cli.unknown_option",
+                        message: "Unknown option '\(flag)' for 'render'.",
+                        suggestedAction: "Run 'macpoly render --help' for valid options.",
+                        jsonRequested: jsonHint
+                    )
+                }
+            } else {
+                positional.append(token)
+            }
+            i += 1
+        }
+
+        guard positional.count == 1 else {
+            throw CLIUsageError(
+                command: .render,
+                code: positional.isEmpty ? "cli.missing_package" : "cli.unexpected_arguments",
+                message: positional.isEmpty
+                    ? "Missing required <package.macpoly> argument for 'render'."
+                    : "Unexpected extra positional arguments for 'render'.",
+                suggestedAction: "Usage: macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [...]",
+                jsonRequested: json || jsonHint
+            )
+        }
+
+        // AUTO-01: --resume and --overwrite are strictly mutually exclusive -> exit 2!
+        if resume && overwrite {
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.mutually_exclusive_flags",
+                message: "Options '--resume' and '--overwrite' are mutually exclusive.",
+                suggestedAction: "Specify either '--resume' to continue a verified sequence or '--overwrite' to replace outputs, not both.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
+        // Exactly one of --frame or --range must be supplied -> exit 2!
+        let frameSelection: RenderFrameSelection
+        switch (singleFrame, frameRange) {
+        case (.some(let f), .none):
+            frameSelection = .single(frame: f)
+        case (.none, .some(let r)):
+            frameSelection = .range(start: r.start, end: r.end)
+        case (.some, .some):
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.mutually_exclusive_flags",
+                message: "Options '--frame' and '--range' are mutually exclusive.",
+                suggestedAction: "Specify either '--frame <N>' for a single image or '--range <start:end>' for a sequence.",
+                jsonRequested: json || jsonHint
+            )
+        case (.none, .none):
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.missing_frame_or_range",
+                message: "Missing required '--frame <N>' or '--range <start:end>' option.",
+                suggestedAction: "Pass '--frame 0' for a single PNG or '--range 0:47' for a PNG sequence.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
+        guard let outputPath, !outputPath.isEmpty else {
+            throw CLIUsageError(
+                command: .render,
+                code: "cli.missing_output",
+                message: "Missing required '--output <path>' option.",
+                suggestedAction: "Specify '--output <path>' for the rendered PNG or sequence folder.",
+                jsonRequested: json || jsonHint
+            )
+        }
+
+        return RenderOptions(
+            packagePath: positional[0],
+            clipQuery: clipQuery,
+            frameSelection: frameSelection,
+            outputPath: outputPath,
+            cameraQuery: cameraQuery,
+            width: width,
+            height: height,
+            samples: samples,
+            transparent: transparent,
+            resume: resume,
+            overwrite: overwrite,
+            prefix: prefix,
+            json: json
+        )
+    }
+
+    // MARK: - benchmark
+
+    private static func parseBenchmark(_ args: [String]) throws -> BenchmarkOptions {
+        let jsonHint = args.contains("--json")
+        var outputPath: String?
+        var seed: UInt32 = 421
+        var quick = false
+        var json = false
+        var stopFlags = false
+
+        var i = 0
+        while i < args.count {
+            let token = args[i]
+            if !stopFlags && token == "--" {
+                stopFlags = true
+                i += 1
+                continue
+            }
+            if !stopFlags && token.hasPrefix("-") {
+                let (flag, inlineValue) = splitFlagToken(token)
+                switch flag {
+                case "--output", "-o":
+                    outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                case "--seed":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                    guard let parsed = UInt32(val) else {
+                        throw CLIUsageError(
+                            command: nil,
+                            code: "cli.invalid_seed",
+                            message: "Invalid unsigned 32-bit integer '\(val)' for '--seed'.",
+                            suggestedAction: "Pass a valid seed such as '--seed 421'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    seed = parsed
+                case "--quick":
+                    quick = true
+                case "--json":
+                    json = true
+                default:
+                    throw CLIUsageError(
+                        command: nil,
+                        code: "cli.unknown_option",
+                        message: "Unknown option '\(flag)' for 'benchmark'.",
+                        suggestedAction: "Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]",
+                        jsonRequested: jsonHint
+                    )
+                }
+            } else {
+                throw CLIUsageError(
+                    command: nil,
+                    code: "cli.unexpected_arguments",
+                    message: "Unexpected positional argument '\(token)' for 'benchmark'.",
+                    suggestedAction: "Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]",
+                    jsonRequested: jsonHint
+                )
+            }
+            i += 1
+        }
+
+        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json)
+    }
+
+    // MARK: - Help Text
+
+    static func helpText(for topic: String?) -> String {
+        switch topic {
+        case "validate":
+            return """
+            Usage: macpoly validate <package.macpoly> [--json]
+
+            Checks full package structure, SHA-256 inventory, security limits, scene graph,
+            resource health (missing/corrupt images), and full-quality evaluation of every
+            object modifier stack and animation clip. Does not require a Metal GPU device.
+
+            Options:
+              --json      Emit a single UTF-8 JSON object conforming to cli-result.schema.json.
+              -h, --help  Show this help message.
+            """
+        case "inspect":
+            return """
+            Usage: macpoly inspect <package.macpoly> [--json]
+
+            Reports package format version, entity counts, evaluated world bounds, clips,
+            cameras, resource health, and canonical SHA-256 semantic hash. Does not require
+            a Metal GPU device.
+
+            Options:
+              --json      Emit a single UTF-8 JSON object conforming to cli-result.schema.json.
+              -h, --help  Show this help message.
+            """
+        case "export":
+            return """
+            Usage: macpoly export <package.macpoly> --format <glb|obj> --output <path>
+                   [--camera <name|uuid>] [--object <name|uuid>]... [--current-pose <frame>]
+                   [--clip <name|uuid>] [--allow-loss <code>]... [--overwrite] [--json]
+
+            Exports a saved .macpoly package to self-contained glTF 2.0 binary (.glb) or
+            single-file Wavefront OBJ (.obj) without mutating the source package.
+
+            Options:
+              --format <glb|obj>      Target interchange format (required).
+              --output <path>         Destination file path (required).
+              --camera <name|uuid>    Validate/select camera by unique name or UUID.
+              --object <name|uuid>    Export specific object subtree(s) (repeatable).
+              --current-pose <frame>  Freeze scene at frame instead of exporting clips.
+              --clip <name|uuid>      Animation clip used with --current-pose.
+              --allow-loss <code>     Approve conversion loss (repeatable):
+                                      lighting, optics, materials, animation, hierarchy.
+              --overwrite             Explicitly replace an existing output file.
+              --json                  Emit structured JSON envelope on stdout.
+              -h, --help              Show this help message.
+            """
+        case "render":
+            return """
+            Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
+                   (--frame <N> | --range <start:end>) --output <path>
+                   [--camera <name|uuid>] [--width <W>] [--height <H>] [--samples <1|4>]
+                   [--transparent] [--resume | --overwrite] [--prefix <name>] [--json]
+
+            Renders a single color-tagged 8-bit sRGB PNG or numbered PNG sequence using
+            the identical full-quality offscreen Metal pipeline as MacPoly.
+
+            Options:
+              --clip <name|uuid>      Animation clip by unique name or UUID.
+              --frame <N>             Render single frame N to --output PNG file.
+              --range <start:end>     Render inclusive frame range into --output directory.
+              --output <path>         Output PNG file (--frame) or directory (--range).
+              --camera <name|uuid>    Shot camera by unique name or UUID (default: active camera).
+              --width <W>             Output width in pixels (16...4096).
+              --height <H>            Output height in pixels (16...4096).
+              --samples <1|4>         Spatial sampling count (1 or 4).
+              --transparent           Render with straight-alpha transparent background.
+              --resume                Skip manifest-verified frames (mutually exclusive with --overwrite).
+              --overwrite             Replace existing outputs (mutually exclusive with --resume).
+              --prefix <name>         Filename prefix for sequence frames.
+              --json                  Emit structured JSON envelope on stdout (progress goes to stderr).
+              -h, --help              Show this help message.
+            """
+        case "benchmark":
+            return """
+            Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
+
+            Runs deterministic seed-421 geometry, evaluation, Metal offscreen rendering,
+            100 MiB package storage, and cancellation latency benchmarks (T20 / PERF-01).
+
+            Options:
+              --output <jsonPath>     Write benchmark JSON report to file path.
+              --seed <N>              Deterministic RNG seed (default: 421).
+              --quick                 Reduced sample counts for fast smoke verification.
+              --json                  Emit benchmark JSON report on stdout.
+              -h, --help              Show this help message.
+            """
+        default:
+            return """
+            macpoly \(MacPolyCLIVersion.version) — Headless automation CLI for MacPoly (AUTO-01)
+
+            Usage:
+              macpoly validate <package.macpoly> [--json]
+              macpoly inspect <package.macpoly> [--json]
+              macpoly export <package.macpoly> --format <glb|obj> --output <path> [options]
+              macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
+              macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
+              macpoly --version
+              macpoly --help
+
+            Exit codes:
+              0    Success
+              2    Usage or argument syntax error
+              3    Invalid input, corrupt package, or ambiguous identifier
+              4    Unsupported operation, schema version, failing modifier, or unapproved loss
+              5    I/O, permission, disk full, or target collision error
+              6    Missing Metal device or GPU render failure
+              130  Interrupted (SIGINT / SIGTERM)
+
+            Run 'macpoly <command> --help' for detailed command options.
+            """
+        }
+    }
+}

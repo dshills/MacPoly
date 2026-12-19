@@ -1,0 +1,655 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/scene.schema.json",
+  "title": "MacPoly Scene",
+  "description": "Schema for .macpoly/scene.json (SCN-01, SCN-02, SCN-03, GEO-03, SURF-03, DOC-01, DOC-02). Defines collections, ordered transform hierarchy, objects (mesh instances, empties, cameras, lights), modifier stacks, environment, display units, active camera, and resource references.",
+  "$comment": "Right-handed Y-up coordinate system in meters, asset front +Z, camera looks along local -Z with +Y up. Column vectors: world = parentWorld * T * R * S. Quaternions are normalized XYZW. Hierarchy depth is bounded to 256 levels and object count to 100,000 (DOC-02).",
+  "type": "object",
+  "required": [
+    "name",
+    "displayUnit",
+    "activeCameraID",
+    "collections",
+    "objects",
+    "environment"
+  ],
+  "properties": {
+    "name": {
+      "description": "Human-readable scene name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "displayUnit": {
+      "description": "UI display length unit. Authored coordinates are always stored in meters regardless of displayUnit (SCN-01).",
+      "type": "string",
+      "enum": [
+        "meters",
+        "centimeters",
+        "millimeters"
+      ],
+      "default": "meters"
+    },
+    "activeCameraID": {
+      "description": "UUID of the active shot camera object, or null if no active camera is selected.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "activeClipID": {
+      "description": "Optional UUID of the active animation clip resource (clips/<uuid>.json), or null.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cursor3D": {
+      "description": "Optional 3D cursor pivot position in world meters [x, y, z].",
+      "$ref": "#/$defs/vec3"
+    },
+    "collections": {
+      "description": "Ordered list of scene collections. Collection nesting controls visibility and edit locking only, never transforms (SCN-02). Nesting depth must not exceed 256.",
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "$ref": "#/$defs/collection"
+      }
+    },
+    "objects": {
+      "description": "Ordered list of scene objects. Transform hierarchy must be acyclic with maximum depth 256 and at most 100,000 objects (SCN-02, DOC-02).",
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "$ref": "#/$defs/sceneObject"
+      }
+    },
+    "environment": {
+      "description": "Scene lighting environment, background color, and exposure settings (SURF-03).",
+      "$ref": "#/$defs/environment"
+    },
+    "resources": {
+      "description": "Optional deterministic index of resource IDs belonging to the scene resource library.",
+      "$ref": "#/$defs/resourceIndex"
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "nullableUUID": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "vec3": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "items": false
+    },
+    "colorRGB": {
+      "description": "Linear RGB color components >= 0.",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": 0 },
+        { "type": "number", "minimum": 0 },
+        { "type": "number", "minimum": 0 }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "items": false
+    },
+    "quaternionXYZW": {
+      "description": "Normalized orientation quaternion in [x, y, z, w] order (SCN-01).",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 },
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 },
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 },
+        { "type": "number", "minimum": -1.0001, "maximum": 1.0001 }
+      ],
+      "minItems": 4,
+      "maxItems": 4,
+      "items": false
+    },
+    "transform": {
+      "type": "object",
+      "description": "Local TRS transform relative to parent (or world if parentID is null). Each scale component magnitude must be >= 0.000001; non-finite values and shear are rejected (SCN-01).",
+      "required": [
+        "translation",
+        "rotation",
+        "scale"
+      ],
+      "properties": {
+        "translation": {
+          "$ref": "#/$defs/vec3"
+        },
+        "rotation": {
+          "$ref": "#/$defs/quaternionXYZW"
+        },
+        "scale": {
+          "$ref": "#/$defs/vec3"
+        }
+      },
+      "additionalProperties": true
+    },
+    "collection": {
+      "type": "object",
+      "description": "Organizational group controlling effective viewport visibility, render inclusion, and edit locking.",
+      "required": [
+        "id",
+        "name",
+        "parentCollectionID",
+        "viewportVisible",
+        "renderEnabled",
+        "locked"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "parentCollectionID": {
+          "$ref": "#/$defs/nullableUUID"
+        },
+        "viewportVisible": {
+          "type": "boolean",
+          "default": true
+        },
+        "renderEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "locked": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "sceneObject": {
+      "type": "object",
+      "description": "An object node in the scene tree. Each object belongs to exactly one collection and has at most one transform parent (SCN-02).",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "collectionID",
+        "parentID",
+        "transform",
+        "viewportVisible",
+        "renderEnabled",
+        "locked"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "mesh",
+            "empty",
+            "camera",
+            "light"
+          ]
+        },
+        "collectionID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "parentID": {
+          "$ref": "#/$defs/nullableUUID"
+        },
+        "transform": {
+          "$ref": "#/$defs/transform"
+        },
+        "viewportVisible": {
+          "type": "boolean",
+          "default": true
+        },
+        "renderEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "locked": {
+          "type": "boolean",
+          "default": false
+        },
+        "meshID": {
+          "description": "UUID referencing meshes/<meshID>.mpmesh (required when kind == 'mesh'). Multiple mesh objects may share the same meshID for linked instancing.",
+          "$ref": "#/$defs/nullableUUID"
+        },
+        "materialSlots": {
+          "description": "Ordered array of material UUIDs (referencing materials/<uuid>.json) or null (default neutral material) indexed by face materialSlot (used when kind == 'mesh').",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nullableUUID"
+          }
+        },
+        "modifiers": {
+          "description": "Ordered object-space modifier stack evaluated against the shared base mesh (GEO-03; used when kind == 'mesh').",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/modifier"
+          }
+        },
+        "camera": {
+          "description": "Camera optical parameters (required when kind == 'camera').",
+          "$ref": "#/$defs/cameraProperties"
+        },
+        "light": {
+          "description": "Light emitter parameters (required when kind == 'light').",
+          "$ref": "#/$defs/lightProperties"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "mesh" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["meshID"],
+            "properties": {
+              "meshID": { "$ref": "#/$defs/uuid" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "camera" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["camera"]
+          }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "light" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["light"]
+          }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "modifier": {
+      "type": "object",
+      "description": "Single stage in a mesh object's ordered modifier stack (GEO-03).",
+      "required": [
+        "id",
+        "name",
+        "type",
+        "enabled"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "mirror",
+            "array",
+            "bevel",
+            "solidify",
+            "subdivision"
+          ]
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "viewportEnabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "axis": {
+          "description": "Mirror local reflection plane axis ('x', 'y', or 'z').",
+          "type": "string",
+          "enum": ["x", "y", "z"]
+        },
+        "weldCenter": {
+          "description": "Mirror: weld vertices within weldTolerance of the mirror plane.",
+          "type": "boolean"
+        },
+        "weldTolerance": {
+          "description": "Mirror: center weld distance threshold in meters.",
+          "type": "number",
+          "minimum": 0
+        },
+        "bisect": {
+          "description": "Mirror: clip geometry crossing the mirror plane before mirroring.",
+          "type": "boolean"
+        },
+        "count": {
+          "description": "Array: total instance count (1..256, GEO-03).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "offset": {
+          "description": "Array: linear translation offset per copy in object-space meters [x, y, z].",
+          "$ref": "#/$defs/vec3"
+        },
+        "rotationRadians": {
+          "description": "Array: optional per-copy Euler rotation offset in radians [rx, ry, rz].",
+          "$ref": "#/$defs/vec3"
+        },
+        "scale": {
+          "description": "Array: optional per-copy scale multiplier [sx, sy, sz].",
+          "$ref": "#/$defs/vec3"
+        },
+        "width": {
+          "description": "Bevel: offset width in meters.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "segments": {
+          "description": "Bevel: profile segment count (1..8, GEO-02/GEO-03).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "filter": {
+          "description": "Bevel: edge selection filter ('all', 'angle', or 'sharp').",
+          "type": "string",
+          "enum": ["all", "angle", "sharp"]
+        },
+        "angleDegrees": {
+          "description": "Bevel: minimum dihedral angle threshold in degrees when filter == 'angle'.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 180
+        },
+        "thickness": {
+          "description": "Solidify: shell thickness in meters.",
+          "type": "number"
+        },
+        "solidifyOffset": {
+          "description": "Solidify: normalized thickness offset in [-1, 1] (-1 inward, 0 centered, +1 outward).",
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "createRim": {
+          "description": "Solidify: generate rim faces bridging open sheet boundaries.",
+          "type": "boolean"
+        },
+        "levels": {
+          "description": "Subdivision: full Catmull-Clark level count for display, render, and export (0..3, GEO-03).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "viewportLevels": {
+          "description": "Subdivision: optional reduced viewport level count (0..3); UI displays a badge when less than levels.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "preserveBoundaries": {
+          "description": "Subdivision: crease/preserve open mesh boundary edges.",
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "mirror" } }, "required": ["type"] },
+          "then": { "required": ["axis", "weldCenter"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "array" } }, "required": ["type"] },
+          "then": { "required": ["count", "offset"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "bevel" } }, "required": ["type"] },
+          "then": { "required": ["width", "segments", "filter"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "solidify" } }, "required": ["type"] },
+          "then": { "required": ["thickness", "createRim"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "subdivision" } }, "required": ["type"] },
+          "then": { "required": ["levels", "preserveBoundaries"] }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "cameraProperties": {
+      "type": "object",
+      "description": "Authored shot camera parameters (SURF-03). Cameras look along local -Z with +Y up.",
+      "required": [
+        "projection",
+        "focalLengthMM",
+        "sensorWidthMM",
+        "orthographicWidth",
+        "nearClip",
+        "farClip"
+      ],
+      "properties": {
+        "projection": {
+          "type": "string",
+          "enum": [
+            "perspective",
+            "orthographic"
+          ]
+        },
+        "focalLengthMM": {
+          "description": "Perspective focal length in millimeters.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sensorWidthMM": {
+          "description": "Horizontal sensor width in millimeters (default 36 mm per SURF-03).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 36.0
+        },
+        "orthographicWidth": {
+          "description": "Horizontal view width in meters for orthographic projection.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "nearClip": {
+          "description": "Near clipping plane distance in meters (> 0 and < farClip).",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "farClip": {
+          "description": "Far clipping plane distance in meters (> nearClip).",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "showSafeFrame": {
+          "type": "boolean",
+          "default": false
+        },
+        "lockToView": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": true
+    },
+    "lightProperties": {
+      "type": "object",
+      "description": "Authored light emitter parameters (SURF-03). Directional and spot lights shine along local -Z.",
+      "required": [
+        "lightType",
+        "color",
+        "intensity"
+      ],
+      "properties": {
+        "lightType": {
+          "type": "string",
+          "enum": [
+            "directional",
+            "point",
+            "spot"
+          ]
+        },
+        "color": {
+          "$ref": "#/$defs/colorRGB"
+        },
+        "intensity": {
+          "description": "Physical luminous intensity: lux (lm/m^2) for directional lights, candela (lm/sr) for point and spot lights.",
+          "type": "number",
+          "minimum": 0
+        },
+        "range": {
+          "description": "Optional attenuation range cutoff in meters for point and spot lights, or null for inverse-square unbounded falloff.",
+          "oneOf": [
+            { "type": "number", "exclusiveMinimum": 0 },
+            { "type": "null" }
+          ]
+        },
+        "innerConeAngleDegrees": {
+          "description": "Spot light inner full-intensity half-angle in degrees (0 <= inner <= outer <= 90).",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 90
+        },
+        "outerConeAngleDegrees": {
+          "description": "Spot light outer falloff half-angle in degrees (0 < outer <= 90).",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 90
+        },
+        "castsShadow": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "lightType": { "const": "spot" } }, "required": ["lightType"] },
+          "then": { "required": ["innerConeAngleDegrees", "outerConeAngleDegrees"] }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "environment": {
+      "type": "object",
+      "description": "Scene environment lighting, backdrop, and camera exposure settings (SURF-03).",
+      "required": [
+        "preset",
+        "backgroundColor",
+        "exposureStops"
+      ],
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": [
+            "studio",
+            "daylight",
+            "keyFillRim",
+            "transparent",
+            "custom"
+          ],
+          "default": "studio"
+        },
+        "backgroundColor": {
+          "$ref": "#/$defs/colorRGB"
+        },
+        "ambientColor": {
+          "$ref": "#/$defs/colorRGB"
+        },
+        "ambientIntensity": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1.0
+        },
+        "exposureStops": {
+          "description": "Photographic exposure adjustment in EV stops applied in linear light before tone mapping.",
+          "type": "number",
+          "default": 0.0
+        }
+      },
+      "additionalProperties": true
+    },
+    "resourceIndex": {
+      "type": "object",
+      "description": "Deterministically sorted UUID/SHA-256 lists of package resources owned by this project.",
+      "properties": {
+        "meshIDs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/uuid" },
+          "uniqueItems": true
+        },
+        "materialIDs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/uuid" },
+          "uniqueItems": true
+        },
+        "clipIDs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/uuid" },
+          "uniqueItems": true
+        },
+        "imageResources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["sha256", "extension"],
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "extension": {
+                "type": "string",
+                "enum": ["png", "jpg"]
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 256
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,84 @@
+# MacPoly 1.0 Release Candidate Verification Report
+
+**Date:** 18 December 2026  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22  
+**Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
+**OS:** macOS 27.2.1 (Build `26B131`)  
+**Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
+
+---
+
+## 1. Delivered Architecture & Targets
+
+All nine native targets defined in `SPEC.md` §9 (`ARCH-01`) and `PLAN.md` §2 are built reproducibly via `project.yml` (`Scripts/bootstrap.sh`):
+
+| Target | Language / Stack | Role |
+| --- | --- | --- |
+| `PolyGeometry` | C++20 static library + C ABI (`poly_geometry.h`) | Immutable reference-counted half-edge mesh, 64-bit persistent IDs, independent topology validator, 6 primitives, modeling ops, 5 modifiers, LSCM UV unwrap/packing, sculpt BVH + 5 brushes, `.mpmesh` binary codec |
+| `PolyCore` | Swift 6 strict concurrency | Typed UUIDs, double-precision TRS/XYZW math, 27,720,000 ticks/sec clock, scene graph, `DocumentReducer`, 512 MiB `TransactionHistory`, snapping, `CommandRegistry` & `Keymap` |
+| `PolyEvaluation` | Swift 6 strict concurrency | Stateless animation pose evaluator, modifier stack evaluator (5M tri / 256 array preflight caps), content-addressed LRU `SceneEvaluator`, immutable `RenderPacket` |
+| `PolyStorage` | Swift 6 strict concurrency | Canonical UTF-8 JSON & `.macpoly` package codecs, `DOC-02` pre-allocation limits, `0.9 -> 1.0` migration, repair mode, `FaultInjectingFileSystem`, coordinated safe replacement, `RecoveryManager` |
+| `PolyExchange` | Swift 6 strict concurrency | Khronos glTF 2.0 `.glb` and Wavefront `.obj` readers/writers, bounded cubic-to-linear track baking (≤ 0.1 mm / 0.1° / 0.0001), stable loss codes (`lighting`, `optics`, `materials`, `animation`, `hierarchy`) |
+| `PolyMetal` | Swift 6 + Metal Shading Language | GGX metallic-roughness PBR, tangent-space normal maps, 2048² PCF shadows, HDR linear resolve + ACES tone mapping, `1×`/`4×` rotated-grid supersampling, color-tagged sRGB PNGs, `R32Uint` + BVH picking, overlays |
+| `PolyJobs` | Swift 6 strict concurrency | Frozen-snapshot `RenderJobQueue`, preflight checks, atomic sibling staging, canonical `manifest.render.json`, verified `--resume`, immediate cancellation & `.tmp.` cleanup |
+| `MacPoly` | Native AppKit `NSDocument` + SwiftUI + `MTKView` | 5-workspace studio (`Model`, `Sculpt`, `UV & Materials`, `Animate`, `Render`), trackpad/mouse/tablet/keyboard controls, `⇧⌘P` Command Palette, Settings, Help/Tutorial, Diagnostics, Recovery/Repair UI |
+| `macpoly` (`MacPolyCLI`) | Swift 6 headless executable | Bundled CLI (`validate`, `inspect`, `export`, `render`, `benchmark`) with strict JSON schema output, stderr progress, exact exit codes (`0/2/3/4/5/6/130`), and `SIGINT` cleanup |
+
+---
+
+## 2. Verification Matrix (T00–T22)
+
+Following `ACCEPTANCE.md` §4, tests requiring hardware or external applications not present on this host remain explicitly marked **unverified** rather than skipped-as-pass.
+
+| Test ID | Requirements | Automated Evidence | Status | Notes |
+| --- | --- | --- | --- | --- |
+| T00 | PLAT-01, ARCH-01, ARCH-02 | `MacPolyIntegrationTests`, `PolyMetalTests`, `Scripts/bootstrap.sh` | **pass** | Clean arm64 app + CLI build, concurrent immutable mesh read/edit, staged save fault, 1×/2× CPU vs Metal readback, nil/lost Metal device fallback |
+| T01 | PLAT-02, EDIT-01, UI-01 | `PolyCoreTests`, `MacPolyIntegrationTests` | **pass** | Two independent documents, 100 interleaved edits, preview cancel, exact semantic hash undo/redo, 512 MiB budget eviction & warning |
+| T02 | DOC-01, DOC-02 | `PolyStorageTests` | **pass** | Deterministic `.macpoly` round-trip, SHA-256 inventory, `0.9 -> 1.0` migration, unknown-field preservation, repair mode, structural corruption & limit rejections |
+| T03 | DOC-03, DOC-04, ARCH-02 | `PolyStorageTests` (`check.sh recovery`) | **pass** | Fault injection across all staging/replacement boundaries, external writer conflict, untitled crash recovery, corrupt-newest fallback to older checkpoint |
+| T04 | UI-02, UI-03, REND-01 | `PolyMetalTests`, `MacPolyUITests` | **unverified** | GPU + CPU picking, 6-pt tolerance, tie-breaking, box select, X-ray, and stale-pick rejection passed; physical trackpad/two-button mouse interactive UI gate requires live desktop session (`check.sh ui`) |
+| T05 | SCN-01, SCN-02, SCN-03, SCN-04 | `PolyCoreTests`, `PolyEvaluationTests` | **pass** | Reparent preserves 2 m cube within 1 µm, shear/cycle/zero-scale rejection, `100 cm = 1 m`, all snap targets, linked/unique copies, measurements |
+| T06 | GEO-01, ARCH-04 | `PolyGeometryTests` | **pass** | Cube (8v/12e/6f/24c/12tris), open sheet, concave face, disconnected shells, warped quad split, bow tie, zero edge, 3-face edge, read-only preview |
+| T07 | GEO-02, EDIT-01 | `PolyGeometryTests` | **pass** | All 6 primitives, extrude top face 1 m → 12v/20e/10f/12 m³, adjacent extrude without interior wall, zero-distance & collapsing inset rejection |
+| T08 | GEO-02, EDIT-01 | `PolyGeometryTests` + ASan (`check.sh sanitizer`) | **pass** | All modeling tools + 100×100 seeded randomized operation fuzzing (zero invariant or ASan findings) |
+| T09 | IO-02 | `PolyExchangeTests` + `validate_exchange.py obj` | **pass** | Positive/relative indices, groups, V-flip, cm/Z-up, reflected outward normals, line-numbered errors, `mtllib` ignored, `Tower.obj` exact `2×4×2 m` bounds & positive volume |
+| T10 | GEO-03, ARCH-03 | `PolyGeometryTests`, `PolyEvaluationTests` | **pass** | Mirror/Array/Bevel/Solidify/Catmull-Clark (cube → 24 quads), Apply Through Here + undo, preflight cap before allocation, zero mesh re-evaluations on transform/light/camera/material edits |
+| T11 | IO-01, SCN-01, ANIM-01 | `PolyExchangeTests` + `validate_exchange.py glb --check-windmill-oracle` | **unverified** | Independent Python Khronos glTF 2.0 validator & 9-frame Windmill animation oracle passed (`0.0 m`, `0.0°` error, terminal key `t = 2.0 s`); external `gltf_validator`, Blender, and Godot runs are not installed on this host |
+| T12 | SURF-01 | `PolyGeometryTests` | **pass** | Planar/box/cylindrical, seam-based LSCM unwrap, closed-chart rejection, 2048² 4 px pinned packing, insufficient-room rollback |
+| T13 | SURF-02, SURF-03, REND-01 | `PolyMetalTests` | **pass** | Unlit sRGB `0.5` → linear `0.214 ± 0.002`, linear data `0.5 ± 0.002`, mirrored UV normal flip, alpha cutoff, point/spot light falloff, relocated package without external originals |
+| T14 | GEO-04, EDIT-01 | `PolyGeometryTests` | **unverified** | All 5 sculpt brushes, X-symmetry without double displacement, mask protection, fixed connectivity, and cancel rollback passed on 50k-tri grid; physical pressure-sensitive tablet check requires tablet hardware |
+| T15 | ANIM-01, ANIM-02 | `PolyCoreTests`, `PolyEvaluationTests` | **pass** | Random vs sequential scrub identity, Windmill 9-frame oracle, hold/linear/cubic Hermite, rotation continuity, zero-crossing scale rejection, 23 fps 1-hour drift ≤ 0.5 tick |
+| T16 | REND-02, REND-03 | `PolyMetalTests`, `PolyJobsTests`, `Scripts/build_windmill.sh` | **pass** | Odd `333×217` 1×/4×, 4K `3840×2160` sRGB PNG, straight alpha, ≥ 99.5% preview parity, 48-frame Windmill cancel/resume with 48/48 SHA-256 parity & corrupt-frame recovery |
+| T17 | AUTO-01, ARCH-01 | `MacPolyIntegrationTests` + `check.sh` CLI smoke + `build_windmill.sh` | **pass** | All 5 commands, strict JSON schema, exact exit codes `0, 2, 3, 4, 5, 6, 130`, GUI vs CLI GLB parity, `MACPOLY_FORCE_NO_METAL=1` rejects `render` (6) while `inspect` passes (0) |
+| T18 | UI-01..04, PLAT-02 | `MacPolyIntegrationTests`, `MacPolyUITests` | **unverified** | Command registry, keymap duplicate rejection, novice error recovery, and VoiceOver/accessibility identifiers implemented and verified programmatically; manual VoiceOver & dark/light/high-contrast desktop walkthrough remains unverified |
+| T19 | DOC-02..04, ARCH-02..04 | `MacPolyIntegrationTests` + `check.sh sanitizer` | **pass** | 10,000 bounded mutations across `.mpmesh`, `.glb`, `.obj`, `.macpoly` + 100 open/edit/save/close cycles + full AddressSanitizer run (`MacPoly-Sanitizer` pass, 0 findings) |
+| T20 | PERF-01, ARCH-03 | `Scripts/benchmark.sh` (Apple M4 Pro Release) | **unverified** | **6/6 Release benchmarks PASS on Apple M4 Pro** (see §3 below); physical M1 16 GB / macOS 15 tier and live 60 Hz display presentation interval remain unverified on this single host |
+| T21 | PLAT-01, PLAT-02, SHIP-01 | `Scripts/package.sh` | **unverified** | Reproducible Release `arm64` `.app` + `.dmg` + SHA-256 + ad-hoc inside-out signature verified; Developer ID signing, Apple notarization, stapling, and clean-machine Gatekeeper test require publisher credentials |
+| T22 | QA-01, SHIP-01 | `Examples/`, `Schemas/`, `docs/`, `.build/reports/` | **unverified** | Full reference artifacts, schemas, help, notices, and reports generated; final promotion awaits physical M1/tablet/Blender/Godot/notarized clean-machine sign-off |
+
+---
+
+## 3. Release Performance Benchmarks (Apple M4 Pro, Release `arm64`, Seed 421)
+
+Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
+
+| Workload | Budget (`SPEC.md` PERF-01) | Measured Median | Measured p95 | Status |
+| --- | --- | ---: | ---: | --- |
+| 250,000 visible triangles, solid @ 1920×1080 | p95 ≤ 20 ms | 3.03 ms | **3.53 ms** | **PASS** |
+| 1,000,000 visible triangles, material preview (8× 2048² textures) @ 1920×1080 | p95 ≤ 40 ms | 6.25 ms | **8.19 ms** | **PASS** |
+| Pick feedback on 250,000-triangle scene @ 1920×1080 | p95 ≤ 50 ms | 2.05 ms | **3.23 ms** | **PASS** |
+| Local proportional edit (2% falloff) + evaluation on 50,000 triangles | p95 ≤ 75 ms | 55.81 ms | **60.61 ms** | **PASS** |
+| Open 100+ MiB `.macpoly` package (124 MiB payload, verified SHA-256) | Median ≤ 5000 ms | **534.8 ms** | 542.0 ms | **PASS** |
+| Save 100+ MiB `.macpoly` package (durable staging + `fsync`) | Median ≤ 5000 ms | **229.0 ms** | 270.8 ms | **PASS** |
+| Peak process physical footprint (1M-triangle scene) | ≤ 4.0 GiB | — | **1.996 GiB** | **PASS** |
+| Render cancellation acknowledgement & temp cleanup | Ack ≤ 250 ms, Cleanup ≤ 5000 ms | 10.18 ms | **23.85 ms** | **PASS** |
+
+---
+
+## 4. Reference Artifacts & Digests
+
+- `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
+- `Examples/StarterProp.macpoly` — Guided 5-minute crate prop with inset, extrude, bevel, Mirror modifier, and LSCM UVs.
+- `Examples/Windmill.glb` — SHA-256 `ea67549d5bb87006a9625d41d0fd8f40d93113a055f3ff11826bf175561495cb` (9/9 Windmill animation oracle frames `0.0 m` / `0.0°` error, terminal key at `t = 2.0 s`).
+- `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).
+- `Fixtures/textures/blade_quadrants.png` — SHA-256 `374c24580d874c560bd56afa32b3f07864e970b01267fa449d6c58a1d410887c`.

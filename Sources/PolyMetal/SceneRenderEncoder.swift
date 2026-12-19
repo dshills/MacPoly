@@ -1,0 +1,1302 @@
+import Foundation
+import Metal
+import simd
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+
+/// Unified Metal scene rendering encoder shared identically by `MetalViewportRenderer`
+/// and `OffscreenRenderer` (`REND-01` / `REND-02`).
+public final class SceneRenderEncoder: @unchecked Sendable {
+    public let device: any MTLDevice
+    public let pipelines: PipelineCatalog
+    public let cache: GPUResourceCache
+    private let fallbackShadowTexture: any MTLTexture
+
+    public struct PassMetrics: Sendable, Equatable {
+        public var drawCalls: Int = 0
+        public var triangleCount: Int = 0
+    }
+
+    public init(
+        device: any MTLDevice,
+        pipelines: PipelineCatalog,
+        cache: GPUResourceCache
+    ) throws {
+        self.device = device
+        self.pipelines = pipelines
+        self.cache = cache
+
+        let shadowDesc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .depth32Float,
+            width: 1,
+            height: 1,
+            mipmapped: false
+        )
+        shadowDesc.usage = [.renderTarget, .shaderRead]
+        shadowDesc.storageMode = .private
+        guard let tex = device.makeTexture(descriptor: shadowDesc) else {
+            throw PolyMetalError.textureAllocationFailed(width: 1, height: 1)
+        }
+        tex.label = "MacPoly.FallbackShadow1x1"
+        self.fallbackShadowTexture = tex
+    }
+
+    // MARK: - Frame Uniforms & Lighting Setup
+
+    public func buildLightingAndFrame(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        shadingMode: ShadingMode,
+        diagnosticMode: DiagnosticRenderMode = .none,
+        transparentBackground: Bool = false,
+        xRay: Bool = false,
+        jitterPixels: SIMD2<Float> = .zero,
+        forRender: Bool = false,
+        highContrast: Bool = false
+    ) -> (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool) {
+        let env = packet.environment
+        let useStudioRig = (shadingMode == .materialPreview) || env.studioPreviewOverride
+
+        var gpuLights: [LightUniform] = []
+        gpuLights.reserveCapacity(ShaderConstants.maxLights)
+
+        var shadowLightDir: SIMD3<Double>? = nil
+
+        if useStudioRig {
+            // Deterministic 3-point studio preview lighting rig (SURF-03)
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(-0.45, -0.75, -0.48)),
+                range: 0,
+                color: SIMD3<Float>(1.0, 0.98, 0.96),
+                intensity: 4.5,
+                castsShadows: false
+            ))
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(0.75, -0.30, -0.40)),
+                range: 0,
+                color: SIMD3<Float>(0.85, 0.92, 1.0),
+                intensity: 1.6,
+                castsShadows: false
+            ))
+            gpuLights.append(LightUniform(
+                position: .zero,
+                kind: 0,
+                direction: simd_normalize(SIMD3<Float>(0.10, -0.35, 0.93)),
+                range: 0,
+                color: SIMD3<Float>(0.95, 0.97, 1.0),
+                intensity: 1.8,
+                castsShadows: false
+            ))
+        } else {
+            for light in packet.lights {
+                let visible = forRender ? light.renderVisible : light.viewportVisible
+                guard visible, light.intensity > 0.0 else { continue }
+                guard gpuLights.count < ShaderConstants.maxLights else { break }
+
+                let kindCode: UInt32
+                switch light.kind {
+                case .directional: kindCode = 0
+                case .point: kindCode = 1
+                case .spot: kindCode = 2
+                }
+
+                let dir = SIMD3<Float>(
+                    Float(light.worldDirection.x),
+                    Float(light.worldDirection.y),
+                    Float(light.worldDirection.z)
+                )
+                let color = SIMD3<Float>(
+                    Float(light.linearColor.x),
+                    Float(light.linearColor.y),
+                    Float(light.linearColor.z)
+                )
+                let castsShadow = (kindCode == 0) && light.castsShadows && (shadowLightDir == nil)
+                if castsShadow {
+                    shadowLightDir = light.worldDirection
+                }
+
+                gpuLights.append(LightUniform(
+                    position: light.cameraRelativePosition,
+                    kind: kindCode,
+                    direction: dir,
+                    range: Float(light.range ?? 0.0),
+                    color: color,
+                    intensity: Float(light.intensity),
+                    innerCos: Float(light.innerCosine),
+                    outerCos: Float(light.outerCosine),
+                    castsShadows: castsShadow
+                ))
+            }
+
+            // Key/fill/rim preset provides studio lighting when the scene defines no lights
+            if gpuLights.isEmpty && env.preset == .keyFillRim && shadingMode == .sceneLit {
+                gpuLights.append(LightUniform(
+                    position: .zero,
+                    kind: 0,
+                    direction: simd_normalize(SIMD3<Float>(-0.5, -0.75, -0.45)),
+                    range: 0,
+                    color: SIMD3<Float>(1.0, 0.97, 0.93),
+                    intensity: 4.5
+                ))
+                gpuLights.append(LightUniform(
+                    position: .zero,
+                    kind: 0,
+                    direction: simd_normalize(SIMD3<Float>(0.7, -0.25, -0.5)),
+                    range: 0,
+                    color: SIMD3<Float>(0.80, 0.88, 1.0),
+                    intensity: 1.4
+                ))
+                gpuLights.append(LightUniform(
+                    position: .zero,
+                    kind: 0,
+                    direction: simd_normalize(SIMD3<Float>(0.0, -0.4, 0.92)),
+                    range: 0,
+                    color: SIMD3<Float>(1.0, 0.99, 0.96),
+                    intensity: 1.6
+                ))
+            }
+        }
+
+        let lightCount = UInt32(gpuLights.count)
+        while gpuLights.count < ShaderConstants.maxLights {
+            gpuLights.append(LightUniform())
+        }
+
+        // Environment sky/ground colors by preset
+        let (skyRGB, groundRGB): (SIMD3<Float>, SIMD3<Float>) = {
+            if useStudioRig {
+                return (SIMD3<Float>(0.92, 0.94, 0.98), SIMD3<Float>(0.24, 0.24, 0.25))
+            }
+            switch env.preset {
+            case .studio:
+                return (SIMD3<Float>(0.90, 0.93, 0.97), SIMD3<Float>(0.22, 0.22, 0.23))
+            case .daylight:
+                return (SIMD3<Float>(0.68, 0.86, 1.18), SIMD3<Float>(0.26, 0.23, 0.19))
+            case .keyFillRim:
+                return (SIMD3<Float>(0.80, 0.84, 0.90), SIMD3<Float>(0.16, 0.16, 0.18))
+            case .transparent:
+                return (SIMD3<Float>(0.88, 0.90, 0.94), SIMD3<Float>(0.20, 0.20, 0.22))
+            }
+        }()
+
+        let effectiveTransparent = transparentBackground || (env.preset == .transparent && forRender)
+        let bgRGB: SIMD3<Float> = {
+            if effectiveTransparent {
+                return .zero
+            }
+            if useStudioRig {
+                return SIMD3<Float>(0.14, 0.145, 0.155)
+            }
+            return SIMD3<Float>(
+                Float(env.backgroundColor.x),
+                Float(env.backgroundColor.y),
+                Float(env.backgroundColor.z)
+            )
+        }()
+
+        let ambientIntensity: Float = useStudioRig ? 0.45 : Float(max(0.0, env.ambientIntensity))
+        let exposureLinear = Float(exp2(env.exposureStops))
+
+        // NDC jitter offset: pixel offset in [-0.5, 0.5] mapped to NDC [-1, 1]
+        let jitterNdcX = (jitterPixels.x * 2.0) / Float(max(width, 1))
+        let jitterNdcY = (-jitterPixels.y * 2.0) / Float(max(height, 1))
+
+        // Directional shadow matrix in camera-relative coordinates
+        let enableShadows = (shadingMode == .sceneLit) && (diagnosticMode == .none) && (shadowLightDir != nil)
+        let lightViewProj: simd_float4x4
+        if let dir = shadowLightDir, enableShadows {
+            lightViewProj = Self.computeDirectionalShadowMatrix(
+                lightDirection: dir,
+                sceneBounds: packet.sceneBounds,
+                cameraPositionWorld: packet.cameraPositionWorld
+            )
+        } else {
+            lightViewProj = matrix_identity_float4x4
+        }
+
+        let shadingCode: UInt32
+        switch shadingMode {
+        case .wireframe: shadingCode = 0
+        case .solid: shadingCode = 1
+        case .materialPreview: shadingCode = 2
+        case .sceneLit: shadingCode = 3
+        }
+
+        var frameFlags: UInt32 = 0
+        if xRay { frameFlags |= FrameUniforms.flagXRay }
+        if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
+        if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
+
+        let frame = FrameUniforms(
+            viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
+            viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
+            lightViewProjMatrix: lightViewProj,
+            backgroundColor: SIMD4<Float>(bgRGB, effectiveTransparent ? 1.0 : 0.0),
+            envSkyColor: SIMD4<Float>(skyRGB, ambientIntensity),
+            envGroundColor: SIMD4<Float>(groundRGB, exposureLinear),
+            viewportParams: SIMD4<Float>(Float(width), Float(height), jitterNdcX, jitterNdcY),
+            shadowParams: SIMD4<Float>(
+                enableShadows ? 1.0 : 0.0,
+                1.0 / Float(ShaderConstants.shadowMapSize),
+                0.0018,
+                0.015
+            ),
+            lightCount: lightCount,
+            shadingMode: shadingCode,
+            diagnosticMode: diagnosticMode.rawValue,
+            flags: frameFlags
+        )
+
+        return (frame, gpuLights, enableShadows)
+    }
+
+    private static func computeDirectionalShadowMatrix(
+        lightDirection: SIMD3<Double>,
+        sceneBounds: BoundingBox3d,
+        cameraPositionWorld: SIMD3<Double>
+    ) -> simd_float4x4 {
+        let dir = lightDirection.normalized() ?? SIMD3<Double>(0, -1, 0)
+        let centerWorld = sceneBounds.isValid ? sceneBounds.center : .zero
+        let radius = sceneBounds.isValid ? max(sceneBounds.diagonal * 0.55, 2.5) : 5.0
+
+        let centerRel = centerWorld - cameraPositionWorld
+        let eyeRel = centerRel - dir * (radius * 2.0 + 1.0)
+        let up: SIMD3<Double> = abs(dir.y) < 0.95 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+        let view = CameraMath.lookAt(eye: eyeRel, target: centerRel, up: up)
+        let proj = CameraMath.orthographic(
+            width: radius * 2.4,
+            aspectRatio: 1.0,
+            near: 0.1,
+            far: radius * 5.0 + 2.0
+        )
+        let vp = proj * view
+        return simd_float4x4(columns: (
+            SIMD4<Float>(Float(vp.columns.0.x), Float(vp.columns.0.y), Float(vp.columns.0.z), Float(vp.columns.0.w)),
+            SIMD4<Float>(Float(vp.columns.1.x), Float(vp.columns.1.y), Float(vp.columns.1.z), Float(vp.columns.1.w)),
+            SIMD4<Float>(Float(vp.columns.2.x), Float(vp.columns.2.y), Float(vp.columns.2.z), Float(vp.columns.2.w)),
+            SIMD4<Float>(Float(vp.columns.3.x), Float(vp.columns.3.y), Float(vp.columns.3.z), Float(vp.columns.3.w))
+        ))
+    }
+
+    // MARK: - Pass 1: Directional Shadow Map Pass
+
+    public func encodeShadowPass(
+        commandBuffer: any MTLCommandBuffer,
+        packet: RenderPacket,
+        frameUniforms: FrameUniforms,
+        shadowMap: any MTLTexture,
+        forRender: Bool
+    ) {
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.depthAttachment.texture = shadowMap
+        passDesc.depthAttachment.loadAction = .clear
+        passDesc.depthAttachment.storeAction = .store
+        passDesc.depthAttachment.clearDepth = 1.0
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        encoder.label = "MacPoly.ShadowPass"
+        encoder.setRenderPipelineState(pipelines.shadowPipeline)
+        encoder.setDepthStencilState(pipelines.depthLessWrite)
+        encoder.setDepthBias(1.5, slopeScale: 2.0, clamp: 0.02)
+
+        var frame = frameUniforms
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+
+        for instance in packet.instances {
+            let visible = forRender ? instance.renderVisible : instance.viewportVisible
+            guard visible else { continue }
+            guard let evalMesh = packet.meshes[instance.contentKey],
+                  let gpuMesh = cache.meshBuffers(for: evalMesh),
+                  let indexBuffer = gpuMesh.indexBuffer else {
+                continue
+            }
+
+            var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
+            encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+            encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
+
+            for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
+                let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: packet)
+                let matUniforms = bindMaterialTextures(
+                    encoder: encoder,
+                    material: material,
+                    images: packet.images,
+                    shadowTexture: fallbackShadowTexture,
+                    baseColorOnly: true
+                )
+                var mu = matUniforms
+                encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+                encoder.setCullMode(material.doubleSided ? .none : .back)
+
+                encoder.drawIndexedPrimitives(
+                    type: .triangle,
+                    indexCount: submesh.indexCount,
+                    indexType: .uint32,
+                    indexBuffer: indexBuffer,
+                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride
+                )
+            }
+        }
+
+        encoder.endEncoding()
+    }
+
+    // MARK: - Pass 2: Main Linear HDR Scene Pass
+
+    @discardableResult
+    public func encodeScenePass(
+        commandBuffer: any MTLCommandBuffer,
+        packet: RenderPacket,
+        frameUniforms: FrameUniforms,
+        lights: [LightUniform],
+        colorTarget: any MTLTexture,
+        depthTarget: any MTLTexture,
+        shadowMap: (any MTLTexture)?,
+        shadingMode: ShadingMode,
+        xRay: Bool,
+        forRender: Bool,
+        includeSelectionTint: Bool
+    ) -> PassMetrics {
+        var metrics = PassMetrics()
+
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = colorTarget
+        passDesc.colorAttachments[0].loadAction = .clear
+        passDesc.colorAttachments[0].storeAction = .store
+        let transparentBg = frameUniforms.backgroundColor.w > 0.5
+        if transparentBg {
+            passDesc.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        } else {
+            passDesc.colorAttachments[0].clearColor = MTLClearColor(
+                red: Double(frameUniforms.backgroundColor.x),
+                green: Double(frameUniforms.backgroundColor.y),
+                blue: Double(frameUniforms.backgroundColor.z),
+                alpha: 1.0
+            )
+        }
+
+        passDesc.depthAttachment.texture = depthTarget
+        passDesc.depthAttachment.loadAction = .clear
+        passDesc.depthAttachment.storeAction = .store
+        passDesc.depthAttachment.clearDepth = 1.0
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
+            return metrics
+        }
+        encoder.label = "MacPoly.MainSceneHDR"
+
+        let visibleInstances = packet.frustumCulledInstances(forRender: forRender)
+        var frame = frameUniforms
+        let boundShadow = shadowMap ?? fallbackShadowTexture
+
+        if shadingMode == .wireframe {
+            encoder.setRenderPipelineState(pipelines.wireframeHDRPipeline)
+            encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessWrite)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+
+            for instance in visibleInstances {
+                guard let evalMesh = packet.meshes[instance.contentKey],
+                      let gpuMesh = cache.meshBuffers(for: evalMesh),
+                      let wireBuf = gpuMesh.wireIndexBuffer,
+                      gpuMesh.wireIndexCount > 0 else {
+                    continue
+                }
+                var inst = makeInstanceUniforms(
+                    instance: instance,
+                    includeSelectionTint: includeSelectionTint,
+                    xRay: xRay,
+                    pickMode: 0
+                )
+                encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+                encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                encoder.drawIndexedPrimitives(
+                    type: .line,
+                    indexCount: gpuMesh.wireIndexCount,
+                    indexType: .uint32,
+                    indexBuffer: wireBuf,
+                    indexBufferOffset: 0
+                )
+                metrics.drawCalls += 1
+                metrics.triangleCount += evalMesh.triangleCount
+            }
+
+            encoder.endEncoding()
+            return metrics
+        }
+
+        encoder.setRenderPipelineState(xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline)
+        encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
+
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        lights.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                encoder.setFragmentBytes(base, length: raw.count, index: ShaderBufferIndex.lights)
+            }
+        }
+
+        for instance in visibleInstances {
+            guard let evalMesh = packet.meshes[instance.contentKey],
+                  let gpuMesh = cache.meshBuffers(for: evalMesh),
+                  let indexBuffer = gpuMesh.indexBuffer else {
+                continue
+            }
+
+            var inst = makeInstanceUniforms(
+                instance: instance,
+                includeSelectionTint: includeSelectionTint,
+                xRay: xRay,
+                pickMode: 0
+            )
+            encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+            encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            encoder.setFragmentBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
+
+            for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
+                let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: packet)
+                var mu = bindMaterialTextures(
+                    encoder: encoder,
+                    material: material,
+                    images: packet.images,
+                    shadowTexture: boundShadow,
+                    baseColorOnly: false
+                )
+                encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+                encoder.setCullMode((material.doubleSided || xRay) ? .none : .back)
+
+                encoder.drawIndexedPrimitives(
+                    type: .triangle,
+                    indexCount: submesh.indexCount,
+                    indexType: .uint32,
+                    indexBuffer: indexBuffer,
+                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride
+                )
+                metrics.drawCalls += 1
+                metrics.triangleCount += submesh.indexCount / 3
+            }
+        }
+
+        encoder.endEncoding()
+        return metrics
+    }
+
+    // MARK: - Pass 3a: Linear Accumulation (4x Spatial Supersampling)
+
+    public func encodeAccumulatePass(
+        commandBuffer: any MTLCommandBuffer,
+        sampleHDR: any MTLTexture,
+        accumTarget: any MTLTexture,
+        clearAccum: Bool,
+        weight: Float
+    ) {
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = accumTarget
+        passDesc.colorAttachments[0].loadAction = clearAccum ? .clear : .load
+        passDesc.colorAttachments[0].storeAction = .store
+        passDesc.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        encoder.label = "MacPoly.AccumulateLinear"
+        encoder.setRenderPipelineState(pipelines.accumulateLinearPipeline)
+        var uniforms = ResolveUniforms(exposureLinear: 1.0, sampleWeight: weight, flags: 0)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ResolveUniforms>.stride, index: ShaderBufferIndex.resolveUniforms)
+        encoder.setFragmentTexture(sampleHDR, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    // MARK: - Pass 3b: Final Linear HDR -> sRGB Resolve Pass
+
+    public func encodeResolvePass(
+        commandBuffer: any MTLCommandBuffer,
+        linearSource: any MTLTexture,
+        outputTarget: any MTLTexture,
+        exposureStops: Double,
+        transparentBackground: Bool,
+        applyToneMap: Bool = true,
+        encodeSRGB: Bool = true
+    ) {
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = outputTarget
+        passDesc.colorAttachments[0].loadAction = .dontCare
+        passDesc.colorAttachments[0].storeAction = .store
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        encoder.label = "MacPoly.ResolveSRGB"
+        encoder.setRenderPipelineState(pipelines.resolvePipeline(for: outputTarget.pixelFormat))
+
+        var flags: UInt32 = 0
+        if transparentBackground { flags |= ResolveUniforms.flagTransparentBackground }
+        if applyToneMap { flags |= ResolveUniforms.flagApplyToneMap }
+        if encodeSRGB { flags |= ResolveUniforms.flagEncodeSRGB }
+
+        var uniforms = ResolveUniforms(
+            exposureLinear: Float(exp2(exposureStops)),
+            sampleWeight: 1.0,
+            flags: flags
+        )
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ResolveUniforms>.stride, index: ShaderBufferIndex.resolveUniforms)
+        encoder.setFragmentTexture(linearSource, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    // MARK: - Pass 4: Editor Overlays Pass (Viewport ONLY, Never Called Offscreen)
+
+    public func encodeOverlaysPass(
+        commandBuffer: any MTLCommandBuffer,
+        packet: RenderPacket,
+        frameUniforms: FrameUniforms,
+        colorTarget: any MTLTexture,
+        depthTarget: any MTLTexture,
+        overlayContext: ViewportOverlayContext,
+        xRay: Bool
+    ) {
+        let opts = overlayContext.options
+        let hasAnyOverlay = opts.showGrid || opts.showAxes || opts.showNormals ||
+            opts.showOutlines || opts.showOrigin || opts.showGizmos ||
+            opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
+            overlayContext.brushCursor != nil || overlayContext.snapMarker != nil
+        guard hasAnyOverlay else { return }
+
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = colorTarget
+        passDesc.colorAttachments[0].loadAction = .load
+        passDesc.colorAttachments[0].storeAction = .store
+        passDesc.depthAttachment.texture = depthTarget
+        passDesc.depthAttachment.loadAction = .load
+        passDesc.depthAttachment.storeAction = .dontCare
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        encoder.label = "MacPoly.OverlaysPass"
+
+        var frame = frameUniforms
+        frame.viewportParams.z = 0.0
+        frame.viewportParams.w = 0.0
+
+        let camPos = packet.cameraPositionWorld
+        let contrastBoost: Float = overlayContext.highContrast ? 1.25 : 1.0
+
+        // 1. Depth-tested lines: Grid, World Axes, Normals, Camera/Light Icons, Origin markers
+        var depthLines: [OverlayVertex] = []
+        if opts.showGrid {
+            Self.appendGroundGrid(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
+        }
+        if opts.showAxes {
+            Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
+        }
+        if opts.showOrigin {
+            Self.appendOriginsAndCursor(
+                to: &depthLines,
+                packet: packet,
+                selection: overlayContext.selection,
+                show3DCursor: overlayContext.show3DCursor
+            )
+        }
+        if opts.showIcons {
+            Self.appendSceneIcons(to: &depthLines, icons: overlayContext.sceneIcons, cameraPos: camPos)
+        }
+        if opts.showNormals {
+            Self.appendMeshNormals(to: &depthLines, packet: packet)
+        }
+
+        if !depthLines.isEmpty {
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: depthLines, primitive: .line)
+        }
+
+        // 2. Selection outlines & Edit cage wireframe
+        if opts.showOutlines || opts.showEditCage {
+            encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
+            encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+
+            for instance in packet.instances where instance.viewportVisible {
+                let drawEditCage = opts.showEditCage &&
+                    overlayContext.selection.mode == .edit &&
+                    instance.isActive &&
+                    instance.editCageContentKey != nil
+                let drawSelectionOutline = opts.showOutlines && (instance.isSelected || instance.hasInvalidModifier)
+
+                if drawEditCage, let cageKey = instance.editCageContentKey,
+                   let cageMesh = packet.meshes[cageKey],
+                   let gpuCage = cache.meshBuffers(for: cageMesh),
+                   let wireBuf = gpuCage.wireIndexBuffer,
+                   gpuCage.wireIndexCount > 0 {
+                    var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: true, xRay: xRay, pickMode: 0)
+                    inst.selectionTint = SIMD4<Float>(0.15, 0.82, 1.0, 0.95)
+                    encoder.setVertexBuffer(gpuCage.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+                    encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                    encoder.drawIndexedPrimitives(
+                        type: .line,
+                        indexCount: gpuCage.wireIndexCount,
+                        indexType: .uint32,
+                        indexBuffer: wireBuf,
+                        indexBufferOffset: 0
+                    )
+                } else if drawSelectionOutline,
+                          let evalMesh = packet.meshes[instance.contentKey],
+                          let gpuMesh = cache.meshBuffers(for: evalMesh),
+                          let wireBuf = gpuMesh.wireIndexBuffer,
+                          gpuMesh.wireIndexCount > 0 {
+                    var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: true, xRay: xRay, pickMode: 0)
+                    encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+                    encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                    encoder.drawIndexedPrimitives(
+                        type: .line,
+                        indexCount: gpuMesh.wireIndexCount,
+                        indexType: .uint32,
+                        indexBuffer: wireBuf,
+                        indexBufferOffset: 0
+                    )
+                }
+            }
+        }
+
+        // 3. Edit mode selected edges & vertex points
+        if opts.showEditCage && overlayContext.selection.mode == .edit,
+           let activeID = overlayContext.selection.activeObjectID,
+           let activeInst = packet.instances.first(where: { $0.objectID == activeID && $0.viewportVisible }) {
+            let meshKey = activeInst.editCageContentKey ?? activeInst.contentKey
+            if let evalMesh = packet.meshes[meshKey] {
+                var editLines: [OverlayVertex] = []
+                var editPoints: [OverlayVertex] = []
+                Self.appendEditModeComponents(
+                    mesh: evalMesh.meshHandle,
+                    instance: activeInst,
+                    selection: overlayContext.selection,
+                    cameraPos: camPos,
+                    lines: &editLines,
+                    points: &editPoints
+                )
+                if !editLines.isEmpty {
+                    encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+                    encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                    encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                    Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: editLines, primitive: .line)
+                }
+                if !editPoints.isEmpty {
+                    encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
+                    encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                    encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                    Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: editPoints, primitive: .point)
+                }
+            }
+        }
+
+        // 4. Always-on-top overlays: Gizmos, Sculpt Brush Ring, Snap Target Diamond
+        var topLines: [OverlayVertex] = []
+        if opts.showGizmos, let gizmo = overlayContext.gizmo, gizmo.kind != .none {
+            Self.appendGizmo(to: &topLines, gizmo: gizmo, cameraPos: camPos)
+        }
+        if let brush = overlayContext.brushCursor {
+            Self.appendBrushCursor(to: &topLines, brush: brush, cameraPos: camPos)
+        }
+        if let snap = overlayContext.snapMarker {
+            Self.appendSnapMarker(to: &topLines, snap: snap, cameraPos: camPos)
+        }
+
+        if !topLines.isEmpty {
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topLines, primitive: .line)
+        }
+
+        encoder.endEncoding()
+    }
+
+    // MARK: - Pass 5: Offscreen ID Pick Pass (R32Uint)
+
+    public func encodePickPass(
+        commandBuffer: any MTLCommandBuffer,
+        packet: RenderPacket,
+        pickTexture: any MTLTexture,
+        depthTexture: any MTLTexture,
+        pickMode: UInt32 = 0,
+        activeObjectOnly: ObjectID? = nil,
+        skipLocked: Bool = true
+    ) {
+        let passDesc = MTLRenderPassDescriptor()
+        passDesc.colorAttachments[0].texture = pickTexture
+        passDesc.colorAttachments[0].loadAction = .clear
+        passDesc.colorAttachments[0].storeAction = .store
+        passDesc.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+
+        passDesc.depthAttachment.texture = depthTexture
+        passDesc.depthAttachment.loadAction = .clear
+        passDesc.depthAttachment.storeAction = .store
+        passDesc.depthAttachment.clearDepth = 1.0
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        encoder.label = "MacPoly.PickPass"
+        encoder.setRenderPipelineState(pipelines.pickPipeline)
+        encoder.setDepthStencilState(pipelines.depthLessWrite)
+
+        var frame = FrameUniforms(
+            viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
+            viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
+            viewportParams: SIMD4<Float>(Float(pickTexture.width), Float(pickTexture.height), 0, 0)
+        )
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+
+        let instances = packet.frustumCulledInstances(forRender: false)
+        for instance in instances {
+            guard instance.viewportVisible else { continue }
+            if skipLocked && instance.locked { continue }
+            if let only = activeObjectOnly, instance.objectID != only { continue }
+
+            let meshKey = (activeObjectOnly != nil && pickMode != 0)
+                ? (instance.editCageContentKey ?? instance.contentKey)
+                : instance.contentKey
+            guard let evalMesh = packet.meshes[meshKey],
+                  let gpuMesh = cache.meshBuffers(for: evalMesh),
+                  let indexBuffer = gpuMesh.indexBuffer else {
+                continue
+            }
+
+            var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: pickMode)
+            encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+            encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
+
+            for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
+                let material = resolveMaterial(for: instance, slot: submesh.materialSlot, in: packet)
+                var mu = bindMaterialTextures(
+                    encoder: encoder,
+                    material: material,
+                    images: packet.images,
+                    shadowTexture: fallbackShadowTexture,
+                    baseColorOnly: true
+                )
+                encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+                encoder.setCullMode(material.doubleSided ? .none : .back)
+
+                encoder.drawIndexedPrimitives(
+                    type: .triangle,
+                    indexCount: submesh.indexCount,
+                    indexType: .uint32,
+                    indexBuffer: indexBuffer,
+                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride
+                )
+            }
+        }
+
+        encoder.endEncoding()
+    }
+
+    // MARK: - Helpers
+
+    private func makeInstanceUniforms(
+        instance: RenderInstance,
+        includeSelectionTint: Bool,
+        xRay: Bool,
+        pickMode: UInt32
+    ) -> InstanceUniforms {
+        var flags: UInt32 = 0
+        if instance.hasNegativeScale { flags |= InstanceUniforms.flagNegativeScale }
+        if instance.isSelected { flags |= InstanceUniforms.flagSelected }
+        if instance.isActive { flags |= InstanceUniforms.flagActive }
+        if instance.hasInvalidModifier { flags |= InstanceUniforms.flagInvalidModifier }
+        if xRay { flags |= InstanceUniforms.flagXRay }
+
+        var tint = SIMD4<Float>.zero
+        if includeSelectionTint {
+            if instance.hasInvalidModifier {
+                tint = SIMD4<Float>(0.95, 0.18, 0.18, 0.25)
+            } else if instance.isActive {
+                tint = SIMD4<Float>(1.0, 0.62, 0.14, 0.10)
+            } else if instance.isSelected {
+                tint = SIMD4<Float>(0.95, 0.45, 0.10, 0.08)
+            }
+        }
+
+        return InstanceUniforms(
+            modelMatrix: instance.cameraRelativeModelMatrix,
+            normalMatrix: instance.normalMatrix,
+            selectionTint: tint,
+            pickID: instance.pickID,
+            flags: flags,
+            pickMode: pickMode
+        )
+    }
+
+    private func resolveMaterial(for instance: RenderInstance, slot: UInt32, in packet: RenderPacket) -> MaterialResource {
+        let idx = Int(slot)
+        if idx >= 0 && idx < instance.materialSlots.count,
+           let matID = instance.materialSlots[idx],
+           let mat = packet.materials[matID] {
+            return mat
+        }
+        return MaterialResource(name: "Default")
+    }
+
+    private func bindMaterialTextures(
+        encoder: any MTLRenderCommandEncoder,
+        material: MaterialResource,
+        images: [ImageID: ImageResource],
+        shadowTexture: any MTLTexture,
+        baseColorOnly: Bool
+    ) -> MaterialUniforms {
+        var flags: UInt32 = 0
+        var anyMissing = false
+
+        // Base color (sRGB)
+        if let binding = material.baseColorTexture {
+            let resolved = cache.texture(for: images[binding.imageID], isSRGB: true, isNormalMap: false)
+            if resolved.isMissing { anyMissing = true }
+            flags |= MaterialUniforms.flagHasBaseColorTex
+            encoder.setFragmentTexture(resolved.texture, index: ShaderTextureIndex.baseColor)
+            encoder.setFragmentSamplerState(cache.sampler(for: binding), index: ShaderTextureIndex.baseColor)
+        } else {
+            encoder.setFragmentTexture(cache.whiteSRGBTexture, index: ShaderTextureIndex.baseColor)
+            encoder.setFragmentSamplerState(cache.defaultLinearSampler, index: ShaderTextureIndex.baseColor)
+        }
+
+        if !baseColorOnly {
+            // Metallic-Roughness (linear data: R=occ, G=rough, B=metal)
+            if let binding = material.metallicRoughnessTexture {
+                let resolved = cache.texture(for: images[binding.imageID], isSRGB: false, isNormalMap: false)
+                if resolved.isMissing { anyMissing = true }
+                flags |= MaterialUniforms.flagHasMetallicRoughnessTex
+                encoder.setFragmentTexture(resolved.texture, index: ShaderTextureIndex.metallicRoughness)
+                encoder.setFragmentSamplerState(cache.sampler(for: binding), index: ShaderTextureIndex.metallicRoughness)
+            } else {
+                encoder.setFragmentTexture(cache.whiteLinearTexture, index: ShaderTextureIndex.metallicRoughness)
+                encoder.setFragmentSamplerState(cache.defaultLinearSampler, index: ShaderTextureIndex.metallicRoughness)
+            }
+
+            // Normal map (linear data)
+            if let binding = material.normalTexture {
+                let resolved = cache.texture(for: images[binding.imageID], isSRGB: false, isNormalMap: true)
+                if resolved.isMissing { anyMissing = true }
+                flags |= MaterialUniforms.flagHasNormalTex
+                encoder.setFragmentTexture(resolved.texture, index: ShaderTextureIndex.normal)
+                encoder.setFragmentSamplerState(cache.sampler(for: binding), index: ShaderTextureIndex.normal)
+            } else {
+                encoder.setFragmentTexture(cache.flatNormalTexture, index: ShaderTextureIndex.normal)
+                encoder.setFragmentSamplerState(cache.defaultLinearSampler, index: ShaderTextureIndex.normal)
+            }
+
+            // Occlusion map (linear data, R channel)
+            if let binding = material.occlusionTexture {
+                let resolved = cache.texture(for: images[binding.imageID], isSRGB: false, isNormalMap: false)
+                if resolved.isMissing { anyMissing = true }
+                flags |= MaterialUniforms.flagHasOcclusionTex
+                encoder.setFragmentTexture(resolved.texture, index: ShaderTextureIndex.occlusion)
+                encoder.setFragmentSamplerState(cache.sampler(for: binding), index: ShaderTextureIndex.occlusion)
+            } else {
+                encoder.setFragmentTexture(cache.whiteLinearTexture, index: ShaderTextureIndex.occlusion)
+                encoder.setFragmentSamplerState(cache.defaultLinearSampler, index: ShaderTextureIndex.occlusion)
+            }
+
+            // Emissive map (sRGB)
+            if let binding = material.emissiveTexture {
+                let resolved = cache.texture(for: images[binding.imageID], isSRGB: true, isNormalMap: false)
+                if resolved.isMissing { anyMissing = true }
+                flags |= MaterialUniforms.flagHasEmissiveTex
+                encoder.setFragmentTexture(resolved.texture, index: ShaderTextureIndex.emissive)
+                encoder.setFragmentSamplerState(cache.sampler(for: binding), index: ShaderTextureIndex.emissive)
+            } else {
+                encoder.setFragmentTexture(cache.whiteSRGBTexture, index: ShaderTextureIndex.emissive)
+                encoder.setFragmentSamplerState(cache.defaultLinearSampler, index: ShaderTextureIndex.emissive)
+            }
+
+            // Shadow map
+            encoder.setFragmentTexture(shadowTexture, index: ShaderTextureIndex.shadowMap)
+            encoder.setFragmentSamplerState(pipelines.shadowCompareSampler, index: ShaderTextureIndex.shadowMap)
+        }
+
+        if case .mask = material.alphaMode {
+            flags |= MaterialUniforms.flagAlphaModeMask
+        }
+        if material.doubleSided {
+            flags |= MaterialUniforms.flagDoubleSided
+        }
+        if anyMissing {
+            flags |= MaterialUniforms.flagHasMissingTexture
+        }
+
+        return MaterialUniforms(
+            baseColorFactor: SIMD4<Float>(
+                Float(material.baseColorFactor.x),
+                Float(material.baseColorFactor.y),
+                Float(material.baseColorFactor.z),
+                Float(material.baseColorFactor.w)
+            ),
+            emissiveFactor: SIMD3<Float>(
+                Float(material.emissiveFactor.x),
+                Float(material.emissiveFactor.y),
+                Float(material.emissiveFactor.z)
+            ),
+            alphaCutoff: Float(material.alphaMode.alphaCutoff),
+            metallicFactor: Float(material.metallicFactor),
+            roughnessFactor: Float(material.roughnessFactor),
+            normalScale: Float(material.normalScale),
+            occlusionStrength: Float(material.occlusionStrength),
+            flags: flags
+        )
+    }
+
+    // MARK: - Overlay Geometry Builders
+
+    private static func drawOverlayBuffer(
+        encoder: any MTLRenderCommandEncoder,
+        device: any MTLDevice,
+        vertices: [OverlayVertex],
+        primitive: MTLPrimitiveType
+    ) {
+        guard !vertices.isEmpty else { return }
+        let byteCount = vertices.count * MemoryLayout<OverlayVertex>.stride
+        if byteCount <= 4096 {
+            vertices.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    encoder.setVertexBytes(base, length: byteCount, index: ShaderBufferIndex.vertices)
+                    encoder.drawPrimitives(type: primitive, vertexStart: 0, vertexCount: vertices.count)
+                }
+            }
+        } else if let buf = vertices.withUnsafeBytes({ raw -> (any MTLBuffer)? in
+            guard let base = raw.baseAddress else { return nil }
+            return device.makeBuffer(bytes: base, length: byteCount, options: .storageModeShared)
+        }) {
+            encoder.setVertexBuffer(buf, offset: 0, index: ShaderBufferIndex.vertices)
+            encoder.drawPrimitives(type: primitive, vertexStart: 0, vertexCount: vertices.count)
+        }
+    }
+
+    private static func relPos(_ p: SIMD3<Double>, _ camPos: SIMD3<Double>) -> SIMD3<Float> {
+        SIMD3<Float>(Float(p.x - camPos.x), Float(p.y - camPos.y), Float(p.z - camPos.z))
+    }
+
+    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float) {
+        let halfExtent = 10
+        let minorAlpha = min(0.32 * contrast, 0.75)
+        let majorAlpha = min(0.55 * contrast, 0.90)
+        let minorCol = SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
+        let majorCol = SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
+
+        for i in -halfExtent...halfExtent {
+            if i == 0 { continue } // Drawn by world axes
+            let col = (i % 5 == 0) ? majorCol : minorCol
+            let f = Double(i)
+            let ext = Double(halfExtent)
+            lines.append(OverlayVertex(position: relPos(SIMD3<Double>(f, 0, -ext), cameraPos), color: col))
+            lines.append(OverlayVertex(position: relPos(SIMD3<Double>(f, 0, ext), cameraPos), color: col))
+            lines.append(OverlayVertex(position: relPos(SIMD3<Double>(-ext, 0, f), cameraPos), color: col))
+            lines.append(OverlayVertex(position: relPos(SIMD3<Double>(ext, 0, f), cameraPos), color: col))
+        }
+    }
+
+    private static func appendWorldAxes(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float) {
+        let ext = 10.0
+        let alpha = min(0.85 * contrast, 1.0)
+        // X axis (Red)
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(-ext, 0, 0), cameraPos), color: SIMD4<Float>(0.55, 0.16, 0.16, alpha * 0.55)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, 0), cameraPos), color: SIMD4<Float>(0.55, 0.16, 0.16, alpha * 0.55)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, 0), cameraPos), color: SIMD4<Float>(0.92, 0.24, 0.24, alpha)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(ext, 0, 0), cameraPos), color: SIMD4<Float>(0.92, 0.24, 0.24, alpha)))
+        // Y axis (Green, shorter vertical reference)
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, 0), cameraPos), color: SIMD4<Float>(0.24, 0.85, 0.30, alpha)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 2.0, 0), cameraPos), color: SIMD4<Float>(0.24, 0.85, 0.30, alpha)))
+        // Z axis (Blue)
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, -ext), cameraPos), color: SIMD4<Float>(0.18, 0.32, 0.65, alpha * 0.55)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, 0), cameraPos), color: SIMD4<Float>(0.18, 0.32, 0.65, alpha * 0.55)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, 0), cameraPos), color: SIMD4<Float>(0.24, 0.52, 0.96, alpha)))
+        lines.append(OverlayVertex(position: relPos(SIMD3<Double>(0, 0, ext), cameraPos), color: SIMD4<Float>(0.24, 0.52, 0.96, alpha)))
+    }
+
+    private static func appendOriginsAndCursor(
+        to lines: inout [OverlayVertex],
+        packet: RenderPacket,
+        selection: SelectionState,
+        show3DCursor: Bool
+    ) {
+        let camPos = packet.cameraPositionWorld
+        for inst in packet.instances where inst.viewportVisible && inst.isSelected {
+            let o = SIMD3<Double>(inst.worldMatrix.columns.3.x, inst.worldMatrix.columns.3.y, inst.worldMatrix.columns.3.z)
+            let s = 0.08
+            let col = inst.isActive ? SIMD4<Float>(1.0, 0.72, 0.18, 1.0) : SIMD4<Float>(0.95, 0.50, 0.15, 0.9)
+            appendCrosshair(to: &lines, center: o, halfSize: s, color: col, cameraPos: camPos)
+        }
+        if show3DCursor {
+            appendCrosshair(to: &lines, center: selection.cursor3D, halfSize: 0.12, color: SIMD4<Float>(0.95, 0.30, 0.35, 0.9), cameraPos: camPos)
+        }
+    }
+
+    private static func appendCrosshair(
+        to lines: inout [OverlayVertex],
+        center: SIMD3<Double>,
+        halfSize: Double,
+        color: SIMD4<Float>,
+        cameraPos: SIMD3<Double>
+    ) {
+        let offsets: [SIMD3<Double>] = [
+            SIMD3<Double>(halfSize, 0, 0),
+            SIMD3<Double>(0, halfSize, 0),
+            SIMD3<Double>(0, 0, halfSize)
+        ]
+        for off in offsets {
+            lines.append(OverlayVertex(position: relPos(center - off, cameraPos), color: color))
+            lines.append(OverlayVertex(position: relPos(center + off, cameraPos), color: color))
+        }
+    }
+
+    private static func appendSceneIcons(
+        to lines: inout [OverlayVertex],
+        icons: [SceneIconOverlayItem],
+        cameraPos: SIMD3<Double>
+    ) {
+        for item in icons {
+            let m = item.worldMatrix
+            let color = item.isSelected
+                ? SIMD4<Float>(1.0, 0.68, 0.18, 1.0)
+                : SIMD4<Float>(0.82, 0.84, 0.88, 0.85)
+
+            func addSeg(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ col: SIMD4<Float> = color) {
+                lines.append(OverlayVertex(position: relPos(m.transformPoint(a), cameraPos), color: col))
+                lines.append(OverlayVertex(position: relPos(m.transformPoint(b), cameraPos), color: col))
+            }
+
+            switch item.kind {
+            case .camera(let focalMM, let aspect):
+                let dist = 0.65
+                let halfW = dist * (18.0 / max(focalMM, 6.0))
+                let halfH = halfW / max(aspect, 0.25)
+                let p0 = SIMD3<Double>(0, 0, 0)
+                let c0 = SIMD3<Double>(-halfW, -halfH, -dist)
+                let c1 = SIMD3<Double>(halfW, -halfH, -dist)
+                let c2 = SIMD3<Double>(halfW, halfH, -dist)
+                let c3 = SIMD3<Double>(-halfW, halfH, -dist)
+                addSeg(p0, c0); addSeg(p0, c1); addSeg(p0, c2); addSeg(p0, c3)
+                addSeg(c0, c1); addSeg(c1, c2); addSeg(c2, c3); addSeg(c3, c0)
+                // Top up-arrow triangle on camera frame
+                let topMid = SIMD3<Double>(0, halfH * 1.45, -dist)
+                addSeg(SIMD3<Double>(-halfW * 0.4, halfH, -dist), topMid)
+                addSeg(SIMD3<Double>(halfW * 0.4, halfH, -dist), topMid)
+
+            case .directionalLight:
+                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.9)
+                let r = 0.22
+                for k in 0..<8 {
+                    let a0 = Double(k) * .pi / 4.0
+                    let a1 = Double(k + 1) * .pi / 4.0
+                    addSeg(SIMD3<Double>(cos(a0) * r, sin(a0) * r, 0), SIMD3<Double>(cos(a1) * r, sin(a1) * r, 0), col)
+                }
+                addSeg(SIMD3<Double>(0, 0, 0), SIMD3<Double>(0, 0, -1.2), col)
+                addSeg(SIMD3<Double>(r * 0.6, 0, 0), SIMD3<Double>(r * 0.6, 0, -0.9), col)
+                addSeg(SIMD3<Double>(-r * 0.6, 0, 0), SIMD3<Double>(-r * 0.6, 0, -0.9), col)
+
+            case .pointLight:
+                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.9)
+                let r = 0.25
+                addSeg(SIMD3<Double>(-r, 0, 0), SIMD3<Double>(r, 0, 0), col)
+                addSeg(SIMD3<Double>(0, -r, 0), SIMD3<Double>(0, r, 0), col)
+                addSeg(SIMD3<Double>(0, 0, -r), SIMD3<Double>(0, 0, r), col)
+
+            case .spotLight(let outerRad):
+                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.9)
+                let len = 1.0
+                let rad = tan(min(max(outerRad, 0.05), 1.4)) * len
+                let segs = 12
+                for k in 0..<segs {
+                    let a0 = Double(k) * 2.0 * .pi / Double(segs)
+                    let a1 = Double(k + 1) * 2.0 * .pi / Double(segs)
+                    let p0 = SIMD3<Double>(cos(a0) * rad, sin(a0) * rad, -len)
+                    let p1 = SIMD3<Double>(cos(a1) * rad, sin(a1) * rad, -len)
+                    addSeg(p0, p1, col)
+                    if k % 3 == 0 {
+                        addSeg(.zero, p0, col)
+                    }
+                }
+
+            case .empty:
+                let s = 0.35
+                addSeg(SIMD3<Double>(-s, 0, 0), SIMD3<Double>(s, 0, 0))
+                addSeg(SIMD3<Double>(0, -s, 0), SIMD3<Double>(0, s, 0))
+                addSeg(SIMD3<Double>(0, 0, -s), SIMD3<Double>(0, 0, s))
+            }
+        }
+    }
+
+    private static func appendMeshNormals(to lines: inout [OverlayVertex], packet: RenderPacket) {
+        let camPos = packet.cameraPositionWorld
+        let col = SIMD4<Float>(0.25, 0.88, 0.95, 0.85)
+        for inst in packet.instances where inst.viewportVisible && inst.isSelected {
+            guard let evalMesh = packet.meshes[inst.contentKey] else { continue }
+            let dm = evalMesh.displayMesh
+            let verts = dm.vertices
+            let step = max(1, verts.count / 1000)
+            let nLen = max(0.05, min(0.25, inst.worldBounds.diagonal * 0.04))
+            for i in stride(from: 0, to: verts.count, by: step) {
+                let v = verts[i]
+                let lp = SIMD3<Double>(Double(v.position.x), Double(v.position.y), Double(v.position.z))
+                let ln = SIMD3<Double>(Double(v.normal.x), Double(v.normal.y), Double(v.normal.z))
+                let wp = inst.worldMatrix.transformPoint(lp)
+                let wn = inst.worldMatrix.transformNormal(ln)
+                lines.append(OverlayVertex(position: relPos(wp, camPos), color: col))
+                lines.append(OverlayVertex(position: relPos(wp + wn * nLen, camPos), color: col))
+            }
+        }
+    }
+
+    private static func appendEditModeComponents(
+        mesh: MeshHandle,
+        instance: RenderInstance,
+        selection: SelectionState,
+        cameraPos: SIMD3<Double>,
+        lines: inout [OverlayVertex],
+        points: inout [OverlayVertex]
+    ) {
+        var vertPos: [UInt64: SIMD3<Float>] = [:]
+        let vBuf = mesh.vertices
+        vertPos.reserveCapacity(vBuf.count)
+
+        for v in vBuf {
+            let wp = instance.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: v.position))
+            let rp = relPos(wp, cameraPos)
+            vertPos[v.id] = rp
+            if selection.domain == .vertex {
+                let isSel = selection.selectedVertexIDs.contains(v.id)
+                let isAct = selection.activeElementID == v.id
+                let col: SIMD4<Float>
+                let sz: Float
+                if isAct {
+                    col = SIMD4<Float>(1.0, 0.92, 0.25, 1.0)
+                    sz = 9.0
+                } else if isSel {
+                    col = SIMD4<Float>(1.0, 0.55, 0.12, 1.0)
+                    sz = 7.5
+                } else {
+                    col = SIMD4<Float>(0.10, 0.10, 0.12, 0.90)
+                    sz = 5.0
+                }
+                points.append(OverlayVertex(position: rp, color: col, pointSize: sz))
+            }
+        }
+
+        if selection.domain == .edge || !selection.selectedEdgeIDs.isEmpty {
+            for e in mesh.edges {
+                guard let p0 = vertPos[e.v0], let p1 = vertPos[e.v1] else { continue }
+                let isSel = selection.selectedEdgeIDs.contains(e.id)
+                let isSeam = (e.flags & PG_EDGE_SEAM.rawValue) != 0
+                let isSharp = (e.flags & PG_EDGE_SHARP.rawValue) != 0
+                if isSel || isSeam || isSharp {
+                    let col: SIMD4<Float>
+                    if selection.activeElementID == e.id {
+                        col = SIMD4<Float>(1.0, 0.92, 0.25, 1.0)
+                    } else if isSel {
+                        col = SIMD4<Float>(1.0, 0.55, 0.12, 1.0)
+                    } else if isSeam {
+                        col = SIMD4<Float>(0.95, 0.22, 0.32, 0.95)
+                    } else {
+                        col = SIMD4<Float>(0.22, 0.85, 0.95, 0.95)
+                    }
+                    lines.append(OverlayVertex(position: p0, color: col))
+                    lines.append(OverlayVertex(position: p1, color: col))
+                }
+            }
+        }
+
+        if selection.domain == .face && !selection.selectedFaceIDs.isEmpty {
+            for fid in selection.selectedFaceIDs {
+                let fc = mesh.faceCenter(faceID: fid)
+                let wp = instance.worldMatrix.transformPoint(fc)
+                let isAct = selection.activeElementID == fid
+                let col = isAct ? SIMD4<Float>(1.0, 0.92, 0.25, 1.0) : SIMD4<Float>(1.0, 0.55, 0.12, 1.0)
+                points.append(OverlayVertex(position: relPos(wp, cameraPos), color: col, pointSize: 8.0))
+            }
+        }
+    }
+
+    private static func appendGizmo(to lines: inout [OverlayVertex], gizmo: GizmoOverlayState, cameraPos: SIMD3<Double>) {
+        let origin = gizmo.worldPosition
+        let s = max(gizmo.scale, 0.1)
+        let axes: [(Axis3D, SIMD3<Double>, SIMD4<Float>)] = [
+            (.x, gizmo.worldOrientation.columns.0, SIMD4<Float>(0.96, 0.22, 0.22, 1.0)),
+            (.y, gizmo.worldOrientation.columns.1, SIMD4<Float>(0.22, 0.90, 0.28, 1.0)),
+            (.z, gizmo.worldOrientation.columns.2, SIMD4<Float>(0.24, 0.52, 0.98, 1.0))
+        ]
+
+        switch gizmo.kind {
+        case .none:
+            break
+        case .translate, .scale:
+            for (axis, dir, baseColor) in axes {
+                let col = (gizmo.activeAxis == axis) ? SIMD4<Float>(1.0, 0.92, 0.25, 1.0) : baseColor
+                let tip = origin + dir * s
+                lines.append(OverlayVertex(position: relPos(origin, cameraPos), color: col))
+                lines.append(OverlayVertex(position: relPos(tip, cameraPos), color: col))
+                let headSize = s * 0.12
+                let perp = (abs(dir.y) < 0.9 ? simd_cross(dir, SIMD3<Double>(0, 1, 0)) : simd_cross(dir, SIMD3<Double>(1, 0, 0))).normalized() ?? SIMD3<Double>(1, 0, 0)
+                if gizmo.kind == .translate {
+                    let back = tip - dir * headSize
+                    lines.append(OverlayVertex(position: relPos(tip, cameraPos), color: col))
+                    lines.append(OverlayVertex(position: relPos(back + perp * (headSize * 0.5), cameraPos), color: col))
+                    lines.append(OverlayVertex(position: relPos(tip, cameraPos), color: col))
+                    lines.append(OverlayVertex(position: relPos(back - perp * (headSize * 0.5), cameraPos), color: col))
+                } else {
+                    appendCrosshair(to: &lines, center: tip, halfSize: headSize * 0.5, color: col, cameraPos: cameraPos)
+                }
+            }
+        case .rotate:
+            let segs = 32
+            for (axis, normal, baseColor) in axes {
+                let col = (gizmo.activeAxis == axis) ? SIMD4<Float>(1.0, 0.92, 0.25, 1.0) : baseColor
+                let u = (abs(normal.y) < 0.9 ? simd_cross(normal, SIMD3<Double>(0, 1, 0)) : simd_cross(normal, SIMD3<Double>(1, 0, 0))).normalized() ?? SIMD3<Double>(1, 0, 0)
+                let v = simd_cross(normal, u)
+                for k in 0..<segs {
+                    let a0 = Double(k) * 2.0 * .pi / Double(segs)
+                    let a1 = Double(k + 1) * 2.0 * .pi / Double(segs)
+                    let p0 = origin + (u * cos(a0) + v * sin(a0)) * s
+                    let p1 = origin + (u * cos(a1) + v * sin(a1)) * s
+                    lines.append(OverlayVertex(position: relPos(p0, cameraPos), color: col))
+                    lines.append(OverlayVertex(position: relPos(p1, cameraPos), color: col))
+                }
+            }
+        }
+    }
+
+    private static func appendBrushCursor(to lines: inout [OverlayVertex], brush: BrushCursorOverlayState, cameraPos: SIMD3<Double>) {
+        let n = brush.worldNormal.normalized() ?? SIMD3<Double>(0, 1, 0)
+        let u = (abs(n.y) < 0.9 ? simd_cross(n, SIMD3<Double>(0, 1, 0)) : simd_cross(n, SIMD3<Double>(1, 0, 0))).normalized() ?? SIMD3<Double>(1, 0, 0)
+        let v = simd_cross(n, u)
+        let r = max(brush.radiusMeters, 1e-4)
+        let segs = 32
+        for k in 0..<segs {
+            let a0 = Double(k) * 2.0 * .pi / Double(segs)
+            let a1 = Double(k + 1) * 2.0 * .pi / Double(segs)
+            let p0 = brush.worldPosition + (u * cos(a0) + v * sin(a0)) * r
+            let p1 = brush.worldPosition + (u * cos(a1) + v * sin(a1)) * r
+            lines.append(OverlayVertex(position: relPos(p0, cameraPos), color: brush.color))
+            lines.append(OverlayVertex(position: relPos(p1, cameraPos), color: brush.color))
+        }
+    }
+
+    private static func appendSnapMarker(to lines: inout [OverlayVertex], snap: SnapMarkerOverlayState, cameraPos: SIMD3<Double>) {
+        let s = max(snap.sizeMeters, 1e-3)
+        let c = snap.worldPosition
+        let pts = [
+            c + SIMD3<Double>(s, 0, 0),
+            c + SIMD3<Double>(0, s, 0),
+            c + SIMD3<Double>(-s, 0, 0),
+            c + SIMD3<Double>(0, -s, 0),
+            c + SIMD3<Double>(0, 0, s),
+            c + SIMD3<Double>(0, 0, -s)
+        ]
+        let edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 0), (4, 1), (4, 2), (4, 3), (5, 0), (5, 1), (5, 2), (5, 3)]
+        for (a, b) in edges {
+            lines.append(OverlayVertex(position: relPos(pts[a], cameraPos), color: snap.color))
+            lines.append(OverlayVertex(position: relPos(pts[b], cameraPos), color: snap.color))
+        }
+    }
+}

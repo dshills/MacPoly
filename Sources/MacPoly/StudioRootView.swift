@@ -1,0 +1,590 @@
+import AppKit
+import SwiftUI
+import PolyCore
+import PolyJobs
+
+// MARK: - Main Studio Root View (5 Workspaces, UI-01 / UI-03 / UI-04 / ARCH-03)
+
+public struct StudioRootView: View {
+    @Bindable var editorState: DocumentEditorState
+    @Bindable var jobManager: RenderJobManager
+    @State private var showingDiagnosticsPopover: Bool = false
+
+    public init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared) {
+        self.editorState = editorState
+        self.jobManager = jobManager
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            // Top Studio Toolbar (UI-01)
+            topToolbar
+            Divider()
+
+            // Repair / Migration / Recovery Banners (DOC-02 / DOC-04)
+            bannersSection
+
+            // Main Workspace Area with strict center viewport protection >= 480 x 320 pt (UI-01)
+            GeometryReader { geo in
+                let totalW = geo.size.width
+                let totalH = geo.size.height
+
+                let minCenterW: CGFloat = 480
+                let minCenterH: CGFloat = 320
+                let desiredLeftW: CGFloat = CGFloat(editorState.preferences.leftSidebarWidth)
+                let desiredRightW: CGFloat = CGFloat(editorState.preferences.inspectorWidth)
+                let desiredTimelineH: CGFloat = CGFloat(editorState.preferences.timelineHeight)
+
+                // Auto-hide secondary panes before shrinking center below 480x320 (UI-01)
+                let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW >= minCenterW)
+                let rightW: CGFloat = allowRight ? desiredRightW : 0
+                let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW >= minCenterW)
+                let leftW: CGFloat = allowLeft ? desiredLeftW : 0
+
+                let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
+                let allowTimeline = wantTimeline && (totalH - desiredTimelineH >= minCenterH)
+                let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
+
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        if allowLeft {
+                            SceneTreeView(editorState: editorState)
+                                .frame(width: leftW)
+                            Divider()
+                        }
+
+                        // Center viewport surface (or split UV + 3D in UV & Materials workspace)
+                        ZStack(alignment: .bottomLeading) {
+                            centerWorkspaceSurface
+                                .frame(minWidth: minCenterW, minHeight: minCenterH)
+
+                            if editorState.showDiagnosticsPanel {
+                                localDiagnosticsOverlay
+                                    .padding(10)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        if allowRight {
+                            Divider()
+                            trailingInspectorSurface
+                                .frame(width: rightW)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if allowTimeline {
+                        Divider()
+                        TimelineWorkspaceView(editorState: editorState)
+                            .frame(height: timelineH)
+                    }
+                }
+            }
+
+            Divider()
+
+            // Bottom Status Strip (UI-01 / UI-04 / REND-03)
+            statusStrip
+        }
+        .frame(minWidth: 1024, minHeight: 700)
+        .sheet(isPresented: $editorState.isCommandPalettePresented) {
+            CommandPaletteView(editorState: editorState)
+        }
+        .sheet(isPresented: $editorState.isShortcutOverlayPresented) {
+            ShortcutOverlayView(preferences: editorState.preferences)
+        }
+        .sheet(item: $editorState.activeExchangeSheet) { sheetKind in
+            ExchangeSheetContainerView(editorState: editorState, kind: sheetKind)
+        }
+        .accessibilityIdentifier("macpoly.studio.root")
+    }
+
+    // MARK: - Top Studio Toolbar (UI-01)
+
+    private var topToolbar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                // 5 Workspaces
+                Picker("Workspace", selection: Binding(
+                    get: { editorState.workspace },
+                    set: { editorState.setWorkspace($0) }
+                )) {
+                    ForEach(WorkspaceKind.allCases, id: \.self) { ws in
+                        Text(ws.displayName).tag(ws)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 390)
+                .controlSize(.small)
+                .accessibilityLabel("Workspace Switcher")
+                .accessibilityIdentifier("macpoly.toolbar.workspacePicker")
+
+                Divider().frame(height: 18)
+
+                // Interaction Mode (Object / Edit / Sculpt)
+                Picker("Mode", selection: Binding(
+                    get: { editorState.selection.mode },
+                    set: { editorState.setInteractionMode($0) }
+                )) {
+                    Text("Object").tag(InteractionMode.object)
+                    Text("Edit").tag(InteractionMode.edit)
+                    Text("Sculpt").tag(InteractionMode.sculpt)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 170)
+                .controlSize(.small)
+                .accessibilityLabel("Interaction Mode")
+                .accessibilityIdentifier("macpoly.toolbar.modePicker")
+
+                // Edit Domain (Vertex / Edge / Face)
+                if editorState.selection.mode == .edit {
+                    Picker("Domain", selection: Binding(
+                        get: { editorState.selection.domain },
+                        set: { editorState.setComponentDomain($0) }
+                    )) {
+                        Text("Vertex").tag(ComponentDomain.vertex)
+                        Text("Edge").tag(ComponentDomain.edge)
+                        Text("Face").tag(ComponentDomain.face)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 160)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("macpoly.toolbar.domainPicker")
+                }
+
+                Divider().frame(height: 18)
+
+                // Active Tool quick buttons
+                HStack(spacing: 3) {
+                    toolButton(.select, help: "Select Tool")
+                    toolButton(.move, help: "Move (G)") { editorState.beginModalTransform(.move) }
+                    toolButton(.rotate, help: "Rotate (R)") { editorState.beginModalTransform(.rotate) }
+                    toolButton(.scale, help: "Scale (S)") { editorState.beginModalTransform(.scale) }
+                    if editorState.selection.mode == .edit {
+                        toolButton(.extrude, help: "Extrude (E)") { editorState.beginExtrudePreview() }
+                        toolButton(.inset, help: "Inset (I)") { editorState.beginInsetPreview() }
+                        toolButton(.bevel, help: "Bevel (⌘B)") { editorState.beginBevelPreview() }
+                        toolButton(.loopCut, help: "Loop Cut (⌘R)") { editorState.beginLoopCutPreview() }
+                    }
+                }
+
+                Divider().frame(height: 18)
+
+                // Transform Space & Pivot
+                Picker("Space", selection: $editorState.transformSpace) {
+                    Text("World").tag(TransformSpace.world)
+                    Text("Local").tag(TransformSpace.local)
+                }
+                .labelsHidden()
+                .frame(width: 78)
+                .controlSize(.small)
+                .help("Transform Orientation Space")
+                .accessibilityLabel("Transform Space")
+                .accessibilityIdentifier("macpoly.toolbar.transformSpace")
+
+                Picker("Pivot", selection: $editorState.pivotMode) {
+                    Text("Median").tag(PivotMode.median)
+                    Text("Origins").tag(PivotMode.individualOrigins)
+                    Text("3D Cursor").tag(PivotMode.cursor3D)
+                    Text("Active").tag(PivotMode.activeElement)
+                }
+                .labelsHidden()
+                .frame(width: 88)
+                .controlSize(.small)
+                .help("Transform Pivot Mode")
+                .accessibilityLabel("Pivot Mode")
+                .accessibilityIdentifier("macpoly.toolbar.pivotMode")
+
+                // Snapping toggle + target menu
+                Toggle(isOn: $editorState.snapSettings.enabled) {
+                    Image(systemName: "magnet")
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Toggle Snapping (Shift-Tab)")
+                .accessibilityLabel("Toggle Snapping")
+                .accessibilityIdentifier("macpoly.toolbar.snapToggle")
+
+                Menu {
+                    snapTargetToggle("Grid (0.1 m)", target: .grid)
+                    snapTargetToggle("Vertex", target: .vertex)
+                    snapTargetToggle("Edge Midpoint", target: .edgeMidpoint)
+                    snapTargetToggle("Face Surface", target: .faceSurface)
+                    Divider()
+                    Toggle("Align to Surface Normal", isOn: $editorState.snapSettings.alignToSurfaceNormal)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.caption2)
+                }
+                .menuStyle(.borderlessButton)
+                .frame(width: 18)
+                .help("Snap Targets")
+
+                Divider().frame(height: 18)
+
+                // Shading Mode
+                Picker("Shading", selection: Binding(
+                    get: { editorState.shadingMode },
+                    set: { editorState.shadingMode = $0; editorState.reevaluateScene() }
+                )) {
+                    Text("Wire").tag(ShadingMode.wireframe)
+                    Text("Solid").tag(ShadingMode.solid)
+                    Text("Material").tag(ShadingMode.materialPreview)
+                    Text("Lit").tag(ShadingMode.sceneLit)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 210)
+                .controlSize(.small)
+                .accessibilityLabel("Viewport Shading Mode")
+                .accessibilityIdentifier("macpoly.toolbar.shadingPicker")
+
+                Toggle(isOn: Binding(
+                    get: { editorState.xRayEnabled },
+                    set: { editorState.xRayEnabled = $0; editorState.reevaluateScene() }
+                )) {
+                    Image(systemName: "square.on.square.dashed")
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Toggle X-Ray Selection (⌥Z)")
+                .accessibilityLabel("Toggle X-Ray")
+                .accessibilityIdentifier("macpoly.toolbar.xRayToggle")
+
+                Toggle(isOn: $editorState.viewportOnly) {
+                    Image(systemName: "rectangle.expand.vertical")
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Viewport-Only Focus Mode (⌥⌘F)")
+                .accessibilityLabel("Viewport Only Mode")
+                .accessibilityIdentifier("macpoly.toolbar.viewportOnly")
+
+                Button {
+                    editorState.setWorkspace(.render)
+                } label: {
+                    Label("Render", systemImage: "photo.artframe")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
+                .accessibilityIdentifier("macpoly.toolbar.renderButton")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func toolButton(_ tool: StudioTool, help: String, action: (() -> Void)? = nil) -> some View {
+        let isSelected = editorState.activeTool == tool
+        return Button {
+            editorState.activeTool = tool
+            action?()
+            editorState.reevaluateScene()
+        } label: {
+            Image(systemName: tool.systemImage)
+                .frame(width: 18, height: 16)
+        }
+        .buttonStyle(.bordered)
+        .tint(isSelected ? .accentColor : .secondary)
+        .controlSize(.small)
+        .help(help)
+        .accessibilityLabel(tool.rawValue)
+        .accessibilityIdentifier("macpoly.toolbar.tool.\(tool.rawValue.lowercased())")
+    }
+
+    private func snapTargetToggle(_ title: String, target: SnapTargetKind) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { editorState.snapSettings.targets.contains(target) },
+            set: { on in
+                if on { editorState.snapSettings.targets.insert(target) }
+                else { editorState.snapSettings.targets.remove(target) }
+            }
+        ))
+    }
+
+    // MARK: - Workspace Center & Trailing Surfaces
+
+    @ViewBuilder
+    private var centerWorkspaceSurface: some View {
+        if editorState.workspace == .uvMaterials {
+            HSplitView {
+                UVCanvasView(editorState: editorState)
+                    .frame(minWidth: 260)
+                ViewportContainerView(editorState: editorState)
+                    .frame(minWidth: 480, minHeight: 320)
+            }
+        } else {
+            ViewportContainerView(editorState: editorState)
+        }
+    }
+
+    @ViewBuilder
+    private var trailingInspectorSurface: some View {
+        switch editorState.workspace {
+        case .sculpt:
+            SculptPanelView(editorState: editorState)
+        case .uvMaterials:
+            MaterialEditorPanelView(editorState: editorState)
+        case .render:
+            RenderWorkspaceView(editorState: editorState, jobManager: jobManager)
+        case .model, .animate:
+            InspectorView(editorState: editorState)
+        }
+    }
+
+    // MARK: - Repair, Migration & Recovery Banners (DOC-02 / DOC-04)
+
+    @ViewBuilder
+    private var bannersSection: some View {
+        if editorState.requiresRepair {
+            HStack(spacing: 8) {
+                Image(systemName: "wrench.and.screwdriver.fill").foregroundStyle(.red)
+                Text("Repair Mode: One or more image resources are missing or corrupt. Normal save and final rendering are blocked until relinked or replaced.")
+                    .font(.caption.weight(.medium))
+                Spacer()
+                Button("Open Image Repair") {
+                    editorState.setWorkspace(.uvMaterials)
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.red.opacity(0.14))
+            .accessibilityIdentifier("macpoly.banner.repairMode")
+            Divider()
+        }
+
+        if let migratedVer = editorState.wasMigratedFromVersion {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.blue)
+                Text("Migrated in memory from v\(migratedVer) to v1.0. Original file is untouched.")
+                    .font(.caption)
+                Spacer()
+                Button("Save Migrated Copy…") {
+                    _ = editorState.onRequestSaveCopy?()
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Color.blue.opacity(0.12))
+            Divider()
+        }
+
+        if let recWarn = editorState.recoveryProtectionWarning {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.orange)
+                Text(recWarn).font(.caption)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(Color.orange.opacity(0.14))
+            Divider()
+        }
+    }
+
+    // MARK: - Opt-In Local Diagnostics Panel (ARCH-03)
+
+    private var localDiagnosticsOverlay: some View {
+        let evalStats = editorState.lastEvaluationStats
+        let vpDiag = editorState.viewportDiagnostics
+        let residentMB = Double(processResidentBytes()) / (1024.0 * 1024.0)
+        let gpuMB = Double(vpDiag.cacheStats.totalResidentBytes) / (1024.0 * 1024.0)
+
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text("Local Diagnostics (Opt-In)")
+                    .font(.caption2.weight(.bold))
+                Spacer()
+                Button {
+                    editorState.showDiagnosticsPanel = false
+                    editorState.preferences.showDiagnosticsPanel = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2)
+                }
+                .buttonStyle(.plain)
+            }
+            Text(String(format: "GPU: %@ (%dx%d @ %.0fx)", vpDiag.deviceName, vpDiag.drawableWidth, vpDiag.drawableHeight, vpDiag.backingScaleFactor))
+            Text(String(format: "Frame: %.2f ms · Eval: %.2f ms", vpDiag.lastFrameDurationMs, evalStats.lastEvaluationMilliseconds))
+            Text("Visible Triangles: \(evalStats.visibleTriangleCount) · Draw Calls: \(vpDiag.cacheStats.lastFrameDrawCalls)")
+            Text("Eval Cache Hits/Misses: \(evalStats.meshCacheHits)/\(evalStats.meshEvaluations) · Display Hits: \(evalStats.displayCacheHits)")
+            Text(String(format: "Memory: %.1f MiB RSS · GPU Cache: %.1f MiB", residentMB, gpuMB))
+        }
+        .font(.system(size: 10, design: .monospaced))
+        .padding(8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.3), lineWidth: 0.75))
+        .accessibilityIdentifier("macpoly.diagnostics.panel")
+    }
+
+    private func processResidentBytes() -> UInt64 {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
+        let kerr = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), intPtr, &count)
+            }
+        }
+        return kerr == KERN_SUCCESS ? info.resident_size : 0
+    }
+
+    // MARK: - Bottom Status Strip (UI-01 / UI-04 / REND-03)
+
+    private var statusStrip: some View {
+        let errorCount = editorState.diagnostics.filter { $0.severity == .error }.count
+        let warnCount = editorState.diagnostics.filter { $0.severity == .warning }.count
+
+        return HStack(spacing: 12) {
+            Text(editorState.selectionSummaryText)
+                .font(.caption.monospacedDigit())
+                .accessibilityIdentifier("macpoly.status.selection")
+
+            if editorState.snapSettings.enabled {
+                Label("Snap ON", systemImage: "magnet")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            if let banner = editorState.statusBannerMessage {
+                Text(banner)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("macpoly.status.message")
+            }
+
+            Spacer()
+
+            // Live Render Job Progress Indicator (REND-03)
+            if let activeJob = jobManager.primaryActiveJob {
+                HStack(spacing: 6) {
+                    ProgressView(value: activeJob.fractionCompleted)
+                        .frame(width: 70)
+                        .controlSize(.small)
+                    Text("Render \(activeJob.completedFrames)/\(activeJob.totalFrames)")
+                        .font(.caption2.monospacedDigit())
+                    Button("Cancel") {
+                        jobManager.cancel(jobID: activeJob.id)
+                    }
+                    .controlSize(.mini)
+                }
+                .accessibilityIdentifier("macpoly.status.renderProgress")
+            }
+
+            // Clickable Diagnostics Badge (UI-04)
+            Button {
+                showingDiagnosticsPopover.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: errorCount > 0 ? "xmark.octagon.fill" : (warnCount > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"))
+                        .foregroundStyle(errorCount > 0 ? .red : (warnCount > 0 ? .orange : .green))
+                    Text("\(errorCount)E / \(warnCount)W")
+                        .font(.caption2.monospacedDigit())
+                }
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Diagnostics: \(errorCount) errors, \(warnCount) warnings")
+            .accessibilityIdentifier("macpoly.status.diagnosticsBadge")
+            .popover(isPresented: $showingDiagnosticsPopover) {
+                diagnosticsPopoverContent
+            }
+
+            // Pane toggles
+            HStack(spacing: 4) {
+                Button {
+                    editorState.showLeftSidebar.toggle()
+                    editorState.preferences.showLeftSidebar = editorState.showLeftSidebar
+                } label: {
+                    Image(systemName: "sidebar.left")
+                }
+                .buttonStyle(.borderless)
+                .help("Toggle Scene Tree Sidebar")
+
+                Button {
+                    editorState.showTimeline.toggle()
+                    editorState.preferences.showTimeline = editorState.showTimeline
+                } label: {
+                    Image(systemName: "timeline.selection")
+                }
+                .buttonStyle(.borderless)
+                .help("Toggle Timeline Drawer")
+
+                Button {
+                    editorState.showInspector.toggle()
+                    editorState.preferences.showInspector = editorState.showInspector
+                } label: {
+                    Image(systemName: "sidebar.right")
+                }
+                .buttonStyle(.borderless)
+                .help("Toggle Inspector Sidebar")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.status.strip")
+    }
+
+    private var diagnosticsPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Scene Diagnostics (\(editorState.diagnostics.count))")
+                    .font(.headline)
+                Spacer()
+                Button("Copy Raw Diagnostics") {
+                    editorState.copyRawDiagnosticsToPasteboard()
+                }
+                .controlSize(.small)
+                .accessibilityIdentifier("macpoly.diagnostics.copyRaw")
+            }
+
+            Divider()
+
+            if editorState.diagnostics.isEmpty {
+                Text("No active errors or warnings.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(editorState.diagnostics, id: \.id) { item in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Image(systemName: item.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                                        .foregroundStyle(item.severity == .error ? .red : .orange)
+                                    Text(item.code).font(.caption.monospaced().weight(.semibold))
+                                    Spacer()
+                                    if item.targetEntity != nil {
+                                        Button("Reveal") {
+                                            editorState.revealDiagnostic(item)
+                                            showingDiagnosticsPopover = false
+                                        }
+                                        .controlSize(.mini)
+                                    }
+                                }
+                                Text(item.message).font(.caption)
+                                if let action = item.suggestedAction {
+                                    Text("Next action: \(action)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(6)
+                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
+                }
+                .frame(maxHeight: 260)
+            }
+        }
+        .padding(12)
+        .frame(width: 420)
+    }
+}

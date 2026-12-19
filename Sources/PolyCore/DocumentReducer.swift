@@ -1,0 +1,1536 @@
+import Foundation
+import simd
+
+// MARK: - Primitives & Commands
+
+public enum PrimitiveKind: Sendable, Hashable, Codable {
+    case cube(size: SIMD3<Double> = SIMD3<Double>(2, 2, 2))
+    case plane(width: Double = 2.0, depth: Double = 2.0, segX: UInt32 = 1, segZ: UInt32 = 1)
+    case uvSphere(radius: Double = 1.0, segments: UInt32 = 32, rings: UInt32 = 16)
+    case cylinder(radius: Double = 1.0, height: Double = 2.0, segments: UInt32 = 32, capEnds: Bool = true)
+    case cone(radiusBottom: Double = 1.0, radiusTop: Double = 0.0, height: Double = 2.0, segments: UInt32 = 32, capEnds: Bool = true)
+    case torus(majorRadius: Double = 1.0, minorRadius: Double = 0.25, majorSegments: UInt32 = 32, minorSegments: UInt32 = 16)
+
+    public var defaultName: String {
+        switch self {
+        case .cube: return "Cube"
+        case .plane: return "Plane"
+        case .uvSphere: return "Sphere"
+        case .cylinder: return "Cylinder"
+        case .cone: return "Cone"
+        case .torus: return "Torus"
+        }
+    }
+
+    public func makeMesh(id: MeshID) throws -> MeshHandle {
+        switch self {
+        case .cube(let size):
+            guard size.isFinite, size.x > 1e-6, size.y > 1e-6, size.z > 1e-6 else {
+                throw PolyCoreError.invalidOperation("Cube dimensions must be finite and greater than 1e-6 m.")
+            }
+            return MeshHandle.cube(id: id, size: size)
+        case .plane(let width, let depth, let segX, let segZ):
+            guard width.isFinite, depth.isFinite, width > 1e-6, depth > 1e-6, segX >= 1, segZ >= 1 else {
+                throw PolyCoreError.invalidOperation("Plane dimensions must be positive and segments >= 1.")
+            }
+            return MeshHandle.plane(id: id, width: width, depth: depth, segX: segX, segZ: segZ)
+        case .uvSphere(let radius, let segments, let rings):
+            guard radius.isFinite, radius > 1e-6, segments >= 3, rings >= 2 else {
+                throw PolyCoreError.invalidOperation("UV Sphere requires positive radius, segments >= 3, rings >= 2.")
+            }
+            return MeshHandle.uvSphere(id: id, radius: radius, segments: segments, rings: rings)
+        case .cylinder(let radius, let height, let segments, let capEnds):
+            guard radius.isFinite, height.isFinite, radius > 1e-6, height > 1e-6, segments >= 3 else {
+                throw PolyCoreError.invalidOperation("Cylinder requires positive radius/height and segments >= 3.")
+            }
+            return MeshHandle.cylinder(id: id, radius: radius, height: height, segments: segments, capEnds: capEnds)
+        case .cone(let rb, let rt, let height, let segments, let capEnds):
+            guard rb.isFinite, rt.isFinite, height.isFinite, rb >= 0, rt >= 0, (rb > 1e-6 || rt > 1e-6), height > 1e-6, segments >= 3 else {
+                throw PolyCoreError.invalidOperation("Cone requires valid radii, positive height, and segments >= 3.")
+            }
+            return MeshHandle.cone(id: id, radiusBottom: rb, radiusTop: rt, height: height, segments: segments, capEnds: capEnds)
+        case .torus(let major, let minor, let majorSeg, let minorSeg):
+            guard major.isFinite, minor.isFinite, major > 1e-6, minor > 1e-6, majorSeg >= 3, minorSeg >= 3 else {
+                throw PolyCoreError.invalidOperation("Torus requires positive radii and segments >= 3.")
+            }
+            return MeshHandle.torus(id: id, majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
+        }
+    }
+}
+
+public enum DocumentCommand: Sendable {
+    // Object / Scene
+    case addObject(object: SceneObject, mesh: MeshHandle? = nil, meshName: String? = nil)
+    case addPrimitive(
+        name: String? = nil,
+        kind: PrimitiveKind,
+        transform: Transform = .identity,
+        collectionID: CollectionID? = nil,
+        materialID: MaterialID? = nil,
+        objectID: ObjectID = ObjectID(),
+        meshID: MeshID = MeshID()
+    )
+    case renameObject(objectID: ObjectID, newName: String)
+    case deleteObjects(objectIDs: [ObjectID], keepChildren: Bool)
+    case duplicateObjects(objectIDs: [ObjectID], linked: Bool, offset: SIMD3<Double> = .zero)
+    case setTransform(objectID: ObjectID, transform: Transform)
+    case transformObjects(transforms: [ObjectID: Transform], label: String = "Transform")
+    case reparentObject(objectID: ObjectID, newParentID: ObjectID?, preserveWorld: Bool = true)
+    case setOrigin(objectID: ObjectID, newWorldOrigin: SIMD3<Double>, makeUniqueIfShared: Bool = true)
+    case applyObjectTransform(objectID: ObjectID, rotation: Bool, scale: Bool, makeUniqueIfShared: Bool = true)
+    case makeMeshUnique(objectID: ObjectID)
+    case setVisibility(objectIDs: [ObjectID], viewportVisible: Bool)
+    case setRenderIncluded(objectIDs: [ObjectID], renderVisible: Bool)
+    case setLocked(objectIDs: [ObjectID], locked: Bool)
+    case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
+    case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
+    case setCollectionFlags(collectionID: CollectionID, viewportVisible: Bool? = nil, renderVisible: Bool? = nil, locked: Bool? = nil)
+    case setDisplayUnit(LengthUnit)
+
+    // Resources
+    case createMaterial(material: MaterialResource)
+    case updateMaterial(material: MaterialResource)
+    case renameMaterial(materialID: MaterialID, newName: String)
+    case duplicateMaterial(materialID: MaterialID, newID: MaterialID = MaterialID(), newName: String? = nil)
+    case deleteMaterial(materialID: MaterialID)
+    case assignMaterial(objectID: ObjectID, slotIndex: Int, materialID: MaterialID?)
+    case addImage(image: ImageResource)
+    case relinkImage(imageID: ImageID, newImage: ImageResource)
+    case removeUnusedResources
+
+    // Modifiers
+    case addModifier(objectID: ObjectID, modifier: ModifierSpec, index: Int? = nil)
+    case updateModifier(objectID: ObjectID, modifier: ModifierSpec)
+    case reorderModifier(objectID: ObjectID, modifierID: ModifierID, toIndex: Int)
+    case duplicateModifier(objectID: ObjectID, modifierID: ModifierID, newID: ModifierID = ModifierID())
+    case removeModifier(objectID: ObjectID, modifierID: ModifierID)
+    case applyModifiersThrough(objectID: ObjectID, modifierID: ModifierID, evaluatedMesh: MeshHandle)
+
+    // Mesh edits (modeling, UV, sculpt commits)
+    case replaceMesh(meshID: MeshID, newMesh: MeshHandle, label: String, newSelection: SelectionState? = nil)
+
+    // Camera / Light / Environment / Render
+    case updateCamera(objectID: ObjectID, camera: CameraData)
+    case updateLight(objectID: ObjectID, light: LightData)
+    case updateEnvironment(EnvironmentSettings)
+    case updateRenderSettings(RenderSettings)
+    case setActiveCamera(ObjectID?)
+
+    // Animation
+    case createClip(clip: AnimationClip)
+    case deleteClip(clipID: ClipID)
+    case updateClipRange(
+        clipID: ClipID,
+        fps: Int? = nil,
+        startFrame: Int? = nil,
+        endFrame: Int? = nil,
+        terminalKeyFrame: Int?? = nil,
+        name: String? = nil
+    )
+    case insertKeyframe(clipID: ClipID, target: TrackTarget, keyframe: Keyframe, replaceExisting: Bool = true)
+    case deleteKeyframes(clipID: ClipID, keyIDs: Set<KeyID>)
+    case moveKeyframes(clipID: ClipID, keyIDs: Set<KeyID>, deltaTicks: Int64, replaceCollisions: Bool = false)
+    case scaleKeyframes(clipID: ClipID, keyIDs: Set<KeyID>, pivotTick: Int64, factor: Double, replaceCollisions: Bool = false)
+    case updateKeyframeTangents(
+        clipID: ClipID,
+        keyID: KeyID,
+        interpolation: InterpolationMode? = nil,
+        inTangent: [Double]?? = nil,
+        outTangent: [Double]?? = nil
+    )
+
+    public var undoLabel: String {
+        switch self {
+        case .addObject(let obj, _, _): return "Add \(obj.name)"
+        case .addPrimitive(let name, let kind, _, _, _, _, _): return "Add \(name ?? kind.defaultName)"
+        case .renameObject: return "Rename Object"
+        case .deleteObjects: return "Delete Objects"
+        case .duplicateObjects(_, let linked, _): return linked ? "Duplicate Linked" : "Duplicate Objects"
+        case .setTransform: return "Transform Object"
+        case .transformObjects(_, let label): return label
+        case .reparentObject: return "Reparent Object"
+        case .setOrigin: return "Set Origin"
+        case .applyObjectTransform: return "Apply Transform"
+        case .makeMeshUnique: return "Make Mesh Unique"
+        case .setVisibility(_, let v): return v ? "Show Objects" : "Hide Objects"
+        case .setRenderIncluded(_, let r): return r ? "Include in Render" : "Exclude from Render"
+        case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
+        case .createCollection: return "Create Collection"
+        case .moveObjectToCollection: return "Move to Collection"
+        case .setCollectionFlags: return "Update Collection"
+        case .setDisplayUnit: return "Change Display Unit"
+        case .createMaterial: return "Create Material"
+        case .updateMaterial: return "Edit Material"
+        case .renameMaterial: return "Rename Material"
+        case .duplicateMaterial: return "Duplicate Material"
+        case .deleteMaterial: return "Delete Material"
+        case .assignMaterial: return "Assign Material"
+        case .addImage: return "Add Image"
+        case .relinkImage: return "Relink Image"
+        case .removeUnusedResources: return "Remove Unused Resources"
+        case .addModifier(_, let mod, _): return "Add \(mod.name) Modifier"
+        case .updateModifier(_, let mod): return "Edit \(mod.name) Modifier"
+        case .reorderModifier: return "Reorder Modifier"
+        case .duplicateModifier: return "Duplicate Modifier"
+        case .removeModifier: return "Remove Modifier"
+        case .applyModifiersThrough: return "Apply Modifiers"
+        case .replaceMesh(_, _, let label, _): return label
+        case .updateCamera: return "Edit Camera"
+        case .updateLight: return "Edit Light"
+        case .updateEnvironment: return "Edit Environment"
+        case .updateRenderSettings: return "Edit Render Settings"
+        case .setActiveCamera: return "Set Active Camera"
+        case .createClip: return "Create Animation Clip"
+        case .deleteClip: return "Delete Animation Clip"
+        case .updateClipRange: return "Update Clip Range"
+        case .insertKeyframe: return "Insert Keyframe"
+        case .deleteKeyframes: return "Delete Keyframes"
+        case .moveKeyframes: return "Move Keyframes"
+        case .scaleKeyframes: return "Scale Keyframes"
+        case .updateKeyframeTangents: return "Edit Keyframe Tangents"
+        }
+    }
+}
+
+// MARK: - Inverse Patch & Transaction Outcome
+
+public struct InversePatch: Sendable {
+    public let label: String
+    public let previousSnapshot: DocumentSnapshot
+    public let previousSelection: SelectionState
+    public let affectedObjectIDs: [ObjectID]
+
+    public init(
+        label: String,
+        previousSnapshot: DocumentSnapshot,
+        previousSelection: SelectionState,
+        affectedObjectIDs: [ObjectID]
+    ) {
+        self.label = label
+        self.previousSnapshot = previousSnapshot
+        self.previousSelection = previousSelection
+        self.affectedObjectIDs = affectedObjectIDs
+    }
+}
+
+public struct TransactionOutcome: Sendable {
+    public let snapshot: DocumentSnapshot
+    public let selection: SelectionState
+    public let inversePatch: InversePatch
+    public let label: String
+    public let estimatedDeltaBytes: Int
+    public let diagnostics: [DiagnosticItem]
+    public let createdObjectIDs: [ObjectID]
+
+    public init(
+        snapshot: DocumentSnapshot,
+        selection: SelectionState,
+        inversePatch: InversePatch,
+        label: String,
+        estimatedDeltaBytes: Int,
+        diagnostics: [DiagnosticItem] = [],
+        createdObjectIDs: [ObjectID] = []
+    ) {
+        self.snapshot = snapshot
+        self.selection = selection
+        self.inversePatch = inversePatch
+        self.label = label
+        self.estimatedDeltaBytes = estimatedDeltaBytes
+        self.diagnostics = diagnostics
+        self.createdObjectIDs = createdObjectIDs
+    }
+}
+
+// MARK: - Pure Validated Document Reducer
+
+public enum DocumentReducer {
+    public static func apply(
+        command: DocumentCommand,
+        to snapshot: DocumentSnapshot,
+        selection: SelectionState,
+        nextRevision: UInt64? = nil
+    ) -> Result<TransactionOutcome, PolyCoreError> {
+        if snapshot.isReadOnly {
+            return .failure(.readOnlyDocument)
+        }
+
+        do {
+            var next = snapshot
+            var nextSelection = selection
+            var diagnostics: [DiagnosticItem] = []
+            var affectedObjectIDs: [ObjectID] = []
+            var createdObjectIDs: [ObjectID] = []
+
+            switch command {
+            case .addObject(let object, let mesh, let meshName):
+                guard next.objects[object.id] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Object \(object.id.uuidString)")
+                }
+                guard next.collections[object.collectionID] != nil else {
+                    throw PolyCoreError.collectionNotFound(object.collectionID)
+                }
+                if let parentID = object.parentID, next.objects[parentID] == nil {
+                    throw PolyCoreError.objectNotFound(parentID)
+                }
+                var normalizedObj = object
+                normalizedObj.transform = try validateTransform(object.transform)
+                if case .mesh(let mData) = normalizedObj.kind {
+                    if let mesh {
+                        guard !mesh.isReadOnlyPreview else {
+                            throw PolyCoreError.invalidOperation("Cannot author with a read-only preview mesh.")
+                        }
+                        let val = mesh.validate()
+                        guard val.isValid else {
+                            throw PolyCoreError.geometryFailure(status: val.status, message: val.diagnostics.first?.message ?? "Mesh validation failed", diagnostics: val.diagnostics)
+                        }
+                        next.meshes[mData.meshID] = mesh
+                        next.meshNames[mData.meshID] = meshName ?? normalizedObj.name
+                    } else if next.meshes[mData.meshID] == nil {
+                        throw PolyCoreError.meshNotFound(mData.meshID)
+                    }
+                    for slot in mData.materialSlots {
+                        if let matID = slot, next.materials[matID] == nil {
+                            throw PolyCoreError.materialNotFound(matID)
+                        }
+                    }
+                }
+                next.objects[normalizedObj.id] = normalizedObj
+                next.objectOrder.append(normalizedObj.id)
+                next.collections[normalizedObj.collectionID]?.objectIDs.append(normalizedObj.id)
+                nextSelection.selectSingleObject(normalizedObj.id)
+                affectedObjectIDs = [normalizedObj.id]
+                createdObjectIDs = [normalizedObj.id]
+
+            case .addPrimitive(let name, let kind, let transform, let collectionID, let materialID, let objectID, let meshID):
+                let targetCollection = collectionID ?? next.rootCollectionID
+                guard next.collections[targetCollection] != nil else {
+                    throw PolyCoreError.collectionNotFound(targetCollection)
+                }
+                guard next.objects[objectID] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Object \(objectID.uuidString)")
+                }
+                if let matID = materialID, next.materials[matID] == nil {
+                    throw PolyCoreError.materialNotFound(matID)
+                }
+                let validTransform = try validateTransform(transform)
+                let mesh = try kind.makeMesh(id: meshID)
+                let objName = name ?? makeUniqueObjectName(base: kind.defaultName, in: next)
+                let obj = SceneObject(
+                    id: objectID,
+                    name: objName,
+                    collectionID: targetCollection,
+                    parentID: nil,
+                    childOrder: next.objectOrder.count,
+                    transform: validTransform,
+                    kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [materialID], modifiers: []))
+                )
+                next.meshes[meshID] = mesh
+                next.meshNames[meshID] = objName
+                next.objects[objectID] = obj
+                next.objectOrder.append(objectID)
+                next.collections[targetCollection]?.objectIDs.append(objectID)
+                nextSelection.selectSingleObject(objectID)
+                affectedObjectIDs = [objectID]
+                createdObjectIDs = [objectID]
+
+            case .renameObject(let objectID, let newName):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Object name cannot be empty.")
+                }
+                obj.name = trimmed
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .deleteObjects(let objectIDs, let keepChildren):
+                guard !objectIDs.isEmpty else {
+                    throw PolyCoreError.invalidOperation("No objects specified for deletion.")
+                }
+                var toDelete = Set<ObjectID>()
+                for oid in objectIDs {
+                    guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
+                    toDelete.insert(oid)
+                }
+                if !keepChildren {
+                    for oid in objectIDs {
+                        toDelete.formUnion(next.descendantObjectIDs(of: oid))
+                    }
+                }
+                for oid in toDelete {
+                    try ensureUnlocked(oid, in: next)
+                }
+
+                if keepChildren {
+                    // Reparent surviving children whose parent is being deleted up to nearest surviving ancestor
+                    for (oid, obj) in next.objects where !toDelete.contains(oid) {
+                        guard let parentID = obj.parentID, toDelete.contains(parentID) else { continue }
+                        try ensureUnlocked(oid, in: next)
+                        if next.hasTransformAnimationTracks(for: oid) {
+                            throw PolyCoreError.animatedReparentNotSupported(oid)
+                        }
+                        var ancestor = next.objects[parentID]?.parentID
+                        while let a = ancestor, toDelete.contains(a) {
+                            ancestor = next.objects[a]?.parentID
+                        }
+                        let childWorld = snapshot.worldMatrix(objectID: oid)
+                        let newParentWorld = ancestor.map { snapshot.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+                        let newLocal: Transform
+                        do {
+                            newLocal = try Transform.reparent(worldMatrix: childWorld, newParentWorld: newParentWorld)
+                        } catch let err as TransformError {
+                            throw PolyCoreError.invalidTransform(err)
+                        }
+                        var updated = obj
+                        updated.parentID = ancestor
+                        updated.transform = newLocal
+                        next.objects[oid] = updated
+                    }
+                }
+
+                for oid in toDelete {
+                    if let obj = next.objects.removeValue(forKey: oid) {
+                        next.collections[obj.collectionID]?.objectIDs.removeAll { $0 == oid }
+                    }
+                }
+                next.objectOrder.removeAll { toDelete.contains($0) }
+                if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
+                    next.renderSettings.activeCameraID = nil
+                }
+                // Remove animation tracks targeting deleted objects
+                for cid in next.clips.keys {
+                    next.clips[cid]?.tracks.removeAll { toDelete.contains($0.target.objectID) }
+                }
+                nextSelection.prune(validObjectIDs: Set(next.objects.keys))
+                affectedObjectIDs = Array(toDelete)
+
+            case .duplicateObjects(let objectIDs, let linked, let offset):
+                guard !objectIDs.isEmpty else {
+                    throw PolyCoreError.invalidOperation("No objects selected to duplicate.")
+                }
+                guard offset.isFinite else {
+                    throw PolyCoreError.invalidTransform(.nonFiniteValues("offset"))
+                }
+                let uniqueOrdered = orderedUnique(objectIDs)
+                for oid in uniqueOrdered {
+                    guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
+                }
+
+                var oldToNewObject: [ObjectID: ObjectID] = [:]
+                for oid in uniqueOrdered {
+                    oldToNewObject[oid] = ObjectID()
+                }
+                var oldToNewMesh: [MeshID: MeshID] = [:]
+
+                for oid in uniqueOrdered {
+                    let src = snapshot.objects[oid]!
+                    let newOID = oldToNewObject[oid]!
+                    var newKind = src.kind
+                    if case .mesh(var mData) = src.kind, !linked {
+                        if let existingNewMeshID = oldToNewMesh[mData.meshID] {
+                            mData.meshID = existingNewMeshID
+                        } else if let srcMesh = snapshot.meshes[mData.meshID] {
+                            let newMeshID = MeshID()
+                            let cloned = srcMesh.clone(withNewID: newMeshID)
+                            next.meshes[newMeshID] = cloned
+                            next.meshNames[newMeshID] = (snapshot.meshNames[mData.meshID] ?? src.name) + " Copy"
+                            oldToNewMesh[mData.meshID] = newMeshID
+                            mData.meshID = newMeshID
+                        }
+                        newKind = .mesh(mData)
+                    }
+
+                    let mappedParent: ObjectID?
+                    if let p = src.parentID, let mapped = oldToNewObject[p] {
+                        mappedParent = mapped
+                    } else {
+                        mappedParent = src.parentID
+                    }
+
+                    var newTransform = src.transform
+                    if mappedParent == src.parentID || mappedParent == nil {
+                        newTransform.translation += offset
+                    }
+
+                    let dupObj = SceneObject(
+                        id: newOID,
+                        name: makeUniqueObjectName(base: src.name, in: next),
+                        collectionID: src.collectionID,
+                        parentID: mappedParent,
+                        childOrder: next.objectOrder.count,
+                        transform: newTransform,
+                        viewportVisible: src.viewportVisible,
+                        renderVisible: src.renderVisible,
+                        locked: false,
+                        kind: newKind
+                    )
+                    next.objects[newOID] = dupObj
+                    next.objectOrder.append(newOID)
+                    next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
+                    createdObjectIDs.append(newOID)
+                }
+
+                nextSelection.selectedObjectIDs = createdObjectIDs
+                nextSelection.activeObjectID = createdObjectIDs.last
+                nextSelection.clearComponentSelection()
+                affectedObjectIDs = createdObjectIDs
+
+            case .setTransform(let objectID, let transform):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                obj.transform = try validateTransform(transform)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .transformObjects(let transforms, _):
+                guard !transforms.isEmpty else {
+                    throw PolyCoreError.invalidOperation("No object transforms provided.")
+                }
+                for (oid, t) in transforms {
+                    guard var obj = next.objects[oid] else { throw PolyCoreError.objectNotFound(oid) }
+                    try ensureUnlocked(oid, in: next)
+                    obj.transform = try validateTransform(t)
+                    next.objects[oid] = obj
+                    affectedObjectIDs.append(oid)
+                }
+
+            case .reparentObject(let objectID, let newParentID, let preserveWorld):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                if let targetParent = newParentID {
+                    guard next.objects[targetParent] != nil else { throw PolyCoreError.objectNotFound(targetParent) }
+                    if next.isAncestor(objectID, of: targetParent) {
+                        throw PolyCoreError.hierarchyCycle(objectID: objectID, proposedParentID: targetParent)
+                    }
+                }
+                if next.hasTransformAnimationTracks(for: objectID) {
+                    throw PolyCoreError.animatedReparentNotSupported(objectID)
+                }
+
+                if preserveWorld {
+                    let objWorld = snapshot.worldMatrix(objectID: objectID)
+                    let parentWorld = newParentID.map { snapshot.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+                    do {
+                        obj.transform = try Transform.reparent(worldMatrix: objWorld, newParentWorld: parentWorld)
+                    } catch let err as TransformError {
+                        throw PolyCoreError.invalidTransform(err)
+                    }
+                }
+                obj.parentID = newParentID
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .setOrigin(let objectID, let newWorldOrigin, let makeUniqueIfShared):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard newWorldOrigin.isFinite else {
+                    throw PolyCoreError.invalidTransform(.nonFiniteValues("newWorldOrigin"))
+                }
+                if next.hasTransformAnimationTracks(for: objectID) {
+                    throw PolyCoreError.stackDependentOperationRejected(objectID, reason: "Set Origin cannot be applied to an animated object.")
+                }
+
+                let oldWorld = snapshot.worldMatrix(objectID: objectID)
+                var newWorld = oldWorld
+                newWorld.columns.3 = SIMD4<Double>(newWorldOrigin.x, newWorldOrigin.y, newWorldOrigin.z, 1.0)
+
+                let parentWorld = obj.parentID.map { snapshot.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+                let newLocal: Transform
+                do {
+                    newLocal = try Transform.reparent(worldMatrix: newWorld, newParentWorld: parentWorld)
+                } catch let err as TransformError {
+                    throw PolyCoreError.invalidTransform(err)
+                }
+
+                let meshDelta = newWorld.inverse * oldWorld
+                if case .mesh(var mData) = obj.kind {
+                    if !mData.modifiers.isEmpty {
+                        throw PolyCoreError.stackDependentOperationRejected(objectID, reason: "Apply or remove modifiers before moving the object origin.")
+                    }
+                    guard let baseMesh = next.meshes[mData.meshID] else { throw PolyCoreError.meshNotFound(mData.meshID) }
+                    guard !baseMesh.isReadOnlyPreview else {
+                        throw PolyCoreError.invalidOperation("Cannot modify a read-only preview mesh.")
+                    }
+                    let sharedCount = next.meshInstanceCount(meshID: mData.meshID)
+                    var workingMesh = baseMesh
+                    var targetMeshID = mData.meshID
+                    if sharedCount > 1 {
+                        guard makeUniqueIfShared else {
+                            throw PolyCoreError.invalidOperation("Mesh is shared by \(sharedCount) instances. Make Unique before setting origin.")
+                        }
+                        targetMeshID = MeshID()
+                        workingMesh = baseMesh.clone(withNewID: targetMeshID)
+                        next.meshNames[targetMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
+                        mData.meshID = targetMeshID
+                    }
+                    let applied = try workingMesh.applyTransform(meshDelta).get()
+                    next.meshes[targetMeshID] = applied.mesh
+                    diagnostics.append(contentsOf: applied.diagnostics)
+                    obj.kind = .mesh(mData)
+                }
+
+                // Preserve world placement of direct children
+                for childID in next.childObjectIDs(of: objectID) {
+                    guard var child = next.objects[childID] else { continue }
+                    try ensureUnlocked(childID, in: next)
+                    let childWorld = snapshot.worldMatrix(objectID: childID)
+                    do {
+                        child.transform = try Transform.reparent(worldMatrix: childWorld, newParentWorld: newWorld)
+                    } catch let err as TransformError {
+                        throw PolyCoreError.invalidTransform(err)
+                    }
+                    next.objects[childID] = child
+                    affectedObjectIDs.append(childID)
+                }
+
+                obj.transform = newLocal
+                next.objects[objectID] = obj
+                affectedObjectIDs.append(objectID)
+
+            case .applyObjectTransform(let objectID, let applyRot, let applyScale, let makeUniqueIfShared):
+                guard applyRot || applyScale else {
+                    throw PolyCoreError.invalidOperation("Select at least Rotation or Scale to apply.")
+                }
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                if next.hasTransformAnimationTracks(for: objectID) {
+                    throw PolyCoreError.stackDependentOperationRejected(objectID, reason: "Apply Transform is rejected on animated objects.")
+                }
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Apply Transform requires a mesh object.")
+                }
+                if !mData.modifiers.isEmpty {
+                    throw PolyCoreError.stackDependentOperationRejected(objectID, reason: "Apply or remove modifiers before baking object transforms into base geometry.")
+                }
+                guard let baseMesh = next.meshes[mData.meshID] else { throw PolyCoreError.meshNotFound(mData.meshID) }
+                guard !baseMesh.isReadOnlyPreview else {
+                    throw PolyCoreError.invalidOperation("Cannot modify a read-only preview mesh.")
+                }
+
+                let s = obj.transform.scale
+                if applyRot && !applyScale {
+                    let maxDiff = max(abs(s.x - s.y), max(abs(s.y - s.z), abs(s.x - s.z)))
+                    if maxDiff > Transform.shearTolerance {
+                        throw PolyCoreError.invalidTransform(.unrepresentableShear(maxOrthogonalityError: maxDiff, tolerance: Transform.shearTolerance))
+                    }
+                }
+
+                let rotMat = applyRot ? obj.transform.rotation.toMatrix4x4() : matrix_identity_double4x4
+                let scaleMat = applyScale
+                    ? simd_double4x4(diagonal: SIMD4<Double>(s.x, s.y, s.z, 1.0))
+                    : matrix_identity_double4x4
+                let bakeMat = rotMat * scaleMat
+
+                let sharedCount = next.meshInstanceCount(meshID: mData.meshID)
+                var workingMesh = baseMesh
+                var targetMeshID = mData.meshID
+                if sharedCount > 1 {
+                    guard makeUniqueIfShared else {
+                        throw PolyCoreError.invalidOperation("Mesh is shared by \(sharedCount) instances. Make Unique before applying transform.")
+                    }
+                    targetMeshID = MeshID()
+                    workingMesh = baseMesh.clone(withNewID: targetMeshID)
+                    next.meshNames[targetMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
+                    mData.meshID = targetMeshID
+                }
+
+                let applied = try workingMesh.applyTransform(bakeMat).get()
+                next.meshes[targetMeshID] = applied.mesh
+                diagnostics.append(contentsOf: applied.diagnostics)
+                obj.kind = .mesh(mData)
+                if applyRot { obj.transform.rotation = .identity }
+                if applyScale { obj.transform.scale = SIMD3<Double>(1, 1, 1) }
+                next.objects[objectID] = obj
+
+                let newWorld = next.worldMatrix(objectID: objectID)
+                for childID in next.childObjectIDs(of: objectID) {
+                    guard var child = next.objects[childID] else { continue }
+                    try ensureUnlocked(childID, in: next)
+                    let childWorld = snapshot.worldMatrix(objectID: childID)
+                    do {
+                        child.transform = try Transform.reparent(worldMatrix: childWorld, newParentWorld: newWorld)
+                    } catch let err as TransformError {
+                        throw PolyCoreError.invalidTransform(err)
+                    }
+                    next.objects[childID] = child
+                    affectedObjectIDs.append(childID)
+                }
+                affectedObjectIDs.append(objectID)
+
+            case .makeMeshUnique(let objectID):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Make Unique requires a mesh object.")
+                }
+                guard let existingMesh = next.meshes[mData.meshID] else {
+                    throw PolyCoreError.meshNotFound(mData.meshID)
+                }
+                let newMeshID = MeshID()
+                let cloned = existingMesh.clone(withNewID: newMeshID)
+                next.meshes[newMeshID] = cloned
+                next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
+                mData.meshID = newMeshID
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .setVisibility(let objectIDs, let viewportVisible):
+                for oid in objectIDs {
+                    guard var obj = next.objects[oid] else { throw PolyCoreError.objectNotFound(oid) }
+                    obj.viewportVisible = viewportVisible
+                    next.objects[oid] = obj
+                }
+                affectedObjectIDs = objectIDs
+
+            case .setRenderIncluded(let objectIDs, let renderVisible):
+                for oid in objectIDs {
+                    guard var obj = next.objects[oid] else { throw PolyCoreError.objectNotFound(oid) }
+                    obj.renderVisible = renderVisible
+                    next.objects[oid] = obj
+                }
+                affectedObjectIDs = objectIDs
+
+            case .setLocked(let objectIDs, let locked):
+                for oid in objectIDs {
+                    guard var obj = next.objects[oid] else { throw PolyCoreError.objectNotFound(oid) }
+                    obj.locked = locked
+                    next.objects[oid] = obj
+                }
+                affectedObjectIDs = objectIDs
+
+            case .createCollection(let name, let parentID, let id):
+                guard next.collections[id] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Collection \(id.uuidString)")
+                }
+                let parent = parentID ?? next.rootCollectionID
+                guard next.collections[parent] != nil else {
+                    throw PolyCoreError.collectionNotFound(parent)
+                }
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Collection name cannot be empty.")
+                }
+                let node = CollectionNode(id: id, name: trimmed, parentID: parent)
+                next.collections[id] = node
+                next.collections[parent]?.childCollectionIDs.append(id)
+
+            case .moveObjectToCollection(let objectIDs, let targetCollectionID):
+                guard next.collections[targetCollectionID] != nil else {
+                    throw PolyCoreError.collectionNotFound(targetCollectionID)
+                }
+                for oid in objectIDs {
+                    guard var obj = next.objects[oid] else { throw PolyCoreError.objectNotFound(oid) }
+                    if obj.collectionID == targetCollectionID { continue }
+                    next.collections[obj.collectionID]?.objectIDs.removeAll { $0 == oid }
+                    obj.collectionID = targetCollectionID
+                    next.objects[oid] = obj
+                    next.collections[targetCollectionID]?.objectIDs.append(oid)
+                }
+                affectedObjectIDs = objectIDs
+
+            case .setCollectionFlags(let collectionID, let viewportVisible, let renderVisible, let locked):
+                guard var col = next.collections[collectionID] else {
+                    throw PolyCoreError.collectionNotFound(collectionID)
+                }
+                if let v = viewportVisible { col.viewportVisible = v }
+                if let r = renderVisible { col.renderVisible = r }
+                if let l = locked { col.locked = l }
+                next.collections[collectionID] = col
+
+            case .setDisplayUnit(let unit):
+                next.displayUnit = unit
+
+            // MARK: Resources
+
+            case .createMaterial(let material):
+                guard next.materials[material.id] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Material \(material.id.uuidString)")
+                }
+                try validateMaterial(material, in: next)
+                next.materials[material.id] = material
+
+            case .updateMaterial(let material):
+                guard next.materials[material.id] != nil else {
+                    throw PolyCoreError.materialNotFound(material.id)
+                }
+                try validateMaterial(material, in: next)
+                next.materials[material.id] = material
+
+            case .renameMaterial(let materialID, let newName):
+                guard var mat = next.materials[materialID] else {
+                    throw PolyCoreError.materialNotFound(materialID)
+                }
+                let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Material name cannot be empty.")
+                }
+                mat.name = trimmed
+                next.materials[materialID] = mat
+
+            case .duplicateMaterial(let materialID, let newID, let newName):
+                guard let src = next.materials[materialID] else {
+                    throw PolyCoreError.materialNotFound(materialID)
+                }
+                guard next.materials[newID] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Material \(newID.uuidString)")
+                }
+                let copy = MaterialResource(
+                    id: newID,
+                    name: newName ?? "\(src.name) Copy",
+                    baseColorFactor: src.baseColorFactor,
+                    metallicFactor: src.metallicFactor,
+                    roughnessFactor: src.roughnessFactor,
+                    normalScale: src.normalScale,
+                    occlusionStrength: src.occlusionStrength,
+                    emissiveFactor: src.emissiveFactor,
+                    doubleSided: src.doubleSided,
+                    alphaMode: src.alphaMode,
+                    baseColorTexture: src.baseColorTexture,
+                    metallicRoughnessTexture: src.metallicRoughnessTexture,
+                    normalTexture: src.normalTexture,
+                    occlusionTexture: src.occlusionTexture,
+                    emissiveTexture: src.emissiveTexture
+                )
+                next.materials[newID] = copy
+
+            case .deleteMaterial(let materialID):
+                guard next.materials[materialID] != nil else {
+                    throw PolyCoreError.materialNotFound(materialID)
+                }
+                let users = next.objectsUsingMaterial(materialID)
+                if !users.isEmpty {
+                    throw PolyCoreError.resourceInUse(kind: "Material", id: materialID.uuidString, userCount: users.count)
+                }
+                next.materials.removeValue(forKey: materialID)
+
+            case .assignMaterial(let objectID, let slotIndex, let materialID):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Materials can only be assigned to mesh objects.")
+                }
+                guard slotIndex >= 0 else {
+                    throw PolyCoreError.invalidOperation("Material slot index must be non-negative.")
+                }
+                if let matID = materialID, next.materials[matID] == nil {
+                    throw PolyCoreError.materialNotFound(matID)
+                }
+                while mData.materialSlots.count <= slotIndex {
+                    mData.materialSlots.append(nil)
+                }
+                mData.materialSlots[slotIndex] = materialID
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .addImage(let image):
+                guard next.images[image.id] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Image \(image.id.uuidString)")
+                }
+                next.images[image.id] = image
+
+            case .relinkImage(let imageID, let newImage):
+                guard next.images[imageID] != nil else {
+                    throw PolyCoreError.imageNotFound(imageID)
+                }
+                let updated = ImageResource(
+                    id: imageID,
+                    name: newImage.name,
+                    sha256: newImage.sha256,
+                    format: newImage.format,
+                    width: newImage.width,
+                    height: newImage.height,
+                    encodedBytes: newImage.encodedBytes,
+                    isMissingOrCorrupt: newImage.isMissingOrCorrupt,
+                    originalRelativePath: newImage.originalRelativePath
+                )
+                next.images[imageID] = updated
+                next.repairIssues.removeAll { $0.targetEntity == imageID.uuidString }
+
+            case .removeUnusedResources:
+                let usedMeshes = next.referencedMeshes()
+                for mid in Array(next.meshes.keys) where !usedMeshes.contains(mid) {
+                    next.meshes.removeValue(forKey: mid)
+                    next.meshNames.removeValue(forKey: mid)
+                }
+                let usedMats = next.referencedMaterials()
+                for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
+                    next.materials.removeValue(forKey: matID)
+                }
+                let usedImages = next.referencedImages()
+                for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
+                    next.images.removeValue(forKey: imgID)
+                }
+
+            // MARK: Modifiers
+
+            case .addModifier(let objectID, let modifier, let index):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Modifiers can only be added to mesh objects.")
+                }
+                try validateModifier(modifier)
+                if mData.modifiers.contains(where: { $0.id == modifier.id }) {
+                    throw PolyCoreError.duplicateIdentifier("Modifier \(modifier.id.uuidString)")
+                }
+                if let idx = index, idx >= 0 && idx <= mData.modifiers.count {
+                    mData.modifiers.insert(modifier, at: idx)
+                } else {
+                    mData.modifiers.append(modifier)
+                }
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .updateModifier(let objectID, let modifier):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object is not a mesh.")
+                }
+                try validateModifier(modifier)
+                guard let idx = mData.modifiers.firstIndex(where: { $0.id == modifier.id }) else {
+                    throw PolyCoreError.modifierNotFound(modifier.id)
+                }
+                mData.modifiers[idx] = modifier
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .reorderModifier(let objectID, let modifierID, let toIndex):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object is not a mesh.")
+                }
+                guard let fromIndex = mData.modifiers.firstIndex(where: { $0.id == modifierID }) else {
+                    throw PolyCoreError.modifierNotFound(modifierID)
+                }
+                let clamped = min(max(toIndex, 0), max(0, mData.modifiers.count - 1))
+                let mod = mData.modifiers.remove(at: fromIndex)
+                mData.modifiers.insert(mod, at: clamped)
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .duplicateModifier(let objectID, let modifierID, let newID):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object is not a mesh.")
+                }
+                guard let idx = mData.modifiers.firstIndex(where: { $0.id == modifierID }) else {
+                    throw PolyCoreError.modifierNotFound(modifierID)
+                }
+                let src = mData.modifiers[idx]
+                let copy = ModifierSpec(id: newID, name: "\(src.name) Copy", enabled: src.enabled, kind: src.kind)
+                mData.modifiers.insert(copy, at: idx + 1)
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .removeModifier(let objectID, let modifierID):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object is not a mesh.")
+                }
+                guard let idx = mData.modifiers.firstIndex(where: { $0.id == modifierID }) else {
+                    throw PolyCoreError.modifierNotFound(modifierID)
+                }
+                mData.modifiers.remove(at: idx)
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .applyModifiersThrough(let objectID, let modifierID, let evaluatedMesh):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object is not a mesh.")
+                }
+                guard let idx = mData.modifiers.firstIndex(where: { $0.id == modifierID }) else {
+                    throw PolyCoreError.modifierNotFound(modifierID)
+                }
+                guard !evaluatedMesh.isReadOnlyPreview else {
+                    throw PolyCoreError.invalidOperation("Evaluated mesh is read-only and cannot be applied.")
+                }
+                let validation = evaluatedMesh.validate()
+                guard validation.isValid else {
+                    throw PolyCoreError.geometryFailure(
+                        status: validation.status,
+                        message: validation.diagnostics.first?.message ?? "Evaluated mesh failed validation.",
+                        diagnostics: validation.diagnostics
+                    )
+                }
+                // Create a unique mesh ID so linked copies retain the original shared base mesh (`GEO-03`)
+                let newMeshID = MeshID()
+                let bakedMesh = evaluatedMesh.clone(withNewID: newMeshID)
+                next.meshes[newMeshID] = bakedMesh
+                next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Applied"
+                mData.meshID = newMeshID
+                mData.modifiers = Array(mData.modifiers[(idx + 1)...])
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            // MARK: Mesh Edits
+
+            case .replaceMesh(let meshID, let newMesh, _, let updatedSelection):
+                guard next.meshes[meshID] != nil else { throw PolyCoreError.meshNotFound(meshID) }
+                let users = next.objectsUsingMesh(meshID)
+                for oid in users {
+                    try ensureUnlocked(oid, in: next)
+                }
+                guard !newMesh.isReadOnlyPreview else {
+                    throw PolyCoreError.invalidOperation("Cannot commit a read-only preview mesh.")
+                }
+                let validation = newMesh.validate()
+                guard validation.isValid else {
+                    throw PolyCoreError.geometryFailure(
+                        status: validation.status,
+                        message: validation.diagnostics.first?.message ?? "Edited mesh failed topology validation.",
+                        diagnostics: validation.diagnostics
+                    )
+                }
+                next.meshes[meshID] = newMesh
+                if let updatedSelection {
+                    nextSelection = updatedSelection
+                }
+                affectedObjectIDs = users
+
+            // MARK: Camera / Light / Env / Render
+
+            case .updateCamera(let objectID, let camera):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .camera = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object \(obj.name) is not a camera.")
+                }
+                try validateCamera(camera)
+                obj.kind = .camera(camera)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .updateLight(let objectID, let light):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .light = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Object \(obj.name) is not a light.")
+                }
+                try validateLight(light)
+                obj.kind = .light(light)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .updateEnvironment(let env):
+                guard env.backgroundColor.isFinite, env.exposureStops.isFinite, env.ambientIntensity.isFinite, env.ambientIntensity >= 0 else {
+                    throw PolyCoreError.invalidOperation("Environment settings contain invalid or non-finite values.")
+                }
+                next.environment = env
+
+            case .updateRenderSettings(let settings):
+                try settings.validate()
+                if let camID = settings.activeCameraID {
+                    guard case .camera = next.objects[camID]?.kind else {
+                        throw PolyCoreError.invalidOperation("Active camera \(camID.uuidString) does not refer to a camera object.")
+                    }
+                }
+                if let clipID = settings.activeClipID, next.clips[clipID] == nil {
+                    throw PolyCoreError.clipNotFound(clipID)
+                }
+                next.renderSettings = settings
+
+            case .setActiveCamera(let camID):
+                if let camID {
+                    guard case .camera = next.objects[camID]?.kind else {
+                        throw PolyCoreError.invalidOperation("Object \(camID.uuidString) is not a camera.")
+                    }
+                }
+                next.renderSettings.activeCameraID = camID
+
+            // MARK: Animation
+
+            case .createClip(let clip):
+                guard next.clips[clip.id] == nil else {
+                    throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
+                }
+                try validateClip(clip)
+                next.clips[clip.id] = clip
+                if next.renderSettings.activeClipID == nil {
+                    next.renderSettings.activeClipID = clip.id
+                }
+
+            case .deleteClip(let clipID):
+                guard next.clips.removeValue(forKey: clipID) != nil else {
+                    throw PolyCoreError.clipNotFound(clipID)
+                }
+                if next.renderSettings.activeClipID == clipID {
+                    next.renderSettings.activeClipID = next.clips.keys.sorted().first
+                }
+
+            case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                if let fps { clip.fps = fps }
+                if let startFrame { clip.startFrame = startFrame }
+                if let endFrame { clip.endFrame = endFrame }
+                if let terminalKeyFrame { clip.terminalKeyFrame = terminalKeyFrame }
+                if let name {
+                    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else { throw PolyCoreError.invalidAnimationParameter("Clip name cannot be empty.") }
+                    clip.name = trimmed
+                }
+                try validateClip(clip)
+                next.clips[clipID] = clip
+
+            case .insertKeyframe(let clipID, let target, let rawKey, let replaceExisting):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                guard next.objects[target.objectID] != nil else { throw PolyCoreError.objectNotFound(target.objectID) }
+                try ensureUnlocked(target.objectID, in: next)
+                var key = try validateAndNormalizeKeyframe(rawKey, for: target)
+
+                let trackIndex: Int
+                if let existingIdx = clip.tracks.firstIndex(where: { $0.target == target }) {
+                    trackIndex = existingIdx
+                } else {
+                    clip.tracks.append(AnimationTrack(target: target))
+                    trackIndex = clip.tracks.count - 1
+                }
+
+                var track = clip.tracks[trackIndex]
+                if let collidingIdx = track.keyframes.firstIndex(where: { $0.tick == key.tick }) {
+                    guard replaceExisting else {
+                        throw PolyCoreError.keyframeCollision(trackID: track.id, tick: key.tick)
+                    }
+                    track.keyframes[collidingIdx] = key
+                } else {
+                    track.keyframes.append(key)
+                    track.keyframes.sort { $0.tick < $1.tick }
+                }
+
+                // Enforce quaternion sign continuity across the track
+                if case .objectRotation = target {
+                    track.keyframes = enforceQuaternionContinuity(track.keyframes)
+                    if let updated = track.keyframes.first(where: { $0.id == key.id }) {
+                        key = updated
+                    }
+                }
+                // Reject scale keys crossing zero between adjacent keys (`ANIM-02`)
+                if case .objectScale = target {
+                    try validateNoZeroCrossingScale(track)
+                }
+
+                clip.tracks[trackIndex] = track
+                next.clips[clipID] = clip
+                affectedObjectIDs = [target.objectID]
+
+            case .deleteKeyframes(let clipID, let keyIDs):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                guard !keyIDs.isEmpty else {
+                    throw PolyCoreError.invalidAnimationParameter("No keyframes specified to delete.")
+                }
+                var removedAny = false
+                for i in clip.tracks.indices {
+                    let beforeCount = clip.tracks[i].keyframes.count
+                    clip.tracks[i].keyframes.removeAll { keyIDs.contains($0.id) }
+                    if clip.tracks[i].keyframes.count != beforeCount {
+                        removedAny = true
+                        if case .objectScale = clip.tracks[i].target {
+                            try validateNoZeroCrossingScale(clip.tracks[i])
+                        }
+                        if case .objectRotation = clip.tracks[i].target {
+                            clip.tracks[i].keyframes = enforceQuaternionContinuity(clip.tracks[i].keyframes)
+                        }
+                    }
+                }
+                guard removedAny else {
+                    throw PolyCoreError.keyframeNotFound(keyIDs.first!)
+                }
+                clip.tracks.removeAll { $0.keyframes.isEmpty }
+                next.clips[clipID] = clip
+
+            case .moveKeyframes(let clipID, let keyIDs, let deltaTicks, let replaceCollisions):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                guard !keyIDs.isEmpty else {
+                    throw PolyCoreError.invalidAnimationParameter("No keyframes specified to move.")
+                }
+                var movedAny = false
+                for i in clip.tracks.indices {
+                    var track = clip.tracks[i]
+                    let selected = track.keyframes.filter { keyIDs.contains($0.id) }
+                    if selected.isEmpty { continue }
+                    movedAny = true
+                    var unmoved = track.keyframes.filter { !keyIDs.contains($0.id) }
+                    var moved: [Keyframe] = []
+                    var movedTicks = Set<Int64>()
+                    for var k in selected {
+                        let (newTick, overflow) = k.tick.addingReportingOverflow(deltaTicks)
+                        guard !overflow else { throw PolyCoreError.invalidAnimationParameter("Keyframe tick overflow.") }
+                        if !movedTicks.insert(newTick).inserted {
+                            throw PolyCoreError.keyframeCollision(trackID: track.id, tick: newTick)
+                        }
+                        k.tick = newTick
+                        moved.append(k)
+                    }
+                    let unmovedTicks = Set(unmoved.map(\.tick))
+                    for mk in moved where unmovedTicks.contains(mk.tick) {
+                        guard replaceCollisions else {
+                            throw PolyCoreError.keyframeCollision(trackID: track.id, tick: mk.tick)
+                        }
+                    }
+                    if replaceCollisions {
+                        unmoved.removeAll { movedTicks.contains($0.tick) }
+                    }
+                    track.keyframes = (unmoved + moved).sorted { $0.tick < $1.tick }
+                    if case .objectScale = track.target {
+                        try validateNoZeroCrossingScale(track)
+                    }
+                    if case .objectRotation = track.target {
+                        track.keyframes = enforceQuaternionContinuity(track.keyframes)
+                    }
+                    clip.tracks[i] = track
+                }
+                guard movedAny else {
+                    throw PolyCoreError.keyframeNotFound(keyIDs.first!)
+                }
+                next.clips[clipID] = clip
+
+            case .scaleKeyframes(let clipID, let keyIDs, let pivotTick, let factor, let replaceCollisions):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                guard !keyIDs.isEmpty else {
+                    throw PolyCoreError.invalidAnimationParameter("No keyframes specified to scale.")
+                }
+                guard factor.isFinite && factor > 0.0 else {
+                    throw PolyCoreError.invalidAnimationParameter("Keyframe time scale factor must be finite and positive.")
+                }
+                var scaledAny = false
+                for i in clip.tracks.indices {
+                    var track = clip.tracks[i]
+                    let selected = track.keyframes.filter { keyIDs.contains($0.id) }
+                    if selected.isEmpty { continue }
+                    scaledAny = true
+                    var unmoved = track.keyframes.filter { !keyIDs.contains($0.id) }
+                    var scaled: [Keyframe] = []
+                    var scaledTicks = Set<Int64>()
+                    for var k in selected {
+                        let delta = Double(k.tick - pivotTick) * factor
+                        let newTick = pivotTick + Int64(delta.rounded(.toNearestOrEven))
+                        if !scaledTicks.insert(newTick).inserted {
+                            guard replaceCollisions else {
+                                throw PolyCoreError.keyframeCollision(trackID: track.id, tick: newTick)
+                            }
+                            scaled.removeAll { $0.tick == newTick }
+                        }
+                        k.tick = newTick
+                        scaled.append(k)
+                    }
+                    let unmovedTicks = Set(unmoved.map(\.tick))
+                    for sk in scaled where unmovedTicks.contains(sk.tick) {
+                        guard replaceCollisions else {
+                            throw PolyCoreError.keyframeCollision(trackID: track.id, tick: sk.tick)
+                        }
+                    }
+                    if replaceCollisions {
+                        unmoved.removeAll { scaledTicks.contains($0.tick) }
+                    }
+                    track.keyframes = (unmoved + scaled).sorted { $0.tick < $1.tick }
+                    if case .objectScale = track.target {
+                        try validateNoZeroCrossingScale(track)
+                    }
+                    if case .objectRotation = track.target {
+                        track.keyframes = enforceQuaternionContinuity(track.keyframes)
+                    }
+                    clip.tracks[i] = track
+                }
+                guard scaledAny else {
+                    throw PolyCoreError.keyframeNotFound(keyIDs.first!)
+                }
+                next.clips[clipID] = clip
+
+            case .updateKeyframeTangents(let clipID, let keyID, let interpolation, let inTangent, let outTangent):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                var found = false
+                for i in clip.tracks.indices {
+                    if let kIdx = clip.tracks[i].keyframes.firstIndex(where: { $0.id == keyID }) {
+                        found = true
+                        var k = clip.tracks[i].keyframes[kIdx]
+                        if let interp = interpolation {
+                            if case .objectRotation = clip.tracks[i].target, interp == .cubicHermite {
+                                throw PolyCoreError.invalidAnimationParameter("Quaternion rotation tracks support Step and Linear interpolation only.")
+                            }
+                            k.interpolation = interp
+                        }
+                        if let tIn = inTangent {
+                            if let arr = tIn, !arr.allSatisfy(\.isFinite) {
+                                throw PolyCoreError.invalidAnimationParameter("In-tangent contains non-finite values.")
+                            }
+                            k.inTangent = tIn
+                        }
+                        if let tOut = outTangent {
+                            if let arr = tOut, !arr.allSatisfy(\.isFinite) {
+                                throw PolyCoreError.invalidAnimationParameter("Out-tangent contains non-finite values.")
+                            }
+                            k.outTangent = tOut
+                        }
+                        clip.tracks[i].keyframes[kIdx] = k
+                        break
+                    }
+                }
+                guard found else { throw PolyCoreError.keyframeNotFound(keyID) }
+                next.clips[clipID] = clip
+            }
+
+            next.revision = nextRevision ?? (snapshot.revision + 1)
+            let deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
+            let label = command.undoLabel
+            let inverse = InversePatch(
+                label: label,
+                previousSnapshot: snapshot,
+                previousSelection: selection,
+                affectedObjectIDs: affectedObjectIDs
+            )
+            return .success(TransactionOutcome(
+                snapshot: next,
+                selection: nextSelection,
+                inversePatch: inverse,
+                label: label,
+                estimatedDeltaBytes: deltaBytes,
+                diagnostics: diagnostics,
+                createdObjectIDs: createdObjectIDs
+            ))
+        } catch let error as PolyCoreError {
+            return .failure(error)
+        } catch let error as TransformError {
+            return .failure(.invalidTransform(error))
+        } catch {
+            return .failure(.invalidOperation(error.localizedDescription))
+        }
+    }
+
+    // MARK: - Validation Helpers
+
+    private static func ensureUnlocked(_ objectID: ObjectID, in snapshot: DocumentSnapshot) throws {
+        if snapshot.effectiveLocked(objectID: objectID) {
+            throw PolyCoreError.objectLocked(objectID)
+        }
+    }
+
+    private static func validateTransform(_ transform: Transform) throws -> Transform {
+        do {
+            return try transform.normalized()
+        } catch let err as TransformError {
+            throw PolyCoreError.invalidTransform(err)
+        }
+    }
+
+    private static func validateMaterial(_ mat: MaterialResource, in snapshot: DocumentSnapshot) throws {
+        guard mat.baseColorFactor.isFinite,
+              mat.metallicFactor.isFinite, (0.0...1.0).contains(mat.metallicFactor),
+              mat.roughnessFactor.isFinite, (0.0...1.0).contains(mat.roughnessFactor),
+              mat.normalScale.isFinite, mat.normalScale >= 0.0,
+              mat.occlusionStrength.isFinite, (0.0...1.0).contains(mat.occlusionStrength),
+              mat.emissiveFactor.isFinite
+        else {
+            throw PolyCoreError.invalidOperation("Material factors must be finite and within valid ranges.")
+        }
+        if case .mask(let cutoff) = mat.alphaMode {
+            guard cutoff.isFinite, (0.0...1.0).contains(cutoff) else {
+                throw PolyCoreError.invalidOperation("Alpha mask cutoff must be in [0, 1].")
+            }
+        }
+        for imgID in mat.referencedImageIDs where snapshot.images[imgID] == nil {
+            throw PolyCoreError.imageNotFound(imgID)
+        }
+    }
+
+    private static func validateModifier(_ mod: ModifierSpec) throws {
+        switch mod.kind {
+        case .mirror(_, _, let tol, _):
+            guard tol.isFinite && tol >= 0.0 else {
+                throw PolyCoreError.invalidOperation("Mirror weld tolerance must be finite and non-negative.")
+            }
+        case .array(let count, let offset, let rot, let scale):
+            guard (1...256).contains(count) else {
+                throw PolyCoreError.invalidOperation("Array modifier count must be between 1 and 256.")
+            }
+            guard offset.isFinite, rot.isFinite, scale.isFinite,
+                  abs(scale.x) >= Transform.minScaleMagnitude,
+                  abs(scale.y) >= Transform.minScaleMagnitude,
+                  abs(scale.z) >= Transform.minScaleMagnitude
+            else {
+                throw PolyCoreError.invalidOperation("Array modifier transform values must be finite with non-zero scale.")
+            }
+        case .bevel(let width, let segments, _, let angleDegrees):
+            guard width.isFinite, width > 0.0, (1...8).contains(segments), angleDegrees.isFinite, (0.0...180.0).contains(angleDegrees) else {
+                throw PolyCoreError.invalidOperation("Bevel modifier requires width > 0, segments in 1...8, and angle in 0...180°.")
+            }
+        case .solidify(let thickness, let offset, _):
+            guard thickness.isFinite, offset.isFinite else {
+                throw PolyCoreError.invalidOperation("Solidify parameters must be finite.")
+            }
+        case .subdivide(let levels, let viewportLevels, _):
+            guard (0...3).contains(levels) else {
+                throw PolyCoreError.invalidOperation("Subdivide levels must be in 0...3.")
+            }
+            if let vp = viewportLevels, !(0...3).contains(vp) {
+                throw PolyCoreError.invalidOperation("Subdivide viewport levels must be in 0...3.")
+            }
+        }
+    }
+
+    private static func validateCamera(_ camera: CameraData) throws {
+        guard camera.nearClip.isFinite, camera.farClip.isFinite, camera.nearClip > 0, camera.farClip > camera.nearClip else {
+            throw PolyCoreError.invalidOperation("Camera clip planes must satisfy 0 < near < far.")
+        }
+        switch camera.projection {
+        case .perspective(let fl):
+            guard fl.isFinite && fl > 0.1 else {
+                throw PolyCoreError.invalidOperation("Camera focal length must be > 0.1 mm.")
+            }
+        case .orthographic(let w):
+            guard w.isFinite && w > 1e-4 else {
+                throw PolyCoreError.invalidOperation("Orthographic camera width must be positive.")
+            }
+        }
+    }
+
+    private static func validateLight(_ light: LightData) throws {
+        guard light.color.isFinite, light.intensity.isFinite, light.intensity >= 0.0 else {
+            throw PolyCoreError.invalidOperation("Light color must be finite and intensity >= 0.")
+        }
+        if let r = light.range, !(r.isFinite && r > 0.0) {
+            throw PolyCoreError.invalidOperation("Light range must be finite and positive.")
+        }
+        if case .spot(let inner, let outer) = light.kind {
+            guard inner.isFinite, outer.isFinite, inner >= 0.0, outer <= 90.0, inner <= outer else {
+                throw PolyCoreError.invalidOperation("Spot light cones must satisfy 0 <= inner <= outer <= 90°.")
+            }
+        }
+    }
+
+    private static func validateClip(_ clip: AnimationClip) throws {
+        guard (TimeClock.minFPS...TimeClock.maxFPS).contains(clip.fps) else {
+            throw PolyCoreError.invalidAnimationParameter("Clip fps must be in \(TimeClock.minFPS)...\(TimeClock.maxFPS).")
+        }
+        guard clip.endFrame >= clip.startFrame else {
+            throw PolyCoreError.invalidAnimationParameter("Clip endFrame must be >= startFrame.")
+        }
+        if let terminal = clip.terminalKeyFrame, terminal < clip.endFrame {
+            throw PolyCoreError.invalidAnimationParameter("Terminal key frame must be >= endFrame.")
+        }
+    }
+
+    private static func validateAndNormalizeKeyframe(_ key: Keyframe, for target: TrackTarget) throws -> Keyframe {
+        guard key.value.isFinite else {
+            throw PolyCoreError.invalidAnimationParameter("Keyframe value contains non-finite numbers.")
+        }
+        guard key.value.matches(target: target) else {
+            throw PolyCoreError.invalidAnimationParameter("Keyframe value type does not match track target.")
+        }
+        var out = key
+        switch (target, key.value) {
+        case (.objectScale, .vec3(let s)):
+            if abs(s.x) < Transform.minScaleMagnitude || abs(s.y) < Transform.minScaleMagnitude || abs(s.z) < Transform.minScaleMagnitude {
+                throw PolyCoreError.invalidTransform(.degenerateScale(axis: "XYZ", magnitude: min(abs(s.x), min(abs(s.y), abs(s.z))), minimum: Transform.minScaleMagnitude))
+            }
+        case (.objectRotation, .quat(let q)):
+            guard let norm = q.normalized() else {
+                throw PolyCoreError.invalidTransform(.invalidRotation)
+            }
+            if key.interpolation == .cubicHermite {
+                throw PolyCoreError.invalidAnimationParameter("Quaternion rotation tracks support Step and Linear interpolation only.")
+            }
+            out.value = .quat(norm)
+        case (.cameraFocalLength, .scalar(let fl)):
+            guard fl > 0.1 else {
+                throw PolyCoreError.invalidAnimationParameter("Camera focal length key must be > 0.1 mm.")
+            }
+        case (.lightIntensity, .scalar(let intensity)):
+            guard intensity >= 0.0 else {
+                throw PolyCoreError.invalidAnimationParameter("Light intensity key must be >= 0.")
+            }
+        default:
+            break
+        }
+        return out
+    }
+
+    private static func validateNoZeroCrossingScale(_ track: AnimationTrack) throws {
+        let keys = track.keyframes.sorted { $0.tick < $1.tick }
+        guard keys.count >= 2 else { return }
+        for i in 0..<(keys.count - 1) {
+            if case .vec3(let a) = keys[i].value, case .vec3(let b) = keys[i + 1].value {
+                if (a.x * b.x) <= 0.0 || (a.y * b.y) <= 0.0 || (a.z * b.z) <= 0.0 {
+                    throw PolyCoreError.scaleCrossesZero(trackID: track.id)
+                }
+            }
+        }
+    }
+
+    private static func enforceQuaternionContinuity(_ keys: [Keyframe]) -> [Keyframe] {
+        var result = keys.sorted { $0.tick < $1.tick }
+        var previous: Quatd?
+        for i in result.indices {
+            if case .quat(let q) = result[i].value {
+                let norm = q.normalized() ?? .identity
+                let adjusted = previous.map { norm.ensuredSignContinuity(relativeTo: $0) } ?? norm
+                result[i].value = .quat(adjusted)
+                previous = adjusted
+            }
+        }
+        return result
+    }
+
+    private static func makeUniqueObjectName(base: String, in snapshot: DocumentSnapshot) -> String {
+        let existing = Set(snapshot.objects.values.map(\.name))
+        if !existing.contains(base) { return base }
+        var index = 1
+        while existing.contains("\(base).\(String(format: "%03d", index))") {
+            index += 1
+        }
+        return "\(base).\(String(format: "%03d", index))"
+    }
+
+    private static func orderedUnique<T: Hashable>(_ items: [T]) -> [T] {
+        var seen = Set<T>()
+        return items.filter { seen.insert($0).inserted }
+    }
+
+    private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
+        var bytes = 512 // base snapshot struct + selection delta overhead
+
+        // Account for changed/added/removed meshes
+        let allMeshIDs = Set(before.meshes.keys).union(after.meshes.keys)
+        for mid in allMeshIDs {
+            let bMesh = before.meshes[mid]
+            let aMesh = after.meshes[mid]
+            switch (bMesh, aMesh) {
+            case (nil, let a?):
+                bytes += max(a.estimatedMemoryBytes, 256)
+            case (let b?, nil):
+                bytes += max(b.estimatedMemoryBytes, 256)
+            case (let b?, let a?):
+                if b.rawRef != a.rawRef {
+                    bytes += max(b.estimatedMemoryBytes, 256) + max(a.estimatedMemoryBytes, 256)
+                }
+            case (nil, nil):
+                break
+            }
+        }
+
+        // Account for changed/added/removed images
+        let allImageIDs = Set(before.images.keys).union(after.images.keys)
+        for iid in allImageIDs {
+            let bImg = before.images[iid]
+            let aImg = after.images[iid]
+            if bImg?.sha256 != aImg?.sha256 {
+                bytes += (bImg?.encodedBytes.count ?? 0) + (aImg?.encodedBytes.count ?? 0)
+            }
+        }
+
+        return bytes
+    }
+}

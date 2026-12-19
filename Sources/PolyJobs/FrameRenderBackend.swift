@@ -1,0 +1,358 @@
+import Foundation
+import CryptoKit
+import os
+import simd
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+
+// MARK: - Injectable Frame Render Backend Protocol
+
+/// Abstraction over single-frame offscreen PNG rendering, enabling both live Metal GPU execution
+/// and deterministic CPU/fault-injected testing (`REND-02`, `REND-03`, `T16`).
+public protocol FrameRenderBackend: Sendable {
+    var rendererBuild: String { get }
+    func renderFrame(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool
+    ) throws -> Data
+}
+
+// MARK: - Production Metal Offscreen Backend
+
+/// Production GPU backend backed by `PolyMetal.OffscreenRenderer`.
+public final class MetalFrameRenderBackend: FrameRenderBackend {
+    public let rendererBuild: String
+    private let rendererLock: OSAllocatedUnfairLock<OffscreenRenderer>
+
+    public init(
+        renderer: OffscreenRenderer? = nil,
+        rendererBuild: String = RenderJobRequest.defaultRendererBuild
+    ) throws {
+        self.rendererBuild = rendererBuild
+        if let renderer {
+            self.rendererLock = OSAllocatedUnfairLock(initialState: renderer)
+        } else {
+            do {
+                let created = try OffscreenRenderer()
+                self.rendererLock = OSAllocatedUnfairLock(initialState: created)
+            } catch PolyMetalError.noMetalDevice {
+                throw RenderJobError.noMetalDevice
+            } catch {
+                throw error
+            }
+        }
+    }
+
+    public func renderFrame(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool
+    ) throws -> Data {
+        let settings = RenderSettings(
+            width: width,
+            height: height,
+            samplesPerPixel: samplesPerPixel,
+            transparentBackground: transparentBackground
+        )
+        return try rendererLock.withLock { renderer in
+            do {
+                let output = try renderer.renderFrame(
+                    packet: packet,
+                    settings: settings,
+                    shadingMode: .sceneLit,
+                    rejectBlockingErrors: true
+                )
+                return output.pngData
+            } catch PolyMetalError.noMetalDevice {
+                throw RenderJobError.noMetalDevice
+            } catch {
+                throw error
+            }
+        }
+    }
+}
+
+// MARK: - Deterministic Mock Backend with Fault Injection
+
+/// Deterministic sRGB PNG generator and fault-injection backend for unit & acceptance tests (`T16`).
+/// Produces valid, color-tagged 8-bit sRGB PNGs whose pixel payload deterministically reflects the
+/// evaluated `RenderPacket`, dimensions, sample count, and transparency setting.
+public final class MockFrameRenderBackend: FrameRenderBackend {
+    public struct Config: Sendable {
+        public var perFrameDelayMilliseconds: Int
+        /// Optional zero-based frame number (computed from `packet.evaluatedTick` at `fps`) that triggers a simulated GPU error.
+        public var failAtFrame: Int?
+        public var failMessage: String
+        public var fps: Int
+        /// Optional callback invoked after each frame finishes rendering (receives evaluated frame number and tick).
+        public var onFrameRendered: (@Sendable (_ frame: Int, _ tick: Int64) -> Void)?
+        /// Optional custom fault hook returning an error message to simulate GPU failure.
+        public var customFault: (@Sendable (_ callIndex: Int, _ frame: Int, _ packet: RenderPacket) -> String?)?
+
+        public init(
+            perFrameDelayMilliseconds: Int = 0,
+            failAtFrame: Int? = nil,
+            failMessage: String = "Simulated Metal GPU command buffer failure",
+            fps: Int = 24,
+            onFrameRendered: (@Sendable (_ frame: Int, _ tick: Int64) -> Void)? = nil,
+            customFault: (@Sendable (_ callIndex: Int, _ frame: Int, _ packet: RenderPacket) -> String?)? = nil
+        ) {
+            self.perFrameDelayMilliseconds = perFrameDelayMilliseconds
+            self.failAtFrame = failAtFrame
+            self.failMessage = failMessage
+            self.fps = max(TimeClock.minFPS, min(TimeClock.maxFPS, fps))
+            self.onFrameRendered = onFrameRendered
+            self.customFault = customFault
+        }
+    }
+
+    private struct MutableState: Sendable {
+        var config: Config
+        var callCount: Int = 0
+        var renderedFrames: [Int] = []
+        var renderedRevisions: [UInt64] = []
+    }
+
+    public let rendererBuild: String
+    private let state: OSAllocatedUnfairLock<MutableState>
+
+    public init(
+        rendererBuild: String = RenderJobRequest.defaultRendererBuild,
+        config: Config = Config()
+    ) {
+        self.rendererBuild = rendererBuild
+        self.state = OSAllocatedUnfairLock(initialState: MutableState(config: config))
+    }
+
+    public convenience init(
+        rendererBuild: String = RenderJobRequest.defaultRendererBuild,
+        perFrameDelayMilliseconds: Int = 0,
+        failAtFrame: Int? = nil,
+        failMessage: String = "Simulated Metal GPU command buffer failure",
+        fps: Int = 24,
+        onFrameRendered: (@Sendable (_ frame: Int, _ tick: Int64) -> Void)? = nil
+    ) {
+        self.init(
+            rendererBuild: rendererBuild,
+            config: Config(
+                perFrameDelayMilliseconds: perFrameDelayMilliseconds,
+                failAtFrame: failAtFrame,
+                failMessage: failMessage,
+                fps: fps,
+                onFrameRendered: onFrameRendered
+            )
+        )
+    }
+
+    public func updateConfig(_ transform: @Sendable (inout Config) -> Void) {
+        state.withLock { s in
+            transform(&s.config)
+        }
+    }
+
+    public var renderedCallCount: Int {
+        state.withLock { $0.callCount }
+    }
+
+    public var renderedFrames: [Int] {
+        state.withLock { $0.renderedFrames }
+    }
+
+    public var renderedRevisions: [UInt64] {
+        state.withLock { $0.renderedRevisions }
+    }
+
+    public func renderFrame(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool
+    ) throws -> Data {
+        let (callIndex, cfg) = state.withLock { s -> (Int, Config) in
+            let idx = s.callCount
+            s.callCount += 1
+            return (idx, s.config)
+        }
+
+        let frame = TimeClock.nearestFrame(forTicks: packet.evaluatedTick, fps: cfg.fps)
+
+        if cfg.perFrameDelayMilliseconds > 0 {
+            let totalMs = cfg.perFrameDelayMilliseconds
+            var remaining = totalMs
+            while remaining > 0 {
+                let slice = min(5, remaining)
+                Thread.sleep(forTimeInterval: Double(slice) / 1000.0)
+                remaining -= slice
+            }
+        }
+
+        if let faultFrame = cfg.failAtFrame, faultFrame == frame {
+            throw RenderJobError.gpuRenderFailure(frame: frame, message: cfg.failMessage)
+        }
+        if let customError = cfg.customFault?(callIndex, frame, packet) {
+            throw RenderJobError.gpuRenderFailure(frame: frame, message: customError)
+        }
+
+        let seed = Self.packetSignatureBytes(
+            packet: packet,
+            width: width,
+            height: height,
+            samplesPerPixel: samplesPerPixel,
+            transparentBackground: transparentBackground
+        )
+
+        let png = try Self.generateDeterministicPNG(
+            seed: seed,
+            width: width,
+            height: height,
+            transparentBackground: transparentBackground
+        )
+
+        state.withLock { s in
+            s.renderedFrames.append(frame)
+            s.renderedRevisions.append(packet.documentRevision)
+        }
+        cfg.onFrameRendered?(frame, packet.evaluatedTick)
+        return png
+    }
+
+    // MARK: - Deterministic Packet Signature & PNG Synthesis
+
+    private static func packetSignatureBytes(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int,
+        transparentBackground: Bool
+    ) -> [UInt8] {
+        var hasher = SHA256()
+
+        func feedInt64(_ v: Int64) {
+            var le = v.littleEndian
+            withUnsafeBytes(of: &le) { hasher.update(bufferPointer: $0) }
+        }
+
+        func feedDouble(_ d: Double) {
+            let norm = (d == 0.0) ? 0.0 : d
+            var bits = norm.bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { hasher.update(bufferPointer: $0) }
+        }
+
+        func feedString(_ s: String) {
+            feedInt64(Int64(s.utf8.count))
+            hasher.update(data: Data(s.utf8))
+        }
+
+        func feedMat4(_ m: simd_double4x4) {
+            feedDouble(m.columns.0.x); feedDouble(m.columns.0.y); feedDouble(m.columns.0.z); feedDouble(m.columns.0.w)
+            feedDouble(m.columns.1.x); feedDouble(m.columns.1.y); feedDouble(m.columns.1.z); feedDouble(m.columns.1.w)
+            feedDouble(m.columns.2.x); feedDouble(m.columns.2.y); feedDouble(m.columns.2.z); feedDouble(m.columns.2.w)
+            feedDouble(m.columns.3.x); feedDouble(m.columns.3.y); feedDouble(m.columns.3.z); feedDouble(m.columns.3.w)
+        }
+
+        feedString("macpoly.mock.frame.v1")
+        feedInt64(Int64(width))
+        feedInt64(Int64(height))
+        feedInt64(Int64(samplesPerPixel))
+        feedInt64(transparentBackground ? 1 : 0)
+        feedInt64(packet.evaluatedTick)
+        feedString(packet.clipID?.uuidString ?? "none")
+
+        // Camera state
+        feedString(packet.activeCamera.objectID?.uuidString ?? "fallback")
+        feedMat4(packet.activeCamera.viewMatrix)
+        feedMat4(packet.activeCamera.projMatrix)
+
+        // Environment
+        feedString(packet.environment.preset.rawValue)
+        feedDouble(packet.environment.backgroundColor.x)
+        feedDouble(packet.environment.backgroundColor.y)
+        feedDouble(packet.environment.backgroundColor.z)
+        feedDouble(packet.environment.exposureStops)
+        feedDouble(packet.environment.ambientIntensity)
+
+        // Lights
+        feedInt64(Int64(packet.lights.count))
+        for light in packet.lights {
+            feedString(light.objectID.uuidString)
+            feedDouble(light.worldPosition.x); feedDouble(light.worldPosition.y); feedDouble(light.worldPosition.z)
+            feedDouble(light.worldDirection.x); feedDouble(light.worldDirection.y); feedDouble(light.worldDirection.z)
+            feedDouble(light.linearColor.x); feedDouble(light.linearColor.y); feedDouble(light.linearColor.z)
+            feedDouble(light.intensity)
+            feedInt64(light.renderVisible ? 1 : 0)
+        }
+
+        // Instances and evaluated mesh hashes
+        let visibleInstances = packet.instances.filter(\.renderVisible)
+        feedInt64(Int64(visibleInstances.count))
+        for inst in visibleInstances {
+            feedString(inst.objectID.uuidString)
+            feedString(inst.contentKey)
+            if let mesh = packet.meshes[inst.contentKey] {
+                feedString(mesh.evaluatedMeshHash)
+            }
+            feedMat4(inst.worldMatrix)
+            feedInt64(Int64(inst.materialSlots.count))
+            for slot in inst.materialSlots {
+                feedString(slot?.uuidString ?? "default")
+                if let matID = slot, let mat = packet.materials[matID] {
+                    feedDouble(mat.baseColorFactor.x); feedDouble(mat.baseColorFactor.y)
+                    feedDouble(mat.baseColorFactor.z); feedDouble(mat.baseColorFactor.w)
+                    feedDouble(mat.metallicFactor)
+                    feedDouble(mat.roughnessFactor)
+                }
+            }
+        }
+
+        return Array(hasher.finalize())
+    }
+
+    private static func generateDeterministicPNG(
+        seed: [UInt8],
+        width: Int,
+        height: Int,
+        transparentBackground: Bool
+    ) throws -> Data {
+        let pixelCount = width * height
+        var rgba = [UInt8](repeating: 0, count: pixelCount * 4)
+
+        let bgR = seed[0]
+        let bgG = seed[1]
+        let bgB = seed[2]
+        let bgA: UInt8 = transparentBackground ? 0 : 255
+
+        // Fill base color cleanly (fast PNG compression even at 4K)
+        var i = 0
+        while i < rgba.count {
+            rgba[i] = bgR
+            rgba[i + 1] = bgG
+            rgba[i + 2] = bgB
+            rgba[i + 3] = bgA
+            i += 4
+        }
+
+        // Stamp all 32 digest bytes into the top-left pixels so every distinct packet produces unique PNG bytes
+        let stampPixels = min(width, 16)
+        for px in 0..<stampPixels {
+            let base = px * 4
+            rgba[base] = seed[(px * 2) % seed.count]
+            rgba[base + 1] = seed[(px * 2 + 1) % seed.count]
+            rgba[base + 2] = seed[(px * 3 + 5) % seed.count]
+            rgba[base + 3] = 255
+        }
+
+        return try OffscreenRenderer.encodeSRGBPNG(
+            rgba8Bytes: rgba,
+            width: width,
+            height: height,
+            transparentBackground: transparentBackground
+        )
+    }
+}

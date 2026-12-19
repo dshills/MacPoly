@@ -1,0 +1,411 @@
+name: MacPoly
+options:
+  bundleIdPrefix: com.macpoly
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+
+settings:
+  base:
+    SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Sources/PolyGeometry/include"
+    HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/PolyGeometry/include $(inherited)"
+
+targets:
+  PolyGeometry:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyGeometry/src
+      - path: Sources/PolyGeometry/include
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_NAME: PolyGeometry
+        DEFINES_MODULE: NO
+        CLANG_CXX_LANGUAGE_STANDARD: c++20
+        CLANG_CXX_LIBRARY: libc++
+        GCC_ENABLE_CPP_EXCEPTIONS: YES
+        GCC_ENABLE_CPP_RTTI: YES
+        OTHER_CPLUSPLUSFLAGS: "-Wall -Wextra -Wno-unused-parameter"
+
+  PolyCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyCore
+    dependencies:
+      - target: PolyGeometry
+    settings:
+      base:
+        PRODUCT_NAME: PolyCore
+        DEFINES_MODULE: YES
+
+  PolyEvaluation:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyEvaluation
+    dependencies:
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        PRODUCT_NAME: PolyEvaluation
+        DEFINES_MODULE: YES
+
+  PolyStorage:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyStorage
+    dependencies:
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        PRODUCT_NAME: PolyStorage
+        DEFINES_MODULE: YES
+
+  PolyExchange:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyExchange
+    dependencies:
+      - target: PolyCore
+      - target: PolyEvaluation
+      - target: PolyGeometry
+    settings:
+      base:
+        PRODUCT_NAME: PolyExchange
+        DEFINES_MODULE: YES
+
+  PolyMetal:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyMetal
+        excludes:
+          - "Shaders/**"
+      - path: Sources/PolyMetal/Shaders
+        buildPhase: none
+    dependencies:
+      - target: PolyCore
+      - target: PolyEvaluation
+      - target: PolyGeometry
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: UniformTypeIdentifiers.framework
+    settings:
+      base:
+        PRODUCT_NAME: PolyMetal
+        DEFINES_MODULE: YES
+
+  PolyJobs:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/PolyJobs
+    dependencies:
+      - target: PolyCore
+      - target: PolyEvaluation
+      - target: PolyStorage
+      - target: PolyExchange
+      - target: PolyMetal
+      - target: PolyGeometry
+    settings:
+      base:
+        PRODUCT_NAME: PolyJobs
+        DEFINES_MODULE: YES
+
+  MacPolyCLI:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/MacPolyCLI
+    dependencies:
+      - target: PolyJobs
+      - target: PolyMetal
+      - target: PolyExchange
+      - target: PolyStorage
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: AppKit.framework
+    settings:
+      base:
+        PRODUCT_NAME: macpoly
+        PRODUCT_MODULE_NAME: MacPolyCLI
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  MacPoly:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/MacPoly
+      - path: Sources/PolyMetal/Shaders
+        buildPhase: resources
+        type: folder
+    info:
+      path: Config/Info.plist
+    entitlements:
+      path: Config/MacPoly.entitlements
+    dependencies:
+      - target: PolyJobs
+      - target: PolyMetal
+      - target: PolyExchange
+      - target: PolyStorage
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - target: MacPolyCLI
+        embed: false
+        link: false
+      - sdk: AppKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+      - sdk: UniformTypeIdentifiers.framework
+    postBuildScripts:
+      - name: Embed macpoly CLI and Resources
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Helpers"
+          if [ -f "${BUILT_PRODUCTS_DIR}/macpoly" ]; then
+            cp -f "${BUILT_PRODUCTS_DIR}/macpoly" "${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/macpoly"
+          fi
+          if [ -d "${SRCROOT}/Examples" ]; then
+            mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples"
+            cp -Rf "${SRCROOT}/Examples/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples/" 2>/dev/null || true
+          fi
+          if [ -d "${SRCROOT}/docs" ]; then
+            mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
+            cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true
+          fi
+    settings:
+      base:
+        PRODUCT_NAME: MacPoly
+        PRODUCT_BUNDLE_IDENTIFIER: com.macpoly.MacPoly
+        INFOPLIST_FILE: Config/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/MacPoly.entitlements
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyGeometryTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyGeometryTests
+    dependencies:
+      - target: PolyGeometry
+      - target: PolyCore
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyCoreTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyCoreTests
+    dependencies:
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyStorageTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyStorageTests
+    dependencies:
+      - target: PolyStorage
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyEvaluationTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyEvaluationTests
+    dependencies:
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyExchangeTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyExchangeTests
+    dependencies:
+      - target: PolyExchange
+      - target: PolyEvaluation
+      - target: PolyStorage
+      - target: PolyCore
+      - target: PolyGeometry
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyMetalTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyMetalTests
+    dependencies:
+      - target: PolyMetal
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  PolyJobsTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/PolyJobsTests
+    dependencies:
+      - target: PolyJobs
+      - target: PolyMetal
+      - target: PolyExchange
+      - target: PolyStorage
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - sdk: Metal.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  MacPolyIntegrationTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/MacPolyIntegrationTests
+    dependencies:
+      - target: PolyJobs
+      - target: PolyMetal
+      - target: PolyExchange
+      - target: PolyStorage
+      - target: PolyEvaluation
+      - target: PolyCore
+      - target: PolyGeometry
+      - target: MacPolyCLI
+        embed: false
+        link: false
+      - sdk: Metal.framework
+      - sdk: CoreGraphics.framework
+      - sdk: ImageIO.framework
+    settings:
+      base:
+        OTHER_LDFLAGS: "-lc++ $(inherited)"
+
+  MacPolyUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Tests/MacPolyUITests
+    dependencies:
+      - target: MacPoly
+
+schemes:
+  MacPoly:
+    build:
+      targets:
+        MacPoly: all
+        MacPolyCLI: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PolyGeometryTests
+        - PolyCoreTests
+        - PolyStorageTests
+        - PolyEvaluationTests
+        - PolyExchangeTests
+        - PolyMetalTests
+        - PolyJobsTests
+        - MacPolyIntegrationTests
+  MacPoly-CPU:
+    build:
+      targets:
+        MacPoly: all
+        MacPolyCLI: all
+    test:
+      config: Debug
+      targets:
+        - PolyGeometryTests
+        - PolyCoreTests
+        - PolyStorageTests
+        - PolyEvaluationTests
+        - PolyExchangeTests
+  MacPoly-Metal:
+    build:
+      targets:
+        MacPoly: all
+        MacPolyCLI: all
+    test:
+      config: Debug
+      targets:
+        - PolyMetalTests
+        - PolyJobsTests
+        - MacPolyIntegrationTests
+  MacPoly-UI:
+    build:
+      targets:
+        MacPoly: all
+    test:
+      config: Debug
+      targets:
+        - MacPolyUITests
+  MacPoly-Sanitizer:
+    build:
+      targets:
+        MacPoly: all
+        MacPolyCLI: all
+    test:
+      config: Debug
+      enableAddressSanitizer: true
+      targets:
+        - PolyGeometryTests
+        - PolyCoreTests
+        - PolyStorageTests
+        - PolyEvaluationTests
+        - PolyExchangeTests
+  MacPolyCLI:
+    build:
+      targets:
+        MacPolyCLI: all
+    run:
+      config: Debug

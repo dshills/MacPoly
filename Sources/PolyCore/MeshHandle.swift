@@ -1,0 +1,1651 @@
+import Foundation
+import os
+import simd
+import PolyGeometry
+
+// MARK: - Status & Swift Mirror Types
+
+public enum MeshStatus: Int32, Sendable, Hashable, Codable, CustomStringConvertible {
+    case ok = 0
+    case invalidArgument = 1
+    case nonManifold = 2
+    case degenerateGeometry = 3
+    case topologyInvariant = 4
+    case unsupportedOperation = 5
+    case limitExceeded = 6
+    case collision = 7
+    case singularSolve = 8
+    case closedChart = 9
+    case insufficientUVRoom = 10
+    case malformedBinary = 11
+    case overflow = 12
+    case nonFinite = 13
+    case outOfMemory = 14
+    case unsupportedJunction = 15
+    case emptyResult = 16
+
+    public init(pgStatus: PGStatus) {
+        self = MeshStatus(rawValue: Int32(pgStatus.rawValue)) ?? .invalidArgument
+    }
+
+    public var isOK: Bool { self == .ok }
+
+    public var description: String {
+        switch self {
+        case .ok: return "OK"
+        case .invalidArgument: return "Invalid argument"
+        case .nonManifold: return "Non-manifold geometry"
+        case .degenerateGeometry: return "Degenerate geometry"
+        case .topologyInvariant: return "Topology invariant violation"
+        case .unsupportedOperation: return "Unsupported operation"
+        case .limitExceeded: return "Geometry limit exceeded"
+        case .collision: return "Geometry collision"
+        case .singularSolve: return "Singular UV solve"
+        case .closedChart: return "Closed UV chart requires a seam"
+        case .insufficientUVRoom: return "Insufficient UV room for packing"
+        case .malformedBinary: return "Malformed binary mesh"
+        case .overflow: return "Numeric overflow"
+        case .nonFinite: return "Non-finite coordinate value"
+        case .outOfMemory: return "Out of memory"
+        case .unsupportedJunction: return "Unsupported bevel junction"
+        case .emptyResult: return "Empty geometry result"
+        }
+    }
+}
+
+public enum MeshDomain: UInt32, Sendable, Hashable, Codable {
+    case vertex = 0
+    case edge = 1
+    case face = 2
+    case corner = 3
+
+    public var pgDomain: PGDomain {
+        switch self {
+        case .vertex: return PG_DOMAIN_VERTEX
+        case .edge: return PG_DOMAIN_EDGE
+        case .face: return PG_DOMAIN_FACE
+        case .corner: return PG_DOMAIN_CORNER
+        }
+    }
+
+    public init(componentDomain: ComponentDomain) {
+        switch componentDomain {
+        case .vertex: self = .vertex
+        case .edge: self = .edge
+        case .face: self = .face
+        }
+    }
+}
+
+public struct MeshValidationResult: Sendable, Hashable {
+    public let status: MeshStatus
+    public let diagnostics: [DiagnosticItem]
+
+    public var isValid: Bool { status == .ok }
+
+    public init(status: MeshStatus, diagnostics: [DiagnosticItem]) {
+        self.status = status
+        self.diagnostics = diagnostics
+    }
+}
+
+public struct MeshRayHit: Sendable, Hashable {
+    public let distance: Double
+    public let point: SIMD3<Double>
+    public let normal: SIMD3<Double>
+    public let faceID: UInt64
+    public let nearestVertexID: UInt64
+    public let nearestEdgeID: UInt64
+    public let triangleIndex: UInt32
+
+    public init(
+        distance: Double,
+        point: SIMD3<Double>,
+        normal: SIMD3<Double>,
+        faceID: UInt64,
+        nearestVertexID: UInt64,
+        nearestEdgeID: UInt64,
+        triangleIndex: UInt32
+    ) {
+        self.distance = distance
+        self.point = point
+        self.normal = normal
+        self.faceID = faceID
+        self.nearestVertexID = nearestVertexID
+        self.nearestEdgeID = nearestEdgeID
+        self.triangleIndex = triangleIndex
+    }
+}
+
+public struct MeshInspectionReport: Sendable, Hashable {
+    public let boundaryEdges: [UInt64]
+    public let degenerateFaces: [UInt64]
+    public let nonManifoldEdges: [UInt64]
+    public let intersectingFaces: [UInt64]
+    public let unmappedCorners: [UInt64]
+    public let signedVolume: Double
+    public let surfaceArea: Double
+    public let bounds: BoundingBox3d
+    public let isWatertight: Bool
+    public let isValid: Bool
+}
+
+public struct MeshRemapTable: Sendable, Hashable {
+    public let vertexRemaps: [UInt64: UInt64]
+    public let edgeRemaps: [UInt64: UInt64]
+    public let faceRemaps: [UInt64: UInt64]
+    public let createdVertices: [UInt64]
+    public let createdEdges: [UInt64]
+    public let createdFaces: [UInt64]
+    public let deletedVertices: [UInt64]
+    public let deletedEdges: [UInt64]
+    public let deletedFaces: [UInt64]
+    public let selectedResult: [UInt64]
+    public let discardedSplitNormals: Bool
+    public let maxFeasibleWidth: Double
+    public let mergedCount: Int
+}
+
+public struct MeshEditResult: Sendable {
+    public let mesh: MeshHandle
+    public let remap: MeshRemapTable
+    public let diagnostics: [DiagnosticItem]
+}
+
+public struct MeshPreflightResult: Sendable, Hashable {
+    public let status: MeshStatus
+    public let estimatedVertices: UInt64
+    public let estimatedFaces: UInt64
+    public let estimatedTriangles: UInt64
+    public let estimatedBytes: UInt64
+    public let message: String
+
+    public var isAcceptable: Bool { status == .ok }
+}
+
+public struct UVIslandInfo: Sendable, Hashable {
+    public let islandID: UInt32
+    public let faceIDs: [UInt64]
+    public let cornerIDs: [UInt64]
+    public let minUV: SIMD2<Float>
+    public let maxUV: SIMD2<Float>
+    public let pinned: Bool
+}
+
+public struct UVAnalysisReport: Sendable, Hashable {
+    public let overlappingFaces: [UInt64]
+    public let flippedFaces: [UInt64]
+    public let collapsedFaces: [UInt64]
+    public let islandCount: Int
+    public let coverage: Double
+}
+
+// MARK: - C Bridging Helpers
+
+private func cMessageString<T>(_ tuple: T) -> String {
+    withUnsafeBytes(of: tuple) { raw in
+        let bytes = raw.prefix { $0 != 0 }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
+
+private func extractIDs(_ list: PGIDList) -> [UInt64] {
+    guard let ptr = list.ids, list.count > 0 else { return [] }
+    return Array(UnsafeBufferPointer(start: ptr, count: list.count))
+}
+
+private func extractDiagnostics(_ list: PGDiagnosticList) -> [DiagnosticItem] {
+    guard let ptr = list.items, list.count > 0 else { return [] }
+    let buffer = UnsafeBufferPointer(start: ptr, count: list.count)
+    return buffer.map { diag in
+        let status = MeshStatus(pgStatus: diag.code)
+        let msg = cMessageString(diag.message)
+        let severity: DiagnosticSeverity = (status == .ok) ? .info : .error
+        let entity: String? = diag.elementID != 0 ? "\(diag.elementID)" : nil
+        return DiagnosticItem(
+            code: "PG_\(status.rawValue)",
+            severity: severity,
+            message: msg.isEmpty ? status.description : msg,
+            targetEntity: entity,
+            rawDetails: "status=\(status.description), elementID=\(diag.elementID), value=\(diag.value), limit=\(diag.limit)"
+        )
+    }
+}
+
+private func extractRemap(_ table: PGRemapTable) -> MeshRemapTable {
+    var vMap: [UInt64: UInt64] = [:]
+    if let p = table.vertexRemaps, table.vertexRemapCount > 0 {
+        for e in UnsafeBufferPointer(start: p, count: table.vertexRemapCount) {
+            vMap[e.sourceID] = e.targetID
+        }
+    }
+    var eMap: [UInt64: UInt64] = [:]
+    if let p = table.edgeRemaps, table.edgeRemapCount > 0 {
+        for e in UnsafeBufferPointer(start: p, count: table.edgeRemapCount) {
+            eMap[e.sourceID] = e.targetID
+        }
+    }
+    var fMap: [UInt64: UInt64] = [:]
+    if let p = table.faceRemaps, table.faceRemapCount > 0 {
+        for e in UnsafeBufferPointer(start: p, count: table.faceRemapCount) {
+            fMap[e.sourceID] = e.targetID
+        }
+    }
+    return MeshRemapTable(
+        vertexRemaps: vMap,
+        edgeRemaps: eMap,
+        faceRemaps: fMap,
+        createdVertices: extractIDs(table.createdVertices),
+        createdEdges: extractIDs(table.createdEdges),
+        createdFaces: extractIDs(table.createdFaces),
+        deletedVertices: extractIDs(table.deletedVertices),
+        deletedEdges: extractIDs(table.deletedEdges),
+        deletedFaces: extractIDs(table.deletedFaces),
+        selectedResult: extractIDs(table.selectedResult),
+        discardedSplitNormals: table.discardedSplitNormals,
+        maxFeasibleWidth: table.maxFeasibleWidth,
+        mergedCount: table.mergedCount
+    )
+}
+
+private func makeEmptyRemapTable() -> PGRemapTable {
+    PGRemapTable(
+        vertexRemaps: nil,
+        vertexRemapCount: 0,
+        edgeRemaps: nil,
+        edgeRemapCount: 0,
+        faceRemaps: nil,
+        faceRemapCount: 0,
+        createdVertices: PGIDList(ids: nil, count: 0),
+        createdEdges: PGIDList(ids: nil, count: 0),
+        createdFaces: PGIDList(ids: nil, count: 0),
+        deletedVertices: PGIDList(ids: nil, count: 0),
+        deletedEdges: PGIDList(ids: nil, count: 0),
+        deletedFaces: PGIDList(ids: nil, count: 0),
+        selectedResult: PGIDList(ids: nil, count: 0),
+        discardedSplitNormals: false,
+        maxFeasibleWidth: 0,
+        mergedCount: 0
+    )
+}
+
+private func makeGeometryError(_ pgStatus: PGStatus, diagnostics: [DiagnosticItem], fallback: String) -> PolyCoreError {
+    let status = MeshStatus(pgStatus: pgStatus)
+    let message = diagnostics.first?.message ?? "\(fallback): \(status.description)"
+    return .geometryFailure(status: status, message: message, diagnostics: diagnostics)
+}
+
+// MARK: - DisplayMeshHandle
+
+public final class DisplayMeshHandle: @unchecked Sendable {
+    public let rawRef: PGDisplayMeshRef
+
+    public init(takingOwnership ref: PGDisplayMeshRef) {
+        self.rawRef = ref
+    }
+
+    deinit {
+        pg_display_mesh_release(rawRef)
+    }
+
+    public var vertexCount: Int { Int(pg_display_mesh_vertex_count(rawRef)) }
+    public var indexCount: Int { Int(pg_display_mesh_index_count(rawRef)) }
+    public var submeshCount: Int { Int(pg_display_mesh_submesh_count(rawRef)) }
+    public var wireIndexCount: Int { Int(pg_display_mesh_wire_index_count(rawRef)) }
+
+    public var vertices: UnsafeBufferPointer<PGDisplayVertex> {
+        UnsafeBufferPointer(start: pg_display_mesh_vertices(rawRef), count: vertexCount)
+    }
+
+    public var indices: UnsafeBufferPointer<UInt32> {
+        UnsafeBufferPointer(start: pg_display_mesh_indices(rawRef), count: indexCount)
+    }
+
+    public var submeshes: UnsafeBufferPointer<PGDisplaySubmesh> {
+        UnsafeBufferPointer(start: pg_display_mesh_submeshes(rawRef), count: submeshCount)
+    }
+
+    public var wireIndices: UnsafeBufferPointer<UInt32> {
+        UnsafeBufferPointer(start: pg_display_mesh_wire_indices(rawRef), count: wireIndexCount)
+    }
+}
+
+// MARK: - SculptSessionHandle
+
+public final class SculptSessionHandle: @unchecked Sendable {
+    private var session: PGSculptSessionRef?
+
+    public init(takingOwnership session: PGSculptSessionRef) {
+        self.session = session
+    }
+
+    deinit {
+        if let s = session {
+            pg_sculpt_session_cancel(s)
+        }
+    }
+
+    public var isActive: Bool { session != nil }
+
+    public func dab(
+        brush: SculptBrushKind,
+        worldPos: SIMD3<Double>,
+        prevWorldPos: SIMD3<Double>,
+        surfaceNormal: SIMD3<Double>,
+        radius: Double,
+        strength: Double,
+        pressure: Double = 1.0,
+        symmetryX: Bool = false,
+        frontFaceOnly: Bool = true,
+        viewDirection: SIMD3<Double> = SIMD3<Double>(0, 0, -1),
+        invert: Bool = false
+    ) -> Result<[DiagnosticItem], PolyCoreError> {
+        guard let s = session else {
+            return .failure(.invalidOperation("Sculpt session is no longer active."))
+        }
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_sculpt_session_dab(
+            s,
+            brush.pgBrush,
+            worldPos.pgVec3d,
+            prevWorldPos.pgVec3d,
+            surfaceNormal.pgVec3d,
+            radius,
+            strength,
+            pressure,
+            symmetryX,
+            frontFaceOnly,
+            viewDirection.pgVec3d,
+            invert,
+            &diagList
+        )
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Sculpt dab failed"))
+        }
+        return .success(diags)
+    }
+
+    public func stroke(
+        brush: SculptBrushKind,
+        points: [SIMD3<Double>],
+        normals: [SIMD3<Double>],
+        pressures: [Double],
+        radius: Double,
+        strength: Double,
+        symmetryX: Bool = false,
+        frontFaceOnly: Bool = true,
+        viewDirection: SIMD3<Double> = SIMD3<Double>(0, 0, -1),
+        invert: Bool = false
+    ) -> Result<[DiagnosticItem], PolyCoreError> {
+        guard let s = session else {
+            return .failure(.invalidOperation("Sculpt session is no longer active."))
+        }
+        guard points.count == normals.count && points.count == pressures.count else {
+            return .failure(.invalidOperation("Sculpt stroke arrays must have matching counts."))
+        }
+        let pgPts = points.map(\.pgVec3d)
+        let pgNorms = normals.map(\.pgVec3d)
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pgPts.withUnsafeBufferPointer { ptsPtr in
+            pgNorms.withUnsafeBufferPointer { normsPtr in
+                pressures.withUnsafeBufferPointer { pressPtr in
+                    pg_sculpt_session_stroke(
+                        s,
+                        brush.pgBrush,
+                        ptsPtr.baseAddress,
+                        normsPtr.baseAddress,
+                        pressPtr.baseAddress,
+                        points.count,
+                        radius,
+                        strength,
+                        symmetryX,
+                        frontFaceOnly,
+                        viewDirection.pgVec3d,
+                        invert,
+                        &diagList
+                    )
+                }
+            }
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Sculpt stroke failed"))
+        }
+        return .success(diags)
+    }
+
+    public func snapshot() -> MeshHandle? {
+        guard let s = session, let meshRef = pg_sculpt_session_snapshot(s) else {
+            return nil
+        }
+        return MeshHandle(takingOwnership: meshRef)
+    }
+
+    public func finish() -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        guard let s = session else {
+            return .failure(.invalidOperation("Sculpt session is already closed."))
+        }
+        session = nil
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_sculpt_session_finish(s, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Sculpt finish failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func cancel() {
+        if let s = session {
+            session = nil
+            pg_sculpt_session_cancel(s)
+        }
+    }
+}
+
+// MARK: - MeshHandle (Immutable Reference-Counted Geometry)
+
+public final class MeshHandle: @unchecked Sendable, Equatable {
+    public let rawRef: PGMeshRef
+    private let cachedHashLock = OSAllocatedUnfairLock<(data: Data, hex: String)?>(initialState: nil)
+
+    public init(retaining ref: PGMeshRef) {
+        pg_mesh_retain(ref)
+        self.rawRef = ref
+    }
+
+    public init(takingOwnership ref: PGMeshRef) {
+        self.rawRef = ref
+    }
+
+    deinit {
+        pg_mesh_release(rawRef)
+    }
+
+    public static func == (lhs: MeshHandle, rhs: MeshHandle) -> Bool {
+        if lhs.rawRef == rhs.rawRef { return true }
+        return lhs.meshID == rhs.meshID && lhs.contentHashData == rhs.contentHashData
+    }
+
+    public func clone(withNewID newID: MeshID? = nil) -> MeshHandle {
+        guard let cloned = pg_mesh_clone(rawRef) else {
+            preconditionFailure("pg_mesh_clone returned nil")
+        }
+        if let newID {
+            newID.withUUIDBytes { bytes in
+                pg_mesh_set_uuid(cloned, bytes)
+            }
+        }
+        return MeshHandle(takingOwnership: cloned)
+    }
+
+    // MARK: - Factories
+
+    public static func empty(id: MeshID = MeshID()) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_empty($0) }
+        precondition(ref != nil, "pg_mesh_create_empty returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func cube(id: MeshID = MeshID(), size: SIMD3<Double> = SIMD3<Double>(2, 2, 2)) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_cube($0, size.x, size.y, size.z) }
+        precondition(ref != nil, "pg_mesh_create_cube returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func plane(
+        id: MeshID = MeshID(),
+        width: Double = 2.0,
+        depth: Double = 2.0,
+        segX: UInt32 = 1,
+        segZ: UInt32 = 1
+    ) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_plane($0, width, depth, segX, segZ) }
+        precondition(ref != nil, "pg_mesh_create_plane returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func uvSphere(
+        id: MeshID = MeshID(),
+        radius: Double = 1.0,
+        segments: UInt32 = 32,
+        rings: UInt32 = 16
+    ) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_uv_sphere($0, radius, segments, rings) }
+        precondition(ref != nil, "pg_mesh_create_uv_sphere returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func cylinder(
+        id: MeshID = MeshID(),
+        radius: Double = 1.0,
+        height: Double = 2.0,
+        segments: UInt32 = 32,
+        capEnds: Bool = true
+    ) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_cylinder($0, radius, height, segments, capEnds) }
+        precondition(ref != nil, "pg_mesh_create_cylinder returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func cone(
+        id: MeshID = MeshID(),
+        radiusBottom: Double = 1.0,
+        radiusTop: Double = 0.0,
+        height: Double = 2.0,
+        segments: UInt32 = 32,
+        capEnds: Bool = true
+    ) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_cone($0, radiusBottom, radiusTop, height, segments, capEnds) }
+        precondition(ref != nil, "pg_mesh_create_cone returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func torus(
+        id: MeshID = MeshID(),
+        majorRadius: Double = 1.0,
+        minorRadius: Double = 0.25,
+        majorSegments: UInt32 = 32,
+        minorSegments: UInt32 = 16
+    ) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_torus($0, majorRadius, minorRadius, majorSegments, minorSegments) }
+        precondition(ref != nil, "pg_mesh_create_torus returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func sinusoidGrid(
+        id: MeshID = MeshID(),
+        quadsX: UInt32,
+        quadsZ: UInt32,
+        sizeX: Double,
+        sizeZ: Double,
+        amplitude: Double,
+        seed: UInt32
+    ) -> MeshHandle {
+        let ref = id.withUUIDBytes { pg_mesh_create_sinusoid_grid($0, quadsX, quadsZ, sizeX, sizeZ, amplitude, seed) }
+        precondition(ref != nil, "pg_mesh_create_sinusoid_grid returned nil")
+        return MeshHandle(takingOwnership: ref!)
+    }
+
+    public static func buildFromRaw(
+        id: MeshID = MeshID(),
+        positions: [SIMD3<Double>],
+        faceCornerCounts: [UInt32],
+        faceVertexIndices: [UInt32],
+        cornerUVs: [SIMD2<Float>]? = nil,
+        cornerNormals: [SIMD3<Float>]? = nil,
+        faceMaterialSlots: [UInt32]? = nil,
+        allowReadOnlyFallback: Bool = false
+    ) -> Result<(mesh: MeshHandle, status: MeshStatus, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        let pgPositions = positions.map(\.pgVec3d)
+        let pgUVs = cornerUVs?.map { PGVec2f(x: $0.x, y: $0.y) }
+        let pgNormals = cornerNormals?.map { PGVec3f(x: $0.x, y: $0.y, z: $0.z) }
+
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+
+        let status = id.withUUIDBytes { uuidPtr in
+            pgPositions.withUnsafeBufferPointer { posBuf in
+                faceCornerCounts.withUnsafeBufferPointer { countBuf in
+                    faceVertexIndices.withUnsafeBufferPointer { idxBuf in
+                        let callWithOptionalUVs: (UnsafePointer<PGVec2f>?) -> PGStatus = { uvPtr in
+                            let callWithOptionalNormals: (UnsafePointer<PGVec3f>?) -> PGStatus = { normPtr in
+                                let callWithOptionalSlots: (UnsafePointer<UInt32>?) -> PGStatus = { slotPtr in
+                                    pg_mesh_build_from_raw(
+                                        uuidPtr,
+                                        posBuf.baseAddress,
+                                        pgPositions.count,
+                                        countBuf.baseAddress,
+                                        faceCornerCounts.count,
+                                        idxBuf.baseAddress,
+                                        faceVertexIndices.count,
+                                        uvPtr,
+                                        normPtr,
+                                        slotPtr,
+                                        allowReadOnlyFallback,
+                                        &outMesh,
+                                        &diagList
+                                    )
+                                }
+                                if let slots = faceMaterialSlots {
+                                    return slots.withUnsafeBufferPointer { callWithOptionalSlots($0.baseAddress) }
+                                } else {
+                                    return callWithOptionalSlots(nil)
+                                }
+                            }
+                            if let normals = pgNormals {
+                                return normals.withUnsafeBufferPointer { callWithOptionalNormals($0.baseAddress) }
+                            } else {
+                                return callWithOptionalNormals(nil)
+                            }
+                        }
+                        if let uvs = pgUVs {
+                            return uvs.withUnsafeBufferPointer { callWithOptionalUVs($0.baseAddress) }
+                        } else {
+                            return callWithOptionalUVs(nil)
+                        }
+                    }
+                }
+            }
+        }
+
+        let diags = extractDiagnostics(diagList)
+        let swiftStatus = MeshStatus(pgStatus: status)
+        if let ref = outMesh, status == PG_OK || (allowReadOnlyFallback && status == PG_ERR_NON_MANIFOLD) {
+            return .success((MeshHandle(takingOwnership: ref), swiftStatus, diags))
+        }
+        return .failure(makeGeometryError(status, diagnostics: diags, fallback: "Failed to build mesh from raw buffers"))
+    }
+
+    // MARK: - Core Accessors & Queries
+
+    public var meshID: MeshID {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        pg_mesh_get_uuid(rawRef, &bytes)
+        return MeshID(bytes16: bytes)
+    }
+
+    public var nextElementID: UInt64 { pg_mesh_get_next_element_id(rawRef) }
+    public var isReadOnlyPreview: Bool { pg_mesh_is_read_only_preview(rawRef) }
+
+    public var vertexCount: Int { Int(pg_mesh_vertex_count(rawRef)) }
+    public var edgeCount: Int { Int(pg_mesh_edge_count(rawRef)) }
+    public var faceCount: Int { Int(pg_mesh_face_count(rawRef)) }
+    public var cornerCount: Int { Int(pg_mesh_corner_count(rawRef)) }
+    public var estimatedMemoryBytes: Int { Int(pg_mesh_estimated_memory_bytes(rawRef)) }
+
+    public var vertices: UnsafeBufferPointer<PGVertexRecord> {
+        UnsafeBufferPointer(start: pg_mesh_vertices(rawRef), count: vertexCount)
+    }
+
+    public var edges: UnsafeBufferPointer<PGEdgeRecord> {
+        UnsafeBufferPointer(start: pg_mesh_edges(rawRef), count: edgeCount)
+    }
+
+    public var faces: UnsafeBufferPointer<PGFaceRecord> {
+        UnsafeBufferPointer(start: pg_mesh_faces(rawRef), count: faceCount)
+    }
+
+    public var corners: UnsafeBufferPointer<PGCornerRecord> {
+        UnsafeBufferPointer(start: pg_mesh_corners(rawRef), count: cornerCount)
+    }
+
+    public func findVertex(id: UInt64) -> PGVertexRecord? {
+        var rec = PGVertexRecord(id: 0, position: PGVec3d(x: 0, y: 0, z: 0), mask: 0)
+        return pg_mesh_find_vertex(rawRef, id, &rec) ? rec : nil
+    }
+
+    public func findEdge(id: UInt64) -> PGEdgeRecord? {
+        var rec = PGEdgeRecord(id: 0, v0: 0, v1: 0, flags: 0)
+        return pg_mesh_find_edge(rawRef, id, &rec) ? rec : nil
+    }
+
+    public func findFace(id: UInt64) -> PGFaceRecord? {
+        var rec = PGFaceRecord(id: 0, cornerStart: 0, cornerCount: 0, materialSlot: 0, flags: 0)
+        return pg_mesh_find_face(rawRef, id, &rec) ? rec : nil
+    }
+
+    public var bounds: BoundingBox3d {
+        BoundingBox3d(pgBounds: pg_mesh_bounds(rawRef))
+    }
+
+    public var signedVolume: Double {
+        pg_mesh_signed_volume(rawRef)
+    }
+
+    public func edgeLength(edgeID: UInt64) -> Double {
+        pg_mesh_edge_length(rawRef, edgeID)
+    }
+
+    public func faceArea(faceID: UInt64) -> Double {
+        pg_mesh_face_area(rawRef, faceID)
+    }
+
+    public func faceNormal(faceID: UInt64) -> SIMD3<Double> {
+        SIMD3<Double>(pgVec3d: pg_mesh_face_normal(rawRef, faceID))
+    }
+
+    public func faceCenter(faceID: UInt64) -> SIMD3<Double> {
+        SIMD3<Double>(pgVec3d: pg_mesh_face_center(rawRef, faceID))
+    }
+
+    private func cachedHash() -> (data: Data, hex: String) {
+        if let cached = cachedHashLock.withLock({ $0 }) {
+            return cached
+        }
+        var digest = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(rawRef, &digest)
+        let data = Data(digest)
+        let hex = data.map { String(format: "%02x", $0) }.joined()
+        return cachedHashLock.withLock { state in
+            if let existing = state { return existing }
+            state = (data, hex)
+            return (data, hex)
+        }
+    }
+
+    public var contentHashData: Data {
+        cachedHash().data
+    }
+
+    public var contentHashHex: String {
+        cachedHash().hex
+    }
+
+    public func validate() -> MeshValidationResult {
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_validate(rawRef, &diagList)
+        return MeshValidationResult(status: MeshStatus(pgStatus: st), diagnostics: extractDiagnostics(diagList))
+    }
+
+    public func inspect() -> Result<MeshInspectionReport, PolyCoreError> {
+        var report = PGInspectionReport(
+            boundaryEdges: PGIDList(ids: nil, count: 0),
+            degenerateFaces: PGIDList(ids: nil, count: 0),
+            nonManifoldEdges: PGIDList(ids: nil, count: 0),
+            intersectingFaces: PGIDList(ids: nil, count: 0),
+            unmappedCorners: PGIDList(ids: nil, count: 0),
+            signedVolume: 0,
+            surfaceArea: 0,
+            bounds: PGBounds3d(min: PGVec3d(x: 0, y: 0, z: 0), max: PGVec3d(x: 0, y: 0, z: 0), valid: false),
+            isWatertight: false,
+            isValid: false
+        )
+        defer { pg_inspection_report_free(&report) }
+        let st = pg_mesh_inspect(rawRef, &report)
+        guard st == PG_OK else {
+            return .failure(makeGeometryError(st, diagnostics: [], fallback: "Mesh inspection failed"))
+        }
+        return .success(MeshInspectionReport(
+            boundaryEdges: extractIDs(report.boundaryEdges),
+            degenerateFaces: extractIDs(report.degenerateFaces),
+            nonManifoldEdges: extractIDs(report.nonManifoldEdges),
+            intersectingFaces: extractIDs(report.intersectingFaces),
+            unmappedCorners: extractIDs(report.unmappedCorners),
+            signedVolume: report.signedVolume,
+            surfaceArea: report.surfaceArea,
+            bounds: BoundingBox3d(pgBounds: report.bounds),
+            isWatertight: report.isWatertight,
+            isValid: report.isValid
+        ))
+    }
+
+    public func raycast(origin: SIMD3<Double>, direction: SIMD3<Double>) -> MeshRayHit? {
+        let hit = pg_mesh_raycast(rawRef, origin.pgVec3d, direction.pgVec3d)
+        guard hit.hit else { return nil }
+        return MeshRayHit(
+            distance: hit.distance,
+            point: SIMD3<Double>(pgVec3d: hit.point),
+            normal: SIMD3<Double>(pgVec3d: hit.normal),
+            faceID: hit.faceID,
+            nearestVertexID: hit.nearestVertexID,
+            nearestEdgeID: hit.nearestEdgeID,
+            triangleIndex: hit.triangleIndex
+        )
+    }
+
+    public func triangulateDisplay() -> Result<(displayMesh: DisplayMeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let dm = pg_mesh_triangulate_display(rawRef, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard let dm else {
+            return .failure(.geometryFailure(status: .degenerateGeometry, message: diags.first?.message ?? "Display triangulation failed", diagnostics: diags))
+        }
+        return .success((DisplayMeshHandle(takingOwnership: dm), diags))
+    }
+
+    public func commitTriangulate() -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = pg_mesh_commit_triangulate(rawRef, &outMesh, &remap, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Commit triangulate failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    // MARK: - Binary Codec (.mpmesh)
+
+    public func encodeMPMesh() -> Result<Data, PolyCoreError> {
+        var buf = PGByteBuffer(data: nil, size: 0)
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_byte_buffer_free(&buf)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = pg_mesh_encode_mpmesh(rawRef, &buf, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ptr = buf.data else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Failed to encode .mpmesh"))
+        }
+        return .success(Data(bytes: ptr, count: buf.size))
+    }
+
+    public static func decodeMPMesh(
+        data: Data,
+        allowReadOnlyFallback: Bool = false
+    ) -> Result<(mesh: MeshHandle, status: MeshStatus, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = data.withUnsafeBytes { rawBuf -> PGStatus in
+            let ptr = rawBuf.bindMemory(to: UInt8.self).baseAddress
+            return pg_mesh_decode_mpmesh(ptr, data.count, allowReadOnlyFallback, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        let swiftStatus = MeshStatus(pgStatus: st)
+        if let ref = outMesh, st == PG_OK || (allowReadOnlyFallback && st == PG_ERR_NON_MANIFOLD) {
+            return .success((MeshHandle(takingOwnership: ref), swiftStatus, diags))
+        }
+        return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Failed to decode .mpmesh"))
+    }
+
+    // MARK: - Selection Operations
+
+    public func selectGrow(domain: MeshDomain, ids: [UInt64]) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = ids.withUnsafeBufferPointer {
+            pg_mesh_select_grow(rawRef, domain.pgDomain, $0.baseAddress, ids.count, &outList)
+        }
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select grow failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    public func selectShrink(domain: MeshDomain, ids: [UInt64]) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = ids.withUnsafeBufferPointer {
+            pg_mesh_select_shrink(rawRef, domain.pgDomain, $0.baseAddress, ids.count, &outList)
+        }
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select shrink failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    public func selectConnected(domain: MeshDomain, ids: [UInt64]) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = ids.withUnsafeBufferPointer {
+            pg_mesh_select_connected(rawRef, domain.pgDomain, $0.baseAddress, ids.count, &outList)
+        }
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select connected failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    public func selectLoop(startEdgeID: UInt64) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = pg_mesh_select_loop(rawRef, startEdgeID, &outList)
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select loop failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    public func selectRing(startEdgeID: UInt64) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = pg_mesh_select_ring(rawRef, startEdgeID, &outList)
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select ring failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    public func selectByMaterial(slot: UInt32) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = pg_mesh_select_by_material(rawRef, slot, &outList)
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select by material failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    public func convertSelection(from: MeshDomain, ids: [UInt64], to: MeshDomain) -> Result<[UInt64], PolyCoreError> {
+        var outList = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&outList) }
+        let st = ids.withUnsafeBufferPointer {
+            pg_mesh_convert_selection(rawRef, from.pgDomain, $0.baseAddress, ids.count, to.pgDomain, &outList)
+        }
+        guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Convert selection failed")) }
+        return .success(extractIDs(outList))
+    }
+
+    // MARK: - Modeling Operations
+
+    public func transformVertices(
+        vertexIDs: [UInt64],
+        transform: simd_double4x4,
+        pivot: SIMD3<Double>,
+        proportional: Bool = false,
+        proportionalRadius: Double = 0.0,
+        falloff: FalloffMode = .smooth
+    ) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = vertexIDs.withUnsafeBufferPointer {
+            pg_mesh_transform_vertices(
+                rawRef,
+                $0.baseAddress,
+                vertexIDs.count,
+                transform.pgMat4d,
+                pivot.pgVec3d,
+                proportional,
+                proportionalRadius,
+                falloff.pgFalloff,
+                &outMesh,
+                &remap,
+                &diagList
+            )
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Transform vertices failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func applyTransform(_ matrix: simd_double4x4) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_apply_transform(rawRef, matrix.pgMat4d, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Apply transform failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func extrudeRegion(
+        faceIDs: [UInt64],
+        distance: Double,
+        customDirection: SIMD3<Double>? = nil
+    ) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let dir = customDirection ?? .zero
+        let st = faceIDs.withUnsafeBufferPointer {
+            pg_mesh_extrude_region(rawRef, $0.baseAddress, faceIDs.count, distance, dir.pgVec3d, customDirection != nil, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Extrude failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func insetFaces(faceIDs: [UInt64], thickness: Double, depth: Double = 0.0) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = faceIDs.withUnsafeBufferPointer {
+            pg_mesh_inset_faces(rawRef, $0.baseAddress, faceIDs.count, thickness, depth, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Inset failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func loopCut(startEdgeID: UInt64, cutCount: UInt32 = 1, slide: Double = 0.0) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = pg_mesh_loop_cut(rawRef, startEdgeID, cutCount, slide, &outMesh, &remap, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Loop cut failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func bevelEdges(edgeIDs: [UInt64], width: Double, segments: UInt32 = 1) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_bevel_edges(rawRef, $0.baseAddress, edgeIDs.count, width, segments, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Bevel failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func bridgeLoops(loopAEdges: [UInt64], loopBEdges: [UInt64], twist: Int32 = 0) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = loopAEdges.withUnsafeBufferPointer { aBuf in
+            loopBEdges.withUnsafeBufferPointer { bBuf in
+                pg_mesh_bridge_loops(rawRef, aBuf.baseAddress, loopAEdges.count, bBuf.baseAddress, loopBEdges.count, twist, &outMesh, &remap, &diagList)
+            }
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Bridge loops failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func fillLoop(edgeIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_fill_loop(rawRef, $0.baseAddress, edgeIDs.count, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Fill loop failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func mergeVertices(vertexIDs: [UInt64], toActive: Bool = false, activeVertexID: UInt64 = 0) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = vertexIDs.withUnsafeBufferPointer {
+            pg_mesh_merge_vertices(rawRef, $0.baseAddress, vertexIDs.count, toActive, activeVertexID, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Merge vertices failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func weldByDistance(vertexIDs: [UInt64]? = nil, distance: Double) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st: PGStatus
+        if let ids = vertexIDs {
+            st = ids.withUnsafeBufferPointer {
+                pg_mesh_weld_by_distance(rawRef, $0.baseAddress, ids.count, distance, &outMesh, &remap, &diagList)
+            }
+        } else {
+            st = pg_mesh_weld_by_distance(rawRef, nil, 0, distance, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Weld by distance failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func splitEdges(edgeIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_split_edges(rawRef, $0.baseAddress, edgeIDs.count, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Split edges failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func deleteElements(domain: MeshDomain, elementIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = elementIDs.withUnsafeBufferPointer {
+            pg_mesh_delete_elements(rawRef, domain.pgDomain, $0.baseAddress, elementIDs.count, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Delete elements failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func dissolveEdges(edgeIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_dissolve_edges(rawRef, $0.baseAddress, edgeIDs.count, &outMesh, &remap, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Dissolve edges failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func separateFaces(
+        faceIDs: [UInt64],
+        newMeshID: MeshID = MeshID()
+    ) -> Result<(remaining: MeshHandle, separated: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outRemaining: PGMeshRef?
+        var outSeparated: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = newMeshID.withUUIDBytes { uuidPtr in
+            faceIDs.withUnsafeBufferPointer {
+                pg_mesh_separate_faces(rawRef, $0.baseAddress, faceIDs.count, uuidPtr, &outRemaining, &outSeparated, &diagList)
+            }
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let rem = outRemaining, let sep = outSeparated else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Separate faces failed"))
+        }
+        return .success((MeshHandle(takingOwnership: rem), MeshHandle(takingOwnership: sep), diags))
+    }
+
+    public func join(
+        secondary: MeshHandle,
+        secondaryToPrimary: simd_double4x4 = matrix_identity_double4x4,
+        materialSlotOffset: UInt32 = 0
+    ) -> Result<MeshEditResult, PolyCoreError> {
+        var outJoined: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = pg_mesh_join_meshes(rawRef, secondary.rawRef, secondaryToPrimary.pgMat4d, materialSlotOffset, &outJoined, &remap, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outJoined else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Join meshes failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    public func flipNormals(faceIDs: [UInt64]? = nil) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st: PGStatus
+        if let ids = faceIDs {
+            st = ids.withUnsafeBufferPointer {
+                pg_mesh_flip_normals(rawRef, $0.baseAddress, ids.count, &outMesh, &diagList)
+            }
+        } else {
+            st = pg_mesh_flip_normals(rawRef, nil, 0, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Flip normals failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func recalculateNormals(outward: Bool = true) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_recalculate_normals(rawRef, outward, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Recalculate normals failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func setEdgeFlags(
+        edgeIDs: [UInt64],
+        setFlags: UInt32 = 0,
+        clearFlags: UInt32 = 0
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_set_edge_flags(rawRef, $0.baseAddress, edgeIDs.count, setFlags, clearFlags, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Set edge flags failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func setFaceAttributes(
+        faceIDs: [UInt64],
+        smooth: Bool? = nil,
+        materialSlot: UInt32? = nil
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = faceIDs.withUnsafeBufferPointer {
+            pg_mesh_set_face_attributes(
+                rawRef,
+                $0.baseAddress,
+                faceIDs.count,
+                smooth != nil,
+                smooth ?? false,
+                materialSlot != nil,
+                materialSlot ?? 0,
+                &outMesh,
+                &diagList
+            )
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Set face attributes failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    // MARK: - Modifiers (GEO-03)
+
+    private static func convertPreflight(_ pf: PGPreflightResult) -> MeshPreflightResult {
+        MeshPreflightResult(
+            status: MeshStatus(pgStatus: pf.status),
+            estimatedVertices: pf.estimatedVertices,
+            estimatedFaces: pf.estimatedFaces,
+            estimatedTriangles: pf.estimatedTriangles,
+            estimatedBytes: pf.estimatedBytes,
+            message: cMessageString(pf.message)
+        )
+    }
+
+    public func preflightMirror(axis: Axis3D, weldCenter: Bool, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+        Self.convertPreflight(pg_modifier_preflight_mirror(rawRef, axis.pgAxis, weldCenter, maxTriangles))
+    }
+
+    public func applyMirror(
+        axis: Axis3D,
+        weldCenter: Bool,
+        weldTolerance: Double,
+        bisect: Bool,
+        maxTriangles: UInt64 = 5_000_000
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_modifier_mirror(rawRef, axis.pgAxis, weldCenter, weldTolerance, bisect, maxTriangles, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Mirror modifier failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func preflightArray(count: UInt32, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+        Self.convertPreflight(pg_modifier_preflight_array(rawRef, count, maxTriangles))
+    }
+
+    public func applyArray(
+        count: UInt32,
+        offset: SIMD3<Double>,
+        rotationDegrees: SIMD3<Double>,
+        scale: SIMD3<Double>,
+        maxTriangles: UInt64 = 5_000_000
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let rotRad = rotationDegrees * (.pi / 180.0)
+        let st = pg_modifier_array(rawRef, count, offset.pgVec3d, rotRad.pgVec3d, scale.pgVec3d, maxTriangles, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Array modifier failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func preflightBevel(
+        segments: UInt32,
+        filter: BevelFilter,
+        angleDegrees: Double,
+        maxTriangles: UInt64 = 5_000_000
+    ) -> MeshPreflightResult {
+        Self.convertPreflight(pg_modifier_preflight_bevel(rawRef, segments, filter.pgFilter, angleDegrees * .pi / 180.0, maxTriangles))
+    }
+
+    public func applyBevel(
+        width: Double,
+        segments: UInt32,
+        filter: BevelFilter,
+        angleDegrees: Double,
+        maxTriangles: UInt64 = 5_000_000
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_modifier_bevel(rawRef, width, segments, filter.pgFilter, angleDegrees * .pi / 180.0, maxTriangles, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Bevel modifier failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func preflightSolidify(createRim: Bool, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+        Self.convertPreflight(pg_modifier_preflight_solidify(rawRef, createRim, maxTriangles))
+    }
+
+    public func applySolidify(
+        thickness: Double,
+        offset: Double,
+        createRim: Bool,
+        maxTriangles: UInt64 = 5_000_000
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_modifier_solidify(rawRef, thickness, offset, createRim, maxTriangles, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Solidify modifier failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func preflightSubdivide(levels: UInt32, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+        Self.convertPreflight(pg_modifier_preflight_subdivide(rawRef, levels, maxTriangles))
+    }
+
+    public func applySubdivide(
+        levels: UInt32,
+        preserveBoundaries: Bool,
+        maxTriangles: UInt64 = 5_000_000
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_modifier_subdivide(rawRef, levels, preserveBoundaries, maxTriangles, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Subdivide modifier failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    // MARK: - UV Authoring (SURF-01)
+
+    public func uvProjectPlanar(faceIDs: [UInt64]? = nil, axis: Axis3D, scale: Double = 1.0) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st: PGStatus
+        if let ids = faceIDs {
+            st = ids.withUnsafeBufferPointer { pg_uv_project_planar(rawRef, $0.baseAddress, ids.count, axis.pgAxis, scale, &outMesh, &diagList) }
+        } else {
+            st = pg_uv_project_planar(rawRef, nil, 0, axis.pgAxis, scale, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Planar UV projection failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvProjectBox(faceIDs: [UInt64]? = nil, scale: Double = 1.0) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st: PGStatus
+        if let ids = faceIDs {
+            st = ids.withUnsafeBufferPointer { pg_uv_project_box(rawRef, $0.baseAddress, ids.count, scale, &outMesh, &diagList) }
+        } else {
+            st = pg_uv_project_box(rawRef, nil, 0, scale, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Box UV projection failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvProjectCylindrical(faceIDs: [UInt64]? = nil, axis: Axis3D, scale: Double = 1.0) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st: PGStatus
+        if let ids = faceIDs {
+            st = ids.withUnsafeBufferPointer { pg_uv_project_cylindrical(rawRef, $0.baseAddress, ids.count, axis.pgAxis, scale, &outMesh, &diagList) }
+        } else {
+            st = pg_uv_project_cylindrical(rawRef, nil, 0, axis.pgAxis, scale, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Cylindrical UV projection failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvUnwrapLSCM(faceIDs: [UInt64]? = nil) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st: PGStatus
+        if let ids = faceIDs {
+            st = ids.withUnsafeBufferPointer { pg_uv_unwrap_lscm(rawRef, $0.baseAddress, ids.count, &outMesh, &diagList) }
+        } else {
+            st = pg_uv_unwrap_lscm(rawRef, nil, 0, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "UV unwrap failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvGetIslands() -> Result<[UVIslandInfo], PolyCoreError> {
+        var list = PGUVIslandList(islands: nil, count: 0)
+        defer { pg_uv_island_list_free(&list) }
+        let st = pg_uv_get_islands(rawRef, &list)
+        guard st == PG_OK else {
+            return .failure(makeGeometryError(st, diagnostics: [], fallback: "Failed to query UV islands"))
+        }
+        guard let ptr = list.islands, list.count > 0 else { return .success([]) }
+        let items = UnsafeBufferPointer(start: ptr, count: list.count).map { isl in
+            UVIslandInfo(
+                islandID: isl.islandID,
+                faceIDs: extractIDs(isl.faceIDs),
+                cornerIDs: extractIDs(isl.cornerIDs),
+                minUV: SIMD2<Float>(isl.minUV.x, isl.minUV.y),
+                maxUV: SIMD2<Float>(isl.maxUV.x, isl.maxUV.y),
+                pinned: isl.pinned
+            )
+        }
+        return .success(items)
+    }
+
+    public func uvSetPins(cornerIDs: [UInt64], pinned: Bool) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = cornerIDs.withUnsafeBufferPointer {
+            pg_uv_set_pins(rawRef, $0.baseAddress, cornerIDs.count, pinned, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Set UV pins failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvTransformCorners(
+        cornerIDs: [UInt64],
+        translate: SIMD2<Float>,
+        rotationRadians: Float,
+        scale: SIMD2<Float>,
+        pivot: SIMD2<Float>
+    ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = cornerIDs.withUnsafeBufferPointer {
+            pg_uv_transform_corners(
+                rawRef,
+                $0.baseAddress,
+                cornerIDs.count,
+                PGVec2f(x: translate.x, y: translate.y),
+                rotationRadians,
+                PGVec2f(x: scale.x, y: scale.y),
+                PGVec2f(x: pivot.x, y: pivot.y),
+                &outMesh,
+                &diagList
+            )
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "UV transform failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvEqualizeTexelDensity(targetTexelsPerMeter: Double, textureSize: UInt32 = 2048) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_uv_equalize_texel_density(rawRef, targetTexelsPerMeter, textureSize, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Equalize texel density failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvPackIslands(textureSize: UInt32 = 2048, paddingPixels: UInt32 = 4) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_uv_pack_islands(rawRef, textureSize, paddingPixels, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "UV pack failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvStitchEdges(edgeIDs: [UInt64]) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = edgeIDs.withUnsafeBufferPointer {
+            pg_uv_stitch_edges(rawRef, $0.baseAddress, edgeIDs.count, &outMesh, &diagList)
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "UV stitch failed"))
+        }
+        return .success((MeshHandle(takingOwnership: ref), diags))
+    }
+
+    public func uvAnalyze() -> Result<UVAnalysisReport, PolyCoreError> {
+        var analysis = PGUVAnalysis(
+            overlappingFaces: PGIDList(ids: nil, count: 0),
+            flippedFaces: PGIDList(ids: nil, count: 0),
+            collapsedFaces: PGIDList(ids: nil, count: 0),
+            islandCount: 0,
+            coverage: 0
+        )
+        defer { pg_uv_analysis_free(&analysis) }
+        let st = pg_uv_analyze(rawRef, &analysis)
+        guard st == PG_OK else {
+            return .failure(makeGeometryError(st, diagnostics: [], fallback: "UV analysis failed"))
+        }
+        return .success(UVAnalysisReport(
+            overlappingFaces: extractIDs(analysis.overlappingFaces),
+            flippedFaces: extractIDs(analysis.flippedFaces),
+            collapsedFaces: extractIDs(analysis.collapsedFaces),
+            islandCount: analysis.islandCount,
+            coverage: analysis.coverage
+        ))
+    }
+
+    // MARK: - Sculpting (GEO-04)
+
+    public func beginSculptSession() -> Result<SculptSessionHandle, PolyCoreError> {
+        var session: PGSculptSessionRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_sculpt_session_begin(rawRef, &session, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let session else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Failed to start sculpt session"))
+        }
+        return .success(SculptSessionHandle(takingOwnership: session))
+    }
+
+    public func invertMask() -> Result<MeshHandle, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        let st = pg_mesh_mask_invert(rawRef, &outMesh)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: [], fallback: "Invert mask failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    public func clearMask() -> Result<MeshHandle, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        let st = pg_mesh_mask_clear(rawRef, &outMesh)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: [], fallback: "Clear mask failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+}

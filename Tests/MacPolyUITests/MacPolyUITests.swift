@@ -1,0 +1,223 @@
+import XCTest
+
+final class MacPolyUITests: XCTestCase {
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launchIsolatedApp() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["MACPOLY_ISOLATED_DEFAULTS"] = "1"
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func waitForMainWindow(in app: XCUIApplication, timeout: TimeInterval = 10.0) -> XCUIElement {
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: timeout), "MacPoly main document window should appear on launch.")
+        return window
+    }
+
+    @MainActor
+    private func findElement(
+        in root: XCUIElement,
+        identifiers: [String],
+        labels: [String] = []
+    ) -> XCUIElement? {
+        for identifier in identifiers {
+            let match = root.descendants(matching: .any).matching(identifier: identifier).firstMatch
+            if match.exists {
+                return match
+            }
+        }
+        for label in labels {
+            let button = root.buttons[label]
+            if button.exists { return button }
+            let radio = root.radioButtons[label]
+            if radio.exists { return radio }
+            let text = root.staticTexts[label]
+            if text.exists { return text }
+            let anyMatch = root.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@ OR title == %@", label, label))
+                .firstMatch
+            if anyMatch.exists { return anyMatch }
+        }
+        return nil
+    }
+
+    // MARK: - 1. Launch & Default Cube in Scene Tree
+
+    @MainActor
+    func testAppLaunchesWithDefaultCubeInSceneTree() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+
+        let window = waitForMainWindow(in: app)
+        XCTAssertTrue(window.frame.width >= 480 && window.frame.height >= 320, "Main window must open at a usable size.")
+
+        // Verify default "Cube" object is present in the scene tree / document UI
+        let exactCube = window.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.Cube").firstMatch
+        if !exactCube.waitForExistence(timeout: 3.0) {
+            let cubePredicate = NSPredicate(format: "label CONTAINS[c] 'Cube' OR title CONTAINS[c] 'Cube' OR value CONTAINS[c] 'Cube'")
+            let cubeElement = window.descendants(matching: .any).matching(cubePredicate).firstMatch
+            XCTAssertTrue(
+                cubeElement.waitForExistence(timeout: 5.0),
+                "Default scene should expose the starter Cube in the scene tree."
+            )
+        }
+    }
+
+    // MARK: - 2. Minimum Window Size (1024 x 700) Keeps Viewport Accessible
+
+    @MainActor
+    func testMinimumWindowSizeKeepsViewportAccessible() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+
+        let window = waitForMainWindow(in: app)
+        XCTAssertGreaterThanOrEqual(
+            window.frame.width,
+            1024.0 - 1.0,
+            "Document window should respect or exceed the 1024 pt minimum content width."
+        )
+        XCTAssertGreaterThanOrEqual(
+            window.frame.height,
+            700.0 - 1.0,
+            "Document window should respect or exceed the 700 pt minimum content height."
+        )
+
+        if let viewport = findElement(
+            in: window,
+            identifiers: ["macpoly.viewport.canvas", "macpoly.viewport", "viewport", "ViewportCanvas", "MacPolyViewport"],
+            labels: ["3D Viewport", "Viewport"]
+        ) {
+            XCTAssertTrue(viewport.exists)
+            XCTAssertGreaterThanOrEqual(viewport.frame.width, 480.0 - 1.0, "Viewport width must stay >= 480 pt (UI-01).")
+            XCTAssertGreaterThanOrEqual(viewport.frame.height, 320.0 - 1.0, "Viewport height must stay >= 320 pt (UI-01).")
+        } else {
+            // Fallback verification: window center area remains hittable and unobscured
+            XCTAssertTrue(window.isHittable, "Main window viewport surface must remain accessible.")
+        }
+    }
+
+    // MARK: - 3. Switching All 5 Workspaces (Model, Sculpt, UV & Materials, Animate, Render)
+
+    @MainActor
+    func testSwitchAllFiveWorkspaces() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+
+        let window = waitForMainWindow(in: app)
+        let workspaces: [(name: String, ids: [String])] = [
+            ("Model", ["workspace.model", "macpoly.workspace.model"]),
+            ("Sculpt", ["workspace.sculpt", "macpoly.workspace.sculpt"]),
+            ("UV & Materials", ["workspace.uvMaterials", "macpoly.workspace.uvMaterials", "workspace.uv"]),
+            ("Animate", ["workspace.animate", "macpoly.workspace.animate"]),
+            ("Render", ["workspace.render", "macpoly.workspace.render"])
+        ]
+
+        for ws in workspaces {
+            if let control = findElement(in: window, identifiers: ws.ids, labels: [ws.name]) {
+                control.click()
+                XCTAssertTrue(window.exists, "Window must remain responsive after switching to \(ws.name) workspace.")
+            } else {
+                XCTFail("Could not locate workspace control for '\(ws.name)' in toolbar/window.")
+            }
+        }
+
+        // Return cleanly to Model workspace
+        if let modelControl = findElement(in: window, identifiers: ["workspace.model", "macpoly.workspace.model"], labels: ["Model"]) {
+            modelControl.click()
+        }
+    }
+
+    // MARK: - 4. Command Palette (Cmd-Shift-P), Search & Escape Dismiss
+
+    @MainActor
+    func testCommandPaletteOpenSearchAndDismiss() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+
+        let window = waitForMainWindow(in: app)
+        window.click()
+
+        // Open Command Palette via Cmd-Shift-P (UI-02)
+        window.typeKey("p", modifierFlags: [.command, .shift])
+
+        let paletteByID = app.descendants(matching: .any).matching(identifier: "macpoly.commandPalette.searchField").firstMatch
+        let searchField = app.descendants(matching: .searchField).firstMatch
+        let textField = app.descendants(matching: .textField).matching(
+            NSPredicate(format: "identifier CONTAINS[c] 'palette' OR identifier CONTAINS[c] 'command' OR placeholderValue CONTAINS[c] 'command' OR placeholderValue CONTAINS[c] 'search'")
+        ).firstMatch
+
+        let paletteInput: XCUIElement
+        if paletteByID.waitForExistence(timeout: 3.0) {
+            paletteInput = paletteByID
+        } else if searchField.waitForExistence(timeout: 2.0) {
+            paletteInput = searchField
+        } else {
+            paletteInput = textField
+        }
+        XCTAssertTrue(
+            paletteInput.exists || paletteInput.waitForExistence(timeout: 3.0),
+            "Pressing Cmd-Shift-P must open the searchable Command Palette."
+        )
+
+        // Search for an action and dismiss with Escape
+        paletteInput.typeText("Frame")
+        paletteInput.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+
+        // Palette should dismiss cleanly without closing the document window
+        XCTAssertTrue(window.exists, "Dismissing Command Palette with Escape must keep the main document window open.")
+    }
+
+    // MARK: - 5. Keyboard Navigation & Accessibility Identifiers
+
+    @MainActor
+    func testKeyboardNavigationAndAccessibilityIdentifiers() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+
+        let window = waitForMainWindow(in: app)
+
+        // Verify primary surfaces expose accessibility containers/elements
+        let toolbarExists = window.toolbars.firstMatch.exists
+            || findElement(in: window, identifiers: ["macpoly.toolbar.workspacePicker", "macpoly.toolbar", "toolbar"], labels: ["Toolbar"]) != nil
+        XCTAssertTrue(toolbarExists, "Main window should expose an accessible toolbar.")
+
+        let sceneTreeExists = findElement(
+            in: window,
+            identifiers: ["macpoly.sceneTree.list", "macpoly.sceneTree", "sceneTree", "SceneTree", "outliner"],
+            labels: ["Scene", "Scene Tree"]
+        ) != nil || window.outlines.firstMatch.exists
+        XCTAssertTrue(sceneTreeExists, "Main window should expose an accessible scene tree.")
+
+        let inspectorExists = findElement(
+            in: window,
+            identifiers: ["macpoly.inspector.root", "macpoly.inspector", "inspector", "Inspector"],
+            labels: ["Inspector", "Transform", "Properties"]
+        ) != nil
+        XCTAssertTrue(inspectorExists, "Main window should expose an accessible inspector.")
+
+        let statusStripExists = findElement(
+            in: window,
+            identifiers: ["macpoly.status.strip", "macpoly.status.selection", "macpoly.statusStrip", "statusStrip", "StatusStrip"],
+            labels: ["Status", "Object Mode"]
+        ) != nil
+        XCTAssertTrue(statusStripExists, "Main window should expose an accessible status strip.")
+
+        // Exercise keyboard-only navigation & mode/domain switching (UI-02 / UI-03, no numpad or middle mouse)
+        window.typeKey("f", modifierFlags: [])
+        window.typeKey(XCUIKeyboardKey.tab, modifierFlags: [])
+        window.typeKey("1", modifierFlags: [])
+        window.typeKey("2", modifierFlags: [])
+        window.typeKey("3", modifierFlags: [])
+        window.typeKey(XCUIKeyboardKey.tab, modifierFlags: [])
+
+        XCTAssertTrue(window.exists, "Window must remain stable after keyboard navigation and mode/domain toggles.")
+    }
+}

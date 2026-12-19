@@ -1,0 +1,296 @@
+import AppKit
+import SwiftUI
+import PolyCore
+import PolyMetal
+
+// MARK: - SwiftUI Representable for ViewportMTKView
+
+private struct ViewportMTKRepresentable: NSViewRepresentable {
+    let editorState: DocumentEditorState
+    @Binding var selectionBox: CGRect?
+    let onViewCreated: (ViewportMTKView) -> Void
+
+    func makeNSView(context: Context) -> ViewportMTKView {
+        let view = ViewportMTKView(editorState: editorState)
+        view.onSelectionBoxChanged = { rect in
+            selectionBox = rect
+        }
+        onViewCreated(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: ViewportMTKView, context: Context) {
+        if nsView.editorState !== editorState {
+            nsView.editorState = editorState
+        }
+        nsView.syncRendererFromState()
+    }
+}
+
+// MARK: - ViewportContainerView (Orientation Widget + Modal HUD + Metal Fallback)
+
+public struct ViewportContainerView: View {
+    @Bindable var editorState: DocumentEditorState
+    @State private var selectionBox: CGRect?
+    @State private var viewportView: ViewportMTKView?
+
+    public init(editorState: DocumentEditorState) {
+        self.editorState = editorState
+    }
+
+    public var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if editorState.isMetalAvailable {
+                ViewportMTKRepresentable(
+                    editorState: editorState,
+                    selectionBox: $selectionBox,
+                    onViewCreated: { view in
+                        viewportView = view
+                    }
+                )
+                .accessibilityIdentifier("macpoly.viewport.canvas")
+            } else {
+                metalUnavailableFallbackView
+            }
+
+            // Box-selection marquee overlay
+            if let rect = selectionBox {
+                Rectangle()
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .foregroundStyle(Color.accentColor)
+                    .background(Color.accentColor.opacity(0.12))
+                    .frame(width: rect.width, height: rect.height)
+                    .position(x: rect.midX, y: rect.midY)
+                    .allowsHitTesting(false)
+            }
+
+            // Top-left badges (Reduced subdivision, Active camera, Live preview HUD)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    if let camID = editorState.editorCamera.activeSceneCameraID,
+                       let camName = editorState.snapshot.objects[camID]?.name {
+                        Label("Camera: \(camName)", systemImage: "video.fill")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
+                    }
+
+                    if editorState.usedReducedSubdivision {
+                        Label("Reduced Viewport Subdivision", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .help("Viewport uses a lower subdivision level than final render/export.")
+                            .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
+                    }
+
+                    if editorState.xRayEnabled {
+                        Label("X-Ray", systemImage: "square.on.square.dashed")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                }
+
+                if let session = editorState.modalSession {
+                    modalHUDView(session)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            // Top-right 6-axis Orientation Widget (UI-02)
+            if editorState.isMetalAvailable {
+                orientationWidget
+                    .padding(10)
+            }
+        }
+        .frame(minWidth: 480, minHeight: 320)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - Orientation Widget (+X/-X/+Y/-Y/+Z/-Z, Persp/Ortho, Active Camera)
+
+    private var orientationWidget: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            VStack(spacing: 3) {
+                HStack(spacing: 3) {
+                    axisButton(.top, color: .green)
+                    axisButton(.front, color: .blue)
+                    axisButton(.right, color: .red)
+                }
+                HStack(spacing: 3) {
+                    axisButton(.bottom, color: .green.opacity(0.75))
+                    axisButton(.back, color: .blue.opacity(0.75))
+                    axisButton(.left, color: .red.opacity(0.75))
+                }
+            }
+            .padding(6)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+
+            HStack(spacing: 4) {
+                Button {
+                    editorState.toggleCameraProjection()
+                } label: {
+                    Text(editorState.editorCamera.isOrthographic ? "Ortho" : "Persp")
+                        .font(.caption2.weight(.semibold))
+                        .frame(minWidth: 40)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Toggle Perspective / Orthographic Projection")
+                .accessibilityIdentifier("macpoly.viewport.toggleProjection")
+
+                Button {
+                    editorState.toggleActiveSceneCameraView()
+                } label: {
+                    Image(systemName: editorState.editorCamera.activeSceneCameraID != nil ? "video.fill" : "video")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Toggle Active Scene Camera View")
+                .accessibilityIdentifier("macpoly.viewport.toggleCameraView")
+                .accessibilityLabel("Active Camera View")
+
+                Button {
+                    editorState.frameSelection()
+                } label: {
+                    Image(systemName: "viewfinder")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Frame Selection (F)")
+                .accessibilityIdentifier("macpoly.viewport.frameSelection")
+                .accessibilityLabel("Frame Selection")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.viewport.orientationWidget")
+    }
+
+    private func axisButton(_ preset: AxisViewPreset, color: Color) -> some View {
+        Button {
+            editorState.alignCamera(to: preset)
+        } label: {
+            Text(preset.axisLabel)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 20)
+                .background(color, in: RoundedRectangle(cornerRadius: 4))
+        }
+        .buttonStyle(.plain)
+        .help("\(preset.rawValue) View (\(preset.axisLabel))")
+        .accessibilityLabel("\(preset.rawValue) View")
+        .accessibilityIdentifier("macpoly.viewport.axis.\(preset.rawValue.lowercased())")
+    }
+
+    // MARK: - Modal Tool HUD (UI-01 / UI-02)
+
+    private func modalHUDView(_ session: ModalToolSession) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "slider.horizontal.3")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Live Preview: \(session.title)")
+                    .font(.caption.weight(.bold))
+                Text(modalDetailSummary(session))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Button("Apply") {
+                _ = editorState.commitModalSession()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .keyboardShortcut(.return, modifiers: [])
+            .accessibilityIdentifier("macpoly.modal.apply")
+
+            Button("Cancel") {
+                editorState.cancelModalSession()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .keyboardShortcut(.escape, modifiers: [])
+            .accessibilityIdentifier("macpoly.modal.cancel")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.orange.opacity(0.65), lineWidth: 1.5)
+        )
+        .accessibilityIdentifier("macpoly.viewport.modalHUD")
+    }
+
+    private func modalDetailSummary(_ session: ModalToolSession) -> String {
+        let unit = editorState.snapshot.displayUnit
+        switch session {
+        case .transform(let kind, _, let text, let value, _, _, _, _, _, _):
+            let axisStr = session.axisConstraintLabel ?? "Free"
+            let valStr: String
+            if !text.isEmpty {
+                valStr = text
+            } else if kind == .move {
+                valStr = unit.format(value)
+            } else if kind == .rotate {
+                valStr = String(format: "%.1f°", value)
+            } else {
+                valStr = String(format: "%.3f×", value)
+            }
+            return "Axis: \(axisStr) · Value: \(valStr) · Return=Apply, Esc=Cancel"
+        case .extrude(_, let faces, let dist):
+            return "\(faces.count) face(s) · Distance: \(unit.format(dist))"
+        case .inset(_, let faces, let thick, let depth):
+            return "\(faces.count) face(s) · Thickness: \(unit.format(thick)) · Depth: \(unit.format(depth))"
+        case .bevel(_, let edges, let width, let segs):
+            return "\(edges.count) edge(s) · Width: \(unit.format(width)) · Segments: \(segs)"
+        case .loopCut(_, _, let cuts, let slide):
+            return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
+        }
+    }
+
+    // MARK: - Metal Unavailable Fallback Banner (PLAT-01)
+
+    private var metalUnavailableFallbackView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 38))
+                .foregroundStyle(.yellow)
+            Text("Metal GPU Device Unavailable")
+                .font(.title3.weight(.semibold))
+            Text(editorState.metalFailureMessage ?? "Rendering and geometry editing are disabled until a valid Metal GPU device exists. Menus, Scene Tree, Inspector, recovery checkpoints, and Save Copy remain active.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 440)
+
+            HStack(spacing: 12) {
+                Button("Save Copy…") {
+                    _ = editorState.onRequestSaveCopy?()
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("macpoly.metalFallback.saveCopy")
+
+                Button("Retry Metal Device") {
+                    viewportView?.retryMetalDevice()
+                    if MTLCreateSystemDefaultDevice() != nil && ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] != "1" {
+                        editorState.handleMetalDeviceState(available: true, message: nil)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("macpoly.metalFallback.retry")
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .underPageBackgroundColor))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.viewport.metalUnavailableBanner")
+    }
+}

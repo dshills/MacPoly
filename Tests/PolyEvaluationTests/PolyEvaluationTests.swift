@@ -1,0 +1,729 @@
+import XCTest
+import simd
+import PolyCore
+import PolyEvaluation
+
+final class PolyEvaluationTests: XCTestCase {
+
+    // MARK: - Module Version
+
+    func testModuleVersion() {
+        XCTAssertEqual(PolyEvaluationModule.version, "1.0.0")
+    }
+
+    // MARK: - T10: Modifier Stack Operations & Linked Pair Sharing (GEO-03 / ARCH-03)
+
+    func testT10SubdivideCubeOnceProduces24Quads() {
+        let cube = MeshHandle.cube(size: SIMD3<Double>(2, 2, 2))
+        let subMod = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+        let result = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [subMod], quality: .full)
+
+        XCTAssertTrue(result.isValid)
+        XCTAssertNil(result.firstFailingModifierID)
+        XCTAssertFalse(result.usedViewportReducedLevel)
+        XCTAssertEqual(result.mesh.faceCount, 24)
+        XCTAssertEqual(result.triangleCount, 48)
+    }
+
+    func testT10AllModifierKindsMirrorArrayBevelSolidifySubdivide() {
+        // 1. Mirror with weld on half-cube shifted +X
+        let halfCube = MeshHandle.cube(size: SIMD3<Double>(1, 2, 2))
+        var shift = matrix_identity_double4x4
+        shift.columns.3 = SIMD4<Double>(0.5, 0, 0, 1)
+        let shiftedCube = try! halfCube.applyTransform(shift).get().mesh
+        let mirrorMod = ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false))
+        let mirrorRes = ModifierStackEvaluator.evaluate(baseMesh: shiftedCube, modifiers: [mirrorMod], quality: .full)
+        XCTAssertTrue(mirrorRes.isValid, "Mirror diagnostics: \(mirrorRes.allDiagnostics)")
+        XCTAssertEqual(mirrorRes.mesh.bounds.min.x, -1.0, accuracy: 1e-5)
+        XCTAssertEqual(mirrorRes.mesh.bounds.max.x, 1.0, accuracy: 1e-5)
+
+        // 2. Array count = 4
+        let cube = MeshHandle.cube(size: SIMD3<Double>(1, 1, 1))
+        let arrayMod = ModifierSpec(kind: .array(count: 4, offset: SIMD3<Double>(2, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
+        let arrayRes = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [arrayMod], quality: .full)
+        XCTAssertTrue(arrayRes.isValid, "Array diagnostics: \(arrayRes.allDiagnostics)")
+        XCTAssertEqual(arrayRes.mesh.faceCount, 6 * 4)
+        XCTAssertEqual(arrayRes.triangleCount, 12 * 4)
+
+        // 3. Bevel on cube (angle filter 30°)
+        let bevelMod = ModifierSpec(kind: .bevel(width: 0.1, segments: 2, filter: .angle, angleDegrees: 30.0))
+        let bevelRes = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [bevelMod], quality: .full)
+        XCTAssertTrue(bevelRes.isValid, "Bevel diagnostics: \(bevelRes.allDiagnostics)")
+        XCTAssertGreaterThan(bevelRes.mesh.faceCount, cube.faceCount)
+
+        // 4. Solidify on open sheet (plane) with rim faces
+        let plane = MeshHandle.plane(width: 2.0, depth: 2.0, segX: 1, segZ: 1)
+        let solidifyMod = ModifierSpec(kind: .solidify(thickness: 0.2, offset: 0.0, createRim: true))
+        let solidRes = ModifierStackEvaluator.evaluate(baseMesh: plane, modifiers: [solidifyMod], quality: .full)
+        XCTAssertTrue(solidRes.isValid, "Solidify diagnostics: \(solidRes.allDiagnostics)")
+        // 1 outer face + 1 inner face + 4 rim quads = 6 faces (closed box)
+        XCTAssertEqual(solidRes.mesh.faceCount, 6)
+        XCTAssertEqual(solidRes.triangleCount, 12)
+
+        // 5. Reordering stack changes result deterministically (Solidify -> Subdivide vs Subdivide -> Solidify)
+        let subMod = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+        let orderA = ModifierStackEvaluator.evaluate(baseMesh: plane, modifiers: [solidifyMod, subMod], quality: .full)
+        let orderB = ModifierStackEvaluator.evaluate(baseMesh: plane, modifiers: [subMod, solidifyMod], quality: .full)
+        XCTAssertTrue(orderA.isValid, "Order A diagnostics: \(orderA.allDiagnostics)")
+        XCTAssertTrue(orderB.isValid, "Order B diagnostics: \(orderB.allDiagnostics)")
+        XCTAssertEqual(orderA.mesh.faceCount, 24)
+        XCTAssertEqual(orderB.mesh.faceCount, 16)
+        XCTAssertNotEqual(orderA.contentKey, orderB.contentKey)
+        XCTAssertNotEqual(orderA.mesh.contentHashHex, orderB.mesh.contentHashHex)
+    }
+
+    func testT10LinkedPairCacheInvalidationOnTransformLightCameraMaterialEdits() {
+        var snapshot = DocumentSnapshot.makeDefault(name: "LinkedPairTest")
+        let rootCol = snapshot.rootCollectionID
+        let matID = snapshot.materials.keys.first!
+
+        // Remove starter cube and build a linked pair with a multi-stage modifier stack
+        let baseMeshID = MeshID()
+        let baseMesh = MeshHandle.cube(id: baseMeshID, size: SIMD3<Double>(1, 1, 1))
+        snapshot.meshes[baseMeshID] = baseMesh
+        snapshot.meshNames[baseMeshID] = "BladeBase"
+
+        // Give each linked object its own ModifierIDs with identical modifier settings
+        let stackA: [ModifierSpec] = [
+            ModifierSpec(kind: .bevel(width: 0.05, segments: 1, filter: .angle, angleDegrees: 30.0)),
+            ModifierSpec(kind: .array(count: 2, offset: SIMD3<Double>(2, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))),
+            ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+        ]
+        let stackB: [ModifierSpec] = [
+            ModifierSpec(kind: .bevel(width: 0.05, segments: 1, filter: .angle, angleDegrees: 30.0)),
+            ModifierSpec(kind: .array(count: 2, offset: SIMD3<Double>(2, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))),
+            ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+        ]
+
+        let objAID = ObjectID()
+        let objBID = ObjectID()
+        let objA = SceneObject(
+            id: objAID,
+            name: "LinkedA",
+            collectionID: rootCol,
+            transform: Transform(translation: SIMD3<Double>(-3, 0, 0)),
+            kind: .mesh(MeshObjectData(meshID: baseMeshID, materialSlots: [matID], modifiers: stackA))
+        )
+        let objB = SceneObject(
+            id: objBID,
+            name: "LinkedB",
+            collectionID: rootCol,
+            transform: Transform(translation: SIMD3<Double>(3, 0, 0)),
+            kind: .mesh(MeshObjectData(meshID: baseMeshID, materialSlots: [matID], modifiers: stackB))
+        )
+
+        // Keep only camera, light, and our linked pair
+        let existingMeshIDs = snapshot.objects.values.compactMap { $0.kind.meshData != nil ? $0.id : nil }
+        for mid in existingMeshIDs {
+            snapshot.objects.removeValue(forKey: mid)
+            snapshot.objectOrder.removeAll { $0 == mid }
+        }
+        snapshot.objects[objAID] = objA
+        snapshot.objects[objBID] = objB
+        snapshot.objectOrder.append(contentsOf: [objAID, objBID])
+
+        let evaluator = SceneEvaluator()
+
+        // First evaluation (cold cache): linked pair MUST share ONE EvaluatedRenderMesh!
+        let p1 = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertFalse(p1.hasBlockingErrors)
+        XCTAssertEqual(p1.instances.count, 2)
+        XCTAssertEqual(p1.meshes.count, 1, "Linked pair with identical enabled stacks must share one EvaluatedRenderMesh")
+        XCTAssertEqual(p1.instances[0].contentKey, p1.instances[1].contentKey)
+        XCTAssertEqual(p1.stats.meshEvaluations, 1)
+        XCTAssertEqual(p1.stats.meshCacheHits, 1)
+        XCTAssertEqual(p1.stats.displayTriangulations, 1)
+        XCTAssertEqual(p1.stats.displayCacheHits, 1)
+
+        // Second evaluation after transform-only edit -> ZERO mesh evaluations, ZERO display triangulations!
+        snapshot.revision += 1
+        snapshot.objects[objAID]?.transform.translation = SIMD3<Double>(-5, 1.5, 2)
+        snapshot.objects[objBID]?.transform.rotation = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: 45.0)
+        let p2 = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertEqual(p2.documentRevision, snapshot.revision)
+        XCTAssertGreaterThan(p2.packetSerial, p1.packetSerial)
+        XCTAssertEqual(p2.stats.meshEvaluations, 0, "Transform-only edit must cause ZERO new mesh evaluations")
+        XCTAssertEqual(p2.stats.displayTriangulations, 0, "Transform-only edit must cause ZERO new display triangulations")
+        XCTAssertEqual(p2.stats.meshCacheHits, 2)
+        XCTAssertEqual(p2.stats.displayCacheHits, 2)
+
+        // Third evaluation after light edit -> ZERO mesh evaluations!
+        snapshot.revision += 1
+        if let lightID = snapshot.objects.values.first(where: { $0.kind.lightData != nil })?.id,
+           case .light(var ld) = snapshot.objects[lightID]?.kind {
+            ld.intensity = 12.5
+            snapshot.objects[lightID]?.kind = .light(ld)
+        }
+        let p3 = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertEqual(p3.stats.meshEvaluations, 0)
+        XCTAssertEqual(p3.stats.displayTriangulations, 0)
+        XCTAssertEqual(p3.lights.first?.intensity, 12.5)
+
+        // Fourth evaluation after camera edit -> ZERO mesh evaluations!
+        snapshot.revision += 1
+        if let camID = snapshot.renderSettings.activeCameraID,
+           case .camera(var cd) = snapshot.objects[camID]?.kind {
+            cd.projection = .perspective(focalLengthMM: 50.0)
+            snapshot.objects[camID]?.kind = .camera(cd)
+        }
+        let p4 = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertEqual(p4.stats.meshEvaluations, 0)
+        XCTAssertEqual(p4.stats.displayTriangulations, 0)
+        XCTAssertEqual(p4.activeCamera.focalLengthMM, 50.0)
+
+        // Fifth evaluation after material edit -> ZERO mesh evaluations!
+        snapshot.revision += 1
+        snapshot.materials[matID]?.baseColorFactor = SIMD4<Double>(0.8, 0.2, 0.1, 1.0)
+        snapshot.materials[matID]?.roughnessFactor = 0.25
+        let p5 = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertEqual(p5.stats.meshEvaluations, 0)
+        XCTAssertEqual(p5.stats.displayTriangulations, 0)
+        XCTAssertEqual(p5.materials[matID]?.roughnessFactor, 0.25)
+    }
+
+    func testT10OverLimitRejectionBeforeAllocationAndDisableBrokenStage() {
+        let cube = MeshHandle.cube(size: SIMD3<Double>(2, 2, 2))
+
+        // 1. Array count > 256 rejected BEFORE allocation
+        let badArray = ModifierSpec(
+            name: "TooManyCopies",
+            enabled: true,
+            kind: .array(count: 257, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))
+        )
+        let suffixSubdiv = ModifierSpec(
+            name: "SuffixSubdiv",
+            enabled: true,
+            kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true)
+        )
+
+        let failRes = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [badArray, suffixSubdiv], quality: .full)
+        XCTAssertFalse(failRes.isValid)
+        XCTAssertEqual(failRes.firstFailingModifierID, badArray.id)
+        XCTAssertNotNil(failRes.stageDiagnostics[badArray.id])
+        // Preserves base cage (6 faces, 12 tris)
+        XCTAssertEqual(failRes.mesh.faceCount, 6)
+        XCTAssertEqual(failRes.triangleCount, 12)
+
+        // 2. Disabling broken stage cleanly skips it and lets suffix compute!
+        var disabledArray = badArray
+        disabledArray.enabled = false
+        let recoveredRes = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [disabledArray, suffixSubdiv], quality: .full)
+        XCTAssertTrue(recoveredRes.isValid)
+        XCTAssertNil(recoveredRes.firstFailingModifierID)
+        XCTAssertEqual(recoveredRes.mesh.faceCount, 24)
+        XCTAssertEqual(recoveredRes.triangleCount, 48)
+
+        // 3. Over-limit triangle growth (> 5M triangles or custom limit) rejected in preflight before allocation
+        let hugeSubdiv = ModifierSpec(kind: .subdivide(levels: 3, viewportLevels: nil, preserveBoundaries: true))
+        let arr200 = ModifierSpec(kind: .array(count: 200, offset: SIMD3<Double>(2, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
+        let arr200b = ModifierSpec(kind: .array(count: 200, offset: SIMD3<Double>(0, 2, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
+        // Cube = 12 tris; arr200 = 2,400 tris; arr200b = 480,000 tris; subdiv(3) = 480,000 * 64 = 30,720,000 tris > 5,000,000!
+        // Test with tight maxTriangles = 500 first so test runs instantly while exercising exact preflight path
+        let tightRes = ModifierStackEvaluator.evaluate(
+            baseMesh: cube,
+            modifiers: [arr200, hugeSubdiv],
+            quality: .full,
+            maxTriangles: 500
+        )
+        XCTAssertFalse(tightRes.isValid)
+        XCTAssertEqual(tightRes.firstFailingModifierID, arr200.id)
+        XCTAssertEqual(tightRes.mesh.faceCount, 6)
+
+        // Also test default 5M cap using a subdivided mesh + large array preflight
+        let highMesh = ModifierStackEvaluator.evaluate(
+            baseMesh: cube,
+            modifiers: [
+                ModifierSpec(kind: .array(count: 200, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))),
+                ModifierSpec(kind: .subdivide(levels: 3, viewportLevels: nil, preserveBoundaries: true)),
+                arr200b
+            ],
+            quality: .full
+        )
+        // Stage 1: 12 * 200 = 2,400 tris. Stage 2: 2,400 * 64 = 153,600 tris. Stage 3: 153,600 * 200 = 30,720,000 > 5,000,000 -> rejected before allocation!
+        XCTAssertFalse(highMesh.isValid)
+        XCTAssertEqual(highMesh.firstFailingModifierID, arr200b.id)
+        // Preserves last valid prefix (stage 2 result: 76,800 quads = 153,600 tris)!
+        XCTAssertEqual(highMesh.triangleCount, 153_600)
+    }
+
+    func testT10ViewportReducedSubdivisionBadgeAndFullParity() {
+        var snapshot = DocumentSnapshot.makeDefault()
+        let cubeObjID = snapshot.objects.values.first(where: { $0.kind.meshData != nil })!.id
+        let subMod = ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true))
+        if case .mesh(var md) = snapshot.objects[cubeObjID]?.kind {
+            md.modifiers = [subMod]
+            snapshot.objects[cubeObjID]?.kind = .mesh(md)
+        }
+
+        let evaluator = SceneEvaluator()
+
+        // Viewport uses reduced level 1 -> badge flag true, 24 quads = 48 tris
+        let vpPacket = evaluator.evaluate(snapshot: snapshot, quality: .viewport)
+        XCTAssertFalse(vpPacket.hasBlockingErrors)
+        XCTAssertEqual(vpPacket.instances.count, 1)
+        XCTAssertTrue(vpPacket.instances[0].usedReducedViewportLevel)
+        XCTAssertEqual(vpPacket.meshes[vpPacket.instances[0].contentKey]?.triangleCount, 48)
+
+        // Full quality uses full level 2 -> badge flag false, 96 quads = 192 tris
+        let fullPacket = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertFalse(fullPacket.hasBlockingErrors)
+        XCTAssertFalse(fullPacket.instances[0].usedReducedViewportLevel)
+        XCTAssertEqual(fullPacket.meshes[fullPacket.instances[0].contentKey]?.triangleCount, 192)
+    }
+
+    func testT10ApplyThroughPrefixReturnsUniqueMeshAndSuffix() throws {
+        let baseMesh = MeshHandle.cube(size: SIMD3<Double>(2, 2, 2))
+        let mod1 = ModifierSpec(name: "Sub1", kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+        let mod2 = ModifierSpec(name: "Arr2", kind: .array(count: 2, offset: SIMD3<Double>(3, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
+        let mod3 = ModifierSpec(name: "Sub2", kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+
+        let applied = try ModifierStackEvaluator.applyThrough(
+            modifierID: mod1.id,
+            in: [mod1, mod2, mod3],
+            baseMesh: baseMesh,
+            quality: .full
+        )
+
+        XCTAssertNotEqual(applied.mesh.meshID, baseMesh.meshID, "Applied prefix must be a unique MeshHandle with a fresh MeshID")
+        XCTAssertEqual(applied.mesh.faceCount, 24)
+        XCTAssertEqual(applied.remainingModifiers, [mod2, mod3])
+        XCTAssertEqual(applied.appliedModifierIDs, [mod1.id])
+        // Original base mesh remains completely untouched
+        XCTAssertEqual(baseMesh.faceCount, 6)
+
+        // Evaluating the remaining suffix against the applied prefix matches evaluating the full original stack!
+        let fromPrefix = ModifierStackEvaluator.evaluate(baseMesh: applied.mesh, modifiers: applied.remainingModifiers, quality: .full)
+        let fromBase = ModifierStackEvaluator.evaluate(baseMesh: baseMesh, modifiers: [mod1, mod2, mod3], quality: .full)
+        XCTAssertTrue(fromPrefix.isValid)
+        XCTAssertTrue(fromBase.isValid)
+        XCTAssertEqual(fromPrefix.mesh.faceCount, fromBase.mesh.faceCount)
+        XCTAssertEqual(fromPrefix.triangleCount, fromBase.triangleCount)
+    }
+
+    func testT10BlockingErrorPropagatedToRenderPacket() {
+        var snapshot = DocumentSnapshot.makeDefault()
+        let cubeObjID = snapshot.objects.values.first(where: { $0.kind.meshData != nil })!.id
+        let brokenMod = ModifierSpec(kind: .array(count: 300, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
+        if case .mesh(var md) = snapshot.objects[cubeObjID]?.kind {
+            md.modifiers = [brokenMod]
+            snapshot.objects[cubeObjID]?.kind = .mesh(md)
+        }
+
+        let evaluator = SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertTrue(packet.hasBlockingErrors)
+        XCTAssertTrue(packet.instances[0].hasInvalidModifier)
+        XCTAssertEqual(packet.instances[0].firstFailingModifierID, brokenMod.id)
+
+        // Disabling the broken modifier clears the blocking error
+        if case .mesh(var md) = snapshot.objects[cubeObjID]?.kind {
+            md.modifiers[0].enabled = false
+            snapshot.objects[cubeObjID]?.kind = .mesh(md)
+        }
+        snapshot.revision += 1
+        let fixedPacket = evaluator.evaluate(snapshot: snapshot, quality: .full)
+        XCTAssertFalse(fixedPacket.hasBlockingErrors)
+        XCTAssertFalse(fixedPacket.instances[0].hasInvalidModifier)
+    }
+
+    func testCacheLRUEvictionAndFrustumCullingAndCameraRelativePrecision() {
+        // 1. LRU eviction under tight budget
+        let evaluator = SceneEvaluator(maxCacheBytes: 1) // Force eviction of unreferenced entries
+        let snapA = DocumentSnapshot.makeDefault(name: "A")
+        let pA = evaluator.evaluate(snapshot: snapA, quality: .full)
+        XCTAssertEqual(pA.stats.cachedMeshCount, 1) // Protected while referenced by current eval
+
+        // Evaluate a completely different mesh -> A's unreferenced cache entry should be evicted
+        var snapB = DocumentSnapshot.makeDefault(name: "B")
+        let sphereID = MeshID()
+        snapB.meshes[sphereID] = MeshHandle.uvSphere(id: sphereID, radius: 1.0, segments: 16, rings: 8)
+        let cubeObj = snapB.objects.values.first(where: { $0.kind.meshData != nil })!.id
+        if case .mesh(var md) = snapB.objects[cubeObj]?.kind {
+            md.meshID = sphereID
+            snapB.objects[cubeObj]?.kind = .mesh(md)
+        }
+        let pB = evaluator.evaluate(snapshot: snapB, quality: .full)
+        XCTAssertEqual(pB.stats.cachedMeshCount, 1, "Unreferenced entry from snapA must be evicted when over maxCacheBytes")
+
+        // 2. Frustum culling & camera-relative Float32 precision
+        var snapFar = DocumentSnapshot.makeEmpty(name: "FarScene")
+        let rootCol = snapFar.rootCollectionID
+        let cubeMeshID = MeshID()
+        snapFar.meshes[cubeMeshID] = MeshHandle.cube(id: cubeMeshID, size: SIMD3<Double>(2, 2, 2))
+
+        let inFrontID = ObjectID()
+        let behindID = ObjectID()
+        let hiddenViewportID = ObjectID()
+
+        snapFar.objects[inFrontID] = SceneObject(
+            id: inFrontID,
+            name: "InFront",
+            collectionID: rootCol,
+            transform: Transform(translation: SIMD3<Double>(100_000.0, 0.0, 0.0)),
+            kind: .mesh(MeshObjectData(meshID: cubeMeshID))
+        )
+        snapFar.objects[behindID] = SceneObject(
+            id: behindID,
+            name: "BehindCamera",
+            collectionID: rootCol,
+            transform: Transform(translation: SIMD3<Double>(100_000.0, 0.0, 50.0)),
+            kind: .mesh(MeshObjectData(meshID: cubeMeshID))
+        )
+        snapFar.objects[hiddenViewportID] = SceneObject(
+            id: hiddenViewportID,
+            name: "HiddenInViewportOnly",
+            collectionID: rootCol,
+            transform: Transform(translation: SIMD3<Double>(100_001.0, 0.0, 0.0)),
+            viewportVisible: false,
+            renderVisible: true,
+            kind: .mesh(MeshObjectData(meshID: cubeMeshID))
+        )
+        snapFar.objectOrder = [inFrontID, behindID, hiddenViewportID]
+
+        let camOverride = CameraOverride.lookAt(
+            eye: SIMD3<Double>(100_000.0, 0.0, 10.0),
+            target: SIMD3<Double>(100_000.0, 0.0, 0.0),
+            projection: .perspective(focalLengthMM: 36.0),
+            near: 0.1,
+            far: 100.0,
+            aspectRatio: 16.0 / 9.0
+        )
+        let packet = evaluator.evaluate(snapshot: snapFar, quality: .viewport, cameraOverride: camOverride)
+
+        // Verify camera-relative Float32 translation removes large world offset (100_000 -> 0, 0, -10)
+        let frontInst = packet.instances.first { $0.objectID == inFrontID }!
+        XCTAssertEqual(frontInst.cameraRelativeModelMatrix.columns.3.x, 0.0, accuracy: 1e-5)
+        XCTAssertEqual(frontInst.cameraRelativeModelMatrix.columns.3.y, 0.0, accuracy: 1e-5)
+        XCTAssertEqual(frontInst.cameraRelativeModelMatrix.columns.3.z, -10.0, accuracy: 1e-5)
+
+        // Viewport frustum culling excludes behindID and hiddenViewportID
+        let vpVisible = evaluator.frustumCulledInstances(in: packet, viewProj: packet.activeCamera.viewProjMatrix, forRender: false)
+        XCTAssertEqual(vpVisible.map(\.objectID), [inFrontID])
+
+        // Render frustum culling includes hiddenViewportID (renderVisible == true) and excludes behindID
+        let renderVisible = evaluator.frustumCulledInstances(in: packet, viewProj: packet.activeCamera.viewProjMatrix, forRender: true)
+        XCTAssertEqual(Set(renderVisible.map(\.objectID)), Set([inFrontID, hiddenViewportID]))
+    }
+
+    // MARK: - T15: Windmill Rotor Animation Oracle & Stateless Scrubbing (ANIM-01 / ANIM-02)
+
+    private func makeWindmillFixture() -> (snapshot: DocumentSnapshot, rotorID: ObjectID, tipID: ObjectID, clipID: ClipID) {
+        var snapshot = DocumentSnapshot.makeEmpty(name: "Windmill")
+        let rootCol = snapshot.rootCollectionID
+
+        let rotorID = ObjectID()
+        let tipID = ObjectID()
+        let camID = ObjectID()
+        let lightID = ObjectID()
+
+        let rotor = SceneObject(
+            id: rotorID,
+            name: "Rotor",
+            collectionID: rootCol,
+            parentID: nil,
+            childOrder: 0,
+            transform: Transform(translation: SIMD3<Double>(0.0, 3.0, 1.25), rotation: .identity, scale: SIMD3<Double>(1, 1, 1)),
+            kind: .empty
+        )
+        let tip = SceneObject(
+            id: tipID,
+            name: "Tip",
+            collectionID: rootCol,
+            parentID: rotorID,
+            childOrder: 0,
+            transform: Transform(translation: SIMD3<Double>(0.0, 2.25, 0.0), rotation: .identity, scale: SIMD3<Double>(1, 1, 1)),
+            kind: .empty
+        )
+        let cam = SceneObject(
+            id: camID,
+            name: "ShotCamera",
+            collectionID: rootCol,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 3, 11), target: SIMD3<Double>(0, 3, 0)),
+            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 28.0)))
+        )
+        let keyLight = SceneObject(
+            id: lightID,
+            name: "Sun",
+            collectionID: rootCol,
+            transform: Transform(translation: SIMD3<Double>(4, 8, 6)),
+            kind: .light(LightData(kind: .directional, color: SIMD3<Double>(1, 1, 1), intensity: 5.0))
+        )
+
+        snapshot.objects = [rotorID: rotor, tipID: tip, camID: cam, lightID: keyLight]
+        // Intentionally put child before parent in objectOrder to verify topological ordering!
+        snapshot.objectOrder = [tipID, rotorID, camID, lightID]
+        snapshot.renderSettings.activeCameraID = camID
+
+        // Build sign-continuous quaternion keyframes at frames 0, 12, 24, 36, 48 -> 0°, 90°, 180°, 270°, 360° around +Z
+        let fps = 24
+        let keyFramesAndAngles: [(Int, Double)] = [
+            (0, 0.0),
+            (12, 90.0),
+            (24, 180.0),
+            (36, 270.0),
+            (48, 360.0)
+        ]
+
+        var keyframes: [Keyframe] = []
+        var prevQ: Quatd?
+        for (frame, deg) in keyFramesAndAngles {
+            let rawQ = Quatd(axis: SIMD3<Double>(0, 0, 1), angleDegrees: deg)
+            let continuousQ = prevQ.map { rawQ.ensuredSignContinuity(relativeTo: $0) } ?? rawQ
+            prevQ = continuousQ
+            keyframes.append(Keyframe(
+                tick: TimeClock.frameToTicks(frame: frame, fps: fps),
+                value: .quat(continuousQ),
+                interpolation: .linear
+            ))
+        }
+
+        let rotTrack = AnimationTrack(target: .objectRotation(rotorID), keyframes: keyframes)
+        let clip = AnimationClip(
+            name: "Turn",
+            fps: fps,
+            startFrame: 0,
+            endFrame: 47,
+            terminalKeyFrame: 48,
+            tracks: [rotTrack]
+        )
+        snapshot.clips[clip.id] = clip
+        snapshot.renderSettings.activeClipID = clip.id
+
+        return (snapshot, rotorID, tipID, clip.id)
+    }
+
+    func testT15WindmillAnimationOracleAndRandomVsSequentialScrubbing() {
+        let (snapshot, rotorID, tipID, clipID) = makeWindmillFixture()
+        let sampleFrames = [0, 6, 12, 18, 24, 30, 36, 42, 48]
+        let toleranceMeters = 1e-4 // 0.1 mm per ACCEPTANCE.md
+        let toleranceDegrees = 0.1
+
+        var sequentialPoses: [Int: EvaluatedPose] = [:]
+
+        for frame in sampleFrames {
+            let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame)
+            sequentialPoses[frame] = pose
+
+            let worldMats = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: pose)
+            let tipWorldMat = worldMats[tipID]!
+            let tipOrigin = SIMD3<Double>(tipWorldMat.columns.3.x, tipWorldMat.columns.3.y, tipWorldMat.columns.3.z)
+
+            let theta = 2.0 * Double.pi * Double(frame) / 48.0
+            let expected = SIMD3<Double>(
+                -2.25 * sin(theta),
+                3.0 + 2.25 * cos(theta),
+                1.25
+            )
+
+            let posError = simd_length(tipOrigin - expected)
+            XCTAssertLessThanOrEqual(
+                posError,
+                toleranceMeters,
+                "Frame \(frame): Tip origin \(tipOrigin) differed from oracle \(expected) by \(posError * 1000.0) mm"
+            )
+
+            // Verify Rotor orientation error <= 0.1°
+            let expectedQ = Quatd(axis: SIMD3<Double>(0, 0, 1), angleRadians: theta)
+            let actualQ = pose.objectTransforms[rotorID]!.rotation
+            let angErrDeg = actualQ.angularDistanceDegrees(to: expectedQ)
+            XCTAssertLessThanOrEqual(angErrDeg, toleranceDegrees, "Frame \(frame): angular error \(angErrDeg)°")
+        }
+
+        // Scrub in non-sequential random order and require IDENTICAL poses!
+        let shuffledFrames = [42, 0, 18, 48, 6, 30, 12, 36, 24]
+        for frame in shuffledFrames {
+            let randomPose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame)
+            XCTAssertEqual(randomPose, sequentialPoses[frame], "Stateless scrubbing at frame \(frame) must match sequential evaluation")
+        }
+    }
+
+    func testT15PlaybackLoopSeamlessCycleWithoutBoundaryDuplication() {
+        let (snapshot, _, _, clipID) = makeWindmillFixture()
+        let clip = snapshot.clips[clipID]!
+
+        // 24 fps, startFrame=0, endFrame=47, terminalKeyFrame=48 -> exact 2.0s cycle
+        XCTAssertEqual(AnimationEvaluator.playbackTick(forElapsedSeconds: 0.0, clip: clip), TimeClock.frameToTicks(frame: 0, fps: 24))
+        XCTAssertEqual(AnimationEvaluator.playbackTick(forElapsedSeconds: 0.5, clip: clip), TimeClock.frameToTicks(frame: 12, fps: 24))
+        XCTAssertEqual(AnimationEvaluator.playbackTick(forElapsedSeconds: 47.0 / 24.0, clip: clip), TimeClock.frameToTicks(frame: 47, fps: 24))
+
+        // At exactly 2.0s (frame 48 boundary), wraps seamlessly back to frame 0 without duplicating frame 48!
+        XCTAssertEqual(AnimationEvaluator.playbackTick(forElapsedSeconds: 2.0, clip: clip), TimeClock.frameToTicks(frame: 0, fps: 24))
+        XCTAssertEqual(AnimationEvaluator.playbackTick(forElapsedSeconds: 2.5, clip: clip), TimeClock.frameToTicks(frame: 12, fps: 24))
+        XCTAssertEqual(AnimationEvaluator.playbackTick(forElapsedSeconds: 4.0, clip: clip), TimeClock.frameToTicks(frame: 0, fps: 24))
+
+        // Halfway between frame 47 and terminal key 48 interpolates smoothly across the seam
+        let seamTick = AnimationEvaluator.playbackTick(forElapsedSeconds: 47.5 / 24.0, clip: clip)
+        let f47 = TimeClock.frameToTicks(frame: 47, fps: 24)
+        let f48 = TimeClock.frameToTicks(frame: 48, fps: 24)
+        XCTAssertGreaterThan(seamTick, f47)
+        XCTAssertLessThan(seamTick, f48)
+        XCTAssertEqual(seamTick, (f47 + f48) / 2)
+
+        // Negative elapsed time wraps positively into [startTick, cycleEndTick)
+        let negTick = AnimationEvaluator.playbackTick(forElapsedSeconds: -0.5, clip: clip)
+        XCTAssertEqual(negTick, TimeClock.frameToTicks(frame: 36, fps: 24))
+    }
+
+    func testT15InterpolationModesStepLinearCubicHermiteEndpointsLightCamera() {
+        var snapshot = DocumentSnapshot.makeDefault(name: "MotionTest")
+        let cubeID = snapshot.objects.values.first(where: { $0.kind.meshData != nil })!.id
+        let lightID = snapshot.objects.values.first(where: { $0.kind.lightData != nil })!.id
+        let camID = snapshot.renderSettings.activeCameraID!
+
+        let fps = 24
+        let t0 = TimeClock.frameToTicks(frame: 10, fps: fps)
+        let t1 = TimeClock.frameToTicks(frame: 34, fps: fps) // dt = 1.0 second
+        let tMid = TimeClock.frameToTicks(frame: 22, fps: fps) // u = 0.5
+        let tBefore = TimeClock.frameToTicks(frame: 0, fps: fps)
+        let tAfter = TimeClock.frameToTicks(frame: 60, fps: fps)
+
+        // 1. Translation: cubicHermite on [10, 34] with explicit slopes outTangent=(6, 0, 0), inTangent=(-6, 0, 0)
+        // For p0=0, p1=2, dt=1, m0=6, m1=-6 at u=0.5:
+        // h00(0.5)=0.5, h10(0.5)=0.125, h01(0.5)=0.5, h11(0.5)=-0.125
+        // p(0.5) = 0.5*0 + 0.125*6 + 0.5*2 + (-0.125)*(-6) = 0.75 + 1.0 + 0.75 = 2.5
+        let transTrack = AnimationTrack(
+            target: .objectTranslation(cubeID),
+            keyframes: [
+                Keyframe(tick: t0, value: .vec3(SIMD3<Double>(0, 1, 0)), interpolation: .cubicHermite, outTangent: [6.0, 0.0, 0.0]),
+                Keyframe(tick: t1, value: .vec3(SIMD3<Double>(2, 1, 0)), interpolation: .linear, inTangent: [-6.0, 0.0, 0.0])
+            ]
+        )
+
+        // 2. Light intensity: step hold from 2.0 -> 10.0
+        let lightTrack = AnimationTrack(
+            target: .lightIntensity(lightID),
+            keyframes: [
+                Keyframe(tick: t0, value: .scalar(2.0), interpolation: .step),
+                Keyframe(tick: t1, value: .scalar(10.0), interpolation: .step)
+            ]
+        )
+
+        // 3. Camera focal length: linear from 24mm -> 72mm
+        let camTrack = AnimationTrack(
+            target: .cameraFocalLength(camID),
+            keyframes: [
+                Keyframe(tick: t0, value: .scalar(24.0), interpolation: .linear),
+                Keyframe(tick: t1, value: .scalar(72.0), interpolation: .linear)
+            ]
+        )
+
+        let clip = AnimationClip(
+            name: "Channels",
+            fps: fps,
+            startFrame: 0,
+            endFrame: 60,
+            tracks: [transTrack, lightTrack, camTrack]
+        )
+        snapshot.clips[clip.id] = clip
+
+        // Before first key -> holds first key values; unkeyed rotation/scale hold rest values
+        let poseBefore = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, tick: tBefore)
+        XCTAssertEqual(poseBefore.objectTransforms[cubeID]?.translation, SIMD3<Double>(0, 1, 0))
+        XCTAssertEqual(poseBefore.objectTransforms[cubeID]?.scale, SIMD3<Double>(1, 1, 1))
+        XCTAssertEqual(poseBefore.lightIntensities[lightID], 2.0)
+        XCTAssertEqual(poseBefore.cameraFocalLengths[camID], 24.0)
+
+        // Midpoint u = 0.5
+        let poseMid = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, tick: tMid)
+        XCTAssertEqual(poseMid.objectTransforms[cubeID]!.translation.x, 2.5, accuracy: 1e-12)
+        XCTAssertEqual(poseMid.objectTransforms[cubeID]!.translation.y, 1.0, accuracy: 1e-12)
+        // Step holds 2.0 until exact tick t1
+        XCTAssertEqual(poseMid.lightIntensities[lightID], 2.0)
+        // Linear focal length midpoint = 48.0 mm
+        XCTAssertEqual(poseMid.cameraFocalLengths[camID]!, 48.0, accuracy: 1e-12)
+
+        // Verify exact cubic Hermite boundary slope at t0 via finite difference
+        let epsTicks: Int64 = 100
+        let poseStart = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, tick: t0)
+        let poseStartPlus = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, tick: t0 + epsTicks)
+        let slopeAtStart = (poseStartPlus.objectTransforms[cubeID]!.translation.x - poseStart.objectTransforms[cubeID]!.translation.x)
+            / TimeClock.ticksToSeconds(epsTicks)
+        XCTAssertEqual(slopeAtStart, 6.0, accuracy: 1e-3)
+
+        // After last key -> holds last key values
+        let poseAfter = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, tick: tAfter)
+        XCTAssertEqual(poseAfter.objectTransforms[cubeID]?.translation, SIMD3<Double>(2, 1, 0))
+        XCTAssertEqual(poseAfter.lightIntensities[lightID], 10.0)
+        XCTAssertEqual(poseAfter.cameraFocalLengths[camID], 72.0)
+
+        // Verify RenderPacket wires animated light intensity and camera focal length through!
+        let evaluator = SceneEvaluator()
+        let packetMid = evaluator.evaluate(snapshot: snapshot, clipID: clip.id, tick: tMid, quality: .full)
+        XCTAssertEqual(packetMid.lights.first { $0.objectID == lightID }?.intensity, 2.0)
+        XCTAssertEqual(packetMid.activeCamera.focalLengthMM!, 48.0, accuracy: 1e-9)
+    }
+
+    func testT15ZeroCrossingScaleDetectionSignFlipAndCubicOvershoot() {
+        var snapshot = DocumentSnapshot.makeDefault(name: "ScaleZeroCross")
+        let cubeID = snapshot.objects.values.first(where: { $0.kind.meshData != nil })!.id
+        let t0 = TimeClock.frameToTicks(frame: 0, fps: 24)
+        let t1 = TimeClock.frameToTicks(frame: 24, fps: 24) // dt = 1.0s
+
+        // Case 1: Direct sign flip from +1 to -1
+        let signFlipTrack = AnimationTrack(
+            target: .objectScale(cubeID),
+            keyframes: [
+                Keyframe(tick: t0, value: .vec3(SIMD3<Double>(1, 1, 1)), interpolation: .linear),
+                Keyframe(tick: t1, value: .vec3(SIMD3<Double>(-1, 1, 1)), interpolation: .linear)
+            ]
+        )
+        let signFlipDiags = AnimationEvaluator.validateScaleTrack(signFlipTrack)
+        XCTAssertFalse(signFlipDiags.isEmpty)
+        XCTAssertTrue(signFlipDiags.contains { $0.code == "ANIM_SCALE_ZERO_CROSSING" && $0.severity == .error })
+
+        // Case 2: Both endpoints positive (+1 -> +1), but steep cubic Hermite tangents overshoot below 0 mid-segment!
+        // p(0.5) = 1 + 0.125*(-10) - 0.125*(10) = -1.5 < 0
+        let overshootTrack = AnimationTrack(
+            target: .objectScale(cubeID),
+            keyframes: [
+                Keyframe(tick: t0, value: .vec3(SIMD3<Double>(1, 1, 1)), interpolation: .cubicHermite, outTangent: [-10.0, 0.0, 0.0]),
+                Keyframe(tick: t1, value: .vec3(SIMD3<Double>(1, 1, 1)), interpolation: .cubicHermite, inTangent: [10.0, 0.0, 0.0])
+            ]
+        )
+        let overshootDiags = AnimationEvaluator.validateScaleTrack(overshootTrack)
+        XCTAssertFalse(overshootDiags.isEmpty)
+        XCTAssertTrue(overshootDiags.contains { $0.code == "ANIM_SCALE_ZERO_CROSSING" && $0.severity == .error })
+
+        // Verify SceneEvaluator flags hasBlockingErrors on zero-crossing scale clip
+        let badClip = AnimationClip(name: "BadScale", fps: 24, startFrame: 0, endFrame: 24, tracks: [overshootTrack])
+        snapshot.clips[badClip.id] = badClip
+
+        let evalResult = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: badClip.id, frame: 12)
+        XCTAssertTrue(evalResult.hasErrors)
+
+        let evaluator = SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: badClip.id, frame: 12, quality: .full)
+        XCTAssertTrue(packet.hasBlockingErrors)
+        XCTAssertTrue(packet.diagnostics.contains { $0.code == "ANIM_SCALE_ZERO_CROSSING" })
+    }
+
+    func testT15TwentyThreeFPSOneHourNoAccumulatedDrift() {
+        // 23 fps over 1 hour = 82,800 frames; verify every sampled frame is within 0.5 tick of exact rational time!
+        let fps = 23
+        let oneHourFrames = fps * 3600
+        for frame in stride(from: 0, through: oneHourFrames, by: 997) {
+            let ticks = TimeClock.frameToTicks(frame: frame, fps: fps)
+            let exactTicks = Double(frame) * Double(TimeClock.ticksPerSecond) / Double(fps)
+            XCTAssertLessThanOrEqual(abs(Double(ticks) - exactTicks), 0.5 + 1e-6, "Drift exceeded half tick at frame \(frame)")
+        }
+    }
+
+    func testConcurrentSceneEvaluatorThreadSafety() async {
+        let (snapshot, _, _, clipID) = makeWindmillFixture()
+        let evaluator = SceneEvaluator()
+
+        await withTaskGroup(of: Int64.self) { group in
+            for frame in 0..<48 {
+                group.addTask {
+                    let packet = evaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame, quality: .viewport)
+                    return packet.evaluatedTick
+                }
+            }
+            var ticks: [Int64] = []
+            for await tick in group {
+                ticks.append(tick)
+            }
+            XCTAssertEqual(ticks.count, 48)
+        }
+    }
+}

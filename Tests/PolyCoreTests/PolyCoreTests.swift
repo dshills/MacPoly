@@ -1,0 +1,572 @@
+import XCTest
+import simd
+@testable import PolyCore
+
+final class PolyCoreTests: XCTestCase {
+
+    // MARK: - Identifiers & Units (SCN-01 / SCN-04)
+
+    func testEntityIDCodableAndComparable() throws {
+        let a = ObjectID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        let b = ObjectID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        XCTAssertLessThan(a, b)
+
+        let encoded = try JSONEncoder().encode(a)
+        let jsonString = String(data: encoded, encoding: .utf8)
+        XCTAssertEqual(jsonString, "\"00000000-0000-0000-0000-000000000001\"")
+        let decoded = try JSONDecoder().decode(ObjectID.self, from: encoded)
+        XCTAssertEqual(decoded, a)
+
+        let roundTripBytes = ObjectID(bytes16: a.bytes16)
+        XCTAssertEqual(roundTripBytes, a)
+    }
+
+    func testLengthUnitParsingAndFormatting() {
+        XCTAssertEqual(LengthUnit.parse("100 cm") ?? -1, 1.0, accuracy: 1e-12)
+        XCTAssertEqual(LengthUnit.parse("1 m") ?? -1, 1.0, accuracy: 1e-12)
+        XCTAssertEqual(LengthUnit.parse("1000mm") ?? -1, 1.0, accuracy: 1e-12)
+        XCTAssertEqual(LengthUnit.parse("-25.5 cm") ?? 0, -0.255, accuracy: 1e-12)
+        XCTAssertEqual(LengthUnit.parse("2.5", defaultUnit: .centimeters) ?? 0, 0.025, accuracy: 1e-12)
+        XCTAssertEqual(LengthUnit.parse("+0.5m") ?? 0, 0.5, accuracy: 1e-12)
+
+        // Invalid inputs return nil
+        XCTAssertNil(LengthUnit.parse(""))
+        XCTAssertNil(LengthUnit.parse("abc"))
+        XCTAssertNil(LengthUnit.parse("10 km"))
+        XCTAssertNil(LengthUnit.parse("NaN"))
+        XCTAssertNil(LengthUnit.parse("inf m"))
+        XCTAssertNil(LengthUnit.parse("1.2.3 m"))
+        XCTAssertNil(LengthUnit.parse("10 cm mm"))
+
+        XCTAssertEqual(LengthUnit.centimeters.format(1.0), "100 cm")
+        XCTAssertEqual(LengthUnit.millimeters.format(0.25), "250 mm")
+        XCTAssertEqual(LengthUnit.meters.format(2.0), "2 m")
+    }
+
+    // MARK: - Transform, Reparent & CameraMath (T05 / SCN-01)
+
+    func testTransformCompositionAndDecomposition() throws {
+        let t = Transform(
+            translation: SIMD3<Double>(3.5, -1.25, 7.0),
+            rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(25, -40, 60)),
+            scale: SIMD3<Double>(2.0, 0.5, 3.0)
+        )
+        let mat = t.matrix
+
+        // Verify T * R * S on an arbitrary point
+        let p = SIMD3<Double>(1.0, -2.0, 0.5)
+        let scaled = SIMD3<Double>(p.x * t.scale.x, p.y * t.scale.y, p.z * t.scale.z)
+        let expected = t.rotation.rotate(scaled) + t.translation
+        let actual = mat.transformPoint(p)
+        XCTAssertLessThan(simd_distance(expected, actual), 1e-12)
+
+        // Decompose round-trip
+        let decomposed = try Transform.decompose(matrix: mat)
+        XCTAssertLessThan(simd_distance(decomposed.translation, t.translation), 1e-11)
+        XCTAssertLessThan(simd_distance(decomposed.scale, t.scale), 1e-11)
+        XCTAssertLessThan(decomposed.rotation.angularDistanceDegrees(to: t.rotation), 1e-9)
+    }
+
+    func testReparentPreserves2mCubeCornersWithin1Micrometer() throws {
+        // Parent with arbitrary rotation and uniform scale
+        let parent = Transform(
+            translation: SIMD3<Double>(2.5, -1.0, 4.0),
+            rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(33.0, 57.0, -21.0)),
+            scale: SIMD3<Double>(1.75, 1.75, 1.75)
+        )
+        let childOriginal = Transform(
+            translation: SIMD3<Double>(-0.5, 2.0, 1.5),
+            rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-15.0, 42.0, 80.0)),
+            scale: SIMD3<Double>(1.0, 2.0, 0.5)
+        )
+
+        let childWorldBefore = childOriginal.matrix
+        let newLocal = try Transform.reparent(worldMatrix: childWorldBefore, newParentWorld: parent.matrix)
+        let childWorldAfter = parent.matrix * newLocal.matrix
+
+        // Check all 8 corners of a 2m cube ([-1, +1]^3)
+        let coords: [Double] = [-1.0, 1.0]
+        for x in coords {
+            for y in coords {
+                for z in coords {
+                    let corner = SIMD3<Double>(x, y, z)
+                    let before = childWorldBefore.transformPoint(corner)
+                    let after = childWorldAfter.transformPoint(corner)
+                    XCTAssertLessThan(simd_distance(before, after), 1e-6, "Corner drifted beyond 1 µm")
+                }
+            }
+        }
+    }
+
+    func testTransformRejectsShearZeroScaleAndNonFinite() {
+        // Non-uniformly scaled parent + rotated child produces unrepresentable shear on reparent
+        let nonUniformParent = Transform(
+            translation: .zero,
+            rotation: .identity,
+            scale: SIMD3<Double>(2.0, 1.0, 1.0)
+        )
+        let rotatedChild = Transform(
+            translation: SIMD3<Double>(1, 0, 0),
+            rotation: Quatd(axis: SIMD3<Double>(0, 0, 1), angleDegrees: 45.0),
+            scale: SIMD3<Double>(1, 1, 1)
+        )
+        XCTAssertThrowsError(try Transform.reparent(worldMatrix: rotatedChild.matrix, newParentWorld: nonUniformParent.matrix)) { err in
+            guard case TransformError.unrepresentableShear = err else {
+                return XCTFail("Expected unrepresentableShear, got \(err)")
+            }
+            XCTAssertTrue(err.localizedDescription.contains("Apply"))
+        }
+
+        // Zero / tiny scale rejected
+        let tinyScale = Transform(translation: .zero, rotation: .identity, scale: SIMD3<Double>(1.0, 1e-7, 1.0))
+        XCTAssertThrowsError(try tinyScale.validate()) { err in
+            guard case TransformError.degenerateScale = err else {
+                return XCTFail("Expected degenerateScale, got \(err)")
+            }
+        }
+
+        // Non-finite rejected
+        let nanTransform = Transform(translation: SIMD3<Double>(.nan, 0, 0))
+        XCTAssertThrowsError(try nanTransform.validate()) { err in
+            guard case TransformError.nonFiniteValues = err else {
+                return XCTFail("Expected nonFiniteValues, got \(err)")
+            }
+        }
+    }
+
+    func testCameraMathMetalNDCAndUnproject() {
+        let eye = SIMD3<Double>(0, 3, 11)
+        let target = SIMD3<Double>(0, 3, 0)
+        let view = CameraMath.lookAt(eye: eye, target: target)
+        let camTransform = CameraMath.cameraWorldTransform(eye: eye, target: target)
+
+        // Camera world matrix inverse equals lookAt view matrix
+        let composed = view * camTransform.matrix
+        XCTAssertLessThan(simd_length(composed.columns.3 - SIMD4<Double>(0, 0, 0, 1)), 1e-12)
+
+        // Perspective projection maps near (-0.5) to NDC z = 0 and far (-100) to NDC z = 1
+        let proj = CameraMath.perspective(focalLengthMM: 28.0, aspectRatio: 16.0 / 9.0, near: 0.5, far: 100.0)
+        let nearClip = proj * SIMD4<Double>(0, 0, -0.5, 1)
+        let farClip = proj * SIMD4<Double>(0, 0, -100.0, 1)
+        XCTAssertEqual(nearClip.z / nearClip.w, 0.0, accuracy: 1e-12)
+        XCTAssertEqual(farClip.z / farClip.w, 1.0, accuracy: 1e-12)
+
+        // Project & unproject round-trip
+        let vp = proj * view
+        let invVP = vp.inverse
+        let viewport = SIMD2<Double>(1920, 1080)
+        let worldPt = SIMD3<Double>(1.2, 4.5, -2.0)
+        guard let screen = CameraMath.project(worldPoint: worldPt, viewProjection: vp, viewportSize: viewport),
+              let unproj = CameraMath.unproject(screenPoint: SIMD2<Double>(screen.x, screen.y), ndcDepth: screen.z, inverseViewProjection: invVP, viewportSize: viewport)
+        else {
+            return XCTFail("Project/unproject failed")
+        }
+        XCTAssertLessThan(simd_distance(worldPt, unproj), 1e-9)
+    }
+
+    // MARK: - TimeClock (T15 / ANIM-01)
+
+    func testTimeClockExactRatesAnd23FPSOneHourDrift() {
+        XCTAssertEqual(TimeClock.ticksPerSecond, 27_720_000)
+
+        // Exact integer division for all common rates
+        let exactRates = [24, 25, 30, 48, 50, 60, 90, 120]
+        for fps in exactRates {
+            XCTAssertEqual(TimeClock.ticksPerSecond % Int64(fps), 0)
+            let ticksForOneSecond = TimeClock.frameToTicks(frame: fps, fps: fps)
+            XCTAssertEqual(ticksForOneSecond, TimeClock.ticksPerSecond)
+            let ticksForOneFrame = TimeClock.frameToTicks(frame: 1, fps: fps)
+            XCTAssertEqual(ticksForOneFrame * Int64(fps), TimeClock.ticksPerSecond)
+        }
+
+        // 23 fps over 1 hour = 82,800 frames: error <= 0.5 tick everywhere, zero drift at 3600s
+        let fps = 23
+        let oneHourFrames = 23 * 3600
+        XCTAssertEqual(oneHourFrames, 82_800)
+        XCTAssertEqual(TimeClock.frameToTicks(frame: oneHourFrames, fps: fps), Int64(3600) * TimeClock.ticksPerSecond)
+
+        for frame in 0...oneHourFrames {
+            let ticks = TimeClock.frameToTicks(frame: frame, fps: fps)
+            // Exact rational error in ticks: |ticks - frame * 27_720_000 / 23| <= 0.5
+            // Equivalent integer check: |ticks * 23 - frame * 27_720_000| * 2 <= 23
+            let scaledActual = Int64(ticks) * Int64(fps)
+            let scaledExact = Int64(frame) * TimeClock.ticksPerSecond
+            let diff = abs(scaledActual - scaledExact)
+            XCTAssertLessThanOrEqual(diff * 2, Int64(fps), "Drift exceeded 0.5 tick at frame \(frame)")
+        }
+    }
+
+    // MARK: - Reducer & TransactionHistory (T01 / T05 / T15)
+
+    func testSemanticHashIndependentOfDocumentIDAndGeneration() {
+        var docA = DocumentSnapshot.makeEmpty(name: "TestScene")
+        var docB = docA
+        docB.documentID = DocumentID()
+        docB.generation = 42
+        docB.revision = 99
+        XCTAssertEqual(docA.semanticHash(), docB.semanticHash())
+
+        docA.displayUnit = .centimeters
+        XCTAssertNotEqual(docA.semanticHash(), docB.semanticHash())
+    }
+
+    func test100InterleavedEditsPreviewCancelUndoRedoAndDirtyFlags() throws {
+        // Two independent document sessions (default empty + populated with empty objects)
+        let rootA = DocumentSnapshot.makeEmpty(name: "DocA")
+        let rootB = DocumentSnapshot.makeEmpty(name: "DocB")
+
+        let historyA = TransactionHistory(initialSnapshot: rootA)
+        let historyB = TransactionHistory(initialSnapshot: rootB)
+
+        XCTAssertFalse(historyA.isDirty)
+        XCTAssertFalse(historyB.isDirty)
+
+        // Add an object to DocA (DocB remains clean)
+        let objID = ObjectID()
+        let emptyObj = SceneObject(
+            id: objID,
+            name: "Actor",
+            collectionID: rootA.rootCollectionID,
+            kind: .empty
+        )
+        XCTAssertTrue(historyA.commit(command: .addObject(object: emptyObj)).isCommitted)
+        XCTAssertTrue(historyA.isDirty)
+        XCTAssertFalse(historyB.isDirty)
+
+        // Mark DocA saved at current revision
+        historyA.markSaved(revision: historyA.currentSnapshot.revision)
+        XCTAssertFalse(historyA.isDirty)
+
+        // Selection change alone never marks dirty
+        var sel = historyA.currentSelection
+        sel.cursor3D = SIMD3<Double>(1, 2, 3)
+        historyA.updateSelection(sel)
+        XCTAssertFalse(historyA.isDirty)
+
+        var recordedHashes: [String] = [historyA.currentSnapshot.semanticHash()]
+        var recordedSelections: [SelectionState] = [historyA.currentSelection]
+
+        // 100 interleaved transforms and renames
+        for i in 1...100 {
+            let cmd: DocumentCommand
+            if i % 2 == 1 {
+                let t = Transform(translation: SIMD3<Double>(Double(i) * 0.1, 0, 0))
+                cmd = .setTransform(objectID: objID, transform: t)
+            } else {
+                cmd = .renameObject(objectID: objID, newName: "Actor_\(i)")
+            }
+            let result = historyA.commit(command: cmd)
+            XCTAssertTrue(result.isCommitted)
+            recordedHashes.append(historyA.currentSnapshot.semanticHash())
+            recordedSelections.append(historyA.currentSelection)
+        }
+        XCTAssertEqual(historyA.undoCount, 101)
+        XCTAssertTrue(historyA.isDirty)
+
+        // Preview begin -> update -> cancel restores exact hash, selection, and dirty state
+        let hashBeforePreview = historyA.currentSnapshot.semanticHash()
+        let selBeforePreview = historyA.currentSelection
+        XCTAssertNoThrow(try historyA.beginPreview(label: "Move Preview").get())
+        XCTAssertNoThrow(try historyA.updatePreview(command: .setTransform(objectID: objID, transform: Transform(translation: SIMD3<Double>(99, 99, 99)))).get())
+        // Committed snapshot must NOT reflect preview
+        XCTAssertEqual(historyA.committedSnapshot.semanticHash(), hashBeforePreview)
+        XCTAssertNotEqual(historyA.effectiveSnapshot.semanticHash(), hashBeforePreview)
+        historyA.cancelPreview()
+        XCTAssertFalse(historyA.hasActivePreview)
+        XCTAssertEqual(historyA.currentSnapshot.semanticHash(), hashBeforePreview)
+        XCTAssertEqual(historyA.currentSelection, selBeforePreview)
+
+        // Undo all 100 edits and check exact hash & selection at every step
+        for i in stride(from: 99, through: 0, by: -1) {
+            XCTAssertNoThrow(try historyA.undo().get())
+            XCTAssertEqual(historyA.currentSnapshot.semanticHash(), recordedHashes[i])
+            XCTAssertEqual(historyA.currentSelection, recordedSelections[i])
+        }
+        // Back at saved revision -> clean again!
+        XCTAssertFalse(historyA.isDirty)
+
+        // Redo all 100 edits and check exact hash & selection
+        for i in 1...100 {
+            XCTAssertNoThrow(try historyA.redo().get())
+            XCTAssertEqual(historyA.currentSnapshot.semanticHash(), recordedHashes[i])
+            XCTAssertEqual(historyA.currentSelection, recordedSelections[i])
+        }
+        XCTAssertTrue(historyA.isDirty)
+
+        // Undo 1 step, commit a new edit -> redo stack cleared
+        XCTAssertNoThrow(try historyA.undo().get())
+        XCTAssertTrue(historyA.canRedo)
+        XCTAssertTrue(historyA.commit(command: .renameObject(objectID: objID, newName: "Branched")).isCommitted)
+        XCTAssertFalse(historyA.canRedo)
+    }
+
+    func testHistoryBudgetEvictionAndOversizedEditWarning() {
+        let empty = DocumentSnapshot.makeEmpty(name: "BudgetTest")
+        // Small budget to deterministically exercise eviction & oversized edit warning
+        let history = TransactionHistory(initialSnapshot: empty, budgetBytes: 4096)
+
+        let objID = ObjectID()
+        let obj = SceneObject(id: objID, name: "Item", collectionID: empty.rootCollectionID, kind: .empty)
+        XCTAssertTrue(history.commit(command: .addObject(object: obj)).isCommitted)
+
+        // Push 15 small edits (each ~512 bytes) -> oldest evicted to stay <= 4096 bytes
+        var totalEvicted = 0
+        for i in 1...15 {
+            if case .committed(_, let evicted, _) = history.commit(command: .renameObject(objectID: objID, newName: "Item_\(i)")) {
+                totalEvicted += evicted
+            } else {
+                XCTFail("Expected commit to succeed")
+            }
+        }
+        XCTAssertGreaterThan(totalEvicted, 0)
+        XCTAssertLessThanOrEqual(history.totalHistoryBytes, 4096)
+
+        // Oversized image (> 4096 bytes) must trigger warning and NOT mutate state or drop undo
+        let bigBytes = Data(repeating: 0xAB, count: 10_000)
+        let bigImage = ImageResource(name: "Huge.png", format: .png, width: 64, height: 64, encodedBytes: bigBytes)
+        let prevHash = history.currentSnapshot.semanticHash()
+        let prevUndoCount = history.undoCount
+
+        let warnResult = history.commit(command: .addImage(image: bigImage), policy: .warn)
+        guard case .requiresConfirmation(let warning) = warnResult else {
+            return XCTFail("Expected requiresConfirmation for oversized edit")
+        }
+        XCTAssertGreaterThan(warning.estimatedBytes, history.budgetBytes)
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), prevHash)
+        XCTAssertEqual(history.undoCount, prevUndoCount)
+
+        // Explicit "Save Copy and Continue" applies without silent drop
+        let forceResult = history.commit(command: .addImage(image: bigImage), policy: .allowWithoutUndo)
+        XCTAssertTrue(forceResult.isCommitted)
+        XCTAssertNotNil(history.currentSnapshot.images[bigImage.id])
+        XCTAssertEqual(history.undoCount, 0)
+    }
+
+    func testProtectedMaterialAndHierarchyCycleRejection() {
+        let doc = DocumentSnapshot.makeEmpty(name: "Protections")
+        let history = TransactionHistory(initialSnapshot: doc)
+
+        let mat = MaterialResource(name: "Brass")
+        XCTAssertTrue(history.commit(command: .createMaterial(material: mat)).isCommitted)
+
+        let aID = ObjectID()
+        let bID = ObjectID()
+        let objA = SceneObject(id: aID, name: "A", collectionID: doc.rootCollectionID, kind: .empty)
+        let objB = SceneObject(id: bID, name: "B", collectionID: doc.rootCollectionID, parentID: aID, kind: .empty)
+        XCTAssertTrue(history.commit(command: .addObject(object: objA)).isCommitted)
+        XCTAssertTrue(history.commit(command: .addObject(object: objB)).isCommitted)
+
+        // Cycle A -> B when B is child of A must be rejected
+        if case .failed(let err) = history.commit(command: .reparentObject(objectID: aID, newParentID: bID)) {
+            guard case .hierarchyCycle = err else {
+                return XCTFail("Expected hierarchyCycle, got \(err)")
+            }
+        } else {
+            XCTFail("Expected cycle reparent to fail")
+        }
+
+        // Unreferenced material can be deleted, referenced material cannot
+        let meshObjID = ObjectID()
+        let meshID = MeshID()
+        let cube = MeshHandle.cube(id: meshID)
+        let meshObj = SceneObject(
+            id: meshObjID,
+            name: "Block",
+            collectionID: doc.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [mat.id]))
+        )
+        XCTAssertTrue(history.commit(command: .addObject(object: meshObj, mesh: cube, meshName: "Block")).isCommitted)
+
+        if case .failed(let err) = history.commit(command: .deleteMaterial(materialID: mat.id)) {
+            guard case .resourceInUse = err else {
+                return XCTFail("Expected resourceInUse, got \(err)")
+            }
+        } else {
+            XCTFail("Expected deleting referenced material to be blocked")
+        }
+
+        // Reassign slot to nil -> now delete succeeds
+        XCTAssertTrue(history.commit(command: .assignMaterial(objectID: meshObjID, slotIndex: 0, materialID: nil)).isCommitted)
+        XCTAssertTrue(history.commit(command: .deleteMaterial(materialID: mat.id)).isCommitted)
+    }
+
+    func testLinkedVsUniqueDuplicationAndMakeUniqueUndo() throws {
+        let doc = DocumentSnapshot.makeDefault(name: "Instancing")
+        let history = TransactionHistory(initialSnapshot: doc)
+
+        let cubeID = try XCTUnwrap(doc.objectOrder.first)
+        let originalMeshID = try XCTUnwrap(doc.objects[cubeID]?.kind.meshData?.meshID)
+        XCTAssertEqual(history.currentSnapshot.meshInstanceCount(meshID: originalMeshID), 1)
+
+        // Duplicate Linked -> shares base mesh
+        let dupLinked = history.commit(command: .duplicateObjects(objectIDs: [cubeID], linked: true, offset: SIMD3<Double>(3, 0, 0)))
+        guard case .committed(_, _, let linkedOutcome) = dupLinked, let linkedCopyID = linkedOutcome.createdObjectIDs.first else {
+            return XCTFail("Linked duplicate failed")
+        }
+        XCTAssertEqual(history.currentSnapshot.meshInstanceCount(meshID: originalMeshID), 2)
+        XCTAssertEqual(history.currentSnapshot.objects[linkedCopyID]?.kind.meshData?.meshID, originalMeshID)
+
+        // Duplicate Unique -> gets distinct mesh ID
+        let dupUnique = history.commit(command: .duplicateObjects(objectIDs: [cubeID], linked: false, offset: SIMD3<Double>(-3, 0, 0)))
+        guard case .committed(_, _, let uniqueOutcome) = dupUnique, let uniqueCopyID = uniqueOutcome.createdObjectIDs.first else {
+            return XCTFail("Unique duplicate failed")
+        }
+        XCTAssertEqual(history.currentSnapshot.meshInstanceCount(meshID: originalMeshID), 2)
+        XCTAssertNotEqual(history.currentSnapshot.objects[uniqueCopyID]?.kind.meshData?.meshID, originalMeshID)
+
+        // Make Unique on linked copy -> splits from shared mesh; Undo restores sharing!
+        XCTAssertTrue(history.commit(command: .makeMeshUnique(objectID: linkedCopyID)).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.meshInstanceCount(meshID: originalMeshID), 1)
+        XCTAssertNotEqual(history.currentSnapshot.objects[linkedCopyID]?.kind.meshData?.meshID, originalMeshID)
+
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertEqual(history.currentSnapshot.meshInstanceCount(meshID: originalMeshID), 2)
+        XCTAssertEqual(history.currentSnapshot.objects[linkedCopyID]?.kind.meshData?.meshID, originalMeshID)
+    }
+
+    func testAnimationKeyValidationCollisionsAndZeroCrossingScale() {
+        let doc = DocumentSnapshot.makeEmpty(name: "AnimTest")
+        let history = TransactionHistory(initialSnapshot: doc)
+
+        let objID = ObjectID()
+        let obj = SceneObject(id: objID, name: "Rotor", collectionID: doc.rootCollectionID, kind: .empty)
+        XCTAssertTrue(history.commit(command: .addObject(object: obj)).isCommitted)
+
+        let clip = AnimationClip(name: "Turn", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+        XCTAssertTrue(history.commit(command: .createClip(clip: clip)).isCommitted)
+
+        // Positive scale key at frame 0, negative scale key at frame 12 -> must reject zero-crossing!
+        let k0 = Keyframe(tick: TimeClock.frameToTicks(frame: 0, fps: 24), value: .vec3(SIMD3<Double>(1, 1, 1)))
+        let kNeg = Keyframe(tick: TimeClock.frameToTicks(frame: 12, fps: 24), value: .vec3(SIMD3<Double>(-1, 1, 1)))
+        XCTAssertTrue(history.commit(command: .insertKeyframe(clipID: clip.id, target: .objectScale(objID), keyframe: k0)).isCommitted)
+        if case .failed(let err) = history.commit(command: .insertKeyframe(clipID: clip.id, target: .objectScale(objID), keyframe: kNeg)) {
+            guard case .scaleCrossesZero = err else {
+                return XCTFail("Expected scaleCrossesZero, got \(err)")
+            }
+        } else {
+            XCTFail("Expected zero-crossing scale keyframe to be rejected")
+        }
+
+        // Key collision on move rejected unless replaceCollisions == true
+        let tk1 = Keyframe(tick: TimeClock.frameToTicks(frame: 0, fps: 24), value: .vec3(SIMD3<Double>(0, 0, 0)))
+        let tk2 = Keyframe(tick: TimeClock.frameToTicks(frame: 10, fps: 24), value: .vec3(SIMD3<Double>(5, 0, 0)))
+        XCTAssertTrue(history.commit(command: .insertKeyframe(clipID: clip.id, target: .objectTranslation(objID), keyframe: tk1)).isCommitted)
+        XCTAssertTrue(history.commit(command: .insertKeyframe(clipID: clip.id, target: .objectTranslation(objID), keyframe: tk2)).isCommitted)
+
+        let delta = TimeClock.frameToTicks(frame: 10, fps: 24)
+        if case .failed(let err) = history.commit(command: .moveKeyframes(clipID: clip.id, keyIDs: [tk1.id], deltaTicks: delta, replaceCollisions: false)) {
+            guard case .keyframeCollision = err else {
+                return XCTFail("Expected keyframeCollision, got \(err)")
+            }
+        } else {
+            XCTFail("Expected collision rejection")
+        }
+
+        // With replaceCollisions == true, move succeeds
+        XCTAssertTrue(history.commit(command: .moveKeyframes(clipID: clip.id, keyIDs: [tk1.id], deltaTicks: delta, replaceCollisions: true)).isCommitted)
+
+        // Animated reparent rejected
+        let parentID = ObjectID()
+        let parent = SceneObject(id: parentID, name: "Hub", collectionID: doc.rootCollectionID, kind: .empty)
+        XCTAssertTrue(history.commit(command: .addObject(object: parent)).isCommitted)
+        if case .failed(let err) = history.commit(command: .reparentObject(objectID: objID, newParentID: parentID)) {
+            guard case .animatedReparentNotSupported = err else {
+                return XCTFail("Expected animatedReparentNotSupported, got \(err)")
+            }
+        } else {
+            XCTFail("Expected animated reparent rejection")
+        }
+    }
+
+    // MARK: - Snapping (SCN-04)
+
+    func testSnapEngineGridTargetsNormalAlignmentAndAxisConstraint() {
+        // Grid snapping with 0.1m default & axis constraint
+        let snapped = SnapEngine.snapToGrid(
+            position: SIMD3<Double>(1.24, 2.36, -0.44),
+            increment: 0.1,
+            constraint: .axis(.x),
+            referenceOrigin: SIMD3<Double>(0, 1, 0)
+        )
+        XCTAssertEqual(snapped.x, 1.2, accuracy: 1e-9)
+        XCTAssertEqual(snapped.y, 1.0, accuracy: 1e-9)
+        XCTAssertEqual(snapped.z, 0.0, accuracy: 1e-9)
+
+        XCTAssertEqual(SnapEngine.snapAngleDegrees(13.0, increment: 5.0), 15.0, accuracy: 1e-9)
+        let snappedScale = SnapEngine.snapScale(SIMD3<Double>(1.24, 0.01, -0.96), increment: 0.1)
+        XCTAssertEqual(snappedScale.x, 1.2, accuracy: 1e-9)
+        XCTAssertEqual(snappedScale.y, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(snappedScale.z, -1.0, accuracy: 1e-9)
+
+        // Vertex / Edge / Face candidates within 10-pt screen radius + surface-normal alignment
+        let faceNormal = SIMD3<Double>(1, 0, 0)
+        let farVertex = SnapCandidate(
+            kind: .vertex,
+            worldPosition: SIMD3<Double>(5, 0, 0),
+            screenPosition: SIMD2<Double>(200, 200) // > 10 pt away
+        )
+        let closeFace = SnapCandidate(
+            kind: .faceSurface,
+            worldPosition: SIMD3<Double>(2, 1, 0),
+            worldNormal: faceNormal,
+            screenPosition: SIMD2<Double>(104, 103) // 5 pt away
+        )
+        let settings = SnapSettings(
+            enabled: true,
+            targets: [.grid, .vertex, .edgeMidpoint, .faceSurface],
+            alignToSurfaceNormal: true,
+            screenRadiusPoints: 10.0
+        )
+
+        let hit = SnapEngine.findBestSnap(
+            rawWorldPosition: SIMD3<Double>(2.2, 1.1, 0.0),
+            cursorScreenPoint: SIMD2<Double>(100, 100),
+            candidates: [farVertex, closeFace],
+            settings: settings
+        )
+        XCTAssertEqual(hit?.targetKind, .faceSurface)
+        XCTAssertEqual(hit?.snappedPosition, SIMD3<Double>(2, 1, 0))
+        if let align = hit?.alignmentRotation {
+            let rotatedUp = align.rotate(SIMD3<Double>(0, 1, 0))
+            XCTAssertLessThan(simd_distance(rotatedUp, faceNormal), 1e-9)
+        } else {
+            XCTFail("Expected alignmentRotation for face surface snap")
+        }
+    }
+
+    // MARK: - Keymap & CommandRegistry (UI-02)
+
+    func testKeymapDuplicateRejectionAndCommandAvailability() throws {
+        let registry = CommandRegistry.makeStandard()
+        var keymap = Keymap.makeDefault(from: registry)
+
+        // Command Palette search finds Extrude
+        let matches = registry.search(query: "extrude")
+        XCTAssertTrue(matches.contains(where: { $0.id == "model.extrude" }))
+
+        // Duplicate binding in same scope (.viewport) must be rejected ("g" is bound to transform.move)
+        XCTAssertThrowsError(try keymap.bind(commandID: "transform.rotate", shortcut: KeyShortcut(key: "g"), in: .viewport)) { err in
+            guard case PolyCoreError.duplicateShortcut = err else {
+                return XCTFail("Expected duplicateShortcut, got \(err)")
+            }
+        }
+
+        // Same key in a DIFFERENT scope (.timeline) is allowed
+        XCTAssertNoThrow(try keymap.bind(commandID: "timeline.custom", shortcut: KeyShortcut(key: "g"), in: .timeline))
+
+        // Reset restores defaults
+        keymap.resetToDefaults(using: registry)
+        XCTAssertNil(keymap.shortcut(for: "timeline.custom"))
+        XCTAssertEqual(keymap.shortcut(for: "transform.move"), KeyShortcut(key: "g"))
+
+        // Availability reasons
+        let noMetalCtx = CommandContext(hasMetalDevice: false)
+        XCTAssertFalse(registry.evaluateAvailability(commandID: "render.currentFrame", context: noMetalCtx).isEnabled)
+        XCTAssertNotNil(registry.evaluateAvailability(commandID: "render.currentFrame", context: noMetalCtx).disabledReason)
+
+        let editNoFaces = CommandContext(mode: .edit, selection: SelectionState(mode: .edit, domain: .face))
+        let extrudeAvail = registry.evaluateAvailability(commandID: "model.extrude", context: editNoFaces)
+        XCTAssertFalse(extrudeAvail.isEnabled)
+        XCTAssertTrue(extrudeAvail.disabledReason?.contains("face") == true)
+    }
+}

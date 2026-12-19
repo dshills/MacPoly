@@ -1,0 +1,1120 @@
+import XCTest
+import simd
+import PolyCore
+@testable import PolyStorage
+
+final class PolyStorageTests: XCTestCase {
+    private var tempRoot: URL!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PolyStorageTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let tempRoot, FileManager.default.fileExists(atPath: tempRoot.path) {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+        try super.tearDownWithError()
+    }
+
+    // MARK: - Module Version
+
+    func testModuleVersion() {
+        XCTAssertEqual(PolyStorageModule.version, "1.0.0")
+    }
+
+    // MARK: - Fixture Builders
+
+    /// Builds a valid minimal PNG file header + IHDR + IDAT + IEND for the given dimensions (without allocating pixels).
+    private func makePNGFixture(width: UInt32, height: UInt32, extraPayloadByte: UInt8 = 0x00) -> Data {
+        var data = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+
+        func appendUInt32BE(_ v: UInt32, to d: inout Data) {
+            d.append(UInt8((v >> 24) & 0xFF))
+            d.append(UInt8((v >> 16) & 0xFF))
+            d.append(UInt8((v >> 8) & 0xFF))
+            d.append(UInt8(v & 0xFF))
+        }
+
+        // IHDR chunk (length 13)
+        appendUInt32BE(13, to: &data)
+        data.append(contentsOf: [0x49, 0x48, 0x44, 0x52]) // "IHDR"
+        appendUInt32BE(width, to: &data)
+        appendUInt32BE(height, to: &data)
+        data.append(contentsOf: [
+            8, // bit depth
+            6, // color type RGBA
+            0, // compression
+            0, // filter
+            0  // interlace
+        ])
+        appendUInt32BE(0x12345678, to: &data) // placeholder CRC
+
+        // Minimal IDAT chunk with extraPayloadByte so we can make distinct valid PNGs
+        appendUInt32BE(2, to: &data)
+        data.append(contentsOf: [0x49, 0x44, 0x41, 0x54, extraPayloadByte, 0x01])
+        appendUInt32BE(0, to: &data)
+
+        // IEND chunk
+        appendUInt32BE(0, to: &data)
+        data.append(contentsOf: [0x49, 0x45, 0x4E, 0x44])
+        appendUInt32BE(0xAE426082, to: &data)
+        return data
+    }
+
+    /// Builds a valid minimal JPEG byte stream containing SOI + APP0 + SOF0(width, height) + EOI.
+    private func makeJPEGFixture(width: UInt16, height: UInt16) -> Data {
+        var data = Data([0xFF, 0xD8]) // SOI
+        // APP0 segment (length 16)
+        data.append(contentsOf: [0xFF, 0xE0, 0x00, 0x10])
+        data.append(contentsOf: [0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00])
+        // SOF0 segment (length 17: 2 + 1 precision + 2 height + 2 width + 1 components + 3*3 component specs)
+        data.append(contentsOf: [0xFF, 0xC0, 0x00, 0x11, 0x08])
+        data.append(UInt8((height >> 8) & 0xFF))
+        data.append(UInt8(height & 0xFF))
+        data.append(UInt8((width >> 8) & 0xFF))
+        data.append(UInt8(width & 0xFF))
+        data.append(0x03) // 3 components (YCbCr)
+        data.append(contentsOf: [0x01, 0x11, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01])
+        // EOI
+        data.append(contentsOf: [0xFF, 0xD9])
+        return data
+    }
+
+    /// Builds a rich DocumentSnapshot exercising EVERY resource type, object kind, modifier, material, image, and clip.
+    private func makeRichSnapshot(name: String = "Windmill") -> DocumentSnapshot {
+        let rootColID = CollectionID()
+        let propColID = CollectionID()
+
+        let towerMeshID = MeshID()
+        let bladeMeshID = MeshID()
+        let towerMesh = MeshHandle.cube(id: towerMeshID, size: SIMD3<Double>(2.0, 4.0, 2.0))
+        let bladeMesh = MeshHandle.plane(id: bladeMeshID, width: 0.4, depth: 2.0, segX: 1, segZ: 1)
+
+        let pngBytes = makePNGFixture(width: 64, height: 64, extraPayloadByte: 0x2A)
+        let jpgBytes = makeJPEGFixture(width: 128, height: 64)
+        let albedoImage = ImageResource(name: "Quadrants.png", format: .png, width: 64, height: 64, encodedBytes: pngBytes)
+        let duplicateAlbedo = ImageResource(name: "QuadrantsCopy.png", format: .png, width: 64, height: 64, encodedBytes: pngBytes)
+        let normalImage = ImageResource(name: "StoneNormal.jpg", format: .jpeg, width: 128, height: 64, encodedBytes: jpgBytes)
+
+        let matID = MaterialID()
+        let material = MaterialResource(
+            id: matID,
+            name: "WindmillWood",
+            baseColorFactor: SIMD4<Double>(0.8, 0.7, 0.6, 1.0),
+            metallicFactor: 0.15,
+            roughnessFactor: 0.45,
+            normalScale: 1.25,
+            occlusionStrength: 0.9,
+            emissiveFactor: SIMD3<Double>(0.05, 0.02, 0.0),
+            doubleSided: true,
+            alphaMode: .mask(cutoff: 0.35),
+            baseColorTexture: TextureBinding(
+                imageID: albedoImage.id,
+                wrapS: .repeat,
+                wrapT: .clampToEdge,
+                minFilter: .linear,
+                magFilter: .nearest
+            ),
+            metallicRoughnessTexture: nil,
+            normalTexture: TextureBinding(
+                imageID: normalImage.id,
+                wrapS: .repeat,
+                wrapT: .repeat,
+                minFilter: .linear,
+                magFilter: .linear
+            ),
+            occlusionTexture: nil,
+            emissiveTexture: TextureBinding(
+                imageID: duplicateAlbedo.id,
+                wrapS: .clampToEdge,
+                wrapT: .clampToEdge,
+                minFilter: .nearest,
+                magFilter: .nearest
+            )
+        )
+
+        let towerObjID = ObjectID()
+        let rotorObjID = ObjectID()
+        let bladeObjID = ObjectID()
+        let perspCamID = ObjectID()
+        let orthoCamID = ObjectID()
+        let dirLightID = ObjectID()
+        let pointLightID = ObjectID()
+        let spotLightID = ObjectID()
+
+        let modifiers: [ModifierSpec] = [
+            ModifierSpec(name: "MirrorX", enabled: true, kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 0.001, bisect: true)),
+            ModifierSpec(name: "Array4", enabled: true, kind: .array(count: 4, offset: SIMD3<Double>(0, 0, 0.5), rotationDegrees: SIMD3<Double>(0, 0, 90), scale: SIMD3<Double>(1, 1, 1))),
+            ModifierSpec(name: "TrimBevel", enabled: true, kind: .bevel(width: 0.05, segments: 3, filter: .angle, angleDegrees: 30.0)),
+            ModifierSpec(name: "Shell", enabled: false, kind: .solidify(thickness: 0.02, offset: -0.5, createRim: true)),
+            ModifierSpec(name: "SmoothSubd", enabled: true, kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true))
+        ]
+
+        let towerObj = SceneObject(
+            id: towerObjID,
+            name: "Tower",
+            collectionID: rootColID,
+            parentID: nil,
+            childOrder: 0,
+            transform: Transform(translation: SIMD3<Double>(0, 2, 0), rotation: .identity, scale: SIMD3<Double>(1, 1, 1)),
+            viewportVisible: true,
+            renderVisible: true,
+            locked: false,
+            kind: .mesh(MeshObjectData(meshID: towerMeshID, materialSlots: [matID, nil], modifiers: modifiers))
+        )
+
+        let rotorObj = SceneObject(
+            id: rotorObjID,
+            name: "Rotor",
+            collectionID: propColID,
+            parentID: towerObjID,
+            childOrder: 0,
+            transform: Transform(translation: SIMD3<Double>(0, 1, 1.25), rotation: .identity, scale: SIMD3<Double>(1, 1, 1)),
+            viewportVisible: true,
+            renderVisible: true,
+            locked: false,
+            kind: .empty
+        )
+
+        let bladeObj = SceneObject(
+            id: bladeObjID,
+            name: "Blade_0",
+            collectionID: propColID,
+            parentID: rotorObjID,
+            childOrder: 0,
+            transform: Transform(
+                translation: SIMD3<Double>(0, 1.25, 0),
+                rotation: Quatd(axis: SIMD3<Double>(0, 0, 1), angleDegrees: 90.0),
+                scale: SIMD3<Double>(1, 1, 1)
+            ),
+            viewportVisible: true,
+            renderVisible: true,
+            locked: true,
+            kind: .mesh(MeshObjectData(meshID: bladeMeshID, materialSlots: [matID], modifiers: []))
+        )
+
+        let perspCam = SceneObject(
+            id: perspCamID,
+            name: "ShotCamera",
+            collectionID: rootColID,
+            parentID: nil,
+            childOrder: 1,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 3, 11), target: SIMD3<Double>(0, 3, 0)),
+            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 28.0), nearClip: 0.1, farClip: 500.0, showSafeFrame: true, lockedToView: false))
+        )
+
+        let orthoCam = SceneObject(
+            id: orthoCamID,
+            name: "OrthoCamera",
+            collectionID: rootColID,
+            parentID: nil,
+            childOrder: 2,
+            transform: .identity,
+            viewportVisible: false,
+            renderVisible: false,
+            kind: .camera(CameraData(projection: .orthographic(width: 12.0), nearClip: 0.05, farClip: 200.0, showSafeFrame: false, lockedToView: true))
+        )
+
+        let dirLight = SceneObject(
+            id: dirLightID,
+            name: "Sun",
+            collectionID: rootColID,
+            parentID: nil,
+            childOrder: 3,
+            transform: .identity,
+            kind: .light(LightData(kind: .directional, color: SIMD3<Double>(1.0, 0.96, 0.9), intensity: 8.0, range: nil, castsShadows: true))
+        )
+
+        let pointLight = SceneObject(
+            id: pointLightID,
+            name: "Lantern",
+            collectionID: propColID,
+            parentID: towerObjID,
+            childOrder: 1,
+            transform: Transform(translation: SIMD3<Double>(1, 2, 1)),
+            kind: .light(LightData(kind: .point, color: SIMD3<Double>(1.0, 0.6, 0.2), intensity: 120.0, range: 15.0, castsShadows: false))
+        )
+
+        let spotLight = SceneObject(
+            id: spotLightID,
+            name: "SpotKey",
+            collectionID: propColID,
+            parentID: nil,
+            childOrder: 4,
+            transform: Transform(translation: SIMD3<Double>(-3, 5, 4)),
+            kind: .light(LightData(kind: .spot(innerConeDegrees: 15.0, outerConeDegrees: 35.0), color: SIMD3<Double>(0.9, 0.95, 1.0), intensity: 400.0, range: 25.0, castsShadows: true))
+        )
+
+        let clipID = ClipID()
+        let rotTrack = AnimationTrack(
+            target: .objectRotation(rotorObjID),
+            keyframes: [
+                Keyframe(tick: TimeClock.frameToTicks(frame: 0, fps: 24), value: .quat(.identity), interpolation: .linear),
+                Keyframe(tick: TimeClock.frameToTicks(frame: 12, fps: 24), value: .quat(Quatd(axis: SIMD3<Double>(0, 0, 1), angleDegrees: 90.0)), interpolation: .linear),
+                Keyframe(tick: TimeClock.frameToTicks(frame: 48, fps: 24), value: .quat(.identity), interpolation: .step)
+            ]
+        )
+        let transTrack = AnimationTrack(
+            target: .objectTranslation(towerObjID),
+            keyframes: [
+                Keyframe(tick: 0, value: .vec3(SIMD3<Double>(0, 2, 0)), interpolation: .cubicHermite, inTangent: [0, 0, 0], outTangent: [0, 0.5, 0]),
+                Keyframe(tick: 1_000_000_000_000, value: .vec3(SIMD3<Double>(0, 2.5, 0)), interpolation: .cubicHermite, inTangent: [0, -0.5, 0], outTangent: [0, 0, 0])
+            ]
+        )
+        let lightTrack = AnimationTrack(
+            target: .lightIntensity(pointLightID),
+            keyframes: [
+                Keyframe(tick: 0, value: .scalar(120.0), interpolation: .cubicHermite, inTangent: [0.0], outTangent: [10.0]),
+                Keyframe(tick: TimeClock.frameToTicks(frame: 24, fps: 24), value: .scalar(180.0), interpolation: .linear)
+            ]
+        )
+        let clip = AnimationClip(
+            id: clipID,
+            name: "Turn",
+            fps: 24,
+            startFrame: 0,
+            endFrame: 47,
+            terminalKeyFrame: 48,
+            tracks: [rotTrack, transTrack, lightTrack]
+        )
+
+        let rootCol = CollectionNode(
+            id: rootColID,
+            name: "Scene",
+            parentID: nil,
+            childCollectionIDs: [propColID],
+            objectIDs: [towerObjID, perspCamID, orthoCamID, dirLightID],
+            viewportVisible: true,
+            renderVisible: true,
+            locked: false
+        )
+        let propCol = CollectionNode(
+            id: propColID,
+            name: "Props",
+            parentID: rootColID,
+            childCollectionIDs: [],
+            objectIDs: [rotorObjID, bladeObjID, pointLightID, spotLightID],
+            viewportVisible: true,
+            renderVisible: true,
+            locked: false
+        )
+
+        let env = EnvironmentSettings(
+            preset: .daylight,
+            backgroundColor: SIMD3<Double>(0.2, 0.4, 0.7),
+            exposureStops: 0.5,
+            ambientIntensity: 0.45,
+            studioPreviewOverride: false
+        )
+        let render = RenderSettings(
+            width: 1920,
+            height: 1080,
+            samplesPerPixel: 4,
+            transparentBackground: true,
+            activeCameraID: perspCamID,
+            activeClipID: clipID
+        )
+
+        return DocumentSnapshot(
+            name: name,
+            displayUnit: .centimeters,
+            rootCollectionID: rootColID,
+            collections: [rootColID: rootCol, propColID: propCol],
+            objects: [
+                towerObjID: towerObj,
+                rotorObjID: rotorObj,
+                bladeObjID: bladeObj,
+                perspCamID: perspCam,
+                orthoCamID: orthoCam,
+                dirLightID: dirLight,
+                pointLightID: pointLight,
+                spotLightID: spotLight
+            ],
+            objectOrder: [towerObjID, rotorObjID, bladeObjID, perspCamID, orthoCamID, dirLightID, pointLightID, spotLightID],
+            meshes: [towerMeshID: towerMesh, bladeMeshID: bladeMesh],
+            meshNames: [towerMeshID: "TowerMesh", bladeMeshID: "BladeMesh"],
+            materials: [matID: material],
+            images: [
+                albedoImage.id: albedoImage,
+                duplicateAlbedo.id: duplicateAlbedo,
+                normalImage.id: normalImage
+            ],
+            clips: [clipID: clip],
+            environment: env,
+            renderSettings: render
+        )
+    }
+
+    // MARK: - T02: Full Round-Trip, Determinism, SHA-256, Deduplication, Zero Absolute Paths
+
+    func testT02FullRoundTripAndDeterminism() throws {
+        let snapshot = makeRichSnapshot()
+        let writer = PackageWriter()
+        let reader = PackageReader()
+
+        let pkgA = tempRoot.appendingPathComponent("WindmillA.macpoly", isDirectory: true)
+        let pkgB = tempRoot.appendingPathComponent("WindmillB.macpoly", isDirectory: true)
+
+        let previewBytes = makePNGFixture(width: 32, height: 32, extraPayloadByte: 0x55)
+        let writeA = try writer.write(snapshot: snapshot, to: pkgA, options: PackageWriteOptions(previewPNGData: previewBytes))
+        let writeB = try writer.write(snapshot: snapshot, to: pkgB)
+
+        XCTAssertEqual(writeA.generation, 1)
+        XCTAssertEqual(writeA.documentID, snapshot.documentID)
+        // Manifest & preview.png must be excluded from inventory (DOC-01)
+        XCTAssertFalse(writeA.manifest.inventory.contains { $0.path == "manifest.json" || $0.path == "preview.png" })
+        // Image deduplication: 3 ImageResources (2 share same PNG bytes) -> only 2 image files on disk
+        let imageEntries = writeA.manifest.inventory.filter { $0.path.hasPrefix("images/") }
+        XCTAssertEqual(imageEntries.count, 2)
+
+        // Byte-for-byte deterministic required payloads across repeat saves
+        XCTAssertEqual(writeA.manifest.inventory, writeB.manifest.inventory)
+        for entry in writeA.manifest.inventory {
+            let bytesA = try Data(contentsOf: pkgA.appendingPathComponent(entry.path))
+            let bytesB = try Data(contentsOf: pkgB.appendingPathComponent(entry.path))
+            XCTAssertEqual(bytesA, bytesB, "Required member \(entry.path) was not byte-for-byte deterministic")
+            XCTAssertEqual(PackageCodec.sha256Hex(bytesA), entry.sha256)
+            // Zero absolute paths in any JSON member
+            if entry.path.hasSuffix(".json"), let text = String(data: bytesA, encoding: .utf8) {
+                XCTAssertFalse(text.contains("/Users/"), "Found absolute path in \(entry.path)")
+                XCTAssertFalse(text.contains("/var/"), "Found absolute path in \(entry.path)")
+                XCTAssertFalse(text.contains("/tmp/"), "Found absolute path in \(entry.path)")
+            }
+        }
+
+        // Full decode round-trip & semantic hash identity
+        let loaded = try reader.read(at: pkgA)
+        XCTAssertFalse(loaded.wasMigrated)
+        XCTAssertFalse(loaded.requiresRepair)
+        XCTAssertFalse(loaded.snapshot.isReadOnly)
+        XCTAssertEqual(loaded.snapshot.documentID, snapshot.documentID)
+        XCTAssertEqual(loaded.snapshot.generation, 1)
+        XCTAssertEqual(loaded.snapshot.displayUnit, .centimeters)
+        XCTAssertEqual(loaded.snapshot.objectOrder, snapshot.objectOrder)
+        XCTAssertEqual(loaded.snapshot.meshes.count, 2)
+        XCTAssertEqual(loaded.snapshot.materials.count, 1)
+        XCTAssertEqual(loaded.snapshot.images.count, 3)
+        XCTAssertEqual(loaded.snapshot.clips.count, 1)
+        XCTAssertEqual(loaded.snapshot.semanticHash(), snapshot.semanticHash())
+
+        // Verify 64-bit tick decimal string survived > 32-bit value
+        let clip = try XCTUnwrap(loaded.snapshot.clips.values.first)
+        let transTrack = try XCTUnwrap(clip.tracks.first { if case .objectTranslation = $0.target { return true }; return false })
+        XCTAssertEqual(transTrack.keyframes.last?.tick, 1_000_000_000_000)
+
+        // Verify empty directories are omitted for minimal package
+        let emptySnap = DocumentSnapshot.makeEmpty(name: "Minimal")
+        let emptyURL = tempRoot.appendingPathComponent("Minimal.macpoly", isDirectory: true)
+        _ = try writer.write(snapshot: emptySnap, to: emptyURL)
+        let topEntries = Set(try FileManager.default.contentsOfDirectory(atPath: emptyURL.path))
+        XCTAssertEqual(topEntries, ["manifest.json", "scene.json", "render.json"])
+    }
+
+    func testT02SaveCopyGeneratesDistinctDocumentUUIDRetainingInternalIDs() throws {
+        let snapshot = makeRichSnapshot()
+        let writer = PackageWriter()
+        let reader = PackageReader()
+
+        let origURL = tempRoot.appendingPathComponent("Orig.macpoly", isDirectory: true)
+        let copyURL = tempRoot.appendingPathComponent("Copy.macpoly", isDirectory: true)
+
+        _ = try writer.write(snapshot: snapshot, to: origURL)
+        let copyWrite = try writer.write(snapshot: snapshot, to: copyURL, options: PackageWriteOptions(isSaveCopy: true))
+
+        XCTAssertNotEqual(copyWrite.documentID, snapshot.documentID)
+        XCTAssertEqual(copyWrite.generation, 1)
+
+        let loadedCopy = try reader.read(at: copyURL)
+        XCTAssertEqual(loadedCopy.snapshot.documentID, copyWrite.documentID)
+        XCTAssertEqual(loadedCopy.snapshot.objectOrder, snapshot.objectOrder)
+        XCTAssertEqual(Set(loadedCopy.snapshot.meshes.keys), Set(snapshot.meshes.keys))
+        XCTAssertEqual(Set(loadedCopy.snapshot.materials.keys), Set(snapshot.materials.keys))
+        XCTAssertEqual(loadedCopy.snapshot.semanticHash(), snapshot.semanticHash())
+    }
+
+    func testT02RenderJSONRejectsAbsolutePaths() throws {
+        let snapshot = DocumentSnapshot.makeEmpty(name: "PathTest")
+        let pkgURL = tempRoot.appendingPathComponent("BadRenderPath.macpoly", isDirectory: true)
+        _ = try PackageWriter().write(snapshot: snapshot, to: pkgURL)
+
+        // Inject forbidden outputPath into render.json and update manifest inventory
+        let renderURL = pkgURL.appendingPathComponent("render.json")
+        var renderObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: renderURL), memberName: "render.json")
+        renderObj["outputPath"] = .string("/Users/artist/Desktop/out.png")
+        let modifiedRender = try CanonicalJSONEncoder.encode(.object(renderObj))
+        try modifiedRender.write(to: renderURL)
+        try updateManifestInventory(at: pkgURL, updatedMember: "render.json", newData: modifiedRender)
+
+        XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
+            guard case StorageError.absolutePathProhibited(let member, let key, _) = error else {
+                return XCTFail("Expected absolutePathProhibited, got \(error)")
+            }
+            XCTAssertEqual(member, "render.json")
+            XCTAssertEqual(key, "outputPath")
+        }
+    }
+
+    // MARK: - T02: Migration 0.9 -> 1.0 In Memory Without Mutating Source
+
+    func testT02Migration0_9To1_0InMemoryPreservesSource() throws {
+        let pkgURL = tempRoot.appendingPathComponent("Legacy09.macpoly", isDirectory: true)
+        try FileManager.default.createDirectory(at: pkgURL.appendingPathComponent("clips"), withIntermediateDirectories: true)
+
+        let docID = DocumentID()
+        let colID = CollectionID()
+        let objID = ObjectID()
+        let clipID = ClipID()
+        let trackID = TrackID()
+
+        let legacyScene = """
+        {
+          "name": "LegacyScene",
+          "units": "millimeters",
+          "activeCamera": null,
+          "collections": [
+            {
+              "id": "\(colID.uuidString)",
+              "name": "Scene",
+              "parentID": null,
+              "viewportVisible": true,
+              "renderVisible": true,
+              "locked": false
+            }
+          ],
+          "objects": [
+            {
+              "id": "\(objID.uuidString)",
+              "name": "EmptyNode",
+              "kind": "empty",
+              "collectionID": "\(colID.uuidString)",
+              "parentID": null,
+              "transform": {
+                "translation": [1, 2, 3],
+                "rotation": [0, 0, 0, 1],
+                "scale": [1, 1, 1]
+              },
+              "viewportVisible": true,
+              "renderVisible": false,
+              "locked": false
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let legacyRender = """
+        {
+          "width": 1280,
+          "height": 720,
+          "samplesPerPixel": 1
+        }
+        """.data(using: .utf8)!
+
+        let legacyClip = """
+        {
+          "id": "\(clipID.uuidString)",
+          "name": "LegacyClip",
+          "fps": 24,
+          "startFrame": 0,
+          "endFrame": 23,
+          "tracks": [
+            {
+              "id": "\(trackID.uuidString)",
+              "targetObjectID": "\(objID.uuidString)",
+              "property": "translation",
+              "keys": [
+                { "tick": 0, "interpolation": "linear", "value": [0, 0, 0] },
+                { "tick": 27720000, "interpolation": "linear", "value": [1, 0, 0] }
+              ]
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let clipRelPath = "clips/\(clipID.uuidString).json"
+        try legacyScene.write(to: pkgURL.appendingPathComponent("scene.json"))
+        try legacyRender.write(to: pkgURL.appendingPathComponent("render.json"))
+        try legacyClip.write(to: pkgURL.appendingPathComponent(clipRelPath))
+
+        let legacyManifest = """
+        {
+          "format": "com.macpoly.scene",
+          "major": 0,
+          "minor": 9,
+          "documentUUID": "\(docID.uuidString)",
+          "generation": 2,
+          "inventory": [
+            { "path": "\(clipRelPath)", "bytes": \(legacyClip.count), "sha256": "\(PackageCodec.sha256Hex(legacyClip))" },
+            { "path": "render.json", "bytes": \(legacyRender.count), "sha256": "\(PackageCodec.sha256Hex(legacyRender))" },
+            { "path": "scene.json", "bytes": \(legacyScene.count), "sha256": "\(PackageCodec.sha256Hex(legacyScene))" }
+          ]
+        }
+        """.data(using: .utf8)!
+        let manifestURL = pkgURL.appendingPathComponent("manifest.json")
+        try legacyManifest.write(to: manifestURL)
+
+        let beforeManifestBytes = try Data(contentsOf: manifestURL)
+        let result = try PackageReader().read(at: pkgURL)
+        let afterManifestBytes = try Data(contentsOf: manifestURL)
+
+        // Source file must remain completely untouched
+        XCTAssertEqual(beforeManifestBytes, afterManifestBytes)
+        XCTAssertTrue(result.wasMigrated)
+        XCTAssertEqual(result.migratedFromVersion, "0.9")
+        XCTAssertEqual(result.manifest.major, 1)
+        XCTAssertEqual(result.manifest.minor, 0)
+        XCTAssertEqual(result.snapshot.displayUnit, .millimeters)
+        XCTAssertEqual(result.snapshot.objects[objID]?.renderVisible, false)
+        XCTAssertEqual(result.snapshot.renderSettings.width, 1280)
+        XCTAssertEqual(result.snapshot.renderSettings.samplesPerPixel, 1)
+        XCTAssertEqual(result.snapshot.clips[clipID]?.tracks.first?.keyframes.last?.tick, 27_720_000)
+    }
+
+    // MARK: - T02: Unknown Optional Fields Preservation
+
+    func testT02UnknownOptionalFieldsPreservedRoundTrip() throws {
+        let snapshot = makeRichSnapshot()
+        let pkgURL = tempRoot.appendingPathComponent("UnknownFields.macpoly", isDirectory: true)
+        _ = try PackageWriter().write(snapshot: snapshot, to: pkgURL)
+
+        // Add unknown optional fields to scene.json and manifest.json
+        let sceneURL = pkgURL.appendingPathComponent("scene.json")
+        var sceneObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: sceneURL), memberName: "scene.json")
+        sceneObj["futureSceneExtension"] = .object(["tag": .string("v1.1-preview"), "weight": .double(0.75)])
+        let newSceneData = try CanonicalJSONEncoder.encode(.object(sceneObj))
+        try newSceneData.write(to: sceneURL)
+        try updateManifestInventory(at: pkgURL, updatedMember: "scene.json", newData: newSceneData)
+
+        let manifestURL = pkgURL.appendingPathComponent("manifest.json")
+        var manObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: manifestURL), memberName: "manifest.json")
+        manObj["futureManifestNote"] = .string("keep-me")
+        try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
+
+        let loaded = try PackageReader().read(at: pkgURL)
+        XCTAssertFalse(loaded.snapshot.isReadOnly)
+        XCTAssertNotNil(loaded.snapshot.unknownOptionalJSON["scene:futureSceneExtension"])
+        XCTAssertNotNil(loaded.snapshot.unknownOptionalJSON["manifest:futureManifestNote"])
+
+        // Re-save to new URL and verify unknown optional fields survived
+        let resavedURL = tempRoot.appendingPathComponent("UnknownFieldsResaved.macpoly", isDirectory: true)
+        _ = try PackageWriter().write(snapshot: loaded.snapshot, to: resavedURL, options: PackageWriteOptions(isSaveCopy: true))
+
+        let resavedScene = try CanonicalJSONParser.parseObject(data: Data(contentsOf: resavedURL.appendingPathComponent("scene.json")))
+        let resavedManifest = try CanonicalJSONParser.parseObject(data: Data(contentsOf: resavedURL.appendingPathComponent("manifest.json")))
+        XCTAssertEqual(resavedScene["futureSceneExtension"], .object(["tag": .string("v1.1-preview"), "weight": .double(0.75)]))
+        XCTAssertEqual(resavedManifest["futureManifestNote"], .string("keep-me"))
+    }
+
+    // MARK: - T02: Future Major Version, Minimum Reader Version, Unknown Required Features
+
+    func testT02FutureVersionAndUnknownRequiredFeaturesRefusedWithoutMutatingSource() throws {
+        let snapshot = DocumentSnapshot.makeEmpty(name: "CompatTest")
+        let pkgURL = tempRoot.appendingPathComponent("FutureCompat.macpoly", isDirectory: true)
+        _ = try PackageWriter().write(snapshot: snapshot, to: pkgURL)
+        let manifestURL = pkgURL.appendingPathComponent("manifest.json")
+
+        // 1. major = 2
+        var manObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: manifestURL))
+        manObj["major"] = .int64(2)
+        let major2Bytes = try CanonicalJSONEncoder.encode(.object(manObj))
+        try major2Bytes.write(to: manifestURL)
+
+        XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
+            XCTAssertEqual(error as? StorageError, .unsupportedMajorVersion(found: 2, maxSupported: 1))
+        }
+        XCTAssertEqual(try Data(contentsOf: manifestURL), major2Bytes)
+
+        // 2. minimumReaderVersion = "2.5.0"
+        manObj["major"] = .int64(1)
+        manObj["minimumReaderVersion"] = .string("2.5.0")
+        let minReaderBytes = try CanonicalJSONEncoder.encode(.object(manObj))
+        try minReaderBytes.write(to: manifestURL)
+
+        XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
+            XCTAssertEqual(error as? StorageError, .unsupportedMinimumReaderVersion(required: "2.5.0", current: "1.0.0"))
+        }
+        XCTAssertEqual(try Data(contentsOf: manifestURL), minReaderBytes)
+
+        // 3. unknown requiredFeatures
+        manObj["minimumReaderVersion"] = .string("1.0.0")
+        manObj["requiredFeatures"] = .array([.string("procedural.graphs"), .string("character.rigging")])
+        let featBytes = try CanonicalJSONEncoder.encode(.object(manObj))
+        try featBytes.write(to: manifestURL)
+
+        XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
+            XCTAssertEqual(error as? StorageError, .unsupportedRequiredFeatures(["character.rigging", "procedural.graphs"]))
+        }
+        XCTAssertEqual(try Data(contentsOf: manifestURL), featBytes)
+    }
+
+    // MARK: - T02: Corrupt/Missing Image Opens in Explicit Repair Mode & Blocks Save
+
+    func testT02CorruptImageOpensInRepairModeAndBlocksSave() throws {
+        let snapshot = makeRichSnapshot()
+        let pkgURL = tempRoot.appendingPathComponent("CorruptImage.macpoly", isDirectory: true)
+        let writeRes = try PackageWriter().write(snapshot: snapshot, to: pkgURL)
+
+        // Corrupt one image file on disk
+        let firstImageEntry = try XCTUnwrap(writeRes.manifest.inventory.first { $0.path.hasPrefix("images/") })
+        let imageURL = pkgURL.appendingPathComponent(firstImageEntry.path)
+        var corrupted = try Data(contentsOf: imageURL)
+        corrupted[0] ^= 0xFF
+        corrupted[1] ^= 0xFF
+        try corrupted.write(to: imageURL)
+
+        let loaded = try PackageReader().read(at: pkgURL)
+        XCTAssertTrue(loaded.requiresRepair)
+        XCTAssertFalse(loaded.snapshot.repairIssues.isEmpty)
+        let brokenImages = loaded.snapshot.images.values.filter(\.isMissingOrCorrupt)
+        XCTAssertFalse(brokenImages.isEmpty)
+        for img in brokenImages {
+            XCTAssertEqual(img.originalRelativePath, firstImageEntry.path)
+        }
+
+        // Normal save must be blocked until repaired (DOC-02)
+        let outURL = tempRoot.appendingPathComponent("ShouldFailSave.macpoly", isDirectory: true)
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: loaded.snapshot, to: outURL)) { error in
+            guard case StorageError.repairRequired = error else {
+                return XCTFail("Expected repairRequired, got \(error)")
+            }
+        }
+
+        // Repairing/replacing the corrupt image unlocks saving
+        var repaired = loaded.snapshot
+        let replacementBytes = makePNGFixture(width: 64, height: 64, extraPayloadByte: 0x99)
+        for img in brokenImages {
+            repaired.images[img.id] = ImageResource(
+                id: img.id,
+                name: img.name,
+                format: .png,
+                width: 64,
+                height: 64,
+                encodedBytes: replacementBytes,
+                isMissingOrCorrupt: false
+            )
+        }
+        repaired.repairIssues.removeAll()
+
+        let repairedWrite = try PackageWriter().write(snapshot: repaired, to: outURL, options: PackageWriteOptions(isSaveCopy: true))
+        XCTAssertEqual(repairedWrite.generation, 1)
+    }
+
+    // MARK: - T02: Structural Corruption (.mpmesh, manifest.json) Blocks Editable Open
+
+    func testT02CorruptMeshAndManifestBlockOpen() throws {
+        let snapshot = makeRichSnapshot()
+        let pkgURL = tempRoot.appendingPathComponent("CorruptMesh.macpoly", isDirectory: true)
+        let writeRes = try PackageWriter().write(snapshot: snapshot, to: pkgURL)
+
+        // Corrupt .mpmesh payload AND update manifest SHA-256 so binary decoder rejects it as corruptMesh
+        let meshEntry = try XCTUnwrap(writeRes.manifest.inventory.first { $0.path.hasPrefix("meshes/") })
+        let garbage = Data("NOT_A_VALID_MPMS_BINARY_PAYLOAD_1234567890".utf8)
+        try garbage.write(to: pkgURL.appendingPathComponent(meshEntry.path))
+        try updateManifestInventory(at: pkgURL, updatedMember: meshEntry.path, newData: garbage)
+
+        XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
+            guard case StorageError.corruptMesh = error else {
+                return XCTFail("Expected corruptMesh, got \(error)")
+            }
+        }
+
+        // Corrupt manifest.json syntax
+        let badManURL = tempRoot.appendingPathComponent("CorruptManifest.macpoly", isDirectory: true)
+        _ = try PackageWriter().write(snapshot: snapshot, to: badManURL)
+        try Data("{ invalid json".utf8).write(to: badManURL.appendingPathComponent("manifest.json"))
+
+        XCTAssertThrowsError(try PackageReader().read(at: badManURL, recoveryAvailable: true)) { error in
+            guard case StorageError.structuralCorruption(let member, _, let recoveryAvailable) = error else {
+                return XCTFail("Expected structuralCorruption, got \(error)")
+            }
+            XCTAssertEqual(member, "manifest.json")
+            XCTAssertTrue(recoveryAvailable)
+        }
+    }
+
+    // MARK: - T02 & T19: Untrusted Input Validation (Duplicate Keys, Invalid UTF-8, Symlinks, Traversal, Oversized Images)
+
+    func testT02DuplicateJSONKeyAndInvalidUTF8Rejected() throws {
+        let dupJSON = Data("{\"a\":1,\"b\":2,\"a\":3}".utf8)
+        XCTAssertThrowsError(try CanonicalJSONParser.parse(data: dupJSON, memberName: "scene.json")) { error in
+            XCTAssertEqual(error as? StorageError, .duplicateJSONKey(member: "scene.json", key: "a", path: "$"))
+        }
+
+        // Nested duplicate key
+        let nestedDup = Data("{\"outer\":{\"x\":1,\"x\":2}}".utf8)
+        XCTAssertThrowsError(try CanonicalJSONParser.parse(data: nestedDup, memberName: "scene.json")) { error in
+            XCTAssertEqual(error as? StorageError, .duplicateJSONKey(member: "scene.json", key: "x", path: "$.outer"))
+        }
+
+        // Invalid UTF-8 bytes (overlong / invalid continuation)
+        let badUTF8 = Data([0x7B, 0x22, 0xFF, 0xFE, 0x22, 0x3A, 0x31, 0x7D])
+        XCTAssertThrowsError(try CanonicalJSONParser.parse(data: badUTF8, memberName: "manifest.json")) { error in
+            XCTAssertEqual(error as? StorageError, .invalidUTF8(member: "manifest.json"))
+        }
+
+        // Non-finite float rejected on encode
+        XCTAssertThrowsError(try CanonicalJSONEncoder.encode(.double(.nan), memberName: "scene.json")) { error in
+            guard case StorageError.nonFiniteNumber = error else {
+                return XCTFail("Expected nonFiniteNumber, got \(error)")
+            }
+        }
+        XCTAssertThrowsError(try CanonicalJSONEncoder.encode(.double(.infinity), memberName: "scene.json")) { error in
+            guard case StorageError.nonFiniteNumber = error else {
+                return XCTFail("Expected nonFiniteNumber, got \(error)")
+            }
+        }
+    }
+
+    func testT02SymlinkTraversalAndCaseCollisionRejected() throws {
+        // Path traversal & absolute path validation
+        XCTAssertThrowsError(try PackagePathValidator.validateRelativeMemberPath("../secret.txt"))
+        XCTAssertThrowsError(try PackagePathValidator.validateRelativeMemberPath("meshes/../../etc/passwd"))
+        XCTAssertThrowsError(try PackagePathValidator.validateRelativeMemberPath("/etc/passwd"))
+        XCTAssertThrowsError(try PackagePathValidator.validateRelativeMemberPath("meshes\\a.mpmesh"))
+        XCTAssertThrowsError(try PackagePathValidator.validateCaseFoldedUniqueness(["scene.json", "Scene.JSON"]))
+
+        // Symlink inside package rejected before reading
+        let snapshot = DocumentSnapshot.makeEmpty(name: "SymlinkTest")
+        let pkgURL = tempRoot.appendingPathComponent("HasSymlink.macpoly", isDirectory: true)
+        _ = try PackageWriter().write(snapshot: snapshot, to: pkgURL)
+
+        let outsideFile = tempRoot.appendingPathComponent("outside.txt")
+        try Data("secret".utf8).write(to: outsideFile)
+        try FileManager.default.createSymbolicLink(
+            at: pkgURL.appendingPathComponent("evil_link.txt"),
+            withDestinationURL: outsideFile
+        )
+
+        XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
+            guard case StorageError.symlinkRejected(let path) = error else {
+                return XCTFail("Expected symlinkRejected, got \(error)")
+            }
+            XCTAssertEqual(path, "evil_link.txt")
+        }
+    }
+
+    func testT02OversizedImageHeaderRejectedBeforeAllocation() throws {
+        // 9000x9000 PNG header (only 45 bytes total on disk!) -> rejected immediately without decoding pixels
+        let hugePNG = makePNGFixture(width: 9000, height: 9000)
+        XCTAssertThrowsError(
+            try ImageHeaderInspector.inspect(data: hugePNG, expectedFormat: .png, memberName: "images/huge.png")
+        ) { error in
+            XCTAssertEqual(
+                error as? StorageError,
+                .limitExceeded(kind: "textureAxis", measured: 9000, limit: 8192, member: "images/huge.png")
+            )
+        }
+
+        // 9000x9000 JPEG header -> rejected immediately
+        let hugeJPEG = makeJPEGFixture(width: 9000, height: 9000)
+        XCTAssertThrowsError(
+            try ImageHeaderInspector.inspect(data: hugeJPEG, expectedFormat: .jpeg, memberName: "images/huge.jpg")
+        ) { error in
+            XCTAssertEqual(
+                error as? StorageError,
+                .limitExceeded(kind: "textureAxis", measured: 9000, limit: 8192, member: "images/huge.jpg")
+            )
+        }
+
+        // Cumulative decoded RGBA8 texture budget > 1 GiB rejected in PackageReader
+        // One 8192x8192 RGBA8 image = 268,435,456 bytes (256 MiB); 5 distinct images = 1.25 GiB > 1 GiB limit!
+        var snap = DocumentSnapshot.makeEmpty(name: "HugeTextures")
+        for i in 0..<5 {
+            let png = makePNGFixture(width: 8192, height: 8192, extraPayloadByte: UInt8(i))
+            let img = ImageResource(name: "Tex\(i).png", format: .png, width: 8192, height: 8192, encodedBytes: png)
+            snap.images[img.id] = img
+        }
+        let overBudgetURL = tempRoot.appendingPathComponent("OverBudget.macpoly", isDirectory: true)
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: snap, to: overBudgetURL)) { error in
+            guard case StorageError.limitExceeded(let kind, let measured, let limit, _) = error else {
+                return XCTFail("Expected limitExceeded(decodedTextureBytes), got \(error)")
+            }
+            XCTAssertEqual(kind, "decodedTextureBytes")
+            XCTAssertGreaterThan(measured, limit)
+        }
+    }
+
+    // MARK: - T03: Fault Injection Across Every Save Stage
+
+    func testT03FaultInjectionLeavesCompleteOldOrNewGeneration() throws {
+        let pkgURL = tempRoot.appendingPathComponent("FaultTarget.macpoly", isDirectory: true)
+        let localFS = LocalFileSystem()
+        let reader = PackageReader(fileSystem: localFS)
+
+        // Write clean generation 1 ("Gen1")
+        var snap1 = makeRichSnapshot(name: "Gen1")
+        let gen1Write = try PackageWriter(fileSystem: localFS).write(snapshot: snap1, to: pkgURL)
+        snap1.generation = gen1Write.generation
+        let gen1Hash = snap1.semanticHash()
+
+        var snap2 = snap1
+        snap2.name = "Gen2"
+        snap2.revision = 5
+        let gen2Hash = snap2.semanticHash()
+        XCTAssertNotEqual(gen1Hash, gen2Hash)
+
+        // 1. Fail before staging -> Gen1 intact, no leftover staging dirs
+        let fsBeforeStaging = FaultInjectingFileSystem(base: localFS, faults: [.failBeforeStaging])
+        XCTAssertThrowsError(try PackageWriter(fileSystem: fsBeforeStaging).write(snapshot: snap2, to: pkgURL))
+        let after1 = try reader.read(at: pkgURL)
+        XCTAssertEqual(after1.snapshot.generation, 1)
+        XCTAssertEqual(after1.snapshot.name, "Gen1")
+        XCTAssertEqual(after1.snapshot.semanticHash(), gen1Hash)
+        XCTAssertTrue(stagingDirectories(in: tempRoot).isEmpty)
+
+        // 2. Fail mid-member ("scene.json") -> Gen1 intact, staging dir cleaned up
+        let fsMidMember = FaultInjectingFileSystem(base: localFS, faults: [.failMidMember(pathSubstring: "scene.json")])
+        XCTAssertThrowsError(try PackageWriter(fileSystem: fsMidMember).write(snapshot: snap2, to: pkgURL))
+        let after2 = try reader.read(at: pkgURL)
+        XCTAssertEqual(after2.snapshot.generation, 1)
+        XCTAssertEqual(after2.snapshot.name, "Gen1")
+        XCTAssertEqual(after2.snapshot.semanticHash(), gen1Hash)
+        XCTAssertTrue(stagingDirectories(in: tempRoot).isEmpty)
+
+        // 3. Fail before replacement -> Gen1 intact, staging dir cleaned up
+        let fsBeforeReplace = FaultInjectingFileSystem(base: localFS, faults: [.failBeforeReplacement])
+        XCTAssertThrowsError(try PackageWriter(fileSystem: fsBeforeReplace).write(snapshot: snap2, to: pkgURL))
+        let after3 = try reader.read(at: pkgURL)
+        XCTAssertEqual(after3.snapshot.generation, 1)
+        XCTAssertEqual(after3.snapshot.name, "Gen1")
+        XCTAssertTrue(stagingDirectories(in: tempRoot).isEmpty)
+
+        // 4. Disk full & permission denied -> Gen1 intact
+        let fsDiskFull = FaultInjectingFileSystem(base: localFS, faults: [.diskFull])
+        XCTAssertThrowsError(try PackageWriter(fileSystem: fsDiskFull).write(snapshot: snap2, to: pkgURL)) { err in
+            guard case StorageError.diskFull = err else { return XCTFail("Expected diskFull, got \(err)") }
+        }
+        let fsPerm = FaultInjectingFileSystem(base: localFS, faults: [.permissionDenied])
+        XCTAssertThrowsError(try PackageWriter(fileSystem: fsPerm).write(snapshot: snap2, to: pkgURL)) { err in
+            guard case StorageError.permissionDenied = err else { return XCTFail("Expected permissionDenied, got \(err)") }
+        }
+        XCTAssertEqual(try reader.read(at: pkgURL).snapshot.name, "Gen1")
+
+        // 5. Fail immediately AFTER replacement -> error returned, but reopen yields COMPLETE new Gen2!
+        let fsAfterReplace = FaultInjectingFileSystem(base: localFS, faults: [.failAfterReplacement])
+        XCTAssertThrowsError(try PackageWriter(fileSystem: fsAfterReplace).write(snapshot: snap2, to: pkgURL))
+        let after5 = try reader.read(at: pkgURL)
+        XCTAssertEqual(after5.snapshot.generation, 2)
+        XCTAssertEqual(after5.snapshot.name, "Gen2")
+        XCTAssertEqual(after5.snapshot.semanticHash(), gen2Hash)
+        XCTAssertTrue(stagingDirectories(in: tempRoot).isEmpty)
+    }
+
+    // MARK: - T03: External Writer Conflict Detection & Dirty State During Save
+
+    func testT03ExternalWriterConflictAndDirtyStateTracking() throws {
+        let pkgURL = tempRoot.appendingPathComponent("Conflict.macpoly", isDirectory: true)
+        let localFS = LocalFileSystem()
+
+        var snap = makeRichSnapshot(name: "SharedDoc")
+        let initialWrite = try PackageWriter(fileSystem: localFS).write(snapshot: snap, to: pkgURL)
+        snap.generation = initialWrite.generation
+
+        // Simulate external writer bumping generation during staging (right before atomic replacement)
+        let faultFS = FaultInjectingFileSystem(base: localFS, faults: [.simulateExternalWriter(bumpGeneration: 1)])
+        var localEdit = snap
+        localEdit.name = "LocalEdit"
+        localEdit.revision = 2
+
+        XCTAssertThrowsError(
+            try PackageWriter(fileSystem: faultFS).write(
+                snapshot: localEdit,
+                to: pkgURL,
+                options: PackageWriteOptions(
+                    expectedGeneration: initialWrite.generation,
+                    expectedFileIdentity: initialWrite.fileIdentity
+                )
+            )
+        ) { error in
+            guard case StorageError.externalConflict(let expected, let actual, _) = error else {
+                return XCTFail("Expected externalConflict, got \(error)")
+            }
+            XCTAssertEqual(expected, 1)
+            XCTAssertEqual(actual, 2)
+        }
+
+        // Verify the external writer's generation 2 was NOT overwritten
+        let diskAfterConflict = try PackageReader(fileSystem: localFS).read(at: pkgURL)
+        XCTAssertEqual(diskAfterConflict.snapshot.generation, 2)
+        XCTAssertEqual(diskAfterConflict.snapshot.name, "SharedDoc")
+
+        // Verify dirty state tracking when a new edit happens while a save of revision 1 is in flight (DOC-03)
+        var saveState = DocumentSaveState(currentRevision: 1)
+        XCTAssertTrue(saveState.isDirty)
+
+        // Capture immutable revision 1 for save
+        var rev1Snap = makeRichSnapshot(name: "Rev1")
+        rev1Snap.revision = 1
+        // New edit commits revision 2 before save completes
+        saveState.recordCommit(revision: 2)
+        let writeRes = try PackageWriter(fileSystem: localFS).write(
+            snapshot: rev1Snap,
+            to: tempRoot.appendingPathComponent("DirtyCheck.macpoly", isDirectory: true)
+        )
+        saveState.recordSaveCompletion(writeRes)
+        // Only revision 1 was saved, so document MUST remain dirty because currentRevision == 2!
+        XCTAssertEqual(saveState.lastSavedRevision, 1)
+        XCTAssertTrue(saveState.isDirty)
+
+        // Saving revision 2 clears dirty flag
+        var rev2Snap = rev1Snap
+        rev2Snap.generation = writeRes.generation
+        rev2Snap.revision = 2
+        let writeRes2 = try PackageWriter(fileSystem: localFS).write(
+            snapshot: rev2Snap,
+            to: tempRoot.appendingPathComponent("DirtyCheck.macpoly", isDirectory: true),
+            options: PackageWriteOptions(
+                expectedGeneration: writeRes.generation,
+                expectedFileIdentity: writeRes.fileIdentity
+            )
+        )
+        saveState.recordSaveCompletion(writeRes2)
+        XCTAssertFalse(saveState.isDirty)
+    }
+
+    // MARK: - T03: Recovery Checkpoints, Blob Deduplication, Corrupt Newest Fallback, Coalescing, Retirement
+
+    func testT03RecoveryUntitledCrashFallbackAndRetirement() async throws {
+        let recoveryBase = tempRoot.appendingPathComponent("RecoveryStore", isDirectory: true)
+        let manager = RecoveryManager(baseDirectory: recoveryBase)
+
+        // Untitled document with images -> write 3 checkpoints, verify only 2 retained and blobs deduplicated
+        var doc = makeRichSnapshot(name: "UntitledProp")
+        doc.revision = 1
+        _ = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+
+        doc.revision = 2
+        doc.name = "UntitledProp_Rev2"
+        _ = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+
+        doc.revision = 3
+        doc.name = "UntitledProp_Rev3"
+        let cp3 = try await manager.writeCheckpoint(for: doc, isUntitled: true)
+
+        // Retain up to 2 verified checkpoints
+        let retainedDirs = try await manager.checkpointDirectories(for: doc.documentID)
+        XCTAssertEqual(retainedDirs.count, 2)
+
+        // Shared blobs directory deduplicates images across all checkpoints (3 ImageResources -> 2 unique blobs)
+        let blobFiles = try FileManager.default.contentsOfDirectory(atPath: recoveryBase.appendingPathComponent("blobs").path)
+        XCTAssertEqual(blobFiles.count, 2)
+
+        // Corrupt the NEWEST checkpoint (rev 3) by truncating its scene.json -> verify automatic fallback to valid rev 2!
+        let newestSceneURL = cp3.checkpointURL.appendingPathComponent("scene.json")
+        try Data("{\"corrupt".utf8).write(to: newestSceneURL)
+
+        let discovered = try await manager.discoverRecoverableDocuments()
+        XCTAssertEqual(discovered.count, 1)
+        let info = try XCTUnwrap(discovered.first)
+        XCTAssertEqual(info.documentID, doc.documentID)
+        XCTAssertEqual(info.revision, 2)
+        XCTAssertEqual(info.documentName, "UntitledProp_Rev2")
+        XCTAssertTrue(info.isUntitled)
+        XCTAssertTrue(info.fellBackFromCorruptCheckpoint)
+
+        // Open recovered copy -> MUST have a brand new DocumentID and generation == 0 (unsaved copy!)
+        let recovered = try await manager.openRecoveredCopy(from: info)
+        XCTAssertNotEqual(recovered.snapshot.documentID, doc.documentID)
+        XCTAssertEqual(recovered.snapshot.generation, 0)
+        XCTAssertEqual(recovered.snapshot.revision, 2)
+        XCTAssertEqual(recovered.snapshot.name, "UntitledProp_Rev2")
+        XCTAssertFalse(recovered.requiresRepair)
+        XCTAssertEqual(recovered.snapshot.images.count, 3)
+
+        // Clean close retires checkpoints AND garbage-collects unreferenced shared blobs
+        try await manager.retireCheckpoints(for: doc.documentID)
+        let afterRetire = try await manager.discoverRecoverableDocuments()
+        XCTAssertTrue(afterRetire.isEmpty)
+        let blobsAfterRetire = try FileManager.default.contentsOfDirectory(atPath: recoveryBase.appendingPathComponent("blobs").path)
+        XCTAssertTrue(blobsAfterRetire.isEmpty)
+    }
+
+    func testT03RecoveryCoalescingAndProtectionWarning() async throws {
+        let recoveryBase = tempRoot.appendingPathComponent("RecoveryCoalesce", isDirectory: true)
+        let slowFS = FaultInjectingFileSystem(base: LocalFileSystem(), faults: [.delayWrite(milliseconds: 25)])
+        let manager = RecoveryManager(baseDirectory: recoveryBase, fileSystem: slowFS)
+
+        var snap = DocumentSnapshot.makeEmpty(name: "CoalescedDoc")
+        for rev in UInt64(1)...UInt64(6) {
+            snap.revision = rev
+            await manager.scheduleCheckpoint(for: snap, isUntitled: false)
+        }
+        await manager.waitForIdle(documentID: snap.documentID)
+
+        // Coalescing must execute strictly fewer writes than 6 while persisting the newest revision (6)
+        let writes = await manager.writeCount(for: snap.documentID)
+        XCTAssertLessThan(writes, 6)
+        XCTAssertGreaterThanOrEqual(writes, 1)
+
+        let discovered = try await manager.discoverRecoverableDocuments()
+        XCTAssertEqual(discovered.first?.revision, 6)
+
+        // Permission failure sets persistent protection warning & invokes callback; next success clears it
+        let warningBox = LockedBox<[String?]>([])
+        let failingFS = FaultInjectingFileSystem(base: LocalFileSystem(), faults: [.permissionDenied])
+        let warnManager = RecoveryManager(
+            baseDirectory: tempRoot.appendingPathComponent("RecoveryWarn", isDirectory: true),
+            fileSystem: failingFS,
+            onProtectionWarningChanged: { msg in
+                warningBox.withLock { $0.append(msg) }
+            }
+        )
+
+        do {
+            _ = try await warnManager.writeCheckpoint(for: snap, isUntitled: true)
+            XCTFail("Expected permissionDenied failure")
+        } catch {
+            // expected
+        }
+        let warnText = await warnManager.protectionWarning
+        XCTAssertNotNil(warnText)
+
+        failingFS.clearFaults()
+        _ = try await warnManager.writeCheckpoint(for: snap, isUntitled: true)
+        let clearedWarn = await warnManager.protectionWarning
+        XCTAssertNil(clearedWarn)
+
+        let events = warningBox.withLock { $0 }
+        XCTAssertGreaterThanOrEqual(events.count, 2)
+        XCTAssertNotNil(events.first ?? nil)
+        XCTAssertNil(events.last ?? "non-nil")
+    }
+
+    // MARK: - Test Helpers
+
+    private func stagingDirectories(in directory: URL) -> [URL] {
+        let items = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return items.filter { $0.lastPathComponent.hasPrefix(".macpoly-staging-") }
+    }
+
+    private func updateManifestInventory(at packageURL: URL, updatedMember: String, newData: Data) throws {
+        let manifestURL = packageURL.appendingPathComponent("manifest.json")
+        var manObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: manifestURL), memberName: "manifest.json")
+        guard case .array(let entries) = manObj["inventory"] else {
+            XCTFail("Missing inventory array")
+            return
+        }
+        let newEntries: [CanonicalJSONValue] = entries.map { item in
+            guard var obj = item.objectValue, obj["path"]?.stringValue == updatedMember else { return item }
+            obj["bytes"] = .uint64(UInt64(newData.count))
+            obj["sha256"] = .string(PackageCodec.sha256Hex(newData))
+            return .object(obj)
+        }
+        manObj["inventory"] = .array(newEntries)
+        try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
+    }
+}
+
+private final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func withLock<R>(_ body: (inout Value) -> R) -> R {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&value)
+    }
+}

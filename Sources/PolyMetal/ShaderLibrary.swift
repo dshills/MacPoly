@@ -1,0 +1,344 @@
+import Foundation
+import Metal
+
+/// Identifies which source tier loaded the Metal shader library.
+public enum ShaderLibraryOrigin: String, Sendable, Equatable {
+    case precompiledMetallib
+    case bundleMetalSource
+    case embeddedMSLSource
+}
+
+/// Loads the MacPoly Metal shader library using the three-tier priority order so
+/// `MacPoly.app`, standalone `macpoly` CLI, and all XCTest bundles work everywhere.
+public enum ShaderLibraryLoader {
+    public static func loadLibrary(
+        device: any MTLDevice,
+        bundle: Bundle = .main
+    ) throws -> (library: any MTLLibrary, origin: ShaderLibraryOrigin) {
+        // (a) Precompiled MacPolyShaders.metallib or default.metallib in Bundle.main
+        for name in ["MacPolyShaders", "default"] {
+            if let url = bundle.url(forResource: name, withExtension: "metallib") {
+                if let lib = try? device.makeLibrary(URL: url), hasRequiredFunctions(lib) {
+                    return (lib, .precompiledMetallib)
+                }
+            }
+        }
+        if let defaultLib = device.makeDefaultLibrary(), hasRequiredFunctions(defaultLib) {
+            return (defaultLib, .precompiledMetallib)
+        }
+
+        let compileOptions = MTLCompileOptions()
+        compileOptions.mathMode = .safe
+        compileOptions.languageVersion = .version2_4
+
+        // (b) MacPolyShaders.metal loaded from Bundle.main resources (Shaders/MacPolyShaders.metal)
+        let bundleMetalCandidates: [URL?] = [
+            bundle.url(forResource: "MacPolyShaders", withExtension: "metal", subdirectory: "Shaders"),
+            bundle.url(forResource: "MacPolyShaders", withExtension: "metal")
+        ]
+        for candidate in bundleMetalCandidates {
+            if let url = candidate,
+               let source = try? String(contentsOf: url, encoding: .utf8),
+               !source.isEmpty {
+                if let lib = try? device.makeLibrary(source: source, options: compileOptions),
+                   hasRequiredFunctions(lib) {
+                    return (lib, .bundleMetalSource)
+                }
+            }
+        }
+
+        // (c) Embedded canonical MSL string constant compiled natively at runtime
+        do {
+            let lib = try device.makeLibrary(source: ShaderSources.macPolyShadersMSL, options: compileOptions)
+            guard hasRequiredFunctions(lib) else {
+                throw PolyMetalError.shaderFunctionNotFound("pbr_fragment")
+            }
+            return (lib, .embeddedMSLSource)
+        } catch let err as PolyMetalError {
+            throw err
+        } catch {
+            throw PolyMetalError.shaderLibraryCompilationFailed(error.localizedDescription)
+        }
+    }
+
+    private static func hasRequiredFunctions(_ library: any MTLLibrary) -> Bool {
+        let required = [
+            "shadow_vertex",
+            "shadow_fragment",
+            "mesh_vertex",
+            "pbr_fragment",
+            "wireframe_vertex",
+            "wireframe_fragment",
+            "overlay_vertex",
+            "overlay_fragment",
+            "overlay_point_fragment",
+            "pick_vertex",
+            "pick_fragment",
+            "fullscreen_vertex",
+            "accumulate_linear_fragment",
+            "resolve_linear_to_srgb_fragment"
+        ]
+        for name in required {
+            if library.makeFunction(name: name) == nil {
+                return false
+            }
+        }
+        return true
+    }
+}
+
+/// Precompiled Metal render pipeline states and depth-stencil states shared by
+/// `MetalViewportRenderer` and `OffscreenRenderer`.
+public final class PipelineCatalog: @unchecked Sendable {
+    public let device: any MTLDevice
+    public let library: any MTLLibrary
+    public let libraryOrigin: ShaderLibraryOrigin
+
+    // Depth / shadow pass
+    public let shadowPipeline: any MTLRenderPipelineState
+
+    // Main HDR linear scene pipelines (RGBA16Float + Depth32Float)
+    public let pbrOpaquePipeline: any MTLRenderPipelineState
+    public let pbrXRayPipeline: any MTLRenderPipelineState
+    public let wireframeHDRPipeline: any MTLRenderPipelineState
+
+    // Accumulation pass (RGBA32Float additive)
+    public let accumulateLinearPipeline: any MTLRenderPipelineState
+
+    // Final resolve pipelines (linear HDR -> sRGB 8-bit)
+    public let resolveToRGBA8Pipeline: any MTLRenderPipelineState
+    public let resolveToBGRA8Pipeline: any MTLRenderPipelineState
+
+    // Editor overlay pipelines (on resolved BGRA8 target + Depth32Float)
+    public let overlayLinesBGRA8Pipeline: any MTLRenderPipelineState
+    public let overlayPointsBGRA8Pipeline: any MTLRenderPipelineState
+    public let overlayWireframeBGRA8Pipeline: any MTLRenderPipelineState
+
+    // Offscreen R32Uint pick pass (+ Depth32Float)
+    public let pickPipeline: any MTLRenderPipelineState
+
+    // Depth-stencil states
+    public let depthLessWrite: any MTLDepthStencilState
+    public let depthLessEqualNoWrite: any MTLDepthStencilState
+    public let depthAlwaysNoWrite: any MTLDepthStencilState
+
+    // Shadow comparison sampler
+    public let shadowCompareSampler: any MTLSamplerState
+
+    public init(device: any MTLDevice, bundle: Bundle = .main) throws {
+        self.device = device
+        let loaded = try ShaderLibraryLoader.loadLibrary(device: device, bundle: bundle)
+        self.library = loaded.library
+        self.libraryOrigin = loaded.origin
+
+        func requireFunction(_ name: String) throws -> any MTLFunction {
+            guard let fn = loaded.library.makeFunction(name: name) else {
+                throw PolyMetalError.shaderFunctionNotFound(name)
+            }
+            return fn
+        }
+
+        let shadowV = try requireFunction("shadow_vertex")
+        let shadowF = try requireFunction("shadow_fragment")
+        let meshV = try requireFunction("mesh_vertex")
+        let pbrF = try requireFunction("pbr_fragment")
+        let wireV = try requireFunction("wireframe_vertex")
+        let wireF = try requireFunction("wireframe_fragment")
+        let overlayV = try requireFunction("overlay_vertex")
+        let overlayF = try requireFunction("overlay_fragment")
+        let overlayPtF = try requireFunction("overlay_point_fragment")
+        let pickV = try requireFunction("pick_vertex")
+        let pickF = try requireFunction("pick_fragment")
+        let fsV = try requireFunction("fullscreen_vertex")
+        let accumF = try requireFunction("accumulate_linear_fragment")
+        let resolveF = try requireFunction("resolve_linear_to_srgb_fragment")
+
+        func buildPipeline(_ label: String, configure: (MTLRenderPipelineDescriptor) -> Void) throws -> any MTLRenderPipelineState {
+            let desc = MTLRenderPipelineDescriptor()
+            desc.label = label
+            configure(desc)
+            do {
+                return try device.makeRenderPipelineState(descriptor: desc)
+            } catch {
+                throw PolyMetalError.pipelineCreationFailed("\(label): \(error.localizedDescription)")
+            }
+        }
+
+        // 1. Shadow depth-only pipeline (with alpha mask fragment discard)
+        self.shadowPipeline = try buildPipeline("MacPoly.Shadow") { desc in
+            desc.vertexFunction = shadowV
+            desc.fragmentFunction = shadowF
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // 2. PBR opaque linear HDR pipeline
+        self.pbrOpaquePipeline = try buildPipeline("MacPoly.PBR.Opaque") { desc in
+            desc.vertexFunction = meshV
+            desc.fragmentFunction = pbrF
+            desc.colorAttachments[0].pixelFormat = .rgba16Float
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // 3. PBR X-ray alpha-blended linear HDR pipeline
+        self.pbrXRayPipeline = try buildPipeline("MacPoly.PBR.XRay") { desc in
+            desc.vertexFunction = meshV
+            desc.fragmentFunction = pbrF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .rgba16Float
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .one
+            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // 4. Wireframe on HDR target
+        self.wireframeHDRPipeline = try buildPipeline("MacPoly.Wireframe.HDR") { desc in
+            desc.vertexFunction = wireV
+            desc.fragmentFunction = wireF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .rgba16Float
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .sourceAlpha
+            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // 5. Linear 4x accumulation pass (RGBA32Float additive)
+        self.accumulateLinearPipeline = try buildPipeline("MacPoly.AccumulateLinear") { desc in
+            desc.vertexFunction = fsV
+            desc.fragmentFunction = accumF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .rgba32Float
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .one
+            att.destinationRGBBlendFactor = .one
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .one
+        }
+
+        // 6. Final linear -> sRGB resolve (offscreen RGBA8)
+        self.resolveToRGBA8Pipeline = try buildPipeline("MacPoly.Resolve.RGBA8") { desc in
+            desc.vertexFunction = fsV
+            desc.fragmentFunction = resolveF
+            desc.colorAttachments[0].pixelFormat = .rgba8Unorm
+        }
+
+        // 7. Final linear -> sRGB resolve (viewport BGRA8)
+        self.resolveToBGRA8Pipeline = try buildPipeline("MacPoly.Resolve.BGRA8") { desc in
+            desc.vertexFunction = fsV
+            desc.fragmentFunction = resolveF
+            desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        }
+
+        // 8. Editor overlays on resolved BGRA8 drawable (with depth test against scene depth)
+        self.overlayLinesBGRA8Pipeline = try buildPipeline("MacPoly.Overlay.Lines") { desc in
+            desc.vertexFunction = overlayV
+            desc.fragmentFunction = overlayF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .bgra8Unorm
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .sourceAlpha
+            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        self.overlayPointsBGRA8Pipeline = try buildPipeline("MacPoly.Overlay.Points") { desc in
+            desc.vertexFunction = overlayV
+            desc.fragmentFunction = overlayPtF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .bgra8Unorm
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .sourceAlpha
+            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        self.overlayWireframeBGRA8Pipeline = try buildPipeline("MacPoly.Overlay.Wireframe") { desc in
+            desc.vertexFunction = wireV
+            desc.fragmentFunction = wireF
+            let att = desc.colorAttachments[0]!
+            att.pixelFormat = .bgra8Unorm
+            att.isBlendingEnabled = true
+            att.rgbBlendOperation = .add
+            att.alphaBlendOperation = .add
+            att.sourceRGBBlendFactor = .sourceAlpha
+            att.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            att.sourceAlphaBlendFactor = .one
+            att.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // 9. Offscreen R32Uint pick pass
+        self.pickPipeline = try buildPipeline("MacPoly.Pick.R32Uint") { desc in
+            desc.vertexFunction = pickV
+            desc.fragmentFunction = pickF
+            desc.colorAttachments[0].pixelFormat = .r32Uint
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // Depth-stencil states
+        let dsLessWrite = MTLDepthStencilDescriptor()
+        dsLessWrite.depthCompareFunction = .less
+        dsLessWrite.isDepthWriteEnabled = true
+        guard let d1 = device.makeDepthStencilState(descriptor: dsLessWrite) else {
+            throw PolyMetalError.pipelineCreationFailed("DepthStencil(less, write)")
+        }
+        self.depthLessWrite = d1
+
+        let dsLessEqNoWrite = MTLDepthStencilDescriptor()
+        dsLessEqNoWrite.depthCompareFunction = .lessEqual
+        dsLessEqNoWrite.isDepthWriteEnabled = false
+        guard let d2 = device.makeDepthStencilState(descriptor: dsLessEqNoWrite) else {
+            throw PolyMetalError.pipelineCreationFailed("DepthStencil(lessEqual, noWrite)")
+        }
+        self.depthLessEqualNoWrite = d2
+
+        let dsAlwaysNoWrite = MTLDepthStencilDescriptor()
+        dsAlwaysNoWrite.depthCompareFunction = .always
+        dsAlwaysNoWrite.isDepthWriteEnabled = false
+        guard let d3 = device.makeDepthStencilState(descriptor: dsAlwaysNoWrite) else {
+            throw PolyMetalError.pipelineCreationFailed("DepthStencil(always, noWrite)")
+        }
+        self.depthAlwaysNoWrite = d3
+
+        // Shadow comparison sampler
+        let shadowSampDesc = MTLSamplerDescriptor()
+        shadowSampDesc.minFilter = .linear
+        shadowSampDesc.magFilter = .linear
+        shadowSampDesc.mipFilter = .notMipmapped
+        shadowSampDesc.sAddressMode = .clampToEdge
+        shadowSampDesc.tAddressMode = .clampToEdge
+        shadowSampDesc.compareFunction = .lessEqual
+        guard let ss = device.makeSamplerState(descriptor: shadowSampDesc) else {
+            throw PolyMetalError.pipelineCreationFailed("ShadowCompareSampler")
+        }
+        self.shadowCompareSampler = ss
+    }
+
+    public func resolvePipeline(for pixelFormat: MTLPixelFormat) -> any MTLRenderPipelineState {
+        switch pixelFormat {
+        case .rgba8Unorm:
+            return resolveToRGBA8Pipeline
+        default:
+            return resolveToBGRA8Pipeline
+        }
+    }
+}

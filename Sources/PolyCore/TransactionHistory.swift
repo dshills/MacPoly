@@ -1,0 +1,315 @@
+import Foundation
+
+// MARK: - Transaction History & Budget (EDIT-01)
+
+public enum OversizedEditPolicy: Sendable, Hashable {
+    /// Default safe policy: warn and require explicit Cancel or Save Copy and Continue.
+    case warn
+    /// User explicitly chose "Save Copy and Continue": apply edit and clear undo stack cleanly.
+    case allowWithoutUndo
+}
+
+public struct OversizedEditWarning: Sendable, Equatable {
+    public let label: String
+    public let estimatedBytes: Int
+    public let budgetBytes: Int
+    public let message: String
+
+    public init(label: String, estimatedBytes: Int, budgetBytes: Int) {
+        self.label = label
+        self.estimatedBytes = estimatedBytes
+        self.budgetBytes = budgetBytes
+        self.message = "Operation '\(label)' requires approximately \(estimatedBytes) bytes, exceeding the \(budgetBytes)-byte undo history budget. Cancel or Save Copy and Continue."
+    }
+}
+
+public struct HistoryEntry: Sendable {
+    public let label: String
+    public let beforeSnapshot: DocumentSnapshot
+    public let afterSnapshot: DocumentSnapshot
+    public let beforeSelection: SelectionState
+    public let afterSelection: SelectionState
+    public let estimatedBytes: Int
+}
+
+public struct PreviewSession: Sendable {
+    public let label: String
+    public let baseRevision: UInt64
+    public let baseSnapshot: DocumentSnapshot
+    public let baseSelection: SelectionState
+    public var latestOutcome: TransactionOutcome?
+}
+
+public enum HistoryCommitResult: Sendable {
+    case committed(revision: UInt64, evictedCount: Int, outcome: TransactionOutcome)
+    case requiresConfirmation(OversizedEditWarning)
+    case failed(PolyCoreError)
+
+    public var isCommitted: Bool {
+        if case .committed = self { return true }
+        return false
+    }
+}
+
+/// Manages undo/redo stacks, 512 MiB default history byte budget, dirty state tracking,
+/// and live preview sessions for one document authority (`EDIT-01`, `ARCH-02`).
+public final class TransactionHistory: @unchecked Sendable {
+    public static let defaultBudgetBytes: Int = 512 * 1024 * 1024
+
+    public let budgetBytes: Int
+    public private(set) var currentSnapshot: DocumentSnapshot
+    public private(set) var currentSelection: SelectionState
+    public private(set) var savedRevision: UInt64
+    public private(set) var previewSession: PreviewSession?
+
+    private var undoStack: [HistoryEntry] = []
+    private var redoStack: [HistoryEntry] = []
+    private var nextRevisionCounter: UInt64
+
+    public init(
+        initialSnapshot: DocumentSnapshot,
+        initialSelection: SelectionState? = nil,
+        budgetBytes: Int = TransactionHistory.defaultBudgetBytes
+    ) {
+        self.budgetBytes = max(budgetBytes, 1)
+        self.currentSnapshot = initialSnapshot
+        self.currentSelection = initialSelection ?? initialSnapshot.defaultInitialSelection
+        self.savedRevision = initialSnapshot.revision
+        self.nextRevisionCounter = initialSnapshot.revision + 1
+    }
+
+    // MARK: - State Accessors
+
+    /// Always returns the last committed snapshot (never an uncommitted preview) for Save / Render (`UI-01`, `DOC-03`).
+    public var committedSnapshot: DocumentSnapshot { currentSnapshot }
+
+    /// Returns active preview snapshot if a valid preview is live, otherwise committed snapshot.
+    public var effectiveSnapshot: DocumentSnapshot {
+        previewSession?.latestOutcome?.snapshot ?? currentSnapshot
+    }
+
+    public var effectiveSelection: SelectionState {
+        previewSession?.latestOutcome?.selection ?? currentSelection
+    }
+
+    public var hasActivePreview: Bool { previewSession != nil }
+
+    public var isDirty: Bool {
+        currentSnapshot.revision != savedRevision
+    }
+
+    public var canUndo: Bool { !undoStack.isEmpty }
+    public var canRedo: Bool { !redoStack.isEmpty }
+    public var undoCount: Int { undoStack.count }
+    public var redoCount: Int { redoStack.count }
+    public var undoLabel: String? { undoStack.last?.label }
+    public var redoLabel: String? { redoStack.last?.label }
+
+    public var totalHistoryBytes: Int {
+        undoStack.reduce(0) { $0 + $1.estimatedBytes }
+    }
+
+    // MARK: - Non-Dirty Navigation / Selection / Save Tracking
+
+    /// Updates selection state without modifying revision or dirty state (`EDIT-01`).
+    public func updateSelection(_ selection: SelectionState) {
+        currentSelection = selection
+    }
+
+    /// Marks the given saved revision as persisted (`DOC-03`: only marks written revision saved).
+    public func markSaved(revision: UInt64, newGeneration: UInt64? = nil) {
+        savedRevision = revision
+        if let gen = newGeneration {
+            currentSnapshot.generation = gen
+        }
+    }
+
+    // MARK: - Direct Committed Edits
+
+    @discardableResult
+    public func commit(
+        command: DocumentCommand,
+        policy: OversizedEditPolicy = .warn
+    ) -> HistoryCommitResult {
+        if previewSession != nil {
+            return .failed(.invalidPreviewState("Apply or cancel the active preview before running a conflicting edit."))
+        }
+
+        let allocatedRevision = nextRevisionCounter
+        switch DocumentReducer.apply(
+            command: command,
+            to: currentSnapshot,
+            selection: currentSelection,
+            nextRevision: allocatedRevision
+        ) {
+        case .failure(let error):
+            return .failed(error)
+        case .success(let outcome):
+            return finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection, policy: policy)
+        }
+    }
+
+    // MARK: - Live Preview Lifecycle (EDIT-01)
+
+    public func beginPreview(label: String) -> Result<Void, PolyCoreError> {
+        guard previewSession == nil else {
+            return .failure(.invalidPreviewState("A preview session is already active."))
+        }
+        guard !currentSnapshot.isReadOnly else {
+            return .failure(.readOnlyDocument)
+        }
+        previewSession = PreviewSession(
+            label: label,
+            baseRevision: currentSnapshot.revision,
+            baseSnapshot: currentSnapshot,
+            baseSelection: currentSelection,
+            latestOutcome: nil
+        )
+        return .success(())
+    }
+
+    /// Recomputes preview strictly from the captured base revision and selection (`EDIT-01`).
+    @discardableResult
+    public func updatePreview(command: DocumentCommand) -> Result<TransactionOutcome, PolyCoreError> {
+        guard var session = previewSession else {
+            return .failure(.invalidPreviewState("No preview session is active."))
+        }
+        guard session.baseRevision == currentSnapshot.revision else {
+            return .failure(.staleRevision(expected: session.baseRevision, actual: currentSnapshot.revision))
+        }
+        let result = DocumentReducer.apply(
+            command: command,
+            to: session.baseSnapshot,
+            selection: session.baseSelection,
+            nextRevision: nextRevisionCounter
+        )
+        switch result {
+        case .success(let outcome):
+            session.latestOutcome = outcome
+            previewSession = session
+            return .success(outcome)
+        case .failure(let error):
+            return .failure(error)
+        }
+    }
+
+    @discardableResult
+    public func commitPreview(policy: OversizedEditPolicy = .warn) -> HistoryCommitResult {
+        guard let session = previewSession else {
+            return .failed(.invalidPreviewState("No preview session is active."))
+        }
+        guard session.baseRevision == currentSnapshot.revision else {
+            previewSession = nil
+            return .failed(.staleRevision(expected: session.baseRevision, actual: currentSnapshot.revision))
+        }
+        guard let outcome = session.latestOutcome else {
+            // No preview change produced — clean cancel
+            previewSession = nil
+            return .failed(.invalidPreviewState("Preview has no valid result to commit."))
+        }
+
+        let commitResult = finalizeCommit(
+            outcome: outcome,
+            baseSnapshot: session.baseSnapshot,
+            baseSelection: session.baseSelection,
+            policy: policy
+        )
+        if case .committed = commitResult {
+            previewSession = nil
+        }
+        return commitResult
+    }
+
+    /// Cancels active preview and restores exact base revision, selection, and dirty state (`EDIT-01`).
+    public func cancelPreview() {
+        guard let session = previewSession else { return }
+        currentSnapshot = session.baseSnapshot
+        currentSelection = session.baseSelection
+        previewSession = nil
+    }
+
+    // MARK: - Undo / Redo
+
+    @discardableResult
+    public func undo() -> Result<String, PolyCoreError> {
+        if previewSession != nil {
+            return .failure(.invalidPreviewState("Apply or cancel the active preview before undoing."))
+        }
+        guard let entry = undoStack.popLast() else {
+            return .failure(.invalidOperation("Nothing to undo."))
+        }
+        redoStack.append(entry)
+        currentSnapshot = entry.beforeSnapshot
+        currentSelection = entry.beforeSelection
+        return .success(entry.label)
+    }
+
+    @discardableResult
+    public func redo() -> Result<String, PolyCoreError> {
+        if previewSession != nil {
+            return .failure(.invalidPreviewState("Apply or cancel the active preview before redoing."))
+        }
+        guard let entry = redoStack.popLast() else {
+            return .failure(.invalidOperation("Nothing to redo."))
+        }
+        undoStack.append(entry)
+        currentSnapshot = entry.afterSnapshot
+        currentSelection = entry.afterSelection
+        return .success(entry.label)
+    }
+
+    // MARK: - Internal Budget Enforcement
+
+    private func finalizeCommit(
+        outcome: TransactionOutcome,
+        baseSnapshot: DocumentSnapshot,
+        baseSelection: SelectionState,
+        policy: OversizedEditPolicy
+    ) -> HistoryCommitResult {
+        let entryBytes = max(outcome.estimatedDeltaBytes, 1)
+
+        if entryBytes > budgetBytes {
+            switch policy {
+            case .warn:
+                return .requiresConfirmation(OversizedEditWarning(
+                    label: outcome.label,
+                    estimatedBytes: entryBytes,
+                    budgetBytes: budgetBytes
+                ))
+            case .allowWithoutUndo:
+                // User explicitly acknowledged saving a copy and proceeding without undo for this oversized op
+                let evicted = undoStack.count
+                undoStack.removeAll()
+                redoStack.removeAll()
+                currentSnapshot = outcome.snapshot
+                currentSelection = outcome.selection
+                nextRevisionCounter = max(nextRevisionCounter + 1, outcome.snapshot.revision + 1)
+                return .committed(revision: outcome.snapshot.revision, evictedCount: evicted, outcome: outcome)
+            }
+        }
+
+        let entry = HistoryEntry(
+            label: outcome.label,
+            beforeSnapshot: baseSnapshot,
+            afterSnapshot: outcome.snapshot,
+            beforeSelection: baseSelection,
+            afterSelection: outcome.selection,
+            estimatedBytes: entryBytes
+        )
+
+        redoStack.removeAll()
+        undoStack.append(entry)
+        currentSnapshot = outcome.snapshot
+        currentSelection = outcome.selection
+        nextRevisionCounter = max(nextRevisionCounter + 1, outcome.snapshot.revision + 1)
+
+        // Evict oldest entries first to stay within budget (`EDIT-01`)
+        var evictedCount = 0
+        while totalHistoryBytes > budgetBytes && undoStack.count > 1 {
+            undoStack.removeFirst()
+            evictedCount += 1
+        }
+
+        return .committed(revision: outcome.snapshot.revision, evictedCount: evictedCount, outcome: outcome)
+    }
+}

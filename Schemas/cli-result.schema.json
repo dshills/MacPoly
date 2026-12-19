@@ -1,0 +1,430 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/cli-result.schema.json",
+  "title": "MacPoly CLI JSON Output Envelope",
+  "description": "Schema for stdout JSON output produced by `macpoly <command> ... --json` (AUTO-01). Progress updates are emitted to stderr; stdout contains exactly one UTF-8 JSON object conforming to this schema.",
+  "$comment": "Process exit codes (AUTO-01): 0 = success; 2 = usage/argument error; 3 = invalid input or validation failure; 4 = unsupported operation or unapproved export loss code; 5 = I/O, permission, or target collision error; 6 = Metal device or render failure; 130 = interrupted (SIGINT/cancellation).",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "status",
+    "documentHash",
+    "outputs",
+    "warnings",
+    "errors",
+    "result"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "description": "CLI JSON envelope schema version.",
+      "type": "string",
+      "const": "1.0"
+    },
+    "command": {
+      "description": "Optional subcommand name that produced this envelope.",
+      "type": "string",
+      "enum": [
+        "validate",
+        "inspect",
+        "export",
+        "render"
+      ]
+    },
+    "status": {
+      "description": "Overall execution outcome.",
+      "type": "string",
+      "enum": [
+        "ok",
+        "error",
+        "cancelled"
+      ]
+    },
+    "exitCode": {
+      "description": "Numeric process exit status matching AUTO-01: 0 (success), 2 (usage), 3 (invalid input), 4 (unsupported/unapproved loss), 5 (I/O or permission), 6 (device/render failure), 130 (interrupted).",
+      "type": "integer",
+      "enum": [0, 2, 3, 4, 5, 6, 130]
+    },
+    "documentHash": {
+      "description": "Canonical SHA-256 semantic hash of the input .macpoly document, or null when unavailable (e.g. usage error, unreadable file, or corrupt manifest).",
+      "oneOf": [
+        { "$ref": "#/$defs/sha256Hex" },
+        { "type": "null" }
+      ]
+    },
+    "outputs": {
+      "description": "List of files published by the command. Empty for validate/inspect or when a command fails without publishing outputs.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/outputRecord"
+      }
+    },
+    "warnings": {
+      "description": "Non-fatal diagnostic warnings (including approved export losses and informational conversions).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "errors": {
+      "description": "Fatal diagnostic errors explaining why the command failed or was blocked.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "result": {
+      "description": "Command-specific structured result payload, or null when the command failed before producing a result.",
+      "oneOf": [
+        { "$ref": "#/$defs/validateResult" },
+        { "$ref": "#/$defs/inspectResult" },
+        { "$ref": "#/$defs/exportResult" },
+        { "$ref": "#/$defs/renderResult" },
+        { "type": "null" }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "nullableUUID": {
+      "oneOf": [
+        { "$ref": "#/$defs/uuid" },
+        { "type": "null" }
+      ]
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "lossCode": {
+      "description": "Stable loss classification codes (IO-01, IO-02, AUTO-01).",
+      "type": "string",
+      "enum": [
+        "lighting",
+        "optics",
+        "materials",
+        "animation",
+        "hierarchy"
+      ]
+    },
+    "vec3": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number" }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "items": false
+    },
+    "outputRecord": {
+      "type": "object",
+      "description": "Metadata for an output artifact written by export or render.",
+      "required": ["path", "kind"],
+      "properties": {
+        "path": {
+          "description": "Path to the published output file.",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "Artifact category.",
+          "type": "string",
+          "enum": [
+            "glb",
+            "obj",
+            "png",
+            "renderManifest"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "oneOf": [
+            { "$ref": "#/$defs/sha256Hex" },
+            { "type": "null" }
+          ]
+        },
+        "frame": {
+          "description": "Frame number for sequence PNG outputs.",
+          "oneOf": [
+            { "type": "integer" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "diagnostic": {
+      "type": "object",
+      "description": "Actionable diagnostic entry (AUTO-01, UI-04).",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "description": "Stable machine-readable diagnostic identifier (e.g. 'loss.lighting', 'doc.corrupt_image', 'geo.non_manifold', 'cli.ambiguous_camera').",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "error"]
+        },
+        "message": {
+          "description": "Human-readable explanation of the finding.",
+          "type": "string",
+          "minLength": 1
+        },
+        "member": {
+          "description": "Package member path or input filename associated with this diagnostic, if applicable.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "entity": {
+          "description": "UUID, element ID, or entity name associated with this diagnostic, if applicable.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        },
+        "frame": {
+          "description": "Affected frame number for animation or render failures, if applicable.",
+          "oneOf": [
+            { "type": "integer" },
+            { "type": "null" }
+          ]
+        },
+        "lossCode": {
+          "description": "Associated export loss code when this diagnostic describes a conversion loss.",
+          "oneOf": [
+            { "$ref": "#/$defs/lossCode" },
+            { "type": "null" }
+          ]
+        },
+        "suggestedAction": {
+          "description": "Concrete next step to resolve the warning or error.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "validateResult": {
+      "type": "object",
+      "description": "Result payload for `macpoly validate`.",
+      "required": [
+        "kind",
+        "valid",
+        "schemaVersion",
+        "checkedMembers",
+        "checkedObjects",
+        "checkedMeshes",
+        "evaluationPassed"
+      ],
+      "properties": {
+        "kind": { "const": "validate" },
+        "valid": { "type": "boolean" },
+        "schemaVersion": { "type": "string" },
+        "checkedMembers": { "type": "integer", "minimum": 0 },
+        "checkedObjects": { "type": "integer", "minimum": 0 },
+        "checkedMeshes": { "type": "integer", "minimum": 0 },
+        "evaluationPassed": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "inspectResult": {
+      "type": "object",
+      "description": "Result payload for `macpoly inspect`.",
+      "required": [
+        "kind",
+        "format",
+        "major",
+        "minor",
+        "documentUUID",
+        "generation",
+        "counts",
+        "bounds",
+        "clips",
+        "cameras",
+        "resourceHealth",
+        "semanticHash"
+      ],
+      "properties": {
+        "kind": { "const": "inspect" },
+        "format": { "type": "string" },
+        "major": { "type": "integer", "minimum": 1 },
+        "minor": { "type": "integer", "minimum": 0 },
+        "documentUUID": { "$ref": "#/$defs/uuid" },
+        "generation": { "type": "integer", "minimum": 1 },
+        "counts": {
+          "type": "object",
+          "required": [
+            "collections",
+            "objects",
+            "meshes",
+            "materials",
+            "images",
+            "clips",
+            "evaluatedTriangles"
+          ],
+          "properties": {
+            "collections": { "type": "integer", "minimum": 0 },
+            "objects": { "type": "integer", "minimum": 0 },
+            "meshes": { "type": "integer", "minimum": 0 },
+            "materials": { "type": "integer", "minimum": 0 },
+            "images": { "type": "integer", "minimum": 0 },
+            "clips": { "type": "integer", "minimum": 0 },
+            "evaluatedTriangles": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "bounds": {
+          "type": "object",
+          "required": ["valid", "min", "max"],
+          "properties": {
+            "valid": { "type": "boolean" },
+            "min": { "$ref": "#/$defs/vec3" },
+            "max": { "$ref": "#/$defs/vec3" }
+          },
+          "additionalProperties": false
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "fps", "startFrame", "endFrame"],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "name": { "type": "string" },
+              "fps": { "type": "integer", "minimum": 1, "maximum": 120 },
+              "startFrame": { "type": "integer" },
+              "endFrame": { "type": "integer" },
+              "terminalFrame": {
+                "oneOf": [{ "type": "integer" }, { "type": "null" }]
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "cameras": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "projection", "active"],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "name": { "type": "string" },
+              "projection": { "type": "string", "enum": ["perspective", "orthographic"] },
+              "active": { "type": "boolean" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "resourceHealth": {
+          "type": "object",
+          "required": ["healthy", "missingImages", "corruptMembers"],
+          "properties": {
+            "healthy": { "type": "boolean" },
+            "missingImages": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "corruptMembers": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "additionalProperties": true
+        },
+        "semanticHash": { "$ref": "#/$defs/sha256Hex" }
+      },
+      "additionalProperties": true
+    },
+    "exportResult": {
+      "type": "object",
+      "description": "Result payload for `macpoly export`.",
+      "required": [
+        "kind",
+        "format",
+        "outputPath",
+        "exportedObjects",
+        "exportedMeshes",
+        "exportedMaterials",
+        "exportedClips",
+        "approvedLosses"
+      ],
+      "properties": {
+        "kind": { "const": "export" },
+        "format": { "type": "string", "enum": ["glb", "obj"] },
+        "outputPath": { "type": "string" },
+        "exportedObjects": { "type": "integer", "minimum": 0 },
+        "exportedMeshes": { "type": "integer", "minimum": 0 },
+        "exportedMaterials": { "type": "integer", "minimum": 0 },
+        "exportedClips": { "type": "integer", "minimum": 0 },
+        "approvedLosses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/lossCode" }
+        },
+        "informationalConversions": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "renderResult": {
+      "type": "object",
+      "description": "Result payload for `macpoly render`.",
+      "required": [
+        "kind",
+        "mode",
+        "cameraID",
+        "clipID",
+        "width",
+        "height",
+        "samples",
+        "transparentBackground",
+        "framesRendered",
+        "framesReused",
+        "framesFailed"
+      ],
+      "properties": {
+        "kind": { "const": "render" },
+        "mode": { "type": "string", "enum": ["single", "sequence"] },
+        "cameraID": { "$ref": "#/$defs/nullableUUID" },
+        "cameraName": {
+          "oneOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "clipID": { "$ref": "#/$defs/nullableUUID" },
+        "clipName": {
+          "oneOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "width": { "type": "integer", "minimum": 16, "maximum": 4096 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 4096 },
+        "samples": { "type": "integer", "enum": [1, 4] },
+        "transparentBackground": { "type": "boolean" },
+        "framesRendered": { "type": "integer", "minimum": 0 },
+        "framesReused": { "type": "integer", "minimum": 0 },
+        "framesFailed": { "type": "integer", "minimum": 0 },
+        "manifestPath": {
+          "oneOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "elapsedSeconds": { "type": "number", "minimum": 0 }
+      },
+      "additionalProperties": true
+    }
+  }
+}

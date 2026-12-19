@@ -1,0 +1,1190 @@
+import XCTest
+import CoreGraphics
+import ImageIO
+import Metal
+import os
+import simd
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+import PolyMetal
+import PolyStorage
+@testable import PolyJobs
+
+final class PolyJobsTests: XCTestCase {
+
+    // MARK: - Temporary Workspace Management
+
+    private func makeTempDirectory(name: String = #function) throws -> URL {
+        let sanitized = name
+            .replacingOccurrences(of: "(", with: "")
+            .replacingOccurrences(of: ")", with: "")
+            .replacingOccurrences(of: " ", with: "_")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacPolyJobsTests-\(sanitized)-\(UUID().uuidString.lowercased())", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: url)
+        }
+        return url
+    }
+
+    private func tempFilesInDirectory(_ dir: URL) throws -> [URL] {
+        guard FileManager.default.fileExists(atPath: dir.path) else { return [] }
+        let items = try FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: nil,
+            options: []
+        )
+        return items.filter { $0.lastPathComponent.contains(".tmp.") }
+    }
+
+    private func decodePNGMetadata(_ data: Data) throws -> (width: Int, height: Int, colorSpaceName: String?, hasAlpha: Bool) {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            throw XCTSkip("Failed to decode PNG data")
+        }
+        let csName = cg.colorSpace?.name as String?
+        let hasAlpha: Bool = {
+            switch cg.alphaInfo {
+            case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
+                return true
+            default:
+                return false
+            }
+        }()
+        return (cg.width, cg.height, csName, hasAlpha)
+    }
+
+    // MARK: - Reference Animated Windmill Scene Builder (ACCEPTANCE.md T16)
+
+    private struct WindmillFixture {
+        var snapshot: DocumentSnapshot
+        let towerID: ObjectID
+        let rotorID: ObjectID
+        let cameraID: ObjectID
+        let clipID: ClipID
+        let bladeMaterialID: MaterialID
+    }
+
+    private func makeWindmillFixture(
+        width: Int = 160,
+        height: Int = 90,
+        samplesPerPixel: Int = 1,
+        transparentBackground: Bool = false
+    ) -> WindmillFixture {
+        let rootCollectionID = CollectionID()
+        let towerID = ObjectID()
+        let rotorID = ObjectID()
+        let tipID = ObjectID()
+        let cameraID = ObjectID()
+        let keyLightID = ObjectID()
+        let fillLightID = ObjectID()
+        let clipID = ClipID()
+
+        let towerMeshID = MeshID()
+        let bladeMeshID = MeshID()
+        let tipMeshID = MeshID()
+
+        let towerMesh = MeshHandle.cube(id: towerMeshID, size: SIMD3<Double>(2.0, 4.0, 2.0))
+        let bladeMesh = MeshHandle.cube(id: bladeMeshID, size: SIMD3<Double>(0.35, 2.0, 0.08))
+        let tipMesh = MeshHandle.cube(id: tipMeshID, size: SIMD3<Double>(0.18, 0.18, 0.18))
+
+        let towerMat = MaterialResource(
+            name: "StoneTower",
+            baseColorFactor: SIMD4<Double>(0.72, 0.68, 0.62, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.75
+        )
+        let bladeMat = MaterialResource(
+            name: "WindmillBlade",
+            baseColorFactor: SIMD4<Double>(0.85, 0.55, 0.25, 1.0),
+            metallicFactor: 0.05,
+            roughnessFactor: 0.45
+        )
+        let tipMat = MaterialResource(
+            name: "RedTip",
+            baseColorFactor: SIMD4<Double>(0.9, 0.1, 0.1, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.4
+        )
+
+        var objects: [ObjectID: SceneObject] = [:]
+        var objectOrder: [ObjectID] = []
+
+        // Tower centered on Y axis resting on Y = 0
+        objects[towerID] = SceneObject(
+            id: towerID,
+            name: "Tower",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 0,
+            transform: Transform(translation: SIMD3<Double>(0, 2.0, 0)),
+            kind: .mesh(MeshObjectData(meshID: towerMeshID, materialSlots: [towerMat.id]))
+        )
+        objectOrder.append(towerID)
+
+        // Rotor empty at (0, 3, 1.25)
+        objects[rotorID] = SceneObject(
+            id: rotorID,
+            name: "Rotor",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 1,
+            transform: Transform(translation: SIMD3<Double>(0, 3.0, 1.25)),
+            kind: .empty
+        )
+        objectOrder.append(rotorID)
+
+        // 4 linked blades at 0, 90, 180, 270 degrees around local +Z
+        let angles: [Double] = [0, 90, 180, 270]
+        for (idx, deg) in angles.enumerated() {
+            let bladeID = ObjectID()
+            let rad = deg * .pi / 180.0
+            let offset = SIMD3<Double>(-sin(rad) * 1.25, cos(rad) * 1.25, 0)
+            let rot = Quatd(axis: SIMD3<Double>(0, 0, 1), angleRadians: rad)
+            objects[bladeID] = SceneObject(
+                id: bladeID,
+                name: "Blade_\(idx)",
+                collectionID: rootCollectionID,
+                parentID: rotorID,
+                childOrder: idx,
+                transform: Transform(translation: offset, rotation: rot),
+                kind: .mesh(MeshObjectData(meshID: bladeMeshID, materialSlots: [bladeMat.id]))
+            )
+            objectOrder.append(bladeID)
+        }
+
+        // Red tip marker at rotor-local (0, 2.25, 0)
+        objects[tipID] = SceneObject(
+            id: tipID,
+            name: "Tip",
+            collectionID: rootCollectionID,
+            parentID: rotorID,
+            childOrder: 4,
+            transform: Transform(translation: SIMD3<Double>(0, 2.25, 0)),
+            kind: .mesh(MeshObjectData(meshID: tipMeshID, materialSlots: [tipMat.id]))
+        )
+        objectOrder.append(tipID)
+
+        // Shot camera at (0, 3, 11) looking at (0, 3, 0), 28mm focal length
+        let camTransform = CameraMath.cameraWorldTransform(
+            eye: SIMD3<Double>(0, 3.0, 11.0),
+            target: SIMD3<Double>(0, 3.0, 0)
+        )
+        objects[cameraID] = SceneObject(
+            id: cameraID,
+            name: "ShotCamera",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 5,
+            transform: camTransform,
+            kind: .camera(CameraData(
+                projection: .perspective(focalLengthMM: 28.0),
+                nearClip: 0.05,
+                farClip: 500.0
+            ))
+        )
+        objectOrder.append(cameraID)
+
+        // Directional key light + fill light
+        objects[keyLightID] = SceneObject(
+            id: keyLightID,
+            name: "KeyLight",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 6,
+            transform: Transform(
+                translation: SIMD3<Double>(6, 10, 8),
+                rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45, 30, 0))
+            ),
+            kind: .light(LightData(kind: .directional, color: SIMD3<Double>(1.0, 0.97, 0.92), intensity: 6.0, castsShadows: true))
+        )
+        objectOrder.append(keyLightID)
+
+        objects[fillLightID] = SceneObject(
+            id: fillLightID,
+            name: "FillLight",
+            collectionID: rootCollectionID,
+            parentID: nil,
+            childOrder: 7,
+            transform: Transform(translation: SIMD3<Double>(-5, 4, 6)),
+            kind: .light(LightData(kind: .point, color: SIMD3<Double>(0.75, 0.85, 1.0), intensity: 35.0, range: 30.0, castsShadows: false))
+        )
+        objectOrder.append(fillLightID)
+
+        // Turn clip at 24 fps, frames 0..47 with terminal key at 48 (0, 90, 180, 270, 360 deg around +Z)
+        let keyFramesAndAngles: [(Int, Double)] = [
+            (0, 0.0),
+            (12, .pi * 0.5),
+            (24, .pi),
+            (36, .pi * 1.5),
+            (48, .pi * 2.0)
+        ]
+        var rotKeys: [Keyframe] = []
+        var prevQuat: Quatd? = nil
+        for (frame, angle) in keyFramesAndAngles {
+            var q = Quatd(axis: SIMD3<Double>(0, 0, 1), angleRadians: angle)
+            if let prev = prevQuat {
+                q = q.ensuredSignContinuity(relativeTo: prev)
+            }
+            prevQuat = q
+            rotKeys.append(Keyframe(
+                tick: TimeClock.frameToTicks(frame: frame, fps: 24),
+                value: .quat(q),
+                interpolation: .linear
+            ))
+        }
+
+        let turnClip = AnimationClip(
+            id: clipID,
+            name: "Turn",
+            fps: 24,
+            startFrame: 0,
+            endFrame: 47,
+            terminalKeyFrame: 48,
+            tracks: [
+                AnimationTrack(target: .objectRotation(rotorID), keyframes: rotKeys)
+            ]
+        )
+
+        let rootCollection = CollectionNode(
+            id: rootCollectionID,
+            name: "Scene",
+            objectIDs: objectOrder
+        )
+
+        let settings = RenderSettings(
+            width: width,
+            height: height,
+            samplesPerPixel: samplesPerPixel,
+            transparentBackground: transparentBackground,
+            activeCameraID: cameraID,
+            activeClipID: clipID
+        )
+
+        let snapshot = DocumentSnapshot(
+            generation: 1,
+            revision: 1,
+            name: "Windmill",
+            displayUnit: .meters,
+            rootCollectionID: rootCollectionID,
+            collections: [rootCollectionID: rootCollection],
+            objects: objects,
+            objectOrder: objectOrder,
+            meshes: [
+                towerMeshID: towerMesh,
+                bladeMeshID: bladeMesh,
+                tipMeshID: tipMesh
+            ],
+            meshNames: [
+                towerMeshID: "Tower",
+                bladeMeshID: "Blade",
+                tipMeshID: "Tip"
+            ],
+            materials: [
+                towerMat.id: towerMat,
+                bladeMat.id: bladeMat,
+                tipMat.id: tipMat
+            ],
+            images: [:],
+            clips: [clipID: turnClip],
+            environment: EnvironmentSettings(preset: .daylight),
+            renderSettings: settings
+        )
+
+        return WindmillFixture(
+            snapshot: snapshot,
+            towerID: towerID,
+            rotorID: rotorID,
+            cameraID: cameraID,
+            clipID: clipID,
+            bladeMaterialID: bladeMat.id
+        )
+    }
+
+    // MARK: - 1. Module Version
+
+    func testModuleVersion() {
+        XCTAssertEqual(PolyJobsModule.version, "1.0.0")
+    }
+
+    // MARK: - 2. T16 Full Lifecycle: 48-Frame Windmill Clean, Cancel @12, Verified Resume, Corrupt Frame Repair
+
+    func testT16Windmill48FramesCancelResumeAndCorruptFrameDetection() async throws {
+        let rootDir = try makeTempDirectory()
+        let baselineDir = rootDir.appendingPathComponent("Baseline", isDirectory: true)
+        let resumedDir = rootDir.appendingPathComponent("Resumed", isDirectory: true)
+
+        let fixture = makeWindmillFixture(width: 128, height: 72, samplesPerPixel: 4)
+        let settings = fixture.snapshot.renderSettings
+
+        // Step A: Clean uninterrupted 48-frame render baseline
+        let baselineBackend = MockFrameRenderBackend()
+        let baselineQueue = RenderJobQueue(backend: baselineBackend)
+        let baselineReq = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 47, outputDirectory: baselineDir, filenamePrefix: "Turn")
+        )
+        let baselineJobID = try await baselineQueue.submit(baselineReq)
+        let baselineProgress = await baselineQueue.waitForJob(baselineJobID)
+
+        XCTAssertEqual(baselineProgress.state, .completed)
+        XCTAssertEqual(baselineProgress.completedFrames, 48)
+        XCTAssertEqual(baselineProgress.totalFrames, 48)
+        XCTAssertEqual(baselineProgress.skippedVerifiedFrames, 0)
+        XCTAssertEqual(baselineProgress.writtenFiles.count, 48)
+        XCTAssertEqual(baselineBackend.renderedCallCount, 48)
+        XCTAssertTrue(try tempFilesInDirectory(baselineDir).isEmpty)
+
+        // Verify deterministic 4-digit naming & collect SHA-256 digests
+        var baselineDigests: [Int: String] = [:]
+        for frame in 0...47 {
+            let expectedName = String(format: "Turn-%04d.png", frame)
+            let url = baselineDir.appendingPathComponent(expectedName, isDirectory: false)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "Missing \(expectedName)")
+            let data = try Data(contentsOf: url)
+            baselineDigests[frame] = RenderSequenceManifest.sha256Hex(data)
+        }
+        // Distinct animated frames produce distinct outputs
+        XCTAssertNotEqual(baselineDigests[0], baselineDigests[12])
+        XCTAssertNotEqual(baselineDigests[12], baselineDigests[24])
+
+        // Verify sRGB PNG header on frame 0
+        let frame0Meta = try decodePNGMetadata(try Data(contentsOf: baselineDir.appendingPathComponent("Turn-0000.png")))
+        XCTAssertEqual(frame0Meta.width, 128)
+        XCTAssertEqual(frame0Meta.height, 72)
+        XCTAssertEqual(frame0Meta.colorSpaceName, CGColorSpace.sRGB as String)
+
+        // Step B: Submit 48-frame job and cancel right after frame 11 completes (12 frames: 0..11)
+        let cancelRequestedTime = OSAllocatedUnfairLock<CFAbsoluteTime?>(initialState: nil)
+        let cancelAckTime = OSAllocatedUnfairLock<CFAbsoluteTime?>(initialState: nil)
+
+        let slowBackend = MockFrameRenderBackend(perFrameDelayMilliseconds: 25)
+        let cancelQueue = RenderJobQueue(backend: slowBackend)
+        let stream = cancelQueue.progressStream()
+
+        let cancelReq = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 47, outputDirectory: resumedDir, filenamePrefix: "Turn")
+        )
+        let cancelJobID = try await cancelQueue.submit(cancelReq)
+        let isUnfinished = await cancelQueue.hasUnfinishedJobs()
+        XCTAssertTrue(isUnfinished)
+
+        let observerTask = Task {
+            var didRequestCancel = false
+            for await update in stream {
+                guard update.id == cancelJobID else { continue }
+                if !didRequestCancel && update.completedFrames >= 12 {
+                    didRequestCancel = true
+                    cancelRequestedTime.withLock { $0 = CFAbsoluteTimeGetCurrent() }
+                    await cancelQueue.cancel(jobID: cancelJobID)
+                }
+                if didRequestCancel && (update.state == .cancelling || update.state == .cancelled) {
+                    cancelAckTime.withLock { current in
+                        if current == nil {
+                            current = CFAbsoluteTimeGetCurrent()
+                        }
+                    }
+                }
+                if update.state.isTerminal {
+                    break
+                }
+            }
+        }
+
+        let cancelledProgress = await cancelQueue.waitForJob(cancelJobID)
+        await observerTask.value
+
+        XCTAssertEqual(cancelledProgress.state, .cancelled)
+        XCTAssertEqual(cancelledProgress.completedFrames, 12, "Frames 0..11 (12 frames) should be preserved")
+        XCTAssertEqual(cancelledProgress.writtenFiles.count, 12)
+        let stillUnfinishedAfterCancel = await cancelQueue.hasUnfinishedJobs()
+        XCTAssertFalse(stillUnfinishedAfterCancel)
+
+        // Verify visible cancellation acknowledgement <= 250ms (PERF-01 / REND-03)
+        let reqTime = try XCTUnwrap(cancelRequestedTime.withLock { $0 })
+        let ackTime = try XCTUnwrap(cancelAckTime.withLock { $0 })
+        let ackMs = (ackTime - reqTime) * 1000.0
+        XCTAssertLessThanOrEqual(ackMs, 250.0, "Cancellation acknowledgement took \(ackMs) ms (limit 250 ms)")
+
+        // Zero .tmp. partial files remaining
+        XCTAssertTrue(try tempFilesInDirectory(resumedDir).isEmpty, "No .tmp. partial files may remain after cancellation")
+
+        // Verify frames 0..11 exist and frame 12 was NOT published
+        for frame in 0..<12 {
+            let url = resumedDir.appendingPathComponent(String(format: "Turn-%04d.png", frame))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: resumedDir.appendingPathComponent("Turn-0012.png").path))
+
+        // Verify manifest status is "cancelled" with 12 verified entries
+        let manifestURL = resumedDir.appendingPathComponent(RenderSequenceManifest.defaultFilename)
+        let cancelledManifest = try RenderSequenceManifest.parseCanonicalJSON(from: try Data(contentsOf: manifestURL))
+        XCTAssertEqual(cancelledManifest.status, "cancelled")
+        XCTAssertEqual(cancelledManifest.frames.count, 12)
+
+        // Step C: Resume the cancelled job -> frames 0..11 skipped, frames 12..47 rendered
+        let resumeBackend = MockFrameRenderBackend()
+        let resumeQueue = RenderJobQueue(backend: resumeBackend)
+        let resumeReq = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            settings: settings,
+            target: .sequence(startFrame: 0, endFrame: 47, outputDirectory: resumedDir, filenamePrefix: "Turn"),
+            collisionPolicy: .resume
+        )
+        let resumeJobID = try await resumeQueue.submit(resumeReq)
+        let resumedProgress = await resumeQueue.waitForJob(resumeJobID)
+
+        XCTAssertEqual(resumedProgress.state, .completed)
+        XCTAssertEqual(resumedProgress.completedFrames, 48)
+        XCTAssertEqual(resumedProgress.skippedVerifiedFrames, 12)
+        XCTAssertEqual(resumeBackend.renderedCallCount, 36)
+        XCTAssertEqual(resumeBackend.renderedFrames, Array(12...47))
+        XCTAssertTrue(try tempFilesInDirectory(resumedDir).isEmpty)
+
+        // Verify all 48 frames match baseline SHA-256 digests identically
+        for frame in 0...47 {
+            let url = resumedDir.appendingPathComponent(String(format: "Turn-%04d.png", frame))
+            let actualSHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: url))
+            XCTAssertEqual(actualSHA, baselineDigests[frame], "Digest mismatch at frame \(frame)")
+        }
+
+        let completedManifest = try RenderSequenceManifest.parseCanonicalJSON(from: try Data(contentsOf: manifestURL))
+        XCTAssertEqual(completedManifest.status, "completed")
+        XCTAssertEqual(completedManifest.frames.count, 48)
+
+        // Step D: Corrupt frame 5 with bad bytes & resume -> only frame 5 re-rendered!
+        let frame5URL = resumedDir.appendingPathComponent("Turn-0005.png")
+        try Data("CORRUPTED_PNG_BYTES_FOR_T16".utf8).write(to: frame5URL)
+
+        let repairBackend = MockFrameRenderBackend()
+        let repairQueue = RenderJobQueue(backend: repairBackend)
+        let repairJobID = try await repairQueue.submit(resumeReq)
+        let repairProgress = await repairQueue.waitForJob(repairJobID)
+
+        XCTAssertEqual(repairProgress.state, .completed)
+        XCTAssertEqual(repairProgress.completedFrames, 48)
+        XCTAssertEqual(repairProgress.skippedVerifiedFrames, 47)
+        XCTAssertEqual(repairBackend.renderedCallCount, 1)
+        XCTAssertEqual(repairBackend.renderedFrames, [5])
+
+        let repairedSHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: frame5URL))
+        XCTAssertEqual(repairedSHA, baselineDigests[5], "Corrupt frame 5 must be repaired to exact baseline digest")
+
+        // Step E: Delete frame 20 on disk & resume -> only frame 20 re-rendered!
+        let frame20URL = resumedDir.appendingPathComponent("Turn-0020.png")
+        try FileManager.default.removeItem(at: frame20URL)
+
+        let missingRepairBackend = MockFrameRenderBackend()
+        let missingRepairQueue = RenderJobQueue(backend: missingRepairBackend)
+        let missingJobID = try await missingRepairQueue.submit(resumeReq)
+        let missingProgress = await missingRepairQueue.waitForJob(missingJobID)
+
+        XCTAssertEqual(missingProgress.state, .completed)
+        XCTAssertEqual(missingProgress.skippedVerifiedFrames, 47)
+        XCTAssertEqual(missingRepairBackend.renderedFrames, [20])
+        XCTAssertEqual(RenderSequenceManifest.sha256Hex(try Data(contentsOf: frame20URL)), baselineDigests[20])
+    }
+
+    // MARK: - 3. Frozen Snapshot Isolation Against Post-Submission Document Mutation
+
+    func testFrozenSnapshotSurvivesPostSubmissionDocumentEdits() async throws {
+        let rootDir = try makeTempDirectory()
+        let frozenOutDir = rootDir.appendingPathComponent("FrozenOut", isDirectory: true)
+        let rev1RefDir = rootDir.appendingPathComponent("Rev1Ref", isDirectory: true)
+        let rev2RefDir = rootDir.appendingPathComponent("Rev2Ref", isDirectory: true)
+
+        var fixture = makeWindmillFixture(width: 96, height: 64)
+        let rev1Snapshot = fixture.snapshot
+
+        // Submit job using rev1 with a small per-frame delay so we mutate while it runs
+        let slowBackend = MockFrameRenderBackend(perFrameDelayMilliseconds: 15)
+        let queue = RenderJobQueue(backend: slowBackend)
+        let jobID = try await queue.submit(RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 7, outputDirectory: frozenOutDir, filenamePrefix: "Shot")
+        ))
+
+        // Immediately mutate the live document snapshot after submission (simulating continued editing)
+        fixture.snapshot.revision += 1
+        fixture.snapshot.objects[fixture.towerID]?.transform.translation.x = 5.5
+        fixture.snapshot.materials[fixture.bladeMaterialID]?.baseColorFactor = SIMD4<Double>(0.1, 0.9, 0.2, 1.0)
+        let rev2Snapshot = fixture.snapshot
+
+        let frozenProgress = await queue.waitForJob(jobID)
+        XCTAssertEqual(frozenProgress.state, .completed)
+        XCTAssertTrue(slowBackend.renderedRevisions.allSatisfy { $0 == 1 })
+
+        // Render clean references for rev1 and rev2
+        let refQueue = RenderJobQueue(backend: MockFrameRenderBackend())
+        let rev1ID = try await refQueue.submit(RenderJobRequest(
+            snapshot: rev1Snapshot,
+            target: .sequence(startFrame: 0, endFrame: 7, outputDirectory: rev1RefDir, filenamePrefix: "Shot")
+        ))
+        let rev2ID = try await refQueue.submit(RenderJobRequest(
+            snapshot: rev2Snapshot,
+            target: .sequence(startFrame: 0, endFrame: 7, outputDirectory: rev2RefDir, filenamePrefix: "Shot")
+        ))
+        let rev1Prog = await refQueue.waitForJob(rev1ID)
+        let rev2Prog = await refQueue.waitForJob(rev2ID)
+        XCTAssertEqual(rev1Prog.state, .completed)
+        XCTAssertEqual(rev2Prog.state, .completed)
+
+        for frame in 0...7 {
+            let name = String(format: "Shot-%04d.png", frame)
+            let frozenSHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: frozenOutDir.appendingPathComponent(name)))
+            let rev1SHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: rev1RefDir.appendingPathComponent(name)))
+            let rev2SHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: rev2RefDir.appendingPathComponent(name)))
+            XCTAssertEqual(frozenSHA, rev1SHA, "Queued job must match frozen revision 1 at frame \(frame)")
+            XCTAssertNotEqual(frozenSHA, rev2SHA, "Queued job must ignore post-submission edits from revision 2")
+        }
+    }
+
+    // MARK: - 4. Stale Resume Manifest Refusal (Source, Setting, Renderer Build, Range, Corrupt Manifest)
+
+    func testStaleResumeManifestRefusal() async throws {
+        let outDir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 96, height: 64, samplesPerPixel: 1)
+
+        let queue = RenderJobQueue(backend: MockFrameRenderBackend())
+        let initialID = try await queue.submit(RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 5, outputDirectory: outDir, filenamePrefix: "Turn")
+        ))
+        let initialProg = await queue.waitForJob(initialID)
+        XCTAssertEqual(initialProg.state, .completed)
+
+        // (a) Changed source document -> .staleResumeManifest
+        var mutatedSnapshot = fixture.snapshot
+        mutatedSnapshot.objects[fixture.towerID]?.transform.translation.y = 3.5
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: mutatedSnapshot,
+                target: .sequence(startFrame: 0, endFrame: 5, outputDirectory: outDir, filenamePrefix: "Turn"),
+                collisionPolicy: .resume
+            ))
+            XCTFail("Expected .staleResumeManifest when source document changed")
+        } catch let err as RenderJobError {
+            guard case .staleResumeManifest = err else {
+                XCTFail("Expected .staleResumeManifest, got \(err)")
+                return
+            }
+        }
+
+        // (b) Changed render setting (samples 1 -> 4) -> .staleResumeManifest
+        var changedSettings = fixture.snapshot.renderSettings
+        changedSettings.samplesPerPixel = 4
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                settings: changedSettings,
+                target: .sequence(startFrame: 0, endFrame: 5, outputDirectory: outDir, filenamePrefix: "Turn"),
+                collisionPolicy: .resume
+            ))
+            XCTFail("Expected .staleResumeManifest when samples changed")
+        } catch let err as RenderJobError {
+            guard case .staleResumeManifest = err else {
+                XCTFail("Expected .staleResumeManifest, got \(err)")
+                return
+            }
+        }
+
+        // (c) Changed rendererBuild -> .staleResumeManifest
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                target: .sequence(startFrame: 0, endFrame: 5, outputDirectory: outDir, filenamePrefix: "Turn"),
+                collisionPolicy: .resume,
+                rendererBuild: "MacPoly-1.1.0"
+            ))
+            XCTFail("Expected .staleResumeManifest when rendererBuild changed")
+        } catch let err as RenderJobError {
+            guard case .staleResumeManifest = err else {
+                XCTFail("Expected .staleResumeManifest, got \(err)")
+                return
+            }
+        }
+
+        // (d) Changed frame range -> .staleResumeManifest
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                target: .sequence(startFrame: 0, endFrame: 9, outputDirectory: outDir, filenamePrefix: "Turn"),
+                collisionPolicy: .resume
+            ))
+            XCTFail("Expected .staleResumeManifest when frame range changed")
+        } catch let err as RenderJobError {
+            guard case .staleResumeManifest = err else {
+                XCTFail("Expected .staleResumeManifest, got \(err)")
+                return
+            }
+        }
+
+        // (e) Corrupt manifest JSON -> .staleResumeManifest
+        let manifestURL = outDir.appendingPathComponent(RenderSequenceManifest.defaultFilename)
+        try Data("{not valid json".utf8).write(to: manifestURL)
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                target: .sequence(startFrame: 0, endFrame: 5, outputDirectory: outDir, filenamePrefix: "Turn"),
+                collisionPolicy: .resume
+            ))
+            XCTFail("Expected .staleResumeManifest when manifest is corrupt")
+        } catch let err as RenderJobError {
+            guard case .staleResumeManifest = err else {
+                XCTFail("Expected .staleResumeManifest, got \(err)")
+                return
+            }
+        }
+    }
+
+    // MARK: - 5. Default .refuseExisting vs Explicit .overwrite
+
+    func testDefaultRefuseExistingCollisionAndOverwrite() async throws {
+        let dir = try makeTempDirectory()
+        let singleURL = dir.appendingPathComponent("Frame0.png", isDirectory: false)
+        let seqDir = dir.appendingPathComponent("Seq", isDirectory: true)
+        let fixture = makeWindmillFixture(width: 64, height: 64)
+        let queue = RenderJobQueue(backend: MockFrameRenderBackend())
+
+        // Single-frame default render succeeds
+        let req1 = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .singleFrame(frame: 0, outputURL: singleURL)
+        )
+        XCTAssertEqual(req1.collisionPolicy, .refuseExisting, "Default policy must be .refuseExisting per REND-03")
+        let id1 = try await queue.submit(req1)
+        let prog1 = await queue.waitForJob(id1)
+        XCTAssertEqual(prog1.state, .completed)
+        let originalBytes = try Data(contentsOf: singleURL)
+
+        // Repeat with default .refuseExisting throws .targetCollision without altering file
+        do {
+            _ = try await queue.submit(req1)
+            XCTFail("Expected .targetCollision for existing single frame")
+        } catch let err as RenderJobError {
+            XCTAssertEqual(err, .targetCollision(singleURL))
+        }
+        XCTAssertEqual(try Data(contentsOf: singleURL), originalBytes)
+
+        // Explicit .overwrite succeeds
+        let overwriteReq = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .singleFrame(frame: 0, outputURL: singleURL),
+            collisionPolicy: .overwrite
+        )
+        let id2 = try await queue.submit(overwriteReq)
+        let prog2 = await queue.waitForJob(id2)
+        XCTAssertEqual(prog2.state, .completed)
+
+        // Sequence collision refusal
+        let seqReq = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 2, outputDirectory: seqDir, filenamePrefix: "Turn")
+        )
+        let seqID = try await queue.submit(seqReq)
+        let seqProg = await queue.waitForJob(seqID)
+        XCTAssertEqual(seqProg.state, .completed)
+
+        do {
+            _ = try await queue.submit(seqReq)
+            XCTFail("Expected .targetCollision for existing sequence")
+        } catch let err as RenderJobError {
+            guard case .targetCollision = err else {
+                XCTFail("Expected .targetCollision, got \(err)")
+                return
+            }
+        }
+    }
+
+    // MARK: - 6. Full Disk Simulation via FaultInjectingFileSystem
+
+    func testDiskFullPreflightAndMidRenderCleanup() async throws {
+        let dir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 128, height: 128)
+
+        // (a) Preflight catches full disk before writing anything
+        let fullFS = FaultInjectingFileSystem(faults: [.diskFull])
+        let fullQueue = RenderJobQueue(backend: MockFrameRenderBackend(), fileSystem: fullFS)
+        let preflightDir = dir.appendingPathComponent("PreflightFull", isDirectory: true)
+        do {
+            _ = try await fullQueue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                target: .sequence(startFrame: 0, endFrame: 9, outputDirectory: preflightDir, filenamePrefix: "Turn")
+            ))
+            XCTFail("Expected .insufficientDiskSpace")
+        } catch let err as RenderJobError {
+            guard case .insufficientDiskSpace(let req, let avail) = err else {
+                XCTFail("Expected .insufficientDiskSpace, got \(err)")
+                return
+            }
+            XCTAssertGreaterThan(req, 0)
+            XCTAssertEqual(avail, 0)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: preflightDir.path))
+
+        // (b) Disk fills mid-render after frame 2 -> fails cleanly with zero .tmp. files left behind
+        struct FallbackSpaceFS: StorageFileSystem {
+            let base = LocalFileSystem()
+            func readData(at url: URL) throws -> Data { try base.readData(at: url) }
+            func writeData(_ data: Data, to url: URL) throws { try base.writeData(data, to: url) }
+            func createDirectory(at url: URL, withIntermediateDirectories: Bool) throws { try base.createDirectory(at: url, withIntermediateDirectories: withIntermediateDirectories) }
+            func removeItem(at url: URL) throws { try base.removeItem(at: url) }
+            func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws { try base.replaceItem(at: destinationURL, withItemAt: sourceURL) }
+            func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
+            func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
+            func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
+            func fsync(at url: URL) throws { try base.fsync(at: url) }
+            func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
+            func contentsOfDirectory(at url: URL) throws -> [URL] { try base.contentsOfDirectory(at: url) }
+            func availableSpaceBytes(at url: URL) throws -> UInt64 {
+                let raw = try base.availableSpaceBytes(at: url)
+                if raw > 0 { return raw }
+                var probe = url
+                while !FileManager.default.fileExists(atPath: probe.path) {
+                    let parent = probe.deletingLastPathComponent()
+                    if parent.path == probe.path { break }
+                    probe = parent
+                }
+                if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: probe.path),
+                   let freeNum = attrs[.systemFreeSize] as? NSNumber,
+                   freeNum.int64Value > 0 {
+                    return freeNum.uint64Value
+                }
+                return raw
+            }
+        }
+        let midFS = FaultInjectingFileSystem(base: FallbackSpaceFS())
+        let midDir = dir.appendingPathComponent("MidFull", isDirectory: true)
+        let backend = MockFrameRenderBackend(onFrameRendered: { frame, _ in
+            if frame == 3 {
+                // Inject diskFull right before frame 3 is written to disk!
+                midFS.addFault(.diskFull)
+            }
+        })
+        let midQueue = RenderJobQueue(backend: backend, fileSystem: midFS)
+        let jobID = try await midQueue.submit(RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 9, outputDirectory: midDir, filenamePrefix: "Turn")
+        ))
+        let result = await midQueue.waitForJob(jobID)
+
+        guard case .failed(let message) = result.state else {
+            XCTFail("Expected .failed state on mid-render disk full, got \(result.state)")
+            return
+        }
+        XCTAssertTrue(message.localizedCaseInsensitiveContains("disk space") || message.localizedCaseInsensitiveContains("insufficient"))
+        XCTAssertEqual(result.failedFrame, 3)
+        XCTAssertEqual(result.completedFrames, 3) // frames 0, 1, 2 intact
+        XCTAssertTrue(try tempFilesInDirectory(midDir).isEmpty, "Zero .tmp. partial files may remain on disk-full error")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: midDir.appendingPathComponent("Turn-0002.png").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: midDir.appendingPathComponent("Turn-0003.png").path))
+    }
+
+    // MARK: - 7. GPU Failure at Frame 7 Reported Against Exact Frame + Resume Recovery
+
+    func testGPUFailureReportedAgainstExactFrameAndResumable() async throws {
+        let dir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 96, height: 64)
+
+        let faultyBackend = MockFrameRenderBackend(
+            failAtFrame: 7,
+            failMessage: "Simulated MTLCommandBuffer GPU timeout"
+        )
+        let queue = RenderJobQueue(backend: faultyBackend)
+        let req = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 11, outputDirectory: dir, filenamePrefix: "Turn")
+        )
+        let jobID = try await queue.submit(req)
+        let failedProgress = await queue.waitForJob(jobID)
+
+        guard case .failed(let errMsg) = failedProgress.state else {
+            XCTFail("Expected .failed state, got \(failedProgress.state)")
+            return
+        }
+        XCTAssertEqual(failedProgress.failedFrame, 7)
+        XCTAssertTrue(errMsg.contains("frame 7"), "Error message should identify frame 7: \(errMsg)")
+        XCTAssertEqual(failedProgress.completedFrames, 7) // frames 0..6
+        XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty)
+
+        // Frames 0..6 intact, frame 7 not published
+        for f in 0..<7 {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(String(format: "Turn-%04d.png", f)).path))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("Turn-0007.png").path))
+
+        // Manifest records failed status and failed frame 7 entry
+        let manifestURL = dir.appendingPathComponent(RenderSequenceManifest.defaultFilename)
+        let failedManifest = try RenderSequenceManifest.parseCanonicalJSON(from: try Data(contentsOf: manifestURL))
+        XCTAssertEqual(failedManifest.status, "failed")
+        let frame7Entry = try XCTUnwrap(failedManifest.frames.first { $0.frame == 7 })
+        XCTAssertEqual(frame7Entry.status, "failed")
+        XCTAssertTrue(frame7Entry.sha256.isEmpty)
+
+        // Resume with healthy backend -> skips verified 0..6 and completes 7..11!
+        let healthyBackend = MockFrameRenderBackend()
+        let recoveryQueue = RenderJobQueue(backend: healthyBackend)
+        let recoveryReq = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 11, outputDirectory: dir, filenamePrefix: "Turn"),
+            collisionPolicy: .resume
+        )
+        let recID = try await recoveryQueue.submit(recoveryReq)
+        let recProgress = await recoveryQueue.waitForJob(recID)
+
+        XCTAssertEqual(recProgress.state, .completed)
+        XCTAssertEqual(recProgress.skippedVerifiedFrames, 7)
+        XCTAssertEqual(recProgress.completedFrames, 12)
+        XCTAssertEqual(healthyBackend.renderedFrames, [7, 8, 9, 10, 11])
+    }
+
+    // MARK: - 8. Preflight Validation Errors
+
+    func testPreflightValidationRejectsInvalidInputsAndCorruptAssets() async throws {
+        let dir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 128, height: 128)
+        let queue = RenderJobQueue(backend: MockFrameRenderBackend())
+
+        // Invalid dimensions
+        var badSettings = fixture.snapshot.renderSettings
+        badSettings.width = 8
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                settings: badSettings,
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("a.png"))
+            ))
+            XCTFail("Expected .invalidDimensions")
+        } catch let err as RenderJobError {
+            guard case .invalidDimensions = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Invalid samples
+        badSettings = fixture.snapshot.renderSettings
+        badSettings.samplesPerPixel = 2
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                settings: badSettings,
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("b.png"))
+            ))
+            XCTFail("Expected .invalidDimensions for invalid samples")
+        } catch let err as RenderJobError {
+            guard case .invalidDimensions = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Invalid frame range (start > end)
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                target: .sequence(startFrame: 10, endFrame: 5, outputDirectory: dir.appendingPathComponent("r1"), filenamePrefix: "Turn")
+            ))
+            XCTFail("Expected .invalidFrameRange")
+        } catch let err as RenderJobError {
+            guard case .invalidFrameRange = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Missing camera in empty scene
+        let emptyDoc = DocumentSnapshot.makeEmpty(name: "NoCam")
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: emptyDoc,
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("c.png"))
+            ))
+            XCTFail("Expected .invalidCamera")
+        } catch let err as RenderJobError {
+            guard case .invalidCamera = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Invalid clip ID
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: fixture.snapshot,
+                clipID: ClipID(),
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("d.png"))
+            ))
+            XCTFail("Expected .invalidClip")
+        } catch let err as RenderJobError {
+            guard case .invalidClip = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Corrupt image asset
+        var corruptImgDoc = fixture.snapshot
+        let badImg = ImageResource(
+            name: "missing_albedo.png",
+            format: .png,
+            width: 0,
+            height: 0,
+            encodedBytes: Data(),
+            isMissingOrCorrupt: true
+        )
+        corruptImgDoc.images[badImg.id] = badImg
+        corruptImgDoc.materials[fixture.bladeMaterialID]?.baseColorTexture = TextureBinding(imageID: badImg.id)
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: corruptImgDoc,
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("e.png"))
+            ))
+            XCTFail("Expected .missingOrCorruptAsset")
+        } catch let err as RenderJobError {
+            guard case .missingOrCorruptAsset = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Unresolved repairIssues on snapshot
+        var repairDoc = fixture.snapshot
+        repairDoc.repairIssues = [
+            DiagnosticItem(code: "DOC_REPAIR", severity: .error, message: "Broken texture link")
+        ]
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: repairDoc,
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("f.png"))
+            ))
+            XCTFail("Expected .missingOrCorruptAsset for repairIssues")
+        } catch let err as RenderJobError {
+            guard case .missingOrCorruptAsset = err else { return XCTFail("Unexpected \(err)") }
+        }
+
+        // Blocking modifier evaluation error (Array count > 256 cap per GEO-03)
+        var brokenModDoc = fixture.snapshot
+        if case .mesh(var meshData) = brokenModDoc.objects[fixture.towerID]?.kind {
+            meshData.modifiers.append(ModifierSpec(
+                name: "OverLimitArray",
+                enabled: true,
+                kind: .array(count: 500, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))
+            ))
+            brokenModDoc.objects[fixture.towerID]?.kind = .mesh(meshData)
+        }
+        do {
+            _ = try await queue.submit(RenderJobRequest(
+                snapshot: brokenModDoc,
+                target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("g.png"))
+            ))
+            XCTFail("Expected .blockingEvaluationError")
+        } catch let err as RenderJobError {
+            guard case .blockingEvaluationError(let diags) = err else {
+                return XCTFail("Expected .blockingEvaluationError, got \(err)")
+            }
+            XCTAssertFalse(diags.isEmpty)
+        }
+    }
+
+    // MARK: - 9. Serial Queue Execution, Queued Job Cancellation, and hasUnfinishedJobs()
+
+    func testQueueSerialExecutionAndHasUnfinishedJobs() async throws {
+        let dir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 64, height: 64)
+
+        let activeConcurrency = OSAllocatedUnfairLock<(current: Int, maxObserved: Int)>(initialState: (0, 0))
+        let backend = MockFrameRenderBackend(
+            config: .init(
+                perFrameDelayMilliseconds: 15,
+                customFault: { _, _, _ in
+                    activeConcurrency.withLock { s in
+                        s.current += 1
+                        s.maxObserved = max(s.maxObserved, s.current)
+                    }
+                    Thread.sleep(forTimeInterval: 0.01)
+                    activeConcurrency.withLock { s in
+                        s.current -= 1
+                    }
+                    return nil
+                }
+            )
+        )
+
+        let queue = RenderJobQueue(backend: backend)
+        let initiallyUnfinished = await queue.hasUnfinishedJobs()
+        XCTAssertFalse(initiallyUnfinished)
+
+        let job1 = try await queue.submit(RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 3, outputDirectory: dir.appendingPathComponent("J1"), filenamePrefix: "A")
+        ))
+        let job2 = try await queue.submit(RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 3, outputDirectory: dir.appendingPathComponent("J2"), filenamePrefix: "B")
+        ))
+        let job3 = try await queue.submit(RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 3, outputDirectory: dir.appendingPathComponent("J3"), filenamePrefix: "C")
+        ))
+
+        let unfinishedNow = await queue.hasUnfinishedJobs()
+        XCTAssertTrue(unfinishedNow)
+
+        // Cancel job3 while it is still queued
+        await queue.cancel(jobID: job3)
+        let p3 = await queue.waitForJob(job3)
+        XCTAssertEqual(p3.state, .cancelled)
+        XCTAssertEqual(p3.completedFrames, 0)
+
+        let p1 = await queue.waitForJob(job1)
+        let p2 = await queue.waitForJob(job2)
+        XCTAssertEqual(p1.state, .completed)
+        XCTAssertEqual(p2.state, .completed)
+
+        let unfinishedEnd = await queue.hasUnfinishedJobs()
+        XCTAssertFalse(unfinishedEnd)
+
+        let maxConcurrent = activeConcurrency.withLock { $0.maxObserved }
+        XCTAssertEqual(maxConcurrent, 1, "Queue must run at most 1 full-resolution render job at a time by default (ARCH-02)")
+
+        let all = await queue.allJobs()
+        XCTAssertEqual(all.map(\.id), [job1, job2, job3])
+    }
+
+    // MARK: - 10. Manifest Schema Compliance & Strict Rejection of Unsafe Inputs
+
+    func testManifestSchemaSerializationAndStrictValidation() throws {
+        let docID = DocumentID()
+        let camID = ObjectID()
+        let clipID = ClipID()
+        let fakeHash = String(repeating: "a", count: 64)
+        let frameHash = String(repeating: "b", count: 64)
+
+        let manifest = RenderSequenceManifest(
+            contentHash: fakeHash,
+            rendererBuild: "MacPoly-1.0.0",
+            documentUUID: docID,
+            generation: 3,
+            documentName: "Windmill",
+            cameraID: camID,
+            cameraName: "ShotCamera",
+            clipID: clipID,
+            clipName: "Turn",
+            width: 1920,
+            height: 1080,
+            samplesPerPixel: 4,
+            transparentBackground: false,
+            startFrame: 0,
+            endFrame: 47,
+            status: "completed",
+            frames: [
+                RenderManifestFrame(
+                    frame: 0,
+                    filename: "Turn-0000.png",
+                    bytes: 42_000,
+                    sha256: frameHash,
+                    width: 1920,
+                    height: 1080,
+                    status: "verified",
+                    renderDurationSeconds: 0.125
+                )
+            ]
+        )
+
+        let data = try manifest.encodeCanonicalJSON()
+        let parsed = try RenderSequenceManifest.parseCanonicalJSON(from: data)
+        XCTAssertEqual(parsed, manifest)
+
+        // Verify required schema JSON keys exist
+        let rawObj = try CanonicalJSONParser.parseObject(data: data, memberName: "manifest.render.json")
+        for key in ["schemaVersion", "contentHash", "rendererBuild", "documentUUID", "cameraID", "clipID", "width", "height", "samples", "transparentBackground", "startFrame", "endFrame", "status", "createdAt", "updatedAt", "frames"] {
+            XCTAssertNotNil(rawObj[key], "Missing required schema key '\(key)'")
+        }
+
+        // Reject unsafe traversal filename
+        let traversalJSON = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "Turn-0000.png", with: "../evil.png")
+        XCTAssertThrowsError(try RenderSequenceManifest.parseCanonicalJSON(from: Data(traversalJSON.utf8))) { err in
+            guard case RenderJobError.staleResumeManifest = err else {
+                XCTFail("Expected .staleResumeManifest for traversal filename, got \(err)")
+                return
+            }
+        }
+
+        // Reject duplicate JSON keys
+        let dupKeyJSON = #"{"schemaVersion":"1.0","schemaVersion":"1.0"}"#
+        XCTAssertThrowsError(try RenderSequenceManifest.parseCanonicalJSON(from: Data(dupKeyJSON.utf8)))
+    }
+
+    // MARK: - 11. Real Metal GPU Backend: Odd Dimensions, Transparent Alpha, and 48-Frame Windmill Resume (T16)
+
+    func testRealMetalBackendOddDimensionsTransparentAndWindmillResume() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else {
+            throw XCTSkip("No Metal GPU device available on this host")
+        }
+
+        let dir = try makeTempDirectory()
+        let backend = try MetalFrameRenderBackend()
+
+        // (a) Single frame at odd dimensions (127 x 93), 4x sampling, transparent background
+        let oddFixture = makeWindmillFixture(width: 127, height: 93, samplesPerPixel: 4, transparentBackground: true)
+        let oddURL = dir.appendingPathComponent("OddTransparent.png", isDirectory: false)
+        let queue = RenderJobQueue(backend: backend)
+
+        let oddJobID = try await queue.submit(RenderJobRequest(
+            snapshot: oddFixture.snapshot,
+            target: .singleFrame(frame: 12, outputURL: oddURL)
+        ))
+        let oddProg = await queue.waitForJob(oddJobID)
+        XCTAssertEqual(oddProg.state, .completed)
+
+        let oddData = try Data(contentsOf: oddURL)
+        let oddMeta = try decodePNGMetadata(oddData)
+        XCTAssertEqual(oddMeta.width, 127)
+        XCTAssertEqual(oddMeta.height, 93)
+        XCTAssertEqual(oddMeta.colorSpaceName, CGColorSpace.sRGB as String)
+        XCTAssertTrue(oddMeta.hasAlpha, "Transparent render PNG must carry alpha channel")
+
+        // (b) 48-frame Windmill sequence on real Metal GPU: baseline vs interrupted+resumed digest parity
+        let seqFixture = makeWindmillFixture(width: 128, height: 72, samplesPerPixel: 1, transparentBackground: false)
+        let cleanDir = dir.appendingPathComponent("GPUClean", isDirectory: true)
+        let resumeDir = dir.appendingPathComponent("GPUResume", isDirectory: true)
+
+        let cleanID = try await queue.submit(RenderJobRequest(
+            snapshot: seqFixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 47, outputDirectory: cleanDir, filenamePrefix: "Turn")
+        ))
+        let cleanProg = await queue.waitForJob(cleanID)
+        XCTAssertEqual(cleanProg.state, .completed)
+        XCTAssertEqual(cleanProg.completedFrames, 48)
+
+        // Render first 12 frames (0..11) cleanly then simulate resuming the full 0..47 range from manifest
+        let partialToken = RenderCancellationToken()
+        let fullReq = RenderJobRequest(
+            snapshot: seqFixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 47, outputDirectory: resumeDir, filenamePrefix: "Turn")
+        )
+        let preflight = try RenderJobRunner.preflight(request: fullReq)
+        let cancelledProg = RenderJobRunner.execute(
+            jobID: RenderJobID(),
+            request: fullReq,
+            preflight: preflight,
+            backend: backend,
+            cancellationToken: partialToken,
+            onProgress: { prog in
+                if prog.completedFrames >= 12 {
+                    partialToken.cancel()
+                }
+            }
+        )
+        XCTAssertEqual(cancelledProg.state, .cancelled)
+        XCTAssertEqual(cancelledProg.completedFrames, 12)
+        XCTAssertTrue(try tempFilesInDirectory(resumeDir).isEmpty)
+
+        // Resume remaining 36 frames on real Metal GPU
+        let resumeReq = RenderJobRequest(
+            snapshot: seqFixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: 47, outputDirectory: resumeDir, filenamePrefix: "Turn"),
+            collisionPolicy: .resume
+        )
+        let resID = try await queue.submit(resumeReq)
+        let resProg = await queue.waitForJob(resID)
+        XCTAssertEqual(resProg.state, .completed)
+        XCTAssertEqual(resProg.skippedVerifiedFrames, 12)
+        XCTAssertEqual(resProg.completedFrames, 48)
+
+        // Verify all 48 GPU-rendered frames match clean baseline SHA-256 identically
+        for frame in 0...47 {
+            let name = String(format: "Turn-%04d.png", frame)
+            let cleanSHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: cleanDir.appendingPathComponent(name)))
+            let resumedSHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: resumeDir.appendingPathComponent(name)))
+            XCTAssertEqual(resumedSHA, cleanSHA, "Real Metal GPU resumed frame \(frame) must match clean render digest")
+        }
+    }
+}

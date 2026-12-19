@@ -1,0 +1,617 @@
+import AppKit
+import Metal
+import MetalKit
+import simd
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+
+// MARK: - Interactive Metal Viewport NSView (UI-02 / UI-03 / GEO-04 / REND-01)
+
+@MainActor
+public final class ViewportMTKView: MTKView {
+    public let renderer: MetalViewportRenderer
+    public var editorState: DocumentEditorState {
+        didSet {
+            bindState()
+            syncRendererFromState()
+        }
+    }
+
+    public var onSelectionBoxChanged: ((CGRect?) -> Void)?
+
+    private enum DragMode {
+        case none
+        case orbit
+        case pan
+        case boxSelect(start: NSPoint, current: NSPoint)
+        case modalDrag(start: NSPoint)
+        case sculpt
+    }
+
+    private var dragMode: DragMode = .none
+    private var lastMousePoint: NSPoint = .zero
+    private var trackingAreaRef: NSTrackingArea?
+
+    public init(editorState: DocumentEditorState) {
+        self.editorState = editorState
+        let device: (any MTLDevice)?
+        if ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1" {
+            device = nil
+        } else {
+            device = MTLCreateSystemDefaultDevice()
+        }
+        self.renderer = MetalViewportRenderer(device: device)
+        super.init(frame: CGRect(x: 0, y: 0, width: 800, height: 600), device: device)
+        self.renderer.attach(to: self)
+        self.wantsLayer = true
+        self.allowedTouchTypes = [.indirect]
+        self.setAccessibilityElement(true)
+        self.setAccessibilityRole(.group)
+        self.setAccessibilityIdentifier("macpoly.viewport")
+        self.setAccessibilityLabel("3D Viewport")
+        bindState()
+        syncRendererFromState()
+    }
+
+    @available(*, unavailable)
+    public required init(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func bindState() {
+        renderer.onDeviceStateChanged = { [weak self] available, msg in
+            self?.editorState.handleMetalDeviceState(available: available, message: msg)
+        }
+        editorState.handleMetalDeviceState(available: renderer.isDeviceAvailable, message: renderer.deviceFailureMessage)
+        editorState.onRequestViewportRedraw = { [weak self] in
+            self?.syncRendererFromState()
+        }
+    }
+
+    public func retryMetalDevice() {
+        let dev = MTLCreateSystemDefaultDevice()
+        _ = renderer.configureWithDevice(dev)
+        syncRendererFromState()
+    }
+
+    public func syncRendererFromState() {
+        let size = bounds.size
+        if size.width > 1 && size.height > 1 {
+            let aspect = Double(size.width / size.height)
+            if abs(editorState.viewportAspectRatio - aspect) > 1e-4 {
+                editorState.viewportAspectRatio = aspect
+            }
+        }
+        renderer.shadingMode = editorState.shadingMode
+        renderer.xRayEnabled = editorState.xRayEnabled
+        renderer.overlayContext = editorState.buildOverlayContext()
+        renderer.currentPacket = editorState.currentPacket
+        renderer.requestRedraw()
+        editorState.updateViewportDiagnostics(renderer.diagnostics())
+        updateAccessibilityDescription()
+    }
+
+    private func updateAccessibilityDescription() {
+        setAccessibilityValue("\(editorState.selectionSummaryText), Shading: \(editorState.shadingMode.rawValue)")
+    }
+
+    // MARK: - First Responder & Tracking
+
+    public override var acceptsFirstResponder: Bool { true }
+    public override var isFlipped: Bool { true }
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    public override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if newSize.width > 1 && newSize.height > 1 {
+            editorState.viewportAspectRatio = Double(newSize.width / newSize.height)
+            editorState.reevaluateScene()
+        }
+    }
+
+    // MARK: - Mouse & Trackpad Input (UI-02 / UI-03 / GEO-04)
+
+    public override func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if editorState.selection.mode == .sculpt {
+            updateSculptHoverCursor(at: pt)
+        } else if editorState.modalSession != nil {
+            handleModalPointerMove(to: pt)
+        }
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        let pt = convert(event.locationInWindow, from: nil)
+        lastMousePoint = pt
+
+        // If modal transform is active, left-click commits it (Return also commits)
+        if case .transform = editorState.modalSession {
+            _ = editorState.commitModalSession()
+            dragMode = .none
+            return
+        }
+
+        let mods = event.modifierFlags
+        // Option + Drag orbits; Shift + Option + Drag pans (UI-02)
+        if mods.contains(.option) {
+            dragMode = mods.contains(.shift) ? .pan : .orbit
+            return
+        }
+
+        // Sculpt stroke initiation (GEO-04)
+        if editorState.selection.mode == .sculpt {
+            if let hit = pickSurfaceForSculpt(at: pt) {
+                dragMode = .sculpt
+                let pressure = event.pressure > 0 ? Double(event.pressure) : 1.0
+                editorState.beginSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure)
+            }
+            return
+        }
+
+        // Double-click edit edge -> quad edge loop selection (UI-02)
+        if event.clickCount == 2 && editorState.selection.mode == .edit && editorState.selection.domain == .edge {
+            if let activeID = editorState.selection.activeObjectID {
+                let outcome = renderer.pickComponent(
+                    at: SIMD2<Double>(Double(pt.x), Double(pt.y)),
+                    activeObjectID: activeID,
+                    domain: .edge
+                )
+                if case .hit(let hit) = outcome {
+                    editorState.selectEdgeLoop(startEdgeID: hit.elementID, additive: mods.contains(.shift))
+                    return
+                }
+            }
+        }
+
+        // Check whether click hit something or empty space (drag on empty space starts box select per UI-02)
+        let hitSomething = performClickPick(at: pt, toggle: mods.contains(.shift))
+        if !hitSomething {
+            dragMode = .boxSelect(start: pt, current: pt)
+        } else {
+            dragMode = .none
+        }
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let dx = Double(pt.x - lastMousePoint.x)
+        let dy = Double(pt.y - lastMousePoint.y)
+        lastMousePoint = pt
+
+        switch dragMode {
+        case .orbit:
+            editorState.editorCamera.orbit(deltaX: dx, deltaY: dy)
+            editorState.persistEditorCamera()
+            editorState.reevaluateScene()
+
+        case .pan:
+            editorState.editorCamera.pan(deltaX: dx, deltaY: dy, viewportSize: bounds.size)
+            editorState.persistEditorCamera()
+            editorState.reevaluateScene()
+
+        case .boxSelect(let start, _):
+            dragMode = .boxSelect(start: start, current: pt)
+            let rect = CGRect(
+                x: min(start.x, pt.x),
+                y: min(start.y, pt.y),
+                width: abs(pt.x - start.x),
+                height: abs(pt.y - start.y)
+            )
+            onSelectionBoxChanged?(rect)
+
+        case .modalDrag:
+            handleModalPointerMove(to: pt)
+
+        case .sculpt:
+            if let hit = pickSurfaceForSculpt(at: pt) {
+                let pressure = event.pressure > 0 ? Double(event.pressure) : 1.0
+                editorState.updateBrushCursor(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal)
+                editorState.continueSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure)
+            }
+
+        case .none:
+            break
+        }
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        switch dragMode {
+        case .boxSelect(let start, _):
+            onSelectionBoxChanged?(nil)
+            let rect = CGRect(
+                x: min(start.x, pt.x),
+                y: min(start.y, pt.y),
+                width: abs(pt.x - start.x),
+                height: abs(pt.y - start.y)
+            )
+            if rect.width >= 4.0 || rect.height >= 4.0 {
+                performBoxSelect(rect: rect, additive: event.modifierFlags.contains(.shift))
+            } else if !event.modifierFlags.contains(.shift) {
+                // Empty click clears selection (UI-03)
+                editorState.clearSelection()
+            }
+
+        case .sculpt:
+            editorState.endSculptStroke()
+
+        case .orbit, .pan:
+            editorState.syncLockedCameraIfNeeded()
+
+        case .modalDrag, .none:
+            break
+        }
+        dragMode = .none
+    }
+
+    // Middle-button drag orbits; Shift+middle-drag pans (optional 3-button mouse, UI-02)
+    public override func otherMouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        lastMousePoint = convert(event.locationInWindow, from: nil)
+        dragMode = event.modifierFlags.contains(.shift) ? .pan : .orbit
+    }
+
+    public override func otherMouseDragged(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let dx = Double(pt.x - lastMousePoint.x)
+        let dy = Double(pt.y - lastMousePoint.y)
+        lastMousePoint = pt
+        if case .pan = dragMode {
+            editorState.editorCamera.pan(deltaX: dx, deltaY: dy, viewportSize: bounds.size)
+        } else {
+            editorState.editorCamera.orbit(deltaX: dx, deltaY: dy)
+        }
+        editorState.persistEditorCamera()
+        editorState.reevaluateScene()
+    }
+
+    public override func otherMouseUp(with event: NSEvent) {
+        editorState.syncLockedCameraIfNeeded()
+        dragMode = .none
+    }
+
+    // Two-finger trackpad scroll pans in view plane; mouse scroll wheel zooms about cursor (UI-02)
+    public override func scrollWheel(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if event.hasPreciseScrollingDeltas && !event.modifierFlags.contains(.option) {
+            // Trackpad two-finger pan
+            editorState.editorCamera.pan(
+                deltaX: Double(event.scrollingDeltaX),
+                deltaY: Double(event.scrollingDeltaY),
+                viewportSize: bounds.size
+            )
+        } else {
+            // Mouse scroll wheel or Option+scroll zooms about cursor
+            let delta = Double(event.scrollingDeltaY)
+            let factor = exp(delta * 0.04)
+            editorState.editorCamera.zoom(
+                scaleFactor: factor,
+                cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)),
+                viewportSize: bounds.size
+            )
+        }
+        editorState.persistEditorCamera()
+        editorState.reevaluateScene()
+    }
+
+    // Trackpad pinch zooms about cursor (UI-02)
+    public override func magnify(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        let factor = max(0.5, 1.0 + Double(event.magnification))
+        editorState.editorCamera.zoom(
+            scaleFactor: factor,
+            cursorTopLeft: SIMD2<Double>(Double(pt.x), Double(pt.y)),
+            viewportSize: bounds.size
+        )
+        editorState.persistEditorCamera()
+        editorState.reevaluateScene()
+    }
+
+    // MARK: - Keyboard Handling (Yields to Text Fields & Sheets per UI-02)
+
+    public override func keyDown(with event: NSEvent) {
+        // Never intercept if a text field or modal sheet is focused
+        if editorState.isTextFieldFocused || window?.attachedSheet != nil {
+            super.keyDown(with: event)
+            return
+        }
+        if let firstResponder = window?.firstResponder, firstResponder is NSTextView {
+            super.keyDown(with: event)
+            return
+        }
+
+        let chars = (event.charactersIgnoringModifiers ?? "").lowercased()
+        let keyCode = event.keyCode
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+        // Active modal session controls: Return commits, Escape cancels, X/Y/Z constrains, digits/units type value
+        if editorState.hasActivePreview {
+            if keyCode == 36 || keyCode == 76 { // Return / Enter
+                _ = editorState.commitModalSession()
+                return
+            }
+            if keyCode == 53 { // Escape
+                editorState.cancelModalSession()
+                return
+            }
+            if case .transform = editorState.modalSession {
+                if chars == "x" && mods.isEmpty {
+                    editorState.setModalAxisConstraint(.axis(.x)); return
+                }
+                if chars == "y" && mods.isEmpty {
+                    editorState.setModalAxisConstraint(.axis(.y)); return
+                }
+                if chars == "z" && mods.isEmpty {
+                    editorState.setModalAxisConstraint(.axis(.z)); return
+                }
+                if chars == "x" && mods == .shift {
+                    editorState.setModalAxisConstraint(.plane(normalAxis: .x)); return
+                }
+                if chars == "y" && mods == .shift {
+                    editorState.setModalAxisConstraint(.plane(normalAxis: .y)); return
+                }
+                if chars == "z" && mods == .shift {
+                    editorState.setModalAxisConstraint(.plane(normalAxis: .z)); return
+                }
+                if keyCode == 51 { // Backspace
+                    editorState.appendModalNumericCharacter("\u{7F}"); return
+                }
+                if let ch = chars.first, "0123456789.-+cm".contains(ch), mods.isEmpty {
+                    editorState.appendModalNumericCharacter(ch); return
+                }
+            }
+            return
+        }
+
+        // Escape during active sculpt stroke cancels stroke cleanly
+        if keyCode == 53 && editorState.selection.mode == .sculpt {
+            editorState.cancelSculptStroke()
+            return
+        }
+
+        // Direct viewport keys (UI-02)
+        if keyCode == 48 { // Tab
+            if mods == .shift {
+                editorState.snapSettings.enabled.toggle()
+            } else if mods.isEmpty {
+                editorState.toggleEditMode()
+            }
+            return
+        }
+
+        if mods.isEmpty {
+            switch chars {
+            case "f": editorState.frameSelection(); return
+            case "1": if editorState.selection.mode == .edit { editorState.setComponentDomain(.vertex); return }
+            case "2": if editorState.selection.mode == .edit { editorState.setComponentDomain(.edge); return }
+            case "3": if editorState.selection.mode == .edit { editorState.setComponentDomain(.face); return }
+            case "g": editorState.beginModalTransform(.move); return
+            case "r": editorState.beginModalTransform(.rotate); return
+            case "s": editorState.beginModalTransform(.scale); return
+            case "e": if editorState.selection.mode == .edit { editorState.beginExtrudePreview(); return }
+            case "i": if editorState.selection.mode == .edit { editorState.beginInsetPreview(); return }
+            case "m":
+                if editorState.selection.mode == .edit {
+                    let verts = Array(editorState.selection.selectedVertexIDs).sorted()
+                    if verts.count >= 2 {
+                        editorState.runDirectMeshEdit(label: "Merge Vertices to Center") {
+                            $0.mergeVertices(vertexIDs: verts, toActive: false)
+                        }
+                    }
+                    return
+                }
+            case "k": editorState.insertKeyframeForActiveSelection(); return
+            case " ": editorState.togglePlayback(); return
+            default: break
+            }
+        }
+
+        if mods == .shift {
+            switch chars {
+            case "f": editorState.frameVisibleScene(); return
+            case "d":
+                if !editorState.selection.selectedObjectIDs.isEmpty {
+                    _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+                }
+                return
+            default: break
+            }
+        }
+
+        if mods == .option {
+            switch chars {
+            case "z": editorState.xRayEnabled.toggle(); editorState.reevaluateScene(); return
+            case "d":
+                if !editorState.selection.selectedObjectIDs.isEmpty {
+                    _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+                }
+                return
+            default: break
+            }
+        }
+
+        if mods == .command {
+            switch chars {
+            case "b": if editorState.selection.mode == .edit { editorState.beginBevelPreview(); return }
+            case "r": if editorState.selection.mode == .edit { editorState.beginLoopCutPreview(); return }
+            default: break
+            }
+        }
+
+        if keyCode == 51 || keyCode == 117 { // Delete / Forward Delete
+            editorState.deleteSelection()
+            return
+        }
+
+        super.keyDown(with: event)
+    }
+
+    // MARK: - Picking & Modal Drag Helpers
+
+    private func performClickPick(at pt: NSPoint, toggle: Bool) -> Bool {
+        let viewPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
+        let token = renderer.currentPickContextToken()
+
+        switch editorState.selection.mode {
+        case .object:
+            let outcome = renderer.pickObject(at: viewPt, expectedContext: token)
+            switch outcome {
+            case .hit(let hit):
+                editorState.updateSelection { sel in
+                    if toggle {
+                        if let idx = sel.selectedObjectIDs.firstIndex(of: hit.objectID) {
+                            sel.selectedObjectIDs.remove(at: idx)
+                            if sel.activeObjectID == hit.objectID {
+                                sel.activeObjectID = sel.selectedObjectIDs.last
+                            }
+                        } else {
+                            sel.selectedObjectIDs.append(hit.objectID)
+                            sel.activeObjectID = hit.objectID
+                        }
+                    } else {
+                        sel.selectSingleObject(hit.objectID)
+                    }
+                }
+                return true
+            case .empty, .stale:
+                return false
+            }
+
+        case .edit:
+            guard let activeID = editorState.selection.activeObjectID else { return false }
+            let outcome = renderer.pickComponent(
+                at: viewPt,
+                activeObjectID: activeID,
+                domain: editorState.selection.domain,
+                expectedContext: token
+            )
+            switch outcome {
+            case .hit(let hit):
+                editorState.updateSelection { sel in
+                    func apply(_ set: inout Set<UInt64>) {
+                        if toggle {
+                            if set.contains(hit.elementID) {
+                                set.remove(hit.elementID)
+                            } else {
+                                set.insert(hit.elementID)
+                            }
+                        } else {
+                            set = [hit.elementID]
+                        }
+                    }
+                    switch sel.domain {
+                    case .vertex: apply(&sel.selectedVertexIDs)
+                    case .edge: apply(&sel.selectedEdgeIDs)
+                    case .face: apply(&sel.selectedFaceIDs)
+                    }
+                    sel.activeElementID = hit.elementID
+                }
+                return true
+            case .empty, .stale:
+                return false
+            }
+
+        case .sculpt:
+            return false
+        }
+    }
+
+    private func performBoxSelect(rect: CGRect, additive: Bool) {
+        let token = renderer.currentPickContextToken()
+        switch editorState.selection.mode {
+        case .object:
+            if case .hit(let ids) = renderer.boxSelectObjects(rect: rect, expectedContext: token) {
+                editorState.updateSelection { sel in
+                    if additive {
+                        for id in ids where !sel.selectedObjectIDs.contains(id) {
+                            sel.selectedObjectIDs.append(id)
+                        }
+                    } else {
+                        sel.selectedObjectIDs = ids
+                    }
+                    sel.activeObjectID = sel.selectedObjectIDs.last
+                }
+            } else if !additive {
+                editorState.clearSelection()
+            }
+        case .edit:
+            guard let activeID = editorState.selection.activeObjectID else { return }
+            if case .hit(let ids) = renderer.boxSelectComponents(
+                rect: rect,
+                activeObjectID: activeID,
+                domain: editorState.selection.domain,
+                expectedContext: token
+            ) {
+                editorState.updateSelection { sel in
+                    let idSet = Set(ids)
+                    switch sel.domain {
+                    case .vertex: sel.selectedVertexIDs = additive ? sel.selectedVertexIDs.union(idSet) : idSet
+                    case .edge: sel.selectedEdgeIDs = additive ? sel.selectedEdgeIDs.union(idSet) : idSet
+                    case .face: sel.selectedFaceIDs = additive ? sel.selectedFaceIDs.union(idSet) : idSet
+                    }
+                    sel.activeElementID = ids.first
+                }
+            } else if !additive {
+                editorState.clearSelection()
+            }
+        case .sculpt:
+            break
+        }
+    }
+
+    private func handleModalPointerMove(to pt: NSPoint) {
+        guard case .transform(let kind, _, _, _, _, _, _, let pivot, _, _) = editorState.modalSession else {
+            return
+        }
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let dx = Double(pt.x - center.x)
+        let dy = Double(pt.y - center.y)
+        let scale = max(editorState.editorCamera.distance * 0.004, 0.002)
+        let worldDelta = editorState.editorCamera.rightVector * (dx * scale) - editorState.editorCamera.upVector * (dy * scale)
+        let scalarDelta: Double
+        switch kind {
+        case .move: scalarDelta = simd_length(worldDelta)
+        case .rotate: scalarDelta = dx * 0.5
+        case .scale: scalarDelta = dx * 0.005
+        }
+        _ = pivot
+        editorState.updateModalTransformFromDrag(
+            worldDelta: worldDelta,
+            scalarDelta: scalarDelta,
+            cursorScreen: SIMD2<Double>(Double(pt.x), Double(pt.y)),
+            viewportSize: bounds.size
+        )
+    }
+
+    private func pickSurfaceForSculpt(at pt: NSPoint) -> ObjectPickHit? {
+        let outcome = renderer.pickObject(at: SIMD2<Double>(Double(pt.x), Double(pt.y)), useGPUIDPass: false)
+        if case .hit(let hit) = outcome, hit.objectID == editorState.selection.activeObjectID {
+            return hit
+        }
+        return nil
+    }
+
+    private func updateSculptHoverCursor(at pt: NSPoint) {
+        if let hit = pickSurfaceForSculpt(at: pt) {
+            editorState.updateBrushCursor(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal)
+        } else {
+            editorState.updateBrushCursor(worldPoint: nil, worldNormal: nil)
+        }
+    }
+}

@@ -1,0 +1,728 @@
+#ifndef POLY_GEOMETRY_H
+#define POLY_GEOMETRY_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// ============================================================================
+// Opaque Handles (Immutable Reference-Counted Geometry & Sessions)
+// ============================================================================
+
+typedef struct PGMeshOpaque* PGMeshRef;
+typedef struct PGDisplayMeshOpaque* PGDisplayMeshRef;
+typedef struct PGSculptSessionOpaque* PGSculptSessionRef;
+
+// ============================================================================
+// Status & Error Codes
+// ============================================================================
+
+typedef enum PGStatus {
+    PG_OK = 0,
+    PG_ERR_INVALID_ARGUMENT = 1,
+    PG_ERR_NON_MANIFOLD = 2,
+    PG_ERR_DEGENERATE_GEOMETRY = 3,
+    PG_ERR_TOPOLOGY_INVARIANT = 4,
+    PG_ERR_UNSUPPORTED_OPERATION = 5,
+    PG_ERR_LIMIT_EXCEEDED = 6,
+    PG_ERR_COLLISION = 7,
+    PG_ERR_SINGULAR_SOLVE = 8,
+    PG_ERR_CLOSED_CHART = 9,
+    PG_ERR_INSUFFICIENT_UV_ROOM = 10,
+    PG_ERR_MALFORMED_BINARY = 11,
+    PG_ERR_OVERFLOW = 12,
+    PG_ERR_NONFINITE = 13,
+    PG_ERR_OUT_OF_MEMORY = 14,
+    PG_ERR_UNSUPPORTED_JUNCTION = 15,
+    PG_ERR_EMPTY_RESULT = 16
+} PGStatus;
+
+typedef enum PGDomain {
+    PG_DOMAIN_VERTEX = 0,
+    PG_DOMAIN_EDGE = 1,
+    PG_DOMAIN_FACE = 2,
+    PG_DOMAIN_CORNER = 3
+} PGDomain;
+
+typedef enum PGEdgeFlag {
+    PG_EDGE_NONE = 0,
+    PG_EDGE_SHARP = 1 << 0,
+    PG_EDGE_SEAM = 1 << 1
+} PGEdgeFlag;
+
+typedef enum PGFaceFlag {
+    PG_FACE_NONE = 0,
+    PG_FACE_SMOOTH = 1 << 0
+} PGFaceFlag;
+
+typedef enum PGCornerFlag {
+    PG_CORNER_NONE = 0,
+    PG_CORNER_HAS_SPLIT_NORMAL = 1 << 0,
+    PG_CORNER_UNMAPPED_UV = 1 << 1,
+    PG_CORNER_UV_PINNED = 1 << 2
+} PGCornerFlag;
+
+typedef enum PGAxis {
+    PG_AXIS_X = 0,
+    PG_AXIS_Y = 1,
+    PG_AXIS_Z = 2
+} PGAxis;
+
+typedef enum PGSculptBrush {
+    PG_BRUSH_DRAW = 0,
+    PG_BRUSH_SMOOTH = 1,
+    PG_BRUSH_GRAB = 2,
+    PG_BRUSH_INFLATE = 3,
+    PG_BRUSH_MASK = 4
+} PGSculptBrush;
+
+typedef enum PGBevelFilter {
+    PG_BEVEL_FILTER_ALL = 0,
+    PG_BEVEL_FILTER_ANGLE = 1,
+    PG_BEVEL_FILTER_SHARP = 2
+} PGBevelFilter;
+
+typedef enum PGFalloffMode {
+    PG_FALLOFF_SMOOTH = 0,
+    PG_FALLOFF_LINEAR = 1,
+    PG_FALLOFF_SPHERE = 2,
+    PG_FALLOFF_SHARP = 3
+} PGFalloffMode;
+
+// ============================================================================
+// POD Value Types
+// ============================================================================
+
+typedef struct PGVec2f {
+    float x, y;
+} PGVec2f;
+
+typedef struct PGVec3f {
+    float x, y, z;
+} PGVec3f;
+
+typedef struct PGVec4f {
+    float x, y, z, w;
+} PGVec4f;
+
+typedef struct PGVec3d {
+    double x, y, z;
+} PGVec3d;
+
+typedef struct PGBounds3d {
+    PGVec3d min;
+    PGVec3d max;
+    bool valid;
+} PGBounds3d;
+
+typedef struct PGMat4d {
+    // Column-major 4x4 matrix
+    double m[16];
+} PGMat4d;
+
+typedef struct PGVertexRecord {
+    uint64_t id;
+    PGVec3d position;
+    float mask;
+} PGVertexRecord;
+
+typedef struct PGEdgeRecord {
+    uint64_t id;
+    uint64_t v0;
+    uint64_t v1;
+    uint32_t flags;
+} PGEdgeRecord;
+
+typedef struct PGFaceRecord {
+    uint64_t id;
+    uint32_t cornerStart;
+    uint32_t cornerCount;
+    uint32_t materialSlot;
+    uint32_t flags;
+} PGFaceRecord;
+
+typedef struct PGCornerRecord {
+    uint64_t id;
+    uint64_t vertexID;
+    uint64_t edgeID;
+    PGVec2f uv;
+    PGVec3f splitNormal;
+    uint32_t flags;
+} PGCornerRecord;
+
+typedef struct PGDiagnostic {
+    PGStatus code;
+    PGDomain domain;
+    uint64_t elementID;
+    double value;
+    double limit;
+    char message[256];
+} PGDiagnostic;
+
+typedef struct PGDiagnosticList {
+    PGDiagnostic* items;
+    size_t count;
+} PGDiagnosticList;
+
+typedef struct PGIDList {
+    uint64_t* ids;
+    size_t count;
+} PGIDList;
+
+typedef struct PGRemapEntry {
+    uint64_t sourceID;
+    uint64_t targetID;
+} PGRemapEntry;
+
+typedef struct PGRemapTable {
+    PGRemapEntry* vertexRemaps;
+    size_t vertexRemapCount;
+    PGRemapEntry* edgeRemaps;
+    size_t edgeRemapCount;
+    PGRemapEntry* faceRemaps;
+    size_t faceRemapCount;
+    PGIDList createdVertices;
+    PGIDList createdEdges;
+    PGIDList createdFaces;
+    PGIDList deletedVertices;
+    PGIDList deletedEdges;
+    PGIDList deletedFaces;
+    PGIDList selectedResult;
+    bool discardedSplitNormals;
+    double maxFeasibleWidth;
+    size_t mergedCount;
+} PGRemapTable;
+
+typedef struct PGByteBuffer {
+    uint8_t* data;
+    size_t size;
+} PGByteBuffer;
+
+typedef struct PGDisplayVertex {
+    PGVec3f position;
+    PGVec3f normal;
+    PGVec4f tangent; // xyz + parity sign w in {-1, +1}
+    PGVec2f uv;
+    uint64_t vertexID;
+    uint64_t faceID;
+    uint32_t materialSlot;
+    float mask;
+} PGDisplayVertex;
+
+typedef struct PGDisplaySubmesh {
+    uint32_t materialSlot;
+    uint32_t indexOffset;
+    uint32_t indexCount;
+} PGDisplaySubmesh;
+
+typedef struct PGRayHit {
+    bool hit;
+    double distance;
+    PGVec3d point;
+    PGVec3d normal;
+    uint64_t faceID;
+    uint64_t nearestVertexID;
+    uint64_t nearestEdgeID;
+    uint32_t triangleIndex;
+} PGRayHit;
+
+typedef struct PGInspectionReport {
+    PGIDList boundaryEdges;
+    PGIDList degenerateFaces;
+    PGIDList nonManifoldEdges;
+    PGIDList intersectingFaces;
+    PGIDList unmappedCorners;
+    double signedVolume;
+    double surfaceArea;
+    PGBounds3d bounds;
+    bool isWatertight;
+    bool isValid;
+} PGInspectionReport;
+
+typedef struct PGUVAnalysis {
+    PGIDList overlappingFaces;
+    PGIDList flippedFaces;
+    PGIDList collapsedFaces;
+    size_t islandCount;
+    double coverage;
+} PGUVAnalysis;
+
+typedef struct PGUVIsland {
+    uint32_t islandID;
+    PGIDList faceIDs;
+    PGIDList cornerIDs;
+    PGVec2f minUV;
+    PGVec2f maxUV;
+    bool pinned;
+} PGUVIsland;
+
+typedef struct PGUVIslandList {
+    PGUVIsland* islands;
+    size_t count;
+} PGUVIslandList;
+
+typedef struct PGPreflightResult {
+    PGStatus status;
+    uint64_t estimatedVertices;
+    uint64_t estimatedFaces;
+    uint64_t estimatedTriangles;
+    uint64_t estimatedBytes;
+    char message[256];
+} PGPreflightResult;
+
+// ============================================================================
+// Memory / Buffer Cleanup
+// ============================================================================
+
+void pg_mesh_retain(PGMeshRef mesh);
+void pg_mesh_release(PGMeshRef mesh);
+PGMeshRef pg_mesh_clone(PGMeshRef mesh);
+
+void pg_display_mesh_release(PGDisplayMeshRef displayMesh);
+void pg_diagnostic_list_free(PGDiagnosticList* list);
+void pg_id_list_free(PGIDList* list);
+void pg_remap_table_free(PGRemapTable* table);
+void pg_byte_buffer_free(PGByteBuffer* buf);
+void pg_inspection_report_free(PGInspectionReport* report);
+void pg_uv_analysis_free(PGUVAnalysis* analysis);
+void pg_uv_island_list_free(PGUVIslandList* list);
+
+// ============================================================================
+// Core Accessors & Queries (GEO-01)
+// ============================================================================
+
+void pg_mesh_get_uuid(PGMeshRef mesh, uint8_t outUUID[16]);
+void pg_mesh_set_uuid(PGMeshRef mesh, const uint8_t uuid[16]);
+uint64_t pg_mesh_get_next_element_id(PGMeshRef mesh);
+bool pg_mesh_is_read_only_preview(PGMeshRef mesh);
+
+size_t pg_mesh_vertex_count(PGMeshRef mesh);
+size_t pg_mesh_edge_count(PGMeshRef mesh);
+size_t pg_mesh_face_count(PGMeshRef mesh);
+size_t pg_mesh_corner_count(PGMeshRef mesh);
+size_t pg_mesh_estimated_memory_bytes(PGMeshRef mesh);
+
+// Borrowed buffer pointers valid for lifetime of PGMeshRef
+const PGVertexRecord* pg_mesh_vertices(PGMeshRef mesh);
+const PGEdgeRecord* pg_mesh_edges(PGMeshRef mesh);
+const PGFaceRecord* pg_mesh_faces(PGMeshRef mesh);
+const PGCornerRecord* pg_mesh_corners(PGMeshRef mesh);
+
+bool pg_mesh_find_vertex(PGMeshRef mesh, uint64_t vertexID, PGVertexRecord* outRec);
+bool pg_mesh_find_edge(PGMeshRef mesh, uint64_t edgeID, PGEdgeRecord* outRec);
+bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec);
+
+PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics);
+PGBounds3d pg_mesh_bounds(PGMeshRef mesh);
+double pg_mesh_signed_volume(PGMeshRef mesh);
+double pg_mesh_edge_length(PGMeshRef mesh, uint64_t edgeID);
+double pg_mesh_face_area(PGMeshRef mesh, uint64_t faceID);
+PGVec3d pg_mesh_face_normal(PGMeshRef mesh, uint64_t faceID);
+PGVec3d pg_mesh_face_center(PGMeshRef mesh, uint64_t faceID);
+void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]);
+
+PGStatus pg_mesh_inspect(PGMeshRef mesh, PGInspectionReport* outReport);
+PGRayHit pg_mesh_raycast(PGMeshRef mesh, PGVec3d origin, PGVec3d direction);
+
+// Display triangulation (derived, deterministic)
+PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* outDiagnostics);
+size_t pg_display_mesh_vertex_count(PGDisplayMeshRef dm);
+size_t pg_display_mesh_index_count(PGDisplayMeshRef dm);
+size_t pg_display_mesh_submesh_count(PGDisplayMeshRef dm);
+const PGDisplayVertex* pg_display_mesh_vertices(PGDisplayMeshRef dm);
+const uint32_t* pg_display_mesh_indices(PGDisplayMeshRef dm);
+const PGDisplaySubmesh* pg_display_mesh_submeshes(PGDisplayMeshRef dm);
+// Edge wireframe pairs (2 uint32 vertex indices per edge segment)
+size_t pg_display_mesh_wire_index_count(PGDisplayMeshRef dm);
+const uint32_t* pg_display_mesh_wire_indices(PGDisplayMeshRef dm);
+
+// Commit triangulation into editable mesh (required for sculpting / explicit triangulate)
+PGStatus pg_mesh_commit_triangulate(
+    PGMeshRef mesh,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+// ============================================================================
+// Mesh Construction & Primitives (GEO-02)
+// ============================================================================
+
+PGMeshRef pg_mesh_create_empty(const uint8_t uuid[16]);
+PGMeshRef pg_mesh_create_plane(const uint8_t uuid[16], double width, double depth, uint32_t segX, uint32_t segZ);
+PGMeshRef pg_mesh_create_cube(const uint8_t uuid[16], double sizeX, double sizeY, double sizeZ);
+PGMeshRef pg_mesh_create_uv_sphere(const uint8_t uuid[16], double radius, uint32_t segments, uint32_t rings);
+PGMeshRef pg_mesh_create_cylinder(const uint8_t uuid[16], double radius, double height, uint32_t segments, bool capEnds);
+PGMeshRef pg_mesh_create_cone(const uint8_t uuid[16], double radiusBottom, double radiusTop, double height, uint32_t segments, bool capEnds);
+PGMeshRef pg_mesh_create_torus(const uint8_t uuid[16], double majorRadius, double minorRadius, uint32_t majorSegments, uint32_t minorSegments);
+PGMeshRef pg_mesh_create_sinusoid_grid(const uint8_t uuid[16], uint32_t quadsX, uint32_t quadsZ, double sizeX, double sizeZ, double amplitude, uint32_t seed);
+
+// Build from raw indexed polygon soup (OBJ / GLB import).
+// If allowReadOnlyFallback is true and topology fails manifold checks but triangles are readable,
+// returns PG_ERR_NON_MANIFOLD while still populating *outMesh with a read-only preview mesh.
+PGStatus pg_mesh_build_from_raw(
+    const uint8_t uuid[16],
+    const PGVec3d* positions,
+    size_t vertexCount,
+    const uint32_t* faceCornerCounts,
+    size_t faceCount,
+    const uint32_t* faceVertexIndices,
+    size_t totalCornerCount,
+    const PGVec2f* cornerUVs,          // nullable
+    const PGVec3f* cornerNormals,      // nullable
+    const uint32_t* faceMaterialSlots, // nullable
+    bool allowReadOnlyFallback,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// ============================================================================
+// Selection Operations (GEO-02)
+// ============================================================================
+
+PGStatus pg_mesh_select_grow(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
+PGStatus pg_mesh_select_shrink(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
+PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
+PGStatus pg_mesh_select_loop(PGMeshRef mesh, uint64_t startEdgeID, PGIDList* outEdgeIDs);
+PGStatus pg_mesh_select_ring(PGMeshRef mesh, uint64_t startEdgeID, PGIDList* outEdgeIDs);
+PGStatus pg_mesh_select_by_material(PGMeshRef mesh, uint32_t materialSlot, PGIDList* outFaceIDs);
+PGStatus pg_mesh_convert_selection(PGMeshRef mesh, PGDomain fromDomain, const uint64_t* inputIDs, size_t count, PGDomain toDomain, PGIDList* outIDs);
+
+// ============================================================================
+// Modeling & Topology Operations (GEO-02)
+// ============================================================================
+
+PGStatus pg_mesh_transform_vertices(
+    PGMeshRef mesh,
+    const uint64_t* vertexIDs,
+    size_t vertexCount,
+    PGMat4d transform,
+    PGVec3d pivot,
+    bool proportional,
+    double proportionalRadius,
+    PGFalloffMode falloff,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_apply_transform(
+    PGMeshRef mesh,
+    PGMat4d transform,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_extrude_region(
+    PGMeshRef mesh,
+    const uint64_t* faceIDs,
+    size_t faceCount,
+    double distance,
+    PGVec3d customDirection,
+    bool useCustomDirection,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_inset_faces(
+    PGMeshRef mesh,
+    const uint64_t* faceIDs,
+    size_t faceCount,
+    double thickness,
+    double depth,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_loop_cut(
+    PGMeshRef mesh,
+    uint64_t startEdgeID,
+    uint32_t cutCount,
+    double slide,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_bevel_edges(
+    PGMeshRef mesh,
+    const uint64_t* edgeIDs,
+    size_t edgeCount,
+    double width,
+    uint32_t segments,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_bridge_loops(
+    PGMeshRef mesh,
+    const uint64_t* loopAEdges,
+    size_t countA,
+    const uint64_t* loopBEdges,
+    size_t countB,
+    int32_t twist,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_fill_loop(
+    PGMeshRef mesh,
+    const uint64_t* edgeIDs,
+    size_t edgeCount,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_merge_vertices(
+    PGMeshRef mesh,
+    const uint64_t* vertexIDs,
+    size_t vertexCount,
+    bool toActive,
+    uint64_t activeVertexID,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_weld_by_distance(
+    PGMeshRef mesh,
+    const uint64_t* vertexIDs, // nullable = all vertices
+    size_t vertexCount,
+    double distance,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_split_edges(
+    PGMeshRef mesh,
+    const uint64_t* edgeIDs,
+    size_t edgeCount,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_delete_elements(
+    PGMeshRef mesh,
+    PGDomain domain,
+    const uint64_t* elementIDs,
+    size_t count,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_dissolve_edges(
+    PGMeshRef mesh,
+    const uint64_t* edgeIDs,
+    size_t edgeCount,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_separate_faces(
+    PGMeshRef mesh,
+    const uint64_t* faceIDs,
+    size_t faceCount,
+    const uint8_t newMeshUUID[16],
+    PGMeshRef* outRemaining,
+    PGMeshRef* outSeparated,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_join_meshes(
+    PGMeshRef primary,
+    PGMeshRef secondary,
+    PGMat4d secondaryToPrimary,
+    uint32_t materialSlotOffset,
+    PGMeshRef* outJoined,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_flip_normals(
+    PGMeshRef mesh,
+    const uint64_t* faceIDs, // nullable = all
+    size_t faceCount,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_recalculate_normals(
+    PGMeshRef mesh,
+    bool outward,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_set_edge_flags(
+    PGMeshRef mesh,
+    const uint64_t* edgeIDs,
+    size_t edgeCount,
+    uint32_t setFlags,
+    uint32_t clearFlags,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_mesh_set_face_attributes(
+    PGMeshRef mesh,
+    const uint64_t* faceIDs,
+    size_t faceCount,
+    bool updateSmooth,
+    bool smoothValue,
+    bool updateMaterialSlot,
+    uint32_t materialSlot,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// ============================================================================
+// Modifiers (GEO-03)
+// ============================================================================
+
+PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool weldCenter, uint64_t maxTriangles);
+PGStatus pg_modifier_mirror(
+    PGMeshRef mesh,
+    PGAxis axis,
+    bool weldCenter,
+    double weldTolerance,
+    bool bisect,
+    uint64_t maxTriangles,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGPreflightResult pg_modifier_preflight_array(PGMeshRef mesh, uint32_t count, uint64_t maxTriangles);
+PGStatus pg_modifier_array(
+    PGMeshRef mesh,
+    uint32_t count,
+    PGVec3d offset,
+    PGVec3d rotationRadians,
+    PGVec3d scale,
+    uint64_t maxTriangles,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGPreflightResult pg_modifier_preflight_bevel(PGMeshRef mesh, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles);
+PGStatus pg_modifier_bevel(
+    PGMeshRef mesh,
+    double width,
+    uint32_t segments,
+    PGBevelFilter filter,
+    double angleRadians,
+    uint64_t maxTriangles,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGPreflightResult pg_modifier_preflight_solidify(PGMeshRef mesh, bool createRim, uint64_t maxTriangles);
+PGStatus pg_modifier_solidify(
+    PGMeshRef mesh,
+    double thickness,
+    double offset,
+    bool createRim,
+    uint64_t maxTriangles,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles);
+PGStatus pg_modifier_subdivide(
+    PGMeshRef mesh,
+    uint32_t levels,
+    bool preserveBoundaries,
+    uint64_t maxTriangles,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// ============================================================================
+// UV Authoring (SURF-01)
+// ============================================================================
+
+PGStatus pg_uv_project_planar(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, PGAxis axis, double scale, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_project_box(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double scale, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_project_cylindrical(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, PGAxis axis, double scale, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_unwrap_lscm(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+PGStatus pg_uv_get_islands(PGMeshRef mesh, PGUVIslandList* outIslands);
+PGStatus pg_uv_set_pins(PGMeshRef mesh, const uint64_t* cornerIDs, size_t count, bool pinned, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_transform_corners(PGMeshRef mesh, const uint64_t* cornerIDs, size_t count, PGVec2f translate, float rotationRadians, PGVec2f scale, PGVec2f pivot, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_equalize_texel_density(PGMeshRef mesh, double targetTexelsPerMeter, uint32_t textureSize, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_pack_islands(PGMeshRef mesh, uint32_t textureSize, uint32_t paddingPixels, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_stitch_edges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis);
+
+// ============================================================================
+// Sculpt Engine (GEO-04)
+// ============================================================================
+
+PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDiagnosticList* outDiagnostics);
+PGStatus pg_sculpt_session_dab(
+    PGSculptSessionRef session,
+    PGSculptBrush brush,
+    PGVec3d worldPos,
+    PGVec3d prevWorldPos,
+    PGVec3d surfaceNormal,
+    double radius,
+    double strength,
+    double pressure,
+    bool symmetryX,
+    bool frontFaceOnly,
+    PGVec3d viewDirection,
+    bool invert,
+    PGDiagnosticList* outDiagnostics
+);
+PGStatus pg_sculpt_session_stroke(
+    PGSculptSessionRef session,
+    PGSculptBrush brush,
+    const PGVec3d* points,
+    const PGVec3d* normals,
+    const double* pressures,
+    size_t sampleCount,
+    double radius,
+    double strength,
+    bool symmetryX,
+    bool frontFaceOnly,
+    PGVec3d viewDirection,
+    bool invert,
+    PGDiagnosticList* outDiagnostics
+);
+PGMeshRef pg_sculpt_session_snapshot(PGSculptSessionRef session);
+PGStatus pg_sculpt_session_finish(PGSculptSessionRef session, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+void pg_sculpt_session_cancel(PGSculptSessionRef session);
+
+PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh);
+PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);
+
+// ============================================================================
+// Binary Codec (.mpmesh) (DOC-01 / DOC-02)
+// ============================================================================
+
+PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagnosticList* outDiagnostics);
+PGStatus pg_mesh_decode_mpmesh(
+    const uint8_t* data,
+    size_t size,
+    bool allowReadOnlyFallback,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // POLY_GEOMETRY_H

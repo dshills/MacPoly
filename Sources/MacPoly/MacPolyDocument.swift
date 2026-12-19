@@ -1,0 +1,427 @@
+import AppKit
+import Foundation
+import UniformTypeIdentifiers
+import PolyCore
+import PolyStorage
+import PolyEvaluation
+import PolyMetal
+
+// MARK: - Shared Recovery Coordinator
+
+@MainActor
+public final class AppRecoveryCoordinator {
+    public static let shared = AppRecoveryCoordinator()
+    public let manager: RecoveryManager
+
+    public init() {
+        let baseDir: URL
+        if let overridePath = ProcessInfo.processInfo.environment["MACPOLY_RECOVERY_DIR"], !overridePath.isEmpty {
+            baseDir = URL(fileURLWithPath: overridePath, isDirectory: true)
+        } else {
+            baseDir = RecoveryManager.defaultBaseDirectory()
+        }
+        self.manager = RecoveryManager(baseDirectory: baseDir)
+    }
+}
+
+// MARK: - MacPolyDocument (NSDocument, PLAT-02 / DOC-01..04)
+
+@objc(MacPolyDocument)
+@MainActor
+public final class MacPolyDocument: NSDocument {
+    public static let sceneTypeIdentifier = "com.macpoly.scene"
+    public static let sceneUTType = UTType(exportedAs: "com.macpoly.scene", conformingTo: .package)
+
+    public private(set) var editorState: DocumentEditorState
+    public private(set) var saveState: DocumentSaveState
+    private var recoveryTimer: Timer?
+    private var lastCheckpointedRevision: UInt64?
+    private var retiredDocumentIDs: Set<DocumentID> = []
+
+    public override init() {
+        let initial = DocumentSnapshot.makeDefault(name: "Untitled")
+        self.editorState = DocumentEditorState(initialSnapshot: initial)
+        self.saveState = DocumentSaveState(currentRevision: initial.revision, lastSavedRevision: initial.revision, lastSavedGeneration: 0)
+        super.init()
+        configureEditorStateCallbacks()
+    }
+
+    public convenience init(template: TemplateKind) {
+        self.init()
+        switch template {
+        case .defaultScene:
+            let snap = DocumentSnapshot.makeDefault(name: "Untitled")
+            replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
+        case .emptyScene:
+            let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
+            replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
+        }
+    }
+
+    public convenience init(recoveredResult: PackageLoadResult) {
+        self.init()
+        replaceEditorState(
+            with: recoveredResult.snapshot,
+            generation: 0,
+            fileIdentity: nil,
+            wasMigratedFrom: recoveredResult.wasMigrated ? recoveredResult.migratedFromVersion : nil,
+            markDirty: true
+        )
+    }
+
+    public enum TemplateKind: Sendable {
+        case defaultScene
+        case emptyScene
+    }
+
+    public override class var autosavesInPlace: Bool { false }
+
+    public override var isDocumentEdited: Bool {
+        editorState.isDirty || super.isDocumentEdited
+    }
+
+    public override func makeWindowControllers() {
+        let controller = StudioWindowController(document: self)
+        addWindowController(controller)
+        controller.showWindow(nil)
+    }
+
+    // MARK: - Reading .macpoly Packages (DOC-02)
+
+    private nonisolated func runOnMainActorSync<T: Sendable>(_ work: @MainActor () throws -> T) throws -> T {
+        if Thread.isMainThread {
+            return try MainActor.assumeIsolated(work)
+        }
+        return try DispatchQueue.main.sync {
+            try MainActor.assumeIsolated(work)
+        }
+    }
+
+    public nonisolated override func read(from url: URL, ofType typeName: String) throws {
+        let reader = PackageReader()
+        let loadResult = try reader.read(at: url, recoveryAvailable: false)
+        try runOnMainActorSync {
+            self.replaceEditorState(
+                with: loadResult.snapshot,
+                generation: loadResult.manifest.generation,
+                fileIdentity: loadResult.fileIdentity,
+                wasMigratedFrom: loadResult.wasMigrated ? (loadResult.migratedFromVersion ?? "0.9") : nil,
+                markDirty: false
+            )
+            if loadResult.wasMigrated {
+                let fromVer = loadResult.migratedFromVersion ?? "older"
+                Task { @MainActor [weak self] in
+                    self?.presentMigrationOffer(fromVersion: fromVer)
+                }
+            }
+        }
+    }
+
+    // MARK: - Durable Atomic Writing (DOC-03)
+
+    private struct WriteSnapshotPayload: Sendable {
+        let hadPreview: Bool
+        let committed: DocumentSnapshot
+        let requiresRepair: Bool
+        let expectedGeneration: UInt64?
+        let expectedFileIdentity: FileIdentity?
+        let previewPNGData: Data?
+    }
+
+    public nonisolated override func write(
+        to url: URL,
+        ofType typeName: String,
+        for saveOperation: NSDocument.SaveOperationType,
+        originalContentsURL absoluteOriginalContentsURL: URL?
+    ) throws {
+        let isSaveCopy = (saveOperation == .saveToOperation)
+        let isSaveAs = (saveOperation == .saveAsOperation)
+
+        // Save always consumes the last committed revision and discloses excluded preview (UI-01 / DOC-03)
+        let payload: WriteSnapshotPayload = try runOnMainActorSync {
+            let committed = self.editorState.committedSnapshot
+            let expGen: UInt64? = (isSaveCopy || isSaveAs || self.saveState.lastSavedGeneration == 0)
+                ? nil
+                : self.saveState.lastSavedGeneration
+            let expId: FileIdentity? = (isSaveCopy || isSaveAs) ? nil : self.saveState.lastSavedFileIdentity
+            return WriteSnapshotPayload(
+                hadPreview: self.editorState.hasActivePreview,
+                committed: committed,
+                requiresRepair: self.editorState.requiresRepair,
+                expectedGeneration: expGen,
+                expectedFileIdentity: expId,
+                previewPNGData: self.renderOptionalPreviewPNG(for: committed)
+            )
+        }
+
+        if payload.requiresRepair {
+            throw StorageError.repairRequired(
+                issueCount: max(1, payload.committed.repairIssues.count),
+                detail: "Relink or replace missing/corrupt images before saving."
+            )
+        }
+
+        let options = PackageWriteOptions(
+            isSaveCopy: isSaveCopy,
+            expectedGeneration: payload.expectedGeneration,
+            expectedFileIdentity: payload.expectedFileIdentity,
+            previewPNGData: payload.previewPNGData,
+            includeSavedAtTimestamp: true
+        )
+
+        let writer = PackageWriter()
+        do {
+            let result = try writer.write(snapshot: payload.committed, to: url, options: options)
+            try runOnMainActorSync {
+                if !isSaveCopy {
+                    self.saveState.recordSaveCompletion(result)
+                    self.editorState.history.markSaved(revision: result.writtenRevision, newGeneration: result.generation)
+                    self.editorState.wasMigratedFromVersion = nil
+                    self.updateChangeCount(.changeCleared)
+                    self.syncWindowDirtyState()
+                }
+                if payload.hadPreview {
+                    self.editorState.statusBannerMessage = "Saved last committed revision (active live preview was excluded)."
+                }
+            }
+        } catch let storageErr as StorageError {
+            if case .externalConflict = storageErr {
+                try runOnMainActorSync {
+                    self.presentExternalConflictAlert(targetURL: url, error: storageErr)
+                }
+                throw NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
+            }
+            throw storageErr
+        }
+    }
+
+    /// Saves a standalone copy with a distinct `DocumentID` (`DOC-01` / `PLAT-01` / `EDIT-01`).
+    @discardableResult
+    public func runSaveCopyPanel() -> Bool {
+        let panel = NSSavePanel()
+        panel.title = "Save Copy"
+        panel.prompt = "Save Copy"
+        panel.allowedContentTypes = [Self.sceneUTType]
+        panel.nameFieldStringValue = "\(editorState.committedSnapshot.name) Copy.macpoly"
+        panel.canCreateDirectories = true
+
+        guard panel.runModal() == .OK, let destURL = panel.url else {
+            return false
+        }
+
+        let committed = editorState.committedSnapshot
+        let options = PackageWriteOptions(
+            isSaveCopy: true,
+            previewPNGData: renderOptionalPreviewPNG(for: committed),
+            includeSavedAtTimestamp: true
+        )
+        do {
+            _ = try PackageWriter().write(snapshot: committed, to: destURL, options: options)
+            editorState.statusBannerMessage = "Saved copy to \(destURL.lastPathComponent)."
+            return true
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
+            return false
+        }
+    }
+
+    public override func revert(toContentsOf url: URL, ofType typeName: String) throws {
+        try super.revert(toContentsOf: url, ofType: typeName)
+        for wc in windowControllers {
+            (wc as? StudioWindowController)?.rebindEditorState()
+        }
+    }
+
+    // MARK: - Close & Pending Preview Resolution (UI-01 / DOC-04)
+
+    public override func canClose(
+        withDelegate delegate: Any,
+        shouldClose shouldCloseSelector: Selector?,
+        contextInfo: UnsafeMutableRawPointer?
+    ) {
+        // Resolve any pending live preview BEFORE the dirty-document prompt (UI-01)!
+        if editorState.hasActivePreview {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Active Live Preview Pending"
+            alert.informativeText = "Apply or cancel '\(editorState.modalSession?.title ?? "Preview")' before closing '\(displayName ?? "Untitled")'."
+            alert.addButton(withTitle: "Apply Preview")
+            alert.addButton(withTitle: "Discard Preview")
+            alert.addButton(withTitle: "Cancel Close")
+            let resp = alert.runModal()
+            switch resp {
+            case .alertFirstButtonReturn:
+                _ = editorState.commitModalSession()
+            case .alertSecondButtonReturn:
+                editorState.cancelModalSession()
+            default:
+                // User cancelled close — do not invoke delegate with true
+                if let obj = delegate as? NSObject, let sel = shouldCloseSelector {
+                    let imp = obj.method(for: sel)
+                    typealias CloseCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
+                    let fn = unsafeBitCast(imp, to: CloseCallback.self)
+                    fn(obj, sel, self, false, contextInfo)
+                }
+                return
+            }
+        }
+        super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)
+    }
+
+    public override func close() {
+        editorState.stopPlayback()
+        recoveryTimer?.invalidate()
+        recoveryTimer = nil
+
+        let docID = editorState.committedSnapshot.documentID
+        if !retiredDocumentIDs.contains(docID) {
+            retiredDocumentIDs.insert(docID)
+            let manager = AppRecoveryCoordinator.shared.manager
+            Task {
+                try? await manager.retireCheckpoints(for: docID)
+            }
+        }
+        super.close()
+    }
+
+    // MARK: - Recovery Checkpointing (DOC-04)
+
+    public func triggerImmediateRecoveryCheckpointIfDirty() {
+        guard editorState.isDirty else { return }
+        let snap = editorState.committedSnapshot
+        guard lastCheckpointedRevision != snap.revision else { return }
+        lastCheckpointedRevision = snap.revision
+        let isUntitled = (fileURL == nil)
+        let manager = AppRecoveryCoordinator.shared.manager
+        Task {
+            await manager.scheduleCheckpoint(for: snap, isUntitled: isUntitled)
+            let warn = await manager.protectionWarning
+            await MainActor.run { [weak self] in
+                self?.editorState.recoveryProtectionWarning = warn
+            }
+        }
+    }
+
+    private func scheduleRecoveryCheckpointSoon() {
+        guard recoveryTimer == nil else { return }
+        // Schedule within 30s of the first unprotected commit (using 10s so it's reliably well inside 30s).
+        recoveryTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.recoveryTimer = nil
+                self?.triggerImmediateRecoveryCheckpointIfDirty()
+            }
+        }
+    }
+
+    // MARK: - Conflict & Migration Alerts (DOC-02 / DOC-03)
+
+    private func presentExternalConflictAlert(targetURL: URL, error: StorageError) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "File Changed on Disk"
+        alert.informativeText = "\(error.localizedDescription)\n\nMacPoly will never silently overwrite external changes. Choose how to proceed:"
+        alert.addButton(withTitle: "Reload from Disk")
+        alert.addButton(withTitle: "Save Copy…")
+        alert.addButton(withTitle: "Cancel")
+
+        let resp = alert.runModal()
+        switch resp {
+        case .alertFirstButtonReturn:
+            do {
+                try read(from: targetURL, ofType: Self.sceneTypeIdentifier)
+                for wc in windowControllers {
+                    (wc as? StudioWindowController)?.rebindEditorState()
+                }
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        case .alertSecondButtonReturn:
+            _ = runSaveCopyPanel()
+        default:
+            break
+        }
+    }
+
+    private func presentMigrationOffer(fromVersion: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Project Migrated in Memory (v\(fromVersion) → v1.0)"
+        alert.informativeText = "The original file on disk has not been modified. Save a migrated copy first to preserve the original package."
+        alert.addButton(withTitle: "Save Migrated Copy…")
+        alert.addButton(withTitle: "Continue in Memory")
+        if alert.runModal() == .alertFirstButtonReturn {
+            _ = runSaveCopyPanel()
+        }
+    }
+
+    // MARK: - Internal Wiring
+
+    private func replaceEditorState(
+        with snapshot: DocumentSnapshot,
+        generation: UInt64,
+        fileIdentity: FileIdentity?,
+        wasMigratedFrom: String?,
+        markDirty: Bool
+    ) {
+        editorState.stopPlayback()
+        let freshState = DocumentEditorState(initialSnapshot: snapshot)
+        freshState.wasMigratedFromVersion = wasMigratedFrom
+        self.editorState = freshState
+        self.saveState = DocumentSaveState(
+            currentRevision: snapshot.revision,
+            lastSavedRevision: markDirty ? nil : snapshot.revision,
+            lastSavedGeneration: generation,
+            lastSavedFileIdentity: fileIdentity
+        )
+        if markDirty {
+            updateChangeCount(.changeDone)
+        } else {
+            updateChangeCount(.changeCleared)
+        }
+        configureEditorStateCallbacks()
+        syncWindowDirtyState()
+    }
+
+    private func configureEditorStateCallbacks() {
+        editorState.undoManager = undoManager
+        editorState.onCommittedRevisionChanged = { [weak self] committedSnap in
+            guard let self else { return }
+            self.saveState.recordCommit(revision: committedSnap.revision)
+            self.scheduleRecoveryCheckpointSoon()
+            self.syncWindowDirtyState()
+        }
+        editorState.onRequestSaveCopy = { [weak self] in
+            self?.runSaveCopyPanel() ?? false
+        }
+        editorState.onDirtyStateChanged = { [weak self] dirty in
+            guard let self else { return }
+            if dirty {
+                self.updateChangeCount(.changeDone)
+            } else {
+                self.updateChangeCount(.changeCleared)
+            }
+            self.syncWindowDirtyState()
+        }
+    }
+
+    private func syncWindowDirtyState() {
+        let dirty = editorState.isDirty
+        for wc in windowControllers {
+            wc.window?.isDocumentEdited = dirty
+        }
+    }
+
+    private func renderOptionalPreviewPNG(for snapshot: DocumentSnapshot) -> Data? {
+        guard editorState.isMetalAvailable else { return nil }
+        guard let renderer = try? OffscreenRenderer() else { return nil }
+        let packet = editorState.evaluator.evaluate(
+            snapshot: snapshot,
+            frame: editorState.currentFrame,
+            quality: .viewport,
+            aspectRatio: 16.0 / 9.0
+        )
+        let settings = RenderSettings(width: 256, height: 144, samplesPerPixel: 1, transparentBackground: false)
+        return try? renderer.renderFrame(packet: packet, settings: settings, shadingMode: .materialPreview, rejectBlockingErrors: false).pngData
+    }
+}

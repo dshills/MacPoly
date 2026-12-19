@@ -1,0 +1,306 @@
+import AppKit
+import SwiftUI
+import PolyCore
+
+// MARK: - Studio Window Controller (PLAT-02 / UI-01 / UI-02 Menu Action Routing)
+
+@MainActor
+public final class StudioWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
+    public unowned let macPolyDocument: MacPolyDocument
+    private var hostingController: NSHostingController<StudioRootView>
+
+    public init(document: MacPolyDocument) {
+        self.macPolyDocument = document
+        let rootView = StudioRootView(editorState: document.editorState)
+        self.hostingController = NSHostingController(rootView: rootView)
+
+        let window = NSWindow(contentViewController: hostingController)
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.contentMinSize = NSSize(width: 1024, height: 700)
+        window.setContentSize(NSSize(width: 1360, height: 860))
+        window.title = document.displayName ?? "Untitled"
+        window.collectionBehavior = [.fullScreenPrimary]
+        window.isRestorable = true
+        window.setFrameAutosaveName("MacPolyStudioWindow")
+
+        super.init(window: window)
+        window.delegate = self
+    }
+
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public func rebindEditorState() {
+        hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState)
+    }
+
+    private var state: DocumentEditorState { macPolyDocument.editorState }
+
+    // MARK: - NSWindowDelegate (Suspend Live Preview on Document Switch per UI-01)
+
+    public func windowDidResignKey(_ notification: Notification) {
+        // Persist editor camera layout separately from authored cameras (UI-01)
+        state.persistEditorCamera()
+    }
+
+    // MARK: - Menu Validation (Never Route to Background Document, PLAT-02)
+
+    public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        // Dynamic named Undo/Redo labels (UI-02 / PLAT-02)
+        if menuItem.action == #selector(performStudioUndo(_:)) {
+            if let label = state.undoLabel {
+                menuItem.title = "Undo \(label)"
+            } else {
+                menuItem.title = "Undo"
+            }
+            return state.canUndo
+        }
+        if menuItem.action == #selector(performStudioRedo(_:)) {
+            if let label = state.redoLabel {
+                menuItem.title = "Redo \(label)"
+            } else {
+                menuItem.title = "Redo"
+            }
+            return state.canRedo
+        }
+
+        let editOnlyActions: Set<Selector> = [
+            #selector(domainVertex(_:)),
+            #selector(domainEdge(_:)),
+            #selector(domainFace(_:)),
+            #selector(meshExtrude(_:)),
+            #selector(meshInset(_:)),
+            #selector(meshBevel(_:)),
+            #selector(meshLoopCut(_:)),
+            #selector(meshFillLoop(_:)),
+            #selector(meshMergeCenter(_:)),
+            #selector(meshMergeActive(_:)),
+            #selector(meshWeldByDistance(_:)),
+            #selector(meshSplitEdges(_:)),
+            #selector(meshDissolveEdges(_:)),
+            #selector(meshSeparateFaces(_:)),
+            #selector(meshFlipNormals(_:)),
+            #selector(meshRecalculateNormals(_:)),
+            #selector(meshTriangulate(_:))
+        ]
+        if let action = menuItem.action, editOnlyActions.contains(action) {
+            return state.selection.mode == .edit && state.isMetalAvailable && !state.hasActivePreview
+        }
+        return true
+    }
+
+    // MARK: - File / Exchange Actions
+
+    @objc public func saveCopyAction(_ sender: Any?) {
+        _ = macPolyDocument.runSaveCopyPanel()
+    }
+
+    @objc public func importGLBAction(_ sender: Any?) {
+        state.activeExchangeSheet = .importGLB
+    }
+
+    @objc public func importOBJAction(_ sender: Any?) {
+        state.activeExchangeSheet = .importOBJ
+    }
+
+    @objc public func exportGLBAction(_ sender: Any?) {
+        state.activeExchangeSheet = .exportGLB(currentPose: false)
+    }
+
+    @objc public func exportCurrentPoseGLBAction(_ sender: Any?) {
+        state.activeExchangeSheet = .exportGLB(currentPose: true)
+    }
+
+    @objc public func exportOBJAction(_ sender: Any?) {
+        state.activeExchangeSheet = .exportOBJ
+    }
+
+    // MARK: - Edit Actions
+
+    @objc public func performStudioUndo(_ sender: Any?) { state.performUndo() }
+    @objc public func performStudioRedo(_ sender: Any?) { state.performRedo() }
+
+    @objc public func duplicateObjectsAction(_ sender: Any?) {
+        guard !state.selection.selectedObjectIDs.isEmpty else { return }
+        _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+    }
+
+    @objc public func duplicateLinkedObjectsAction(_ sender: Any?) {
+        guard !state.selection.selectedObjectIDs.isEmpty else { return }
+        _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+    }
+
+    @objc public func deleteSelectionAction(_ sender: Any?) { state.deleteSelection() }
+    @objc public func selectAllAction(_ sender: Any?) { state.selectAll() }
+    @objc public func invertSelectionAction(_ sender: Any?) { state.invertSelection() }
+    @objc public func openCommandPaletteAction(_ sender: Any?) { state.isCommandPalettePresented = true }
+
+    // MARK: - Add Menu Actions
+
+    private func addPrimitive(_ kind: PrimitiveKind) {
+        let defaultMat = state.snapshot.materials.keys.sorted().first
+        _ = state.commit(.addPrimitive(kind: kind, materialID: defaultMat))
+    }
+
+    @objc public func addCubeAction(_ sender: Any?) { addPrimitive(.cube()) }
+    @objc public func addPlaneAction(_ sender: Any?) { addPrimitive(.plane()) }
+    @objc public func addUVSphereAction(_ sender: Any?) { addPrimitive(.uvSphere()) }
+    @objc public func addCylinderAction(_ sender: Any?) { addPrimitive(.cylinder()) }
+    @objc public func addConeAction(_ sender: Any?) { addPrimitive(.cone()) }
+    @objc public func addTorusAction(_ sender: Any?) { addPrimitive(.torus()) }
+
+    @objc public func addEmptyAction(_ sender: Any?) {
+        let obj = SceneObject(name: state.makeUniqueName("Empty"), collectionID: state.snapshot.rootCollectionID, kind: .empty)
+        _ = state.commit(.addObject(object: obj))
+    }
+
+    @objc public func addCameraAction(_ sender: Any?) {
+        state.createCameraFromView()
+    }
+
+    @objc public func addDirectionalLightAction(_ sender: Any?) {
+        let obj = SceneObject(
+            name: state.makeUniqueName("Directional Light"),
+            collectionID: state.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(4, 6, 4), rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45, 35, 0))),
+            kind: .light(LightData(kind: .directional, intensity: 5.0))
+        )
+        _ = state.commit(.addObject(object: obj))
+    }
+
+    @objc public func addPointLightAction(_ sender: Any?) {
+        let obj = SceneObject(
+            name: state.makeUniqueName("Point Light"),
+            collectionID: state.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(2, 3, 2)),
+            kind: .light(LightData(kind: .point, intensity: 40.0, range: 15.0))
+        )
+        _ = state.commit(.addObject(object: obj))
+    }
+
+    @objc public func addSpotLightAction(_ sender: Any?) {
+        let obj = SceneObject(
+            name: state.makeUniqueName("Spot Light"),
+            collectionID: state.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(3, 4, 3), rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45, 45, 0))),
+            kind: .light(LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 35), intensity: 60.0, range: 20.0))
+        )
+        _ = state.commit(.addObject(object: obj))
+    }
+
+    @objc public func addCollectionAction(_ sender: Any?) {
+        let name = "Collection \(state.snapshot.collections.count + 1)"
+        _ = state.commit(.createCollection(name: name, parentID: state.snapshot.rootCollectionID))
+    }
+
+    // MARK: - Object / Mesh Actions
+
+    @objc public func toggleEditModeAction(_ sender: Any?) { state.toggleEditMode() }
+    @objc public func domainVertex(_ sender: Any?) { state.setComponentDomain(.vertex) }
+    @objc public func domainEdge(_ sender: Any?) { state.setComponentDomain(.edge) }
+    @objc public func domainFace(_ sender: Any?) { state.setComponentDomain(.face) }
+    @objc public func meshExtrude(_ sender: Any?) { state.beginExtrudePreview() }
+    @objc public func meshInset(_ sender: Any?) { state.beginInsetPreview() }
+    @objc public func meshBevel(_ sender: Any?) { state.beginBevelPreview() }
+    @objc public func meshLoopCut(_ sender: Any?) { state.beginLoopCutPreview() }
+
+    @objc public func meshFillLoop(_ sender: Any?) {
+        let edges = Array(state.selection.selectedEdgeIDs).sorted()
+        guard !edges.isEmpty else { state.reportTransientError("Select a boundary edge loop to fill."); return }
+        state.runDirectMeshEdit(label: "Fill Loop") { $0.fillLoop(edgeIDs: edges) }
+    }
+
+    @objc public func meshMergeCenter(_ sender: Any?) {
+        let verts = Array(state.selection.selectedVertexIDs).sorted()
+        guard verts.count >= 2 else { state.reportTransientError("Select at least two vertices to merge."); return }
+        state.runDirectMeshEdit(label: "Merge Vertices to Center") { $0.mergeVertices(vertexIDs: verts, toActive: false) }
+    }
+
+    @objc public func meshMergeActive(_ sender: Any?) {
+        let verts = Array(state.selection.selectedVertexIDs).sorted()
+        guard verts.count >= 2, let active = state.selection.activeElementID else {
+            state.reportTransientError("Select at least two vertices with an active vertex to merge.")
+            return
+        }
+        state.runDirectMeshEdit(label: "Merge Vertices to Active") { $0.mergeVertices(vertexIDs: verts, toActive: true, activeVertexID: active) }
+    }
+
+    @objc public func meshWeldByDistance(_ sender: Any?) {
+        let verts: [UInt64]? = state.selection.selectedVertexIDs.isEmpty ? nil : Array(state.selection.selectedVertexIDs).sorted()
+        state.runDirectMeshEdit(label: "Weld by Distance") { $0.weldByDistance(vertexIDs: verts, distance: 1e-3) }
+    }
+
+    @objc public func meshSplitEdges(_ sender: Any?) {
+        let edges = Array(state.selection.selectedEdgeIDs).sorted()
+        guard !edges.isEmpty else { state.reportTransientError("Select edges to split."); return }
+        state.runDirectMeshEdit(label: "Split Edges") { $0.splitEdges(edgeIDs: edges) }
+    }
+
+    @objc public func meshDissolveEdges(_ sender: Any?) {
+        let edges = Array(state.selection.selectedEdgeIDs).sorted()
+        guard !edges.isEmpty else { state.reportTransientError("Select edges to dissolve."); return }
+        state.runDirectMeshEdit(label: "Dissolve Edges") { $0.dissolveEdges(edgeIDs: edges) }
+    }
+
+    @objc public func meshSeparateFaces(_ sender: Any?) { state.separateSelectedFaces() }
+    @objc public func objectJoinAction(_ sender: Any?) { state.joinSelectedObjects() }
+
+    @objc public func meshFlipNormals(_ sender: Any?) {
+        let faces: [UInt64]? = state.selection.selectedFaceIDs.isEmpty ? nil : Array(state.selection.selectedFaceIDs).sorted()
+        state.runDirectMeshOp(label: "Flip Normals") { $0.flipNormals(faceIDs: faces) }
+    }
+
+    @objc public func meshRecalculateNormals(_ sender: Any?) {
+        state.runDirectMeshOp(label: "Recalculate Normals") { $0.recalculateNormals(outward: true) }
+    }
+
+    @objc public func objectSetOriginGeometry(_ sender: Any?) {
+        guard let oid = state.selection.activeObjectID else { return }
+        let b = MeasurementTools.worldBounds(objectID: oid, in: state.snapshot)
+        if b.isValid { _ = state.commit(.setOrigin(objectID: oid, newWorldOrigin: b.center)) }
+    }
+
+    @objc public func objectApplyScale(_ sender: Any?) {
+        guard let oid = state.selection.activeObjectID else { return }
+        _ = state.commit(.applyObjectTransform(objectID: oid, rotation: false, scale: true))
+    }
+
+    @objc public func objectApplyRotation(_ sender: Any?) {
+        guard let oid = state.selection.activeObjectID else { return }
+        _ = state.commit(.applyObjectTransform(objectID: oid, rotation: true, scale: false))
+    }
+
+    @objc public func objectMakeUnique(_ sender: Any?) {
+        guard let oid = state.selection.activeObjectID else { return }
+        _ = state.commit(.makeMeshUnique(objectID: oid))
+    }
+
+    @objc public func meshTriangulate(_ sender: Any?) {
+        state.triangulateActiveForSculpt()
+    }
+
+    // MARK: - View Menu Actions
+
+    @objc public func frameSelectionAction(_ sender: Any?) { state.frameSelection() }
+    @objc public func frameSceneAction(_ sender: Any?) { state.frameVisibleScene() }
+    @objc public func viewFrontAction(_ sender: Any?) { state.alignCamera(to: .front) }
+    @objc public func viewBackAction(_ sender: Any?) { state.alignCamera(to: .back) }
+    @objc public func viewLeftAction(_ sender: Any?) { state.alignCamera(to: .left) }
+    @objc public func viewRightAction(_ sender: Any?) { state.alignCamera(to: .right) }
+    @objc public func viewTopAction(_ sender: Any?) { state.alignCamera(to: .top) }
+    @objc public func viewBottomAction(_ sender: Any?) { state.alignCamera(to: .bottom) }
+    @objc public func toggleProjectionAction(_ sender: Any?) { state.toggleCameraProjection() }
+    @objc public func toggleActiveCameraAction(_ sender: Any?) { state.toggleActiveSceneCameraView() }
+    @objc public func shadingWireframeAction(_ sender: Any?) { state.shadingMode = .wireframe; state.reevaluateScene() }
+    @objc public func shadingSolidAction(_ sender: Any?) { state.shadingMode = .solid; state.reevaluateScene() }
+    @objc public func shadingMaterialAction(_ sender: Any?) { state.shadingMode = .materialPreview; state.reevaluateScene() }
+    @objc public func shadingLitAction(_ sender: Any?) { state.shadingMode = .sceneLit; state.reevaluateScene() }
+    @objc public func toggleXRayAction(_ sender: Any?) { state.xRayEnabled.toggle(); state.reevaluateScene() }
+    @objc public func toggleViewportOnlyAction(_ sender: Any?) { state.viewportOnly.toggle() }
+    @objc public func toggleDiagnosticsPanelAction(_ sender: Any?) {
+        state.showDiagnosticsPanel.toggle()
+        state.preferences.showDiagnosticsPanel = state.showDiagnosticsPanel
+    }
+}

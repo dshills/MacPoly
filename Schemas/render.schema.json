@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/render.schema.json",
+  "title": "MacPoly Render Settings",
+  "description": "Schema for .macpoly/render.json (REND-02, DOC-01). Stores portable offline render configuration without any absolute filesystem destination paths.",
+  "$comment": "DOC-01 prohibits storing absolute output or asset paths inside a .macpoly package. Destination folders are chosen per render job at submission time or via CLI --output.",
+  "type": "object",
+  "required": [
+    "width",
+    "height",
+    "samples",
+    "transparentBackground",
+    "activeCameraID",
+    "activeClipID"
+  ],
+  "properties": {
+    "width": {
+      "description": "Output image width in pixels (even or odd, 16..4096, default 1920; REND-02).",
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096,
+      "default": 1920
+    },
+    "height": {
+      "description": "Output image height in pixels (even or odd, 16..4096, default 1080; REND-02).",
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096,
+      "default": 1080
+    },
+    "samples": {
+      "description": "Spatial sampling mode: 1 (1x single center sample) or 4 (4x deterministic subpixel samples resolved in linear light before tone mapping; REND-02).",
+      "type": "integer",
+      "enum": [1, 4],
+      "default": 4
+    },
+    "transparentBackground": {
+      "description": "When true, clears the backdrop to transparent and outputs straight-alpha 8-bit sRGB PNG (REND-02).",
+      "type": "boolean",
+      "default": false
+    },
+    "activeCameraID": {
+      "description": "UUID of the shot camera to render, or null to inherit scene.json activeCameraID.",
+      "$ref": "#/$defs/nullableUUID"
+    },
+    "activeClipID": {
+      "description": "UUID of the animation clip for sequence rendering, or null for still-frame rest pose rendering.",
+      "$ref": "#/$defs/nullableUUID"
+    },
+    "frameRange": {
+      "description": "Optional inclusive frame range override for sequence jobs. When omitted, uses the active clip's [startFrame, endFrame].",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "type": "integer" },
+            "end": { "type": "integer" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "filePrefix": {
+      "description": "Optional single-segment filename prefix for numbered PNG sequences (no directory separators, no '..' traversal, no absolute paths).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "not": {
+        "pattern": "\\.\\."
+      },
+      "default": "Frame"
+    },
+    "imageFormat": {
+      "description": "Output image encoding format. Baseline 1.0 outputs color-tagged 8-bit sRGB PNG.",
+      "type": "string",
+      "const": "png",
+      "default": "png"
+    },
+    "colorSpace": {
+      "description": "Output color profile tag.",
+      "type": "string",
+      "const": "sRGB",
+      "default": "sRGB"
+    },
+    "bitDepth": {
+      "description": "Bits per color channel.",
+      "type": "integer",
+      "const": 8,
+      "default": 8
+    }
+  },
+  "not": {
+    "anyOf": [
+      { "required": ["outputPath"] },
+      { "required": ["destinationPath"] },
+      { "required": ["outputDirectory"] },
+      { "required": ["absolutePath"] }
+    ]
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "nullableUUID": {
+      "oneOf": [
+        { "$ref": "#/$defs/uuid" },
+        { "type": "null" }
+      ]
+    }
+  }
+}

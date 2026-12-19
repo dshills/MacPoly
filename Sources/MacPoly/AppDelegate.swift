@@ -1,0 +1,268 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import PolyCore
+import PolyStorage
+
+// MARK: - MacPolyDocumentController (PLAT-02 / UI-01)
+
+@MainActor
+public final class MacPolyDocumentController: NSDocumentController {
+    public override var defaultType: String? {
+        MacPolyDocument.sceneTypeIdentifier
+    }
+
+    public override func documentClass(forType typeName: String) -> AnyClass? {
+        MacPolyDocument.self
+    }
+
+    public override func typeForContents(of url: URL) throws -> String {
+        if url.pathExtension.lowercased() == "macpoly" {
+            return MacPolyDocument.sceneTypeIdentifier
+        }
+        return try super.typeForContents(of: url)
+    }
+
+    /// Focuses an existing document window on repeat open of the same URL (`PLAT-02`).
+    public override func openDocument(
+        withContentsOf url: URL,
+        display displayDocument: Bool,
+        completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void
+    ) {
+        let standardized = url.standardizedFileURL
+        if let existing = documents.first(where: { $0.fileURL?.standardizedFileURL == standardized }) {
+            existing.showWindows()
+            if let win = existing.windowControllers.first?.window {
+                win.makeKeyAndOrderFront(nil)
+            }
+            completionHandler(existing, true, nil)
+            return
+        }
+        super.openDocument(withContentsOf: url, display: displayDocument, completionHandler: completionHandler)
+    }
+
+    @objc public func newDefaultDocumentAction(_ sender: Any?) {
+        let doc = MacPolyDocument(template: .defaultScene)
+        addDocument(doc)
+        doc.makeWindowControllers()
+        doc.showWindows()
+    }
+
+    @objc public func newEmptyDocumentAction(_ sender: Any?) {
+        let doc = MacPolyDocument(template: .emptyScene)
+        addDocument(doc)
+        doc.makeWindowControllers()
+        doc.showWindows()
+    }
+
+    public func openRecoveredCopy(from info: RecoverableDocumentInfo) {
+        let manager = AppRecoveryCoordinator.shared.manager
+        Task {
+            do {
+                let loaded = try await manager.openRecoveredCopy(from: info)
+                await MainActor.run {
+                    let doc = MacPolyDocument(recoveredResult: loaded)
+                    self.addDocument(doc)
+                    doc.makeWindowControllers()
+                    doc.showWindows()
+                }
+            } catch {
+                await MainActor.run {
+                    _ = NSAlert(error: error).runModal()
+                }
+            }
+        }
+    }
+
+    public func openWindmillExample() {
+        let candidates: [URL] = [
+            Bundle.main.url(forResource: "Windmill", withExtension: "macpoly", subdirectory: "Examples"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Examples/Windmill.macpoly")
+        ].compactMap { $0 }
+
+        for url in candidates where FileManager.default.fileExists(atPath: url.path) {
+            openDocument(withContentsOf: url, display: true) { _, _, error in
+                if let error {
+                    NSAlert(error: error).runModal()
+                }
+            }
+            return
+        }
+
+        // Fallback: open a default starter scene if Windmill.macpoly has not been generated yet
+        newDefaultDocumentAction(nil)
+    }
+}
+
+// MARK: - AppDelegate (Lifecycle, Startup Recovery, Quit Confirmation, Auxiliary Windows)
+
+@MainActor
+public final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let documentController: MacPolyDocumentController
+    private var settingsWindow: NSWindow?
+    private var helpWindow: NSWindow?
+    private var shortcutsWindow: NSWindow?
+    private var recoveryWindow: NSWindow?
+
+    public override init() {
+        // Creating NSDocumentController subclass first makes it `NSDocumentController.shared`.
+        self.documentController = MacPolyDocumentController()
+        super.init()
+    }
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = MainMenuBuilder.buildMainMenu(appDelegate: self)
+        NSApp.activate(ignoringOtherApps: true)
+
+        // Ensure an initial default document window opens if none were restored/opened
+        if documentController.documents.isEmpty {
+            let launchEmpty = ProcessInfo.processInfo.arguments.contains("--empty")
+            if launchEmpty {
+                documentController.newEmptyDocumentAction(nil)
+            } else {
+                documentController.newDefaultDocumentAction(nil)
+            }
+        }
+
+        // Check for verified crash recovery checkpoints on startup (DOC-04)
+        checkStartupRecovery()
+    }
+
+    public func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    public func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        documentController.newDefaultDocumentAction(nil)
+        return true
+    }
+
+    public func applicationWillResignActive(_ notification: Notification) {
+        // Immediately schedule recovery checkpoints on backgrounding (DOC-04)
+        for doc in documentController.documents {
+            (doc as? MacPolyDocument)?.triggerImmediateRecoveryCheckpointIfDirty()
+        }
+    }
+
+    /// Confirms quitting if any render jobs remain unfinished in the global queue (`REND-03`).
+    public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if RenderJobManager.shared.hasActiveJobs {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Render Jobs Are Still Running"
+            alert.informativeText = "Quitting MacPoly now will cancel unfinished render jobs. Completed frames are preserved on disk."
+            alert.addButton(withTitle: "Keep Running")
+            alert.addButton(withTitle: "Cancel Jobs and Quit")
+            if alert.runModal() == .alertSecondButtonReturn {
+                RenderJobManager.shared.cancelAll()
+                return .terminateNow
+            }
+            return .terminateCancel
+        }
+        return .terminateNow
+    }
+
+    // MARK: - Startup Recovery Discovery (DOC-04)
+
+    private func checkStartupRecovery() {
+        if ProcessInfo.processInfo.environment["MACPOLY_SKIP_RECOVERY_DIALOG"] == "1" {
+            return
+        }
+        let manager = AppRecoveryCoordinator.shared.manager
+        Task {
+            guard let items = try? await manager.discoverRecoverableDocuments(), !items.isEmpty else {
+                return
+            }
+            await MainActor.run { [weak self] in
+                self?.presentRecoveryDialog(items: items)
+            }
+        }
+    }
+
+    private func presentRecoveryDialog(items: [RecoverableDocumentInfo]) {
+        let dialog = RecoveryDialogView(
+            recoverableItems: items,
+            onOpenRecoveredCopy: { [weak self] info in
+                self?.documentController.openRecoveredCopy(from: info)
+            },
+            onDiscard: { info in
+                let manager = AppRecoveryCoordinator.shared.manager
+                Task {
+                    try? await manager.retireCheckpoints(for: info.documentID)
+                }
+            },
+            onDismiss: { [weak self] in
+                self?.recoveryWindow?.close()
+                self?.recoveryWindow = nil
+            }
+        )
+        let hc = NSHostingController(rootView: dialog)
+        let win = NSWindow(contentViewController: hc)
+        win.title = "Recover Unsaved Work"
+        win.styleMask = [.titled, .closable]
+        win.center()
+        self.recoveryWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Auxiliary Windows (Settings, Help, Shortcuts, Example)
+
+    @objc public func openSettingsWindow(_ sender: Any?) {
+        if let existing = settingsWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        let hc = NSHostingController(rootView: SettingsView(preferences: .shared))
+        let win = NSWindow(contentViewController: hc)
+        win.title = "MacPoly Settings"
+        win.styleMask = [.titled, .closable]
+        win.center()
+        self.settingsWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc public func openHelpTutorialWindow(_ sender: Any?) {
+        showHelpWindow(section: .tutorial)
+    }
+
+    @objc public func openRecoveryGuideWindow(_ sender: Any?) {
+        showHelpWindow(section: .recovery)
+    }
+
+    private func showHelpWindow(section: HelpTutorialView.SectionKind) {
+        let view = HelpTutorialView(
+            initialSection: section,
+            onOpenWindmillExample: { [weak self] in
+                self?.documentController.openWindmillExample()
+            },
+            onOpenShortcuts: { [weak self] in
+                self?.openShortcutOverlayWindow(nil)
+            }
+        )
+        let hc = NSHostingController(rootView: view)
+        let win = NSWindow(contentViewController: hc)
+        win.title = "MacPoly Help"
+        win.styleMask = [.titled, .closable, .resizable]
+        win.center()
+        self.helpWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc public func openShortcutOverlayWindow(_ sender: Any?) {
+        if let existing = shortcutsWindow {
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+        let hc = NSHostingController(rootView: ShortcutOverlayView(preferences: .shared))
+        let win = NSWindow(contentViewController: hc)
+        win.title = "Keyboard Shortcuts"
+        win.styleMask = [.titled, .closable]
+        win.center()
+        self.shortcutsWindow = win
+        win.makeKeyAndOrderFront(nil)
+    }
+
+    @objc public func openWindmillExampleAction(_ sender: Any?) {
+        documentController.openWindmillExample()
+    }
+}

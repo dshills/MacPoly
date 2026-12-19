@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/material.schema.json",
+  "title": "MacPoly Material",
+  "description": "Schema for .macpoly/materials/<uuid>.json (SURF-02, DOC-01). Defines a metal/roughness physically based surface material, alpha coverage, emissive parameters, and embedded PNG/JPEG texture bindings with sampler state.",
+  "$comment": "Base color and emissive textures decode as sRGB; metallicRoughness, normal, and occlusion textures decode as linear data. Channel packing follows glTF 2.0: R = occlusion, G = roughness, B = metallic.",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "baseColorFactor",
+    "metallicFactor",
+    "roughnessFactor",
+    "normalScale",
+    "occlusionStrength",
+    "emissiveFactor",
+    "doubleSided",
+    "alphaMode",
+    "alphaCutoff"
+  ],
+  "properties": {
+    "id": {
+      "description": "Stable RFC 4122 UUID matching the filename materials/<id>.json.",
+      "$ref": "#/$defs/uuid"
+    },
+    "name": {
+      "description": "Human-readable material name.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "baseColorFactor": {
+      "description": "Linear base color multiplier [r, g, b, a], each in [0, 1]. Default is neutral gray [0.5, 0.5, 0.5, 1.0].",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "number", "minimum": 0, "maximum": 1 },
+        { "type": "number", "minimum": 0, "maximum": 1 }
+      ],
+      "minItems": 4,
+      "maxItems": 4,
+      "items": false,
+      "default": [0.5, 0.5, 0.5, 1.0]
+    },
+    "metallicFactor": {
+      "description": "Metallic factor in [0, 1], multiplied by the B channel of the metallicRoughness texture if bound.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.0
+    },
+    "roughnessFactor": {
+      "description": "Roughness factor in [0, 1], multiplied by the G channel of the metallicRoughness texture if bound.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.5
+    },
+    "normalScale": {
+      "description": "Tangent-space normal map strength multiplier (>= 0).",
+      "type": "number",
+      "minimum": 0,
+      "default": 1.0
+    },
+    "occlusionStrength": {
+      "description": "Ambient occlusion map blend strength in [0, 1] applied to the R channel of the occlusion texture.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1.0
+    },
+    "emissiveFactor": {
+      "description": "Linear emissive radiance multiplier [r, g, b], each >= 0.",
+      "type": "array",
+      "prefixItems": [
+        { "type": "number", "minimum": 0 },
+        { "type": "number", "minimum": 0 },
+        { "type": "number", "minimum": 0 }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "items": false,
+      "default": [0.0, 0.0, 0.0]
+    },
+    "doubleSided": {
+      "description": "When true, back-face culling is disabled and back-facing normals are flipped during shading.",
+      "type": "boolean",
+      "default": false
+    },
+    "alphaMode": {
+      "description": "Surface alpha coverage mode. Version 1.0 supports 'opaque' and 'mask' (SURF-02).",
+      "type": "string",
+      "enum": [
+        "opaque",
+        "mask"
+      ],
+      "default": "opaque"
+    },
+    "alphaCutoff": {
+      "description": "Alpha threshold in [0, 1] used when alphaMode == 'mask'. Fragments with alpha < alphaCutoff are discarded.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.5
+    },
+    "textures": {
+      "description": "Optional embedded texture bindings referencing images/<sha256>.<png|jpg>.",
+      "type": "object",
+      "properties": {
+        "baseColor": {
+          "description": "Albedo / base color map (sRGB RGBA).",
+          "$ref": "#/$defs/nullableTextureBinding"
+        },
+        "metallicRoughness": {
+          "description": "Metallic-roughness data map (linear; G = roughness, B = metallic).",
+          "$ref": "#/$defs/nullableTextureBinding"
+        },
+        "normal": {
+          "description": "Tangent-space normal map (linear RGB).",
+          "$ref": "#/$defs/nullableTextureBinding"
+        },
+        "occlusion": {
+          "description": "Ambient occlusion map (linear; R = occlusion). May reference the same image digest as metallicRoughness.",
+          "$ref": "#/$defs/nullableTextureBinding"
+        },
+        "emissive": {
+          "description": "Emissive color map (sRGB RGB).",
+          "$ref": "#/$defs/nullableTextureBinding"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sampler": {
+      "type": "object",
+      "description": "Texture address wrapping and magnification/minification filter settings (SURF-02).",
+      "required": [
+        "wrapS",
+        "wrapT",
+        "minFilter",
+        "magFilter"
+      ],
+      "properties": {
+        "wrapS": {
+          "type": "string",
+          "enum": ["repeat", "clampToEdge"],
+          "default": "repeat"
+        },
+        "wrapT": {
+          "type": "string",
+          "enum": ["repeat", "clampToEdge"],
+          "default": "repeat"
+        },
+        "minFilter": {
+          "type": "string",
+          "enum": ["nearest", "linear"],
+          "default": "linear"
+        },
+        "magFilter": {
+          "type": "string",
+          "enum": ["nearest", "linear"],
+          "default": "linear"
+        }
+      },
+      "additionalProperties": true
+    },
+    "textureBinding": {
+      "type": "object",
+      "description": "Reference to a content-addressed embedded image and its sampling configuration.",
+      "required": [
+        "imageSHA256",
+        "imageExtension",
+        "colorSpace",
+        "sampler"
+      ],
+      "properties": {
+        "imageSHA256": {
+          "description": "Lowercase SHA-256 hex digest identifying images/<imageSHA256>.<imageExtension>.",
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "imageExtension": {
+          "description": "Encoded image file extension ('png' or 'jpg').",
+          "type": "string",
+          "enum": ["png", "jpg"]
+        },
+        "colorSpace": {
+          "description": "Decoding color space ('srgb' for baseColor/emissive, 'linear' for metallicRoughness/normal/occlusion).",
+          "type": "string",
+          "enum": ["srgb", "linear"]
+        },
+        "texCoord": {
+          "description": "UV set index. Version 1.0 supports one UV set (0).",
+          "type": "integer",
+          "const": 0,
+          "default": 0
+        },
+        "sampler": {
+          "$ref": "#/$defs/sampler"
+        }
+      },
+      "additionalProperties": true
+    },
+    "nullableTextureBinding": {
+      "oneOf": [
+        { "$ref": "#/$defs/textureBinding" },
+        { "type": "null" }
+      ]
+    }
+  }
+}

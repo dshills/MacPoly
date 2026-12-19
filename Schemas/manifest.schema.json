@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/manifest.schema.json",
+  "title": "MacPoly Package Manifest",
+  "description": "Schema for .macpoly/manifest.json (DOC-01, DOC-02). Declares package format identity, schema version, compatibility requirements, document UUID, monotonic storage generation, and the SHA-256 inventory of all required package members (excluding manifest.json itself and optional preview.png).",
+  "$comment": "DOC-02: Readers must reject unknown major versions, unsupported minimumReaderVersion values, and unrecognized requiredFeatures. Unknown optional fields in a supported schema version are preserved or trigger read-only open.",
+  "type": "object",
+  "required": [
+    "format",
+    "major",
+    "minor",
+    "minimumReaderVersion",
+    "requiredFeatures",
+    "documentUUID",
+    "generation",
+    "inventory"
+  ],
+  "properties": {
+    "format": {
+      "description": "Internal format identifier tag. Always 'com.macpoly.scene' for MacPoly scene packages.",
+      "type": "string",
+      "const": "com.macpoly.scene"
+    },
+    "major": {
+      "description": "Breaking schema major version. Baseline 1.0 uses 1.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "minor": {
+      "description": "Additive schema minor version within the major version. Baseline 1.0 uses 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "minimumReaderVersion": {
+      "description": "Minimum MacPoly schema reader version ('major.minor' or 'major.minor.patch') required to safely open this package.",
+      "type": "string",
+      "pattern": "^[1-9][0-9]*\\.[0-9]+(\\.[0-9]+)?$",
+      "examples": [
+        "1.0",
+        "1.0.0"
+      ]
+    },
+    "requiredFeatures": {
+      "description": "Sorted list of feature identifiers required to interpret this package without data loss. Empty for baseline 1.0 packages. Unknown entries must cause readers to refuse opening without modifying the package.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "pattern": "^[a-z][a-z0-9._-]*$"
+      },
+      "uniqueItems": true
+    },
+    "documentUUID": {
+      "description": "Stable RFC 4122 UUID identifying the document lineage. Distinct from internal entity IDs and regenerated on Save Copy.",
+      "$ref": "#/$defs/uuid"
+    },
+    "generation": {
+      "description": "Monotonically increasing storage generation counter incremented on each published package write. Used for concurrent-writer conflict detection (DOC-03) and excluded from semantic render hashes.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "appVersion": {
+      "description": "Optional MacPoly application version string that wrote this generation.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "savedAt": {
+      "description": "Optional UTC timestamp (RFC 3339) recording when this generation was written. Excluded from semantic render hashes.",
+      "type": "string",
+      "format": "date-time"
+    },
+    "inventory": {
+      "description": "Deterministically path-sorted inventory of every required member inside the .macpoly package. Must exclude manifest.json and optional preview.png. Maximum 100,000 entries and 8 GiB combined payload (DOC-02).",
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "$ref": "#/$defs/inventoryEntry"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "inventoryEntry": {
+      "type": "object",
+      "description": "Verification record for a single required package member.",
+      "required": [
+        "path",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "description": "Relative POSIX path within the .macpoly package (no leading '/', no '..' traversal, unique under case-folding). Must not reference manifest.json or preview.png.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*//)[^\\x00\\\\]+$",
+          "not": {
+            "enum": [
+              "manifest.json",
+              "preview.png"
+            ]
+          }
+        },
+        "bytes": {
+          "description": "Exact byte length of the member on disk. Individual JSON members must not exceed 67,108,864 bytes (64 MiB); total inventory payload must not exceed 8,589,934,592 bytes (8 GiB).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8589934592
+        },
+        "sha256": {
+          "description": "Lowercase hexadecimal SHA-256 digest of the exact on-disk member bytes.",
+          "$ref": "#/$defs/sha256Hex"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

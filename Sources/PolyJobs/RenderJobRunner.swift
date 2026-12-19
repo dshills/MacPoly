@@ -1,0 +1,908 @@
+import Foundation
+import os
+import PolyCore
+import PolyEvaluation
+import PolyStorage
+
+// MARK: - Cancellation Token
+
+/// Lock-protected, thread-safe cooperative cancellation token allowing sub-millisecond cancellation signalling.
+public final class RenderCancellationToken: Sendable {
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+    public init() {}
+
+    public var isCancelled: Bool {
+        cancelled.withLock { $0 }
+    }
+
+    public func cancel() {
+        cancelled.withLock { $0 = true }
+    }
+}
+
+// MARK: - Preflight Summary
+
+/// Verified preflight plan produced before enqueuing or starting a render job (`REND-03`).
+public struct RenderPreflightSummary: Sendable, Equatable {
+    public let contentHash: String
+    public let resolvedCameraID: ObjectID?
+    public let resolvedCameraName: String
+    public let resolvedClipID: ClipID?
+    public let resolvedClipName: String?
+    public let startFrame: Int
+    public let endFrame: Int
+    public let totalFrames: Int
+    public let framesToRender: [Int]
+    public let verifiedFramesToSkip: [Int: RenderManifestFrame]
+    public let existingManifest: RenderSequenceManifest?
+    public let estimatedRequiredBytes: Int64
+    public let availableDiskBytes: Int64
+    public let diagnostics: [DiagnosticItem]
+
+    public init(
+        contentHash: String,
+        resolvedCameraID: ObjectID?,
+        resolvedCameraName: String,
+        resolvedClipID: ClipID?,
+        resolvedClipName: String?,
+        startFrame: Int,
+        endFrame: Int,
+        totalFrames: Int,
+        framesToRender: [Int],
+        verifiedFramesToSkip: [Int: RenderManifestFrame],
+        existingManifest: RenderSequenceManifest?,
+        estimatedRequiredBytes: Int64,
+        availableDiskBytes: Int64,
+        diagnostics: [DiagnosticItem]
+    ) {
+        self.contentHash = contentHash
+        self.resolvedCameraID = resolvedCameraID
+        self.resolvedCameraName = resolvedCameraName
+        self.resolvedClipID = resolvedClipID
+        self.resolvedClipName = resolvedClipName
+        self.startFrame = startFrame
+        self.endFrame = endFrame
+        self.totalFrames = totalFrames
+        self.framesToRender = framesToRender
+        self.verifiedFramesToSkip = verifiedFramesToSkip
+        self.existingManifest = existingManifest
+        self.estimatedRequiredBytes = estimatedRequiredBytes
+        self.availableDiskBytes = availableDiskBytes
+        self.diagnostics = diagnostics
+    }
+}
+
+// MARK: - Preflight & Atomic Frame Stager (REND-02 / REND-03)
+
+/// Executes render job preflight validation, deterministic evaluation, atomic sibling staging,
+/// manifest persistence, verified resume, and clean cancellation cleanup.
+public enum RenderJobRunner {
+    public static let manifestReserveBytes: Int64 = 65_536
+
+    // MARK: - Preflight Validation
+
+    /// Validates dimensions, sampling, frame range, camera, clip, assets, first-frame evaluation,
+    /// output folder access, collisions/resume manifest verification, and free disk space BEFORE writing any output.
+    public static func preflight(
+        request: RenderJobRequest,
+        fileSystem: any StorageFileSystem = LocalFileSystem(),
+        evaluator: SceneEvaluator = SceneEvaluator()
+    ) throws -> RenderPreflightSummary {
+        let snapshot = request.snapshot
+        let settings = request.settings
+
+        // 1. Validate dimensions and sample count (REND-02)
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(settings.width) else {
+            throw RenderJobError.invalidDimensions(
+                "Render width \(settings.width) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+            )
+        }
+        guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(settings.height) else {
+            throw RenderJobError.invalidDimensions(
+                "Render height \(settings.height) must be between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+            )
+        }
+        guard settings.samplesPerPixel == 1 || settings.samplesPerPixel == 4 else {
+            throw RenderJobError.invalidDimensions(
+                "Samples per pixel must be 1 or 4 (got \(settings.samplesPerPixel))."
+            )
+        }
+
+        // 2. Validate frame range & filename safety
+        let startFrame: Int
+        let endFrame: Int
+        switch request.target {
+        case .singleFrame(let frame, let outputURL):
+            guard frame >= 0 else {
+                throw RenderJobError.invalidFrameRange("Frame index \(frame) must be non-negative.")
+            }
+            let filename = outputURL.lastPathComponent
+            guard !filename.isEmpty && filename != "." && filename != ".." && !outputURL.hasDirectoryPath else {
+                throw RenderJobError.ioError("Invalid output filename '\(filename)'.")
+            }
+            startFrame = frame
+            endFrame = frame
+
+        case .sequence(let start, let end, _, let prefix):
+            guard start >= 0 && end >= 0 && start <= end else {
+                throw RenderJobError.invalidFrameRange("Invalid sequence range \(start)...\(end) (requires 0 <= start <= end).")
+            }
+            let sampleFilename = request.target.frameFilename(for: start)
+            guard RenderSequenceManifest.isValidSingleSegmentPNGFilename(sampleFilename) else {
+                throw RenderJobError.ioError("Filename prefix '\(prefix)' produces invalid PNG filename '\(sampleFilename)'.")
+            }
+            startFrame = start
+            endFrame = end
+        }
+        let totalFrames = endFrame - startFrame + 1
+
+        // 3. Validate active camera exists
+        let resolvedCameraID: ObjectID
+        let resolvedCameraName: String
+        if let requestedCamID = request.cameraID {
+            guard let camObj = snapshot.objects[requestedCamID],
+                  case .camera = camObj.kind else {
+                throw RenderJobError.invalidCamera("Camera \(requestedCamID.uuidString) does not exist or is not a camera object.")
+            }
+            resolvedCameraID = requestedCamID
+            resolvedCameraName = camObj.name
+        } else if let fallbackCam = firstSceneCamera(in: snapshot) {
+            resolvedCameraID = fallbackCam.id
+            resolvedCameraName = fallbackCam.name
+        } else {
+            throw RenderJobError.invalidCamera("No active camera exists in document '\(request.documentName)'.")
+        }
+
+        // 4. Validate animation clip if specified
+        let resolvedClipID: ClipID?
+        let resolvedClipName: String?
+        if let requestedClipID = request.clipID {
+            guard let clip = snapshot.clips[requestedClipID] else {
+                throw RenderJobError.invalidClip("Animation clip \(requestedClipID.uuidString) does not exist in document '\(request.documentName)'.")
+            }
+            resolvedClipID = requestedClipID
+            resolvedClipName = clip.name
+        } else {
+            resolvedClipID = nil
+            resolvedClipName = nil
+        }
+
+        // 5. Validate repair issues & missing/corrupt assets (DOC-02 / REND-03)
+        if !snapshot.repairIssues.isEmpty {
+            let summary = snapshot.repairIssues.map(\.message).joined(separator: "; ")
+            throw RenderJobError.missingOrCorruptAsset(summary.isEmpty ? "Document has unresolved repair issues." : summary)
+        }
+        try validateAssetHealth(in: snapshot)
+
+        // 6. Validate blocking modifier / scene evaluation errors on first frame (GEO-03)
+        let firstPacket = evaluator.evaluate(
+            snapshot: snapshot,
+            clipID: resolvedClipID,
+            frame: startFrame,
+            quality: .full,
+            cameraObjectID: resolvedCameraID,
+            aspectRatio: settings.aspectRatio
+        )
+        if firstPacket.hasBlockingErrors {
+            let errorDiags = firstPacket.diagnostics.filter { $0.severity == .error }
+            throw RenderJobError.blockingEvaluationError(errorDiags.isEmpty ? firstPacket.diagnostics : errorDiags)
+        }
+
+        var diagnostics: [DiagnosticItem] = firstPacket.diagnostics
+
+        // 7. Validate output directory access (if it already exists)
+        let outputDir = request.target.outputDirectory
+        let outputDirExists = fileSystem.itemExists(at: outputDir)
+        if outputDirExists {
+            do {
+                let attrs = try fileSystem.attributes(at: outputDir)
+                guard attrs.isDirectory else {
+                    throw RenderJobError.directoryAccessDenied(outputDir)
+                }
+                _ = try fileSystem.contentsOfDirectory(at: outputDir)
+            } catch let jobErr as RenderJobError {
+                throw jobErr
+            } catch let storageErr as StorageError {
+                throw mapStorageError(storageErr, directoryURL: outputDir)
+            } catch {
+                throw RenderJobError.ioError("Failed to inspect output directory '\(outputDir.path)': \(error.localizedDescription)")
+            }
+
+            if fileSystem is LocalFileSystem && !FileManager.default.isWritableFile(atPath: outputDir.path) {
+                throw RenderJobError.directoryAccessDenied(outputDir)
+            }
+        }
+
+        // 8. Compute canonical content hash & check collision / verified resume
+        let contentHash = RenderSequenceManifest.computeContentHash(
+            snapshot: snapshot,
+            cameraID: resolvedCameraID,
+            clipID: resolvedClipID,
+            settings: settings,
+            startFrame: startFrame,
+            endFrame: endFrame
+        )
+
+        var verifiedToSkip: [Int: RenderManifestFrame] = [:]
+        var existingManifest: RenderSequenceManifest? = nil
+        var framesToRender: [Int] = Array(startFrame...endFrame)
+
+        switch request.collisionPolicy {
+        case .refuseExisting:
+            if outputDirExists {
+                switch request.target {
+                case .singleFrame(_, let url):
+                    if fileSystem.itemExists(at: url) {
+                        throw RenderJobError.targetCollision(url)
+                    }
+                case .sequence(let start, let end, let dir, _):
+                    let mURL = dir.appendingPathComponent(RenderSequenceManifest.defaultFilename, isDirectory: false)
+                    if fileSystem.itemExists(at: mURL) {
+                        throw RenderJobError.targetCollision(mURL)
+                    }
+                    for frame in start...end {
+                        let fURL = request.target.frameURL(for: frame)
+                        if fileSystem.itemExists(at: fURL) {
+                            throw RenderJobError.targetCollision(fURL)
+                        }
+                    }
+                }
+            }
+
+        case .overwrite:
+            // Explicit replacement permitted; render all frames fresh.
+            break
+
+        case .resume:
+            switch request.target {
+            case .singleFrame(_, let url):
+                if fileSystem.itemExists(at: url) {
+                    throw RenderJobError.staleResumeManifest(
+                        "Single-frame target '\(url.lastPathComponent)' already exists and cannot be resumed without a sequence manifest."
+                    )
+                }
+
+            case .sequence(let start, let end, let dir, _):
+                let mURL = dir.appendingPathComponent(RenderSequenceManifest.defaultFilename, isDirectory: false)
+                if outputDirExists && fileSystem.itemExists(at: mURL) {
+                    do {
+                        if try fileSystem.isSymlink(at: mURL) {
+                            throw RenderJobError.staleResumeManifest("Manifest '\(mURL.lastPathComponent)' must not be a symbolic link.")
+                        }
+                    } catch let jobErr as RenderJobError {
+                        throw jobErr
+                    } catch {
+                        throw RenderJobError.staleResumeManifest("Unable to inspect '\(mURL.lastPathComponent)': \(error.localizedDescription)")
+                    }
+
+                    let manifestData: Data
+                    do {
+                        manifestData = try fileSystem.readData(at: mURL)
+                    } catch {
+                        throw RenderJobError.staleResumeManifest("Unable to read '\(mURL.lastPathComponent)': \(error.localizedDescription)")
+                    }
+
+                    let manifest = try RenderSequenceManifest.parseCanonicalJSON(from: manifestData)
+                    try validateManifestCompatibility(
+                        manifest: manifest,
+                        expectedContentHash: contentHash,
+                        expectedRendererBuild: request.rendererBuild,
+                        expectedCameraID: resolvedCameraID,
+                        expectedClipID: resolvedClipID,
+                        expectedSettings: settings,
+                        expectedStartFrame: start,
+                        expectedEndFrame: end
+                    )
+
+                    let verification = manifest.verifyExistingFrames(
+                        in: dir,
+                        target: request.target,
+                        fileSystem: fileSystem
+                    )
+                    verifiedToSkip = verification.verified
+                    diagnostics.append(contentsOf: verification.diagnostics)
+                    existingManifest = manifest
+                    framesToRender = (start...end).filter { verifiedToSkip[$0] == nil }
+                } else if outputDirExists {
+                    // No manifest present; refuse if any target frame already exists unverified.
+                    for frame in start...end {
+                        let fURL = request.target.frameURL(for: frame)
+                        if fileSystem.itemExists(at: fURL) {
+                            throw RenderJobError.staleResumeManifest(
+                                "Cannot resume in '\(dir.lastPathComponent)': existing frame '\(fURL.lastPathComponent)' found without \(RenderSequenceManifest.defaultFilename)."
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 9. Estimate required disk space & verify volume capacity BEFORE creating/writing files
+        let estimatedPerFrameBytes = estimatePNGBytes(width: settings.width, height: settings.height)
+        let estimatedRequiredBytes = Int64(framesToRender.count) * estimatedPerFrameBytes
+            + (request.target.isSequence ? manifestReserveBytes : 0)
+
+        var availableBytesU64: UInt64
+        do {
+            availableBytesU64 = try fileSystem.availableSpaceBytes(at: outputDir)
+        } catch let storageErr as StorageError {
+            throw mapStorageError(storageErr, directoryURL: outputDir, requiredBytes: estimatedRequiredBytes)
+        } catch {
+            throw RenderJobError.ioError("Failed to query available disk space at '\(outputDir.path)': \(error.localizedDescription)")
+        }
+        // In sandboxed environments where CacheDelete XPC is unavailable, URL.volumeAvailableCapacityForImportantUsage
+        // can report 0 even on volumes with ample free space. Fall back to POSIX statfs for LocalFileSystem only.
+        if availableBytesU64 == 0 && (fileSystem is LocalFileSystem) {
+            if let statfsFree = posixAvailableSpaceBytes(at: outputDir) {
+                availableBytesU64 = statfsFree
+            }
+        }
+        let availableBytes = availableBytesU64 > UInt64(Int64.max) ? Int64.max : Int64(availableBytesU64)
+        if availableBytes < estimatedRequiredBytes {
+            throw RenderJobError.insufficientDiskSpace(
+                requiredBytes: estimatedRequiredBytes,
+                availableBytes: availableBytes
+            )
+        }
+
+        // 10. Create output directory if missing
+        if !outputDirExists {
+            do {
+                try fileSystem.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            } catch let storageErr as StorageError {
+                throw mapStorageError(storageErr, directoryURL: outputDir, requiredBytes: estimatedRequiredBytes)
+            } catch {
+                throw RenderJobError.ioError("Failed to create output directory '\(outputDir.path)': \(error.localizedDescription)")
+            }
+        }
+
+        return RenderPreflightSummary(
+            contentHash: contentHash,
+            resolvedCameraID: resolvedCameraID,
+            resolvedCameraName: resolvedCameraName,
+            resolvedClipID: resolvedClipID,
+            resolvedClipName: resolvedClipName,
+            startFrame: startFrame,
+            endFrame: endFrame,
+            totalFrames: totalFrames,
+            framesToRender: framesToRender,
+            verifiedFramesToSkip: verifiedToSkip,
+            existingManifest: existingManifest,
+            estimatedRequiredBytes: estimatedRequiredBytes,
+            availableDiskBytes: availableBytes,
+            diagnostics: diagnostics
+        )
+    }
+
+    // MARK: - Job Execution with Atomic Staging
+
+    /// Runs a preflighted render job end-to-end, publishing each frame atomically via sibling temp files
+    /// and persisting `manifest.render.json` after every completed frame (`REND-03`).
+    public static func execute(
+        jobID: RenderJobID,
+        request: RenderJobRequest,
+        preflight: RenderPreflightSummary,
+        backend: any FrameRenderBackend,
+        fileSystem: any StorageFileSystem = LocalFileSystem(),
+        evaluator: SceneEvaluator = SceneEvaluator(),
+        cancellationToken: RenderCancellationToken = RenderCancellationToken(),
+        onProgress: (@Sendable (RenderJobProgress) -> Void)? = nil
+    ) -> RenderJobProgress {
+        let startTime = CFAbsoluteTimeGetCurrent()
+        let settings = request.settings
+        let totalFrames = preflight.totalFrames
+        let skippedCount = preflight.verifiedFramesToSkip.count
+        let manifestURL = request.target.manifestURL
+        let createdAt = preflight.existingManifest?.createdAt ?? RenderSequenceManifest.utcRFC3339Now()
+
+        var manifestFrames = preflight.verifiedFramesToSkip
+        var diagnostics = preflight.diagnostics
+
+        func sortedWrittenURLs() -> [URL] {
+            manifestFrames.values
+                .filter { $0.status == "verified" }
+                .sorted { $0.frame < $1.frame }
+                .map { request.target.frameURL(for: $0.frame) }
+        }
+
+        func verifiedCount() -> Int {
+            manifestFrames.values.reduce(0) { $0 + ($1.status == "verified" ? 1 : 0) }
+        }
+
+        func makeProgress(
+            state: RenderJobState,
+            currentFrame: Int? = nil,
+            errorMessage: String? = nil,
+            failedFrame: Int? = nil
+        ) -> RenderJobProgress {
+            RenderJobProgress(
+                id: jobID,
+                documentName: request.documentName,
+                state: state,
+                completedFrames: verifiedCount(),
+                totalFrames: totalFrames,
+                skippedVerifiedFrames: skippedCount,
+                currentFrame: currentFrame,
+                elapsedSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - startTime),
+                destinationURL: request.target.destinationURL,
+                writtenFiles: sortedWrittenURLs(),
+                manifestURL: manifestURL,
+                diagnostics: diagnostics,
+                errorMessage: errorMessage,
+                failedFrame: failedFrame
+            )
+        }
+
+        func persistSequenceManifest(status: String) throws {
+            guard let mURL = manifestURL else { return }
+            let manifest = RenderSequenceManifest(
+                schemaVersion: RenderSequenceManifest.currentSchemaVersion,
+                contentHash: preflight.contentHash,
+                rendererBuild: request.rendererBuild,
+                documentUUID: request.snapshot.documentID,
+                generation: request.snapshot.generation,
+                documentName: request.documentName,
+                cameraID: preflight.resolvedCameraID,
+                cameraName: preflight.resolvedCameraName,
+                clipID: preflight.resolvedClipID,
+                clipName: preflight.resolvedClipName,
+                width: settings.width,
+                height: settings.height,
+                samplesPerPixel: settings.samplesPerPixel,
+                transparentBackground: settings.transparentBackground,
+                startFrame: preflight.startFrame,
+                endFrame: preflight.endFrame,
+                status: status,
+                createdAt: createdAt,
+                updatedAt: RenderSequenceManifest.utcRFC3339Now(),
+                frames: Array(manifestFrames.values)
+            )
+            let data = try manifest.encodeCanonicalJSON()
+            try atomicPublish(
+                data: data,
+                to: mURL,
+                fileSystem: fileSystem,
+                cancellationToken: nil
+            )
+        }
+
+        func checkCancelled() -> Bool {
+            cancellationToken.isCancelled || Task.isCancelled
+        }
+
+        // Ensure output directory exists in case caller invoked execute directly
+        if !fileSystem.itemExists(at: request.target.outputDirectory) {
+            do {
+                try fileSystem.createDirectory(at: request.target.outputDirectory, withIntermediateDirectories: true)
+            } catch let storageErr as StorageError {
+                let err = mapStorageError(storageErr, directoryURL: request.target.outputDirectory)
+                let failed = makeProgress(state: .failed(err.localizedDescription), errorMessage: err.localizedDescription)
+                onProgress?(failed)
+                return failed
+            } catch {
+                let msg = RenderJobError.ioError(error.localizedDescription).localizedDescription
+                let failed = makeProgress(state: .failed(msg), errorMessage: msg)
+                onProgress?(failed)
+                return failed
+            }
+        }
+
+        // Check cancellation before starting any frame
+        if checkCancelled() {
+            if manifestURL != nil && !manifestFrames.isEmpty {
+                try? persistSequenceManifest(status: "cancelled")
+            }
+            let cancelled = makeProgress(state: .cancelled)
+            onProgress?(cancelled)
+            return cancelled
+        }
+
+        // Persist initial in-progress manifest for sequence renders (preserves resumed verified frames)
+        if manifestURL != nil && !preflight.framesToRender.isEmpty {
+            do {
+                try persistSequenceManifest(status: "in_progress")
+            } catch let jobErr as RenderJobError {
+                let failed = makeProgress(state: .failed(jobErr.localizedDescription), errorMessage: jobErr.localizedDescription)
+                onProgress?(failed)
+                return failed
+            } catch {
+                let msg = error.localizedDescription
+                let failed = makeProgress(state: .failed(msg), errorMessage: msg)
+                onProgress?(failed)
+                return failed
+            }
+        }
+
+        for frame in preflight.framesToRender {
+            // 1. Check cancellation BEFORE starting frame
+            if checkCancelled() {
+                try? persistSequenceManifest(status: "cancelled")
+                let cancelled = makeProgress(state: .cancelled, currentFrame: nil)
+                onProgress?(cancelled)
+                return cancelled
+            }
+
+            onProgress?(makeProgress(state: .running, currentFrame: frame))
+
+            let frameStart = CFAbsoluteTimeGetCurrent()
+
+            // 2. Evaluate frozen snapshot at frame
+            let packet = evaluator.evaluate(
+                snapshot: request.snapshot,
+                clipID: preflight.resolvedClipID,
+                frame: frame,
+                quality: .full,
+                cameraObjectID: preflight.resolvedCameraID,
+                aspectRatio: settings.aspectRatio
+            )
+
+            if packet.hasBlockingErrors {
+                let errDiags = packet.diagnostics.filter { $0.severity == .error }
+                let blockingErr = RenderJobError.blockingEvaluationError(errDiags.isEmpty ? packet.diagnostics : errDiags)
+                diagnostics.append(contentsOf: errDiags)
+                let msg = blockingErr.localizedDescription
+                manifestFrames[frame] = RenderManifestFrame(
+                    frame: frame,
+                    filename: request.target.frameFilename(for: frame),
+                    bytes: 0,
+                    sha256: "",
+                    width: settings.width,
+                    height: settings.height,
+                    status: "failed",
+                    renderDurationSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - frameStart),
+                    error: msg
+                )
+                try? persistSequenceManifest(status: "failed")
+                let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
+                onProgress?(failed)
+                return failed
+            }
+
+            // 3. Check cancellation before GPU dispatch
+            if checkCancelled() {
+                try? persistSequenceManifest(status: "cancelled")
+                let cancelled = makeProgress(state: .cancelled, currentFrame: nil)
+                onProgress?(cancelled)
+                return cancelled
+            }
+
+            // 4. Render frame to color-tagged sRGB PNG
+            let pngData: Data
+            do {
+                pngData = try backend.renderFrame(
+                    packet: packet,
+                    width: settings.width,
+                    height: settings.height,
+                    samplesPerPixel: settings.samplesPerPixel,
+                    transparentBackground: settings.transparentBackground
+                )
+            } catch {
+                let jobError: RenderJobError
+                if let existing = error as? RenderJobError {
+                    switch existing {
+                    case .cancelled:
+                        try? persistSequenceManifest(status: "cancelled")
+                        let cancelled = makeProgress(state: .cancelled, currentFrame: nil)
+                        onProgress?(cancelled)
+                        return cancelled
+                    case .gpuRenderFailure, .noMetalDevice:
+                        jobError = existing
+                    default:
+                        jobError = .gpuRenderFailure(frame: frame, message: existing.localizedDescription)
+                    }
+                } else {
+                    jobError = .gpuRenderFailure(frame: frame, message: error.localizedDescription)
+                }
+
+                let msg = jobError.localizedDescription
+                diagnostics.append(DiagnosticItem(
+                    code: "RENDER_GPU_FAILURE",
+                    severity: .error,
+                    message: msg,
+                    targetEntity: "frame:\(frame)",
+                    suggestedAction: "Inspect scene resources and retry rendering from frame \(frame)."
+                ))
+                manifestFrames[frame] = RenderManifestFrame(
+                    frame: frame,
+                    filename: request.target.frameFilename(for: frame),
+                    bytes: 0,
+                    sha256: "",
+                    width: settings.width,
+                    height: settings.height,
+                    status: "failed",
+                    renderDurationSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - frameStart),
+                    error: msg
+                )
+                try? persistSequenceManifest(status: "failed")
+                let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
+                onProgress?(failed)
+                return failed
+            }
+
+            // 5. Check cancellation immediately after GPU render BEFORE publishing
+            if checkCancelled() {
+                try? persistSequenceManifest(status: "cancelled")
+                let cancelled = makeProgress(state: .cancelled, currentFrame: nil)
+                onProgress?(cancelled)
+                return cancelled
+            }
+
+            // 6. Atomically stage to sibling temp file, fsync, and rename into final filename
+            let frameURL = request.target.frameURL(for: frame)
+            let frameFilename = request.target.frameFilename(for: frame)
+            do {
+                try atomicPublish(
+                    data: pngData,
+                    to: frameURL,
+                    fileSystem: fileSystem,
+                    cancellationToken: cancellationToken
+                )
+            } catch RenderJobError.cancelled {
+                try? persistSequenceManifest(status: "cancelled")
+                let cancelled = makeProgress(state: .cancelled, currentFrame: nil)
+                onProgress?(cancelled)
+                return cancelled
+            } catch let jobErr as RenderJobError {
+                let msg = jobErr.localizedDescription
+                diagnostics.append(DiagnosticItem(
+                    code: "RENDER_IO_FAILURE",
+                    severity: .error,
+                    message: msg,
+                    targetEntity: frameFilename,
+                    suggestedAction: "Verify disk space and folder permissions, then resume."
+                ))
+                try? persistSequenceManifest(status: "failed")
+                let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
+                onProgress?(failed)
+                return failed
+            } catch {
+                let msg = RenderJobError.ioError(error.localizedDescription).localizedDescription
+                try? persistSequenceManifest(status: "failed")
+                let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
+                onProgress?(failed)
+                return failed
+            }
+
+            // 7. Record verified frame entry & atomically persist manifest after every completed frame
+            let frameDuration = max(0.0, CFAbsoluteTimeGetCurrent() - frameStart)
+            let entry = RenderManifestFrame(
+                frame: frame,
+                filename: frameFilename,
+                bytes: Int64(pngData.count),
+                sha256: RenderSequenceManifest.sha256Hex(pngData),
+                width: settings.width,
+                height: settings.height,
+                status: "verified",
+                renderDurationSeconds: frameDuration,
+                error: nil
+            )
+            manifestFrames[frame] = entry
+
+            if manifestURL != nil {
+                do {
+                    let isLast = verifiedCount() == totalFrames
+                    try persistSequenceManifest(status: isLast ? "completed" : "in_progress")
+                } catch let jobErr as RenderJobError {
+                    let msg = jobErr.localizedDescription
+                    let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
+                    onProgress?(failed)
+                    return failed
+                } catch {
+                    let msg = RenderJobError.ioError(error.localizedDescription).localizedDescription
+                    let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
+                    onProgress?(failed)
+                    return failed
+                }
+            }
+
+            onProgress?(makeProgress(state: .running, currentFrame: frame))
+        }
+
+        // All frames done (including case where all frames were already verified on resume)
+        if manifestURL != nil {
+            do {
+                try persistSequenceManifest(status: "completed")
+            } catch let jobErr as RenderJobError {
+                let msg = jobErr.localizedDescription
+                let failed = makeProgress(state: .failed(msg), errorMessage: msg)
+                onProgress?(failed)
+                return failed
+            } catch {
+                let msg = RenderJobError.ioError(error.localizedDescription).localizedDescription
+                let failed = makeProgress(state: .failed(msg), errorMessage: msg)
+                onProgress?(failed)
+                return failed
+            }
+        }
+
+        let completed = makeProgress(state: .completed, currentFrame: nil)
+        onProgress?(completed)
+        return completed
+    }
+
+    // MARK: - Atomic Sibling Staging Helper
+
+    /// Writes `data` to a hidden sibling temporary file `.<filename>.tmp.<uuid>`, flushes via `fsync`,
+    /// and atomically renames/replaces into `destinationURL`. Guarantees removal of the temp file on any failure or cancellation.
+    internal static func atomicPublish(
+        data: Data,
+        to destinationURL: URL,
+        fileSystem: any StorageFileSystem,
+        cancellationToken: RenderCancellationToken?
+    ) throws {
+        let dir = destinationURL.deletingLastPathComponent()
+        let tempName = ".\(destinationURL.lastPathComponent).tmp.\(UUID().uuidString.lowercased())"
+        let tempURL = dir.appendingPathComponent(tempName, isDirectory: false)
+
+        var published = false
+        defer {
+            if !published {
+                try? fileSystem.removeItem(at: tempURL)
+            }
+        }
+
+        do {
+            try fileSystem.writeData(data, to: tempURL)
+            try fileSystem.fsync(at: tempURL)
+
+            if let token = cancellationToken, token.isCancelled || Task.isCancelled {
+                throw RenderJobError.cancelled
+            }
+
+            try fileSystem.replaceItem(at: destinationURL, withItemAt: tempURL)
+            published = true
+        } catch let jobErr as RenderJobError {
+            throw jobErr
+        } catch let storageErr as StorageError {
+            throw mapStorageError(storageErr, directoryURL: dir, requiredBytes: Int64(data.count))
+        } catch {
+            throw RenderJobError.ioError("Atomic publish failed for '\(destinationURL.lastPathComponent)': \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Internal Validation Helpers
+
+    public static func estimatePNGBytes(width: Int, height: Int) -> Int64 {
+        let pixels = Int64(max(1, width)) * Int64(max(1, height))
+        // Conservative compressed PNG estimate (~1 byte/pixel, minimum 16 KiB per frame)
+        return max(16_384, pixels)
+    }
+
+    private static func posixAvailableSpaceBytes(at url: URL) -> UInt64? {
+        var probe = url
+        let fm = FileManager.default
+        while !fm.fileExists(atPath: probe.path) {
+            let parent = probe.deletingLastPathComponent()
+            if parent.path == probe.path { break }
+            probe = parent
+        }
+        if let attrs = try? fm.attributesOfFileSystem(forPath: probe.path),
+           let freeNum = attrs[.systemFreeSize] as? NSNumber,
+           freeNum.int64Value > 0 {
+            return freeNum.uint64Value
+        }
+        return nil
+    }
+
+    private static func firstSceneCamera(in snapshot: DocumentSnapshot) -> SceneObject? {
+        for oid in snapshot.objectOrder {
+            if let obj = snapshot.objects[oid], case .camera = obj.kind {
+                return obj
+            }
+        }
+        for oid in snapshot.objects.keys.sorted() {
+            if let obj = snapshot.objects[oid], case .camera = obj.kind {
+                return obj
+            }
+        }
+        return nil
+    }
+
+    private static func validateAssetHealth(in snapshot: DocumentSnapshot) throws {
+        // Check all referenced images across materials (catches missing or corrupt images per DOC-02 / REND-03)
+        for imgID in snapshot.referencedImages().sorted() {
+            guard let img = snapshot.images[imgID] else {
+                throw RenderJobError.missingOrCorruptAsset("Referenced image \(imgID.uuidString) is missing from document resources.")
+            }
+            if img.isMissingOrCorrupt {
+                throw RenderJobError.missingOrCorruptAsset("Image '\(img.name)' (\(imgID.uuidString)) is missing or corrupt.")
+            }
+        }
+
+        // Check render-visible mesh objects for missing meshes or materials
+        for oid in snapshot.objects.keys.sorted() {
+            guard let obj = snapshot.objects[oid],
+                  case .mesh(let meshData) = obj.kind,
+                  snapshot.effectiveRenderVisible(objectID: oid) else {
+                continue
+            }
+            guard snapshot.meshes[meshData.meshID] != nil else {
+                throw RenderJobError.missingOrCorruptAsset("Object '\(obj.name)' references missing mesh \(meshData.meshID.uuidString).")
+            }
+            for slot in meshData.materialSlots {
+                guard let matID = slot else { continue }
+                guard let mat = snapshot.materials[matID] else {
+                    throw RenderJobError.missingOrCorruptAsset("Object '\(obj.name)' references missing material \(matID.uuidString).")
+                }
+                for imgID in mat.referencedImageIDs.sorted() {
+                    guard let img = snapshot.images[imgID] else {
+                        throw RenderJobError.missingOrCorruptAsset("Material '\(mat.name)' references missing image \(imgID.uuidString).")
+                    }
+                    if img.isMissingOrCorrupt {
+                        throw RenderJobError.missingOrCorruptAsset("Material '\(mat.name)' uses missing or corrupt image '\(img.name)'.")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func validateManifestCompatibility(
+        manifest: RenderSequenceManifest,
+        expectedContentHash: String,
+        expectedRendererBuild: String,
+        expectedCameraID: ObjectID?,
+        expectedClipID: ClipID?,
+        expectedSettings: RenderSettings,
+        expectedStartFrame: Int,
+        expectedEndFrame: Int
+    ) throws {
+        if manifest.rendererBuild != expectedRendererBuild {
+            throw RenderJobError.staleResumeManifest(
+                "Renderer build changed (manifest '\(manifest.rendererBuild)' vs current '\(expectedRendererBuild)'); a new output set is required."
+            )
+        }
+        if manifest.width != expectedSettings.width || manifest.height != expectedSettings.height {
+            throw RenderJobError.staleResumeManifest(
+                "Output dimensions changed (manifest \(manifest.width)x\(manifest.height) vs current \(expectedSettings.width)x\(expectedSettings.height)); a new output set is required."
+            )
+        }
+        if manifest.samplesPerPixel != expectedSettings.samplesPerPixel {
+            throw RenderJobError.staleResumeManifest(
+                "Samples per pixel changed (manifest \(manifest.samplesPerPixel)x vs current \(expectedSettings.samplesPerPixel)x); a new output set is required."
+            )
+        }
+        if manifest.transparentBackground != expectedSettings.transparentBackground {
+            throw RenderJobError.staleResumeManifest(
+                "Transparent background setting changed; a new output set is required."
+            )
+        }
+        if manifest.cameraID != expectedCameraID {
+            throw RenderJobError.staleResumeManifest(
+                "Camera selection changed; a new output set is required."
+            )
+        }
+        if manifest.clipID != expectedClipID {
+            throw RenderJobError.staleResumeManifest(
+                "Animation clip selection changed; a new output set is required."
+            )
+        }
+        if manifest.startFrame != expectedStartFrame || manifest.endFrame != expectedEndFrame {
+            throw RenderJobError.staleResumeManifest(
+                "Frame range changed (manifest \(manifest.startFrame)...\(manifest.endFrame) vs current \(expectedStartFrame)...\(expectedEndFrame)); a new output set is required."
+            )
+        }
+        if manifest.contentHash != expectedContentHash {
+            throw RenderJobError.staleResumeManifest(
+                "Source scene or render settings changed (contentHash mismatch); a new output set is required."
+            )
+        }
+    }
+
+    private static func mapStorageError(
+        _ error: StorageError,
+        directoryURL: URL,
+        requiredBytes: Int64 = 0
+    ) -> RenderJobError {
+        switch error {
+        case .diskFull(let req, let avail):
+            let reqSigned = req > UInt64(Int64.max) ? Int64.max : max(requiredBytes, Int64(req))
+            let availSigned = avail > UInt64(Int64.max) ? Int64.max : Int64(avail)
+            return .insufficientDiskSpace(requiredBytes: reqSigned, availableBytes: availSigned)
+        case .permissionDenied:
+            return .directoryAccessDenied(directoryURL)
+        default:
+            return .ioError(error.localizedDescription)
+        }
+    }
+}

@@ -1,0 +1,78 @@
+import Foundation
+import Darwin
+
+// MARK: - Headless MacPoly CLI Entry Point (AUTO-01, ARCH-01)
+//
+// Strictly headless: zero GUI / zero NSApplication launch required.
+// Uses the identical PolyCore, PolyStorage, PolyEvaluation, PolyExchange, PolyMetal,
+// and PolyJobs services as the MacPoly desktop app.
+
+private func runCLI() -> CLIExitCode {
+    let parsed: ParsedCLICommand
+    do {
+        parsed = try CLIArgumentParser.parse(CommandLine.arguments)
+    } catch let usageErr as CLIUsageError {
+        let diag = CLIDiagnostic(
+            code: usageErr.code,
+            severity: .error,
+            message: usageErr.message,
+            suggestedAction: usageErr.suggestedAction
+        )
+        let env = CLIEnvelope(
+            command: usageErr.command,
+            status: .error,
+            exitCode: .usage,
+            documentHash: nil,
+            outputs: [],
+            warnings: [],
+            errors: [diag],
+            result: nil
+        )
+        CLIIO.emitEnvelope(env, jsonMode: usageErr.jsonRequested)
+        return .usage
+    } catch {
+        let diag = CLIDiagnostic(
+            code: "cli.usage_error",
+            severity: .error,
+            message: error.localizedDescription,
+            suggestedAction: "Run 'macpoly --help' for usage information."
+        )
+        let env = CLIEnvelope(
+            status: .error,
+            exitCode: .usage,
+            errors: [diag]
+        )
+        CLIIO.emitEnvelope(env, jsonMode: CommandLine.arguments.contains("--json"))
+        return .usage
+    }
+
+    switch parsed {
+    case .version:
+        CLIIO.writeStdout("\(MacPolyCLIVersion.toolName) \(MacPolyCLIVersion.version)\n")
+        return .ok
+
+    case .help(let topic):
+        CLIIO.writeStdout(CLIArgumentParser.helpText(for: topic) + "\n")
+        return .ok
+
+    case .validate(let options):
+        return ValidateCommand.run(options)
+
+    case .inspect(let options):
+        return InspectCommand.run(options)
+
+    case .export(let options):
+        return ExportCommand.run(options)
+
+    case .render(let options):
+        return RenderCommand.run(options)
+
+    case .benchmark(let options):
+        return BenchmarkCommand.run(options)
+    }
+}
+
+let exitCode = runCLI()
+fflush(stdout)
+fflush(stderr)
+Darwin.exit(exitCode.rawValue)

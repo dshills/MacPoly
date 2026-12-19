@@ -1,0 +1,4 @@
+module PolyGeometry {
+    header "poly_geometry.h"
+    export *
+}
