@@ -274,6 +274,44 @@ void applyDabInternal(
         return;
     }
 
+    // Precompute local weighted average plane for Flatten and Clay Strips brushes
+    PGVec3d planeOrigin = worldPos;
+    PGVec3d planeNormal = brushN;
+    PGVec3d mirrorPlaneOrigin = mirrorPos;
+    PGVec3d mirrorPlaneNormal = mirrorN;
+    if (brush == PG_BRUSH_FLATTEN || brush == PG_BRUSH_CLAY_STRIPS) {
+        PGVec3d sumP{0, 0, 0}, sumN{0, 0, 0};
+        double sumW = 0.0;
+        PGVec3d mSumP{0, 0, 0}, mSumN{0, 0, 0};
+        double mSumW = 0.0;
+        for (uint32_t vi : cands) {
+            bool mir = false, onSym = false;
+            double w = evaluateVertexWeight(vi, mir, onSym);
+            if (w <= 1e-9) continue;
+            const auto& p = sess.working->vertices[vi].position;
+            const auto& vn = sess.vertNormals[vi];
+            if (mir) {
+                mSumP = add(mSumP, mul(p, w));
+                mSumN = add(mSumN, mul(vn, w));
+                mSumW += w;
+            } else {
+                sumP = add(sumP, mul(p, w));
+                sumN = add(sumN, mul(vn, w));
+                sumW += w;
+            }
+        }
+        if (sumW > 1e-9) {
+            planeOrigin = mul(sumP, 1.0 / sumW);
+            PGVec3d nAvg = normalize(sumN);
+            if (lengthSq(nAvg) > 0.5) planeNormal = nAvg;
+        }
+        if (mSumW > 1e-9) {
+            mirrorPlaneOrigin = mul(mSumP, 1.0 / mSumW);
+            PGVec3d mnAvg = normalize(mSumN);
+            if (lengthSq(mnAvg) > 0.5) mirrorPlaneNormal = mnAvg;
+        }
+    }
+
     double dispScale = strength * effPress * radius * 0.15 * sign;
     for (uint32_t vi : cands) {
         bool mir = false, onSym = false;
@@ -290,21 +328,76 @@ void applyDabInternal(
         double mFactor = 1.0 - static_cast<double>(std::clamp(v.mask, 0.0f, 1.0f));
         if (mFactor <= 1e-9) continue;
 
-        PGVec3d dir{0, 0, 0};
+        const PGVec3d& cPos = mir ? mirrorPos : worldPos;
+        const PGVec3d& cNorm = mir ? mirrorN : brushN;
+
         if (brush == PG_BRUSH_DRAW) {
-            dir = mir ? mirrorN : brushN;
+            PGVec3d dir = cNorm;
             if (onSym) {
                 dir.x = 0.0;
                 dir = normalize(dir);
             }
+            v.position = add(v.position, mul(dir, dispScale * w * mFactor));
         } else if (brush == PG_BRUSH_INFLATE) {
-            dir = sess.vertNormals[vi];
+            PGVec3d dir = sess.vertNormals[vi];
             if (onSym) {
                 dir.x = 0.0;
                 dir = normalize(dir);
             }
+            v.position = add(v.position, mul(dir, dispScale * w * mFactor));
+        } else if (brush == PG_BRUSH_PINCH) {
+            // Pull vertices tangentially toward brush center (or magnify outward when inverted)
+            PGVec3d toCenter = sub(cPos, v.position);
+            double nComp = dot(toCenter, cNorm);
+            PGVec3d tang = sub(toCenter, mul(cNorm, nComp));
+            double alpha = std::clamp(strength * effPress * 0.45 * w * mFactor, 0.0, 0.75) * sign;
+            PGVec3d delta = mul(tang, alpha);
+            if (onSym) delta.x = 0.0;
+            v.position = add(v.position, delta);
+        } else if (brush == PG_BRUSH_CREASE) {
+            // Sharpen crease: pinch tangentially + carve inward along -normal (inverted pushes ridge out)
+            PGVec3d toCenter = sub(cPos, v.position);
+            double nComp = dot(toCenter, cNorm);
+            PGVec3d tang = sub(toCenter, mul(cNorm, nComp));
+            double pinchAlpha = std::clamp(strength * effPress * 0.35 * w * mFactor, 0.0, 0.65);
+            PGVec3d nDir = cNorm;
+            if (onSym) {
+                tang.x = 0.0;
+                nDir.x = 0.0;
+                nDir = normalize(nDir);
+            }
+            // Note: standard Crease carves INWARD (-dispScale), inverted raises a sharp ridge (+dispScale)
+            PGVec3d carve = mul(nDir, -dispScale * 1.15 * w * mFactor);
+            v.position = add(v.position, add(mul(tang, pinchAlpha), carve));
+        } else if (brush == PG_BRUSH_CLAY_STRIPS) {
+            // Raise vertices smoothly toward an elevated flat clay plateau above the local tangent plane
+            const PGVec3d& pOrig = mir ? mirrorPlaneOrigin : planeOrigin;
+            PGVec3d pNorm = mir ? mirrorPlaneNormal : planeNormal;
+            if (onSym) {
+                pNorm.x = 0.0;
+                pNorm = normalize(pNorm);
+            }
+            double plateauOffset = radius * 0.14 * std::clamp(strength * effPress, 0.05, 1.5) * sign;
+            PGVec3d targetOrigin = add(pOrig, mul(pNorm, plateauOffset));
+            double signedDist = dot(sub(v.position, targetOrigin), pNorm);
+            // Pull vertices below plateau up to the clay strip plateau (or carve if inverted)
+            bool shouldMove = (sign >= 0.0) ? (signedDist < 0.0) : (signedDist > 0.0);
+            if (shouldMove) {
+                double alpha = std::clamp(strength * effPress * 0.65 * w * mFactor, 0.0, 0.85);
+                v.position = add(v.position, mul(pNorm, -signedDist * alpha));
+            }
+        } else if (brush == PG_BRUSH_FLATTEN) {
+            // Project vertices smoothly onto the local average tangent plane
+            const PGVec3d& pOrig = mir ? mirrorPlaneOrigin : planeOrigin;
+            PGVec3d pNorm = mir ? mirrorPlaneNormal : planeNormal;
+            if (onSym) {
+                pNorm.x = 0.0;
+                pNorm = normalize(pNorm);
+            }
+            double signedDist = dot(sub(v.position, pOrig), pNorm);
+            double alpha = std::clamp(strength * effPress * 0.60 * w * mFactor, 0.0, 0.85);
+            v.position = add(v.position, mul(pNorm, -signedDist * alpha));
         }
-        v.position = add(v.position, mul(dir, dispScale * w * mFactor));
         if (onSym) v.position.x = 0.0;
         outDirtyVerts.push_back(vi);
     }

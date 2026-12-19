@@ -916,6 +916,27 @@ public struct InspectorView: View {
                         .disabled(effectiveHighPoly == nil)
                         .accessibilityIdentifier("macpoly.inspector.bakeAndAssign")
                     }
+
+                    Divider()
+
+                    // V1.9 One-Click Mesh Auto-Repair
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Mesh Diagnostics & Auto-Repair")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text("Welds coincident vertices, removes degenerate/duplicate faces, caps open holes, and orients outward normals in one undoable step.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            _ = editorState.autoRepairActiveMesh()
+                        } label: {
+                            Label("Auto-Repair Mesh", systemImage: "wrench.and.screwdriver")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("macpoly.inspector.autoRepairMesh")
+                    }
                 }
                 .padding(.top, 6)
             }
@@ -1123,6 +1144,34 @@ public struct InspectorView: View {
                             } else {
                                 ForEach(skel.ikConstraints, id: \.id) { ik in
                                     ikConstraintCard(skeleton: skel, constraint: ik)
+                                }
+                            }
+
+                            Divider()
+
+                            // V1.9 Weight Heatmap Overlay Inspection
+                            VStack(alignment: .leading, spacing: 5) {
+                                Toggle("Show Vertex Weight Heatmap", isOn: Binding(
+                                    get: { editorState.showWeightHeatmap },
+                                    set: { v in
+                                        editorState.showWeightHeatmap = v
+                                        editorState.reevaluateScene()
+                                    }
+                                ))
+                                .font(.caption)
+                                if editorState.showWeightHeatmap && !skel.joints.isEmpty {
+                                    Picker("Inspect Joint", selection: Binding(
+                                        get: { min(max(editorState.weightHeatmapJointIndex, 0), skel.joints.count - 1) },
+                                        set: { idx in
+                                            editorState.weightHeatmapJointIndex = idx
+                                            editorState.reevaluateScene()
+                                        }
+                                    )) {
+                                        ForEach(Array(skel.joints.enumerated()), id: \.offset) { idx, joint in
+                                            Text("\(idx): \(joint.name)").tag(idx)
+                                        }
+                                    }
+                                    .controlSize(.small)
                                 }
                             }
                         }

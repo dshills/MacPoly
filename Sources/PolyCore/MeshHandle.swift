@@ -2035,4 +2035,84 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         }
         return .success(mutableData as Data)
     }
+
+    // MARK: - V1.9 One-Click Mesh Auto-Repair
+
+    public struct MeshRepairReport: Sendable, Hashable, Codable {
+        public let weldedVertices: Int
+        public let removedDegenerateFaces: Int
+        public let removedDuplicateFaces: Int
+        public let filledHoles: Int
+        public let flippedFaces: Int
+        public let openBoundaryEdgesAfter: Int
+        public let isManifoldAfter: Bool
+        public let isWatertightAfter: Bool
+
+        public init(
+            weldedVertices: Int,
+            removedDegenerateFaces: Int,
+            removedDuplicateFaces: Int,
+            filledHoles: Int,
+            flippedFaces: Int,
+            openBoundaryEdgesAfter: Int,
+            isManifoldAfter: Bool,
+            isWatertightAfter: Bool
+        ) {
+            self.weldedVertices = weldedVertices
+            self.removedDegenerateFaces = removedDegenerateFaces
+            self.removedDuplicateFaces = removedDuplicateFaces
+            self.filledHoles = filledHoles
+            self.flippedFaces = flippedFaces
+            self.openBoundaryEdgesAfter = openBoundaryEdgesAfter
+            self.isManifoldAfter = isManifoldAfter
+            self.isWatertightAfter = isWatertightAfter
+        }
+    }
+
+    public func autoRepair(
+        weldTolerance: Double = 1e-5,
+        fillHoles: Bool = true,
+        maxHoleEdges: UInt32 = 32,
+        recalculateNormals: Bool = true
+    ) -> Result<(mesh: MeshHandle, report: MeshRepairReport), PolyCoreError> {
+        var outRef: PGMeshRef?
+        var pgRep = PGMeshRepairReport(
+            weldedVertices: 0,
+            removedDegenerateFaces: 0,
+            removedDuplicateFaces: 0,
+            filledHoles: 0,
+            flippedFaces: 0,
+            openBoundaryEdgesAfter: 0,
+            isManifoldAfter: false,
+            isWatertightAfter: false
+        )
+        var diags = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diags) }
+
+        let status = pg_mesh_auto_repair(
+            rawRef,
+            weldTolerance,
+            fillHoles,
+            maxHoleEdges,
+            recalculateNormals,
+            &outRef,
+            &pgRep,
+            &diags
+        )
+        guard status == PG_OK, let ref = outRef else {
+            let parsedDiags = extractDiagnostics(diags)
+            return .failure(makeGeometryError(status, diagnostics: parsedDiags, fallback: "Mesh auto-repair failed"))
+        }
+        let report = MeshRepairReport(
+            weldedVertices: Int(pgRep.weldedVertices),
+            removedDegenerateFaces: Int(pgRep.removedDegenerateFaces),
+            removedDuplicateFaces: Int(pgRep.removedDuplicateFaces),
+            filledHoles: Int(pgRep.filledHoles),
+            flippedFaces: Int(pgRep.flippedFaces),
+            openBoundaryEdgesAfter: Int(pgRep.openBoundaryEdgesAfter),
+            isManifoldAfter: pgRep.isManifoldAfter,
+            isWatertightAfter: pgRep.isWatertightAfter
+        )
+        return .success((MeshHandle(takingOwnership: ref), report))
+    }
 }

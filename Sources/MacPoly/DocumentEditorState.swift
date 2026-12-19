@@ -189,6 +189,9 @@ public final class DocumentEditorState {
     // V1.3 3D Texture Paint state
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
+    // V1.9 Weight Heatmap overlay state
+    public var showWeightHeatmap: Bool = false
+    public var weightHeatmapJointIndex: Int = 0
     private var activePaintCanvas: TexturePaintCanvas?
     private var activePaintObjectID: ObjectID?
     private var activePaintImageID: ImageID?
@@ -617,6 +620,25 @@ public final class DocumentEditorState {
             }
         }
 
+        var heatmapPoints: [WeightHeatmapPoint] = []
+        if showWeightHeatmap,
+           let activeOID = selection.activeObjectID,
+           let activeObj = snapshot.objects[activeOID],
+           case .mesh(let mData) = activeObj.kind,
+           let binding = mData.skinBinding,
+           let mesh = snapshot.meshes[mData.meshID] {
+            let worldMat = snapshot.worldMatrix(objectID: activeOID)
+            let verts = Array(mesh.vertices)
+            let step = max(1, verts.count / 2500)
+            heatmapPoints.reserveCapacity(min(verts.count, 2500))
+            for i in stride(from: 0, to: verts.count, by: step) {
+                let v = verts[i]
+                let wp4 = worldMat * SIMD4<Double>(v.position.x, v.position.y, v.position.z, 1.0)
+                let w = binding.weight(forVertexID: v.id, jointIndex: weightHeatmapJointIndex)
+                heatmapPoints.append(WeightHeatmapPoint(worldPosition: SIMD3<Double>(wp4.x, wp4.y, wp4.z), weight: w))
+            }
+        }
+
         return ViewportOverlayContext(
             options: overlayOptions,
             selection: selection,
@@ -624,9 +646,44 @@ public final class DocumentEditorState {
             brushCursor: selection.mode == .sculpt ? activeBrushCursor : nil,
             snapMarker: activeSnapMarker,
             sceneIcons: icons,
+            weightHeatmapPoints: heatmapPoints,
             show3DCursor: overlayOptions.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
+    }
+
+    /// V1.9 One-Click Mesh Auto-Repair for the active mesh object (full undo support).
+    @discardableResult
+    public func autoRepairActiveMesh(
+        weldTolerance: Double = 1e-5,
+        fillHoles: Bool = true,
+        maxHoleEdges: UInt32 = 32,
+        recalculateNormals: Bool = true
+    ) -> MeshHandle.MeshRepairReport? {
+        guard let oid = selection.activeObjectID,
+              let obj = snapshot.objects[oid],
+              case .mesh(let mData) = obj.kind,
+              let baseMesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object before running Auto-Repair.")
+            return nil
+        }
+        switch baseMesh.autoRepair(
+            weldTolerance: weldTolerance,
+            fillHoles: fillHoles,
+            maxHoleEdges: maxHoleEdges,
+            recalculateNormals: recalculateNormals
+        ) {
+        case .success(let (repaired, report)):
+            let ok = commit(.replaceMesh(meshID: mData.meshID, newMesh: repaired, label: "Auto-Repair Mesh"))
+            if ok {
+                let sealStr = report.isWatertightAfter ? "Watertight" : "\(report.openBoundaryEdgesAfter) open edges"
+                statusBannerMessage = "Auto-Repaired '\(obj.name)': welded \(report.weldedVertices)v, cleaned \(report.removedDegenerateFaces + report.removedDuplicateFaces)f, filled \(report.filledHoles) holes, flipped \(report.flippedFaces)f (\(sealStr))"
+            }
+            return ok ? report : nil
+        case .failure(let err):
+            reportTransientError("Auto-Repair failed: \(err.localizedDescription)")
+            return nil
+        }
     }
 
     // MARK: - Single Undo Authority & Committed Mutations (EDIT-01 / PLAT-02)

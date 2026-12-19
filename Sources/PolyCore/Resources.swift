@@ -63,6 +63,24 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
     case grab
     case inflate
     case mask
+    case crease
+    case pinch
+    case clayStrips
+    case flatten
+
+    public var displayName: String {
+        switch self {
+        case .draw: return "Draw"
+        case .smooth: return "Smooth"
+        case .grab: return "Grab"
+        case .inflate: return "Inflate"
+        case .mask: return "Mask"
+        case .crease: return "Crease"
+        case .pinch: return "Pinch"
+        case .clayStrips: return "Clay Strips"
+        case .flatten: return "Flatten"
+        }
+    }
 
     public var pgBrush: PGSculptBrush {
         switch self {
@@ -71,6 +89,10 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .grab: return PG_BRUSH_GRAB
         case .inflate: return PG_BRUSH_INFLATE
         case .mask: return PG_BRUSH_MASK
+        case .crease: return PG_BRUSH_CREASE
+        case .pinch: return PG_BRUSH_PINCH
+        case .clayStrips: return PG_BRUSH_CLAY_STRIPS
+        case .flatten: return PG_BRUSH_FLATTEN
         }
     }
 }

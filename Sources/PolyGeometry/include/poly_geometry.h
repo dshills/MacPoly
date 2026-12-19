@@ -77,7 +77,11 @@ typedef enum PGSculptBrush {
     PG_BRUSH_SMOOTH = 1,
     PG_BRUSH_GRAB = 2,
     PG_BRUSH_INFLATE = 3,
-    PG_BRUSH_MASK = 4
+    PG_BRUSH_MASK = 4,
+    PG_BRUSH_CREASE = 5,
+    PG_BRUSH_PINCH = 6,
+    PG_BRUSH_CLAY_STRIPS = 7,
+    PG_BRUSH_FLATTEN = 8
 } PGSculptBrush;
 
 typedef enum PGBevelFilter {
@@ -828,6 +832,30 @@ PGStatus pg_bake_high_to_low(
     uint32_t aoSampleCount,
     uint32_t marginPixels,
     PGByteBuffer* outRGBA8,
+    PGDiagnosticList* outDiagnostics
+);
+
+// V1.9 One-Click Mesh Auto-Repair (weld coincident vertices, remove degenerate/duplicate faces,
+// cap open boundary holes up to maxHoleEdges, and orient consistent outward normals).
+typedef struct PGMeshRepairReport {
+    uint32_t weldedVertices;
+    uint32_t removedDegenerateFaces;
+    uint32_t removedDuplicateFaces;
+    uint32_t filledHoles;
+    uint32_t flippedFaces;
+    uint32_t openBoundaryEdgesAfter;
+    bool isManifoldAfter;
+    bool isWatertightAfter;
+} PGMeshRepairReport;
+
+PGStatus pg_mesh_auto_repair(
+    PGMeshRef mesh,
+    double weldTolerance,
+    bool fillHoles,
+    uint32_t maxHoleEdges,
+    bool recalculateNormals,
+    PGMeshRef* outMesh,
+    PGMeshRepairReport* outReport,
     PGDiagnosticList* outDiagnostics
 );
 

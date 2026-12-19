@@ -277,6 +277,18 @@ public struct SceneIconOverlayItem: Sendable, Hashable {
     }
 }
 
+/// 3D vertex weight heatmap point rendered in the viewport during Weight Paint inspection (V1.9).
+public struct WeightHeatmapPoint: Sendable, Hashable {
+    public var worldPosition: SIMD3<Double>
+    /// Normalized bone influence weight in [0, 1] (0 = blue, 0.5 = green, 1 = red).
+    public var weight: Float
+
+    public init(worldPosition: SIMD3<Double>, weight: Float) {
+        self.worldPosition = worldPosition
+        self.weight = min(max(weight, 0.0), 1.0)
+    }
+}
+
 /// Complete transient overlay state supplied by the editor to `MetalViewportRenderer`.
 public struct ViewportOverlayContext: Sendable {
     public var options: OverlayOptions
@@ -285,6 +297,7 @@ public struct ViewportOverlayContext: Sendable {
     public var brushCursor: BrushCursorOverlayState?
     public var snapMarker: SnapMarkerOverlayState?
     public var sceneIcons: [SceneIconOverlayItem]
+    public var weightHeatmapPoints: [WeightHeatmapPoint]
     public var show3DCursor: Bool
     public var highContrast: Bool
 
@@ -295,6 +308,7 @@ public struct ViewportOverlayContext: Sendable {
         brushCursor: BrushCursorOverlayState? = nil,
         snapMarker: SnapMarkerOverlayState? = nil,
         sceneIcons: [SceneIconOverlayItem] = [],
+        weightHeatmapPoints: [WeightHeatmapPoint] = [],
         show3DCursor: Bool = true,
         highContrast: Bool = false
     ) {
@@ -304,6 +318,7 @@ public struct ViewportOverlayContext: Sendable {
         self.brushCursor = brushCursor
         self.snapMarker = snapMarker
         self.sceneIcons = sceneIcons
+        self.weightHeatmapPoints = weightHeatmapPoints
         self.show3DCursor = show3DCursor
         self.highContrast = highContrast
     }

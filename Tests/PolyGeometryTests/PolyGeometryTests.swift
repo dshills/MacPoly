@@ -1544,4 +1544,127 @@ final class PolyGeometryTests: XCTestCase {
             XCTAssertNotEqual(dilatedVal, 128, "Margin dilation must extend island edge colors outward")
         }
     }
+
+    // MARK: - V1.9 Pro Sculpt Brushes & One-Click Mesh Auto-Repair
+
+    func testV19_ProSculptBrushesCreasePinchClayStripsAndFlatten() throws {
+        var uid = testUUID
+        let plane = pg_mesh_create_plane(&uid, 4.0, 4.0, 20, 20)!
+        defer { pg_mesh_release(plane) }
+
+        var triPlane: PGMeshRef?
+        XCTAssertEqual(pg_mesh_commit_triangulate(plane, &triPlane, nil, nil), PG_OK)
+        guard let baseGrid = triPlane else { return XCTFail("Failed to triangulate grid") }
+        defer { pg_mesh_release(baseGrid) }
+
+        let baseVertCount = pg_mesh_vertex_count(baseGrid)
+        let pts = [PGVec3d(x: 0.0, y: 0.0, z: 0.0)]
+        let nrms = [PGVec3d(x: 0.0, y: 1.0, z: 0.0)]
+        let prs = [1.0]
+
+        func runBrush(_ input: PGMeshRef, brush: PGSculptBrush, radius: Double = 0.8, strength: Double = 0.7) -> PGMeshRef? {
+            var sess: PGSculptSessionRef?
+            XCTAssertEqual(pg_sculpt_session_begin(input, &sess, nil), PG_OK)
+            guard let s = sess else { return nil }
+            XCTAssertEqual(
+                pg_sculpt_session_stroke(s, brush, pts, nrms, prs, 1, radius, strength, false, false, PGVec3d(x: 0, y: -1, z: 0), false, nil),
+                PG_OK
+            )
+            var out: PGMeshRef?
+            XCTAssertEqual(pg_sculpt_session_finish(s, &out, nil), PG_OK)
+            return out
+        }
+
+        // 1. Crease: carves downward (-Y) while preserving connectivity
+        guard let creased = runBrush(baseGrid, brush: PG_BRUSH_CREASE) else { return XCTFail("Crease failed") }
+        defer { pg_mesh_release(creased) }
+        XCTAssertEqual(pg_mesh_vertex_count(creased), baseVertCount)
+        XCTAssertLessThan(pg_mesh_bounds(creased).min.y, -0.02, "Crease must carve downward along -normal")
+
+        // 2. Clay Strips: raises vertices upward (+Y) into a plateau
+        guard let clay = runBrush(baseGrid, brush: PG_BRUSH_CLAY_STRIPS) else { return XCTFail("ClayStrips failed") }
+        defer { pg_mesh_release(clay) }
+        XCTAssertGreaterThan(pg_mesh_bounds(clay).max.y, 0.02, "ClayStrips must raise vertices upward")
+
+        // 3. Pinch: draws nearby vertices closer to dab center horizontally
+        guard let pinched = runBrush(baseGrid, brush: PG_BRUSH_PINCH, radius: 1.0, strength: 0.8) else { return XCTFail("Pinch failed") }
+        defer { pg_mesh_release(pinched) }
+        func meanRadialDist(_ m: PGMeshRef) -> Double {
+            let count = pg_mesh_vertex_count(m)
+            guard let ptr = pg_mesh_vertices(m) else { return 0.0 }
+            var sum = 0.0
+            var cnt = 0
+            for i in 0..<count {
+                let p = ptr[i].position
+                let r = sqrt(p.x * p.x + p.z * p.z)
+                if r > 0.05 && r < 0.9 {
+                    sum += r
+                    cnt += 1
+                }
+            }
+            return cnt > 0 ? sum / Double(cnt) : 0.0
+        }
+        XCTAssertLessThan(meanRadialDist(pinched), meanRadialDist(baseGrid) - 0.02, "Pinch must pull vertices closer to brush center")
+
+        // 4. Flatten: reduces vertical height range on a bumpy grid
+        let bumpyGrid = pg_mesh_create_sinusoid_grid(&uid, 20, 20, 4.0, 4.0, 0.35, 77)!
+        defer { pg_mesh_release(bumpyGrid) }
+
+        guard let flattened = runBrush(bumpyGrid, brush: PG_BRUSH_FLATTEN, radius: 1.5, strength: 0.9) else { return XCTFail("Flatten failed") }
+        defer { pg_mesh_release(flattened) }
+        func centralYRange(_ m: PGMeshRef) -> Double {
+            let count = pg_mesh_vertex_count(m)
+            guard let ptr = pg_mesh_vertices(m) else { return 0.0 }
+            var lo = 1e9, hi = -1e9
+            for i in 0..<count {
+                let p = ptr[i].position
+                if hypot(p.x, p.z) < 0.8 {
+                    lo = min(lo, p.y); hi = max(hi, p.y)
+                }
+            }
+            return hi - lo
+        }
+        XCTAssertLessThan(centralYRange(flattened), centralYRange(bumpyGrid) * 0.75, "Flatten brush must significantly reduce height variation")
+    }
+
+    func testV19_OneClickAutoRepairFillsHolesWeldsAndOrientsOutward() throws {
+        var uid = testUUID
+        let cube = pg_mesh_create_cube(&uid, 2.0, 2.0, 2.0)!
+        defer { pg_mesh_release(cube) }
+
+        // Delete 1 face to create a 4-edge open hole
+        guard let facePtr = pg_mesh_faces(cube), pg_mesh_face_count(cube) == 6 else {
+            return XCTFail("Expected 6 cube faces")
+        }
+        let removedFaceID = facePtr[0].id
+
+        var openCube: PGMeshRef?
+        var delRemap = PGRemapTable()
+        XCTAssertEqual(pg_mesh_delete_elements(cube, PG_DOMAIN_FACE, [removedFaceID], 1, &openCube, &delRemap, nil), PG_OK)
+        pg_remap_table_free(&delRemap)
+        guard let holed = openCube else { return XCTFail("Failed to open hole on cube") }
+        defer { pg_mesh_release(holed) }
+
+        // Run one-click auto-repair
+        var repaired: PGMeshRef?
+        var rep = PGMeshRepairReport(
+            weldedVertices: 0,
+            removedDegenerateFaces: 0,
+            removedDuplicateFaces: 0,
+            filledHoles: 0,
+            flippedFaces: 0,
+            openBoundaryEdgesAfter: 0,
+            isManifoldAfter: false,
+            isWatertightAfter: false
+        )
+        XCTAssertEqual(pg_mesh_auto_repair(holed, 1e-5, true, 32, true, &repaired, &rep, nil), PG_OK)
+        guard let fixed = repaired else { return XCTFail("Auto-repair returned nil mesh") }
+        defer { pg_mesh_release(fixed) }
+
+        XCTAssertEqual(rep.filledHoles, 1, "Auto-repair must cap the 4-edge open hole")
+        XCTAssertEqual(rep.openBoundaryEdgesAfter, 0, "Repaired cube must have zero open boundary edges")
+        XCTAssertTrue(rep.isManifoldAfter)
+        XCTAssertTrue(rep.isWatertightAfter)
+        XCTAssertEqual(pg_mesh_signed_volume(fixed), 8.0, accuracy: 0.05, "Repaired cube must preserve positive 8 m³ outward volume")
+    }
 }

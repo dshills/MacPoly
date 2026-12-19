@@ -1213,3 +1213,358 @@ PGStatus pg_mesh_decimate_qem(
         return handleUnknownException(outDiagnostics);
     }
 }
+
+// ============================================================================
+// C API: pg_mesh_auto_repair (V1.9 One-Click Mesh Auto-Repair)
+// ============================================================================
+
+PGStatus pg_mesh_auto_repair(
+    PGMeshRef mesh,
+    double weldTolerance,
+    bool fillHoles,
+    uint32_t maxHoleEdges,
+    bool recalculateNormals,
+    PGMeshRef* outMesh,
+    PGMeshRepairReport* outReport,
+    PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (outReport) {
+        *outReport = PGMeshRepairReport{0, 0, 0, 0, 0, 0, false, false};
+    }
+    if (!mesh || mesh->vertices.empty() || mesh->faces.empty()) {
+        DiagBuilder db;
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Null or empty mesh for auto-repair");
+        db.flush(outDiagnostics);
+        return PG_ERR_INVALID_ARGUMENT;
+    }
+
+    try {
+        PGMeshRepairReport rep{};
+        double tol = (isFinite(weldTolerance) && weldTolerance > 0.0) ? weldTolerance : 1e-5;
+        double tolSq = tol * tol;
+        double cellSize = std::max(tol * 2.0, 1e-6);
+        double invCell = 1.0 / cellSize;
+
+        struct CellKey {
+            int64_t x, y, z;
+            bool operator==(const CellKey& o) const { return x == o.x && y == o.y && z == o.z; }
+        };
+        struct CellHash {
+            size_t operator()(const CellKey& k) const {
+                size_t h = std::hash<int64_t>{}(k.x);
+                h ^= std::hash<int64_t>{}(k.y) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+                h ^= std::hash<int64_t>{}(k.z) + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+                return h;
+            }
+        };
+
+        // 1. Spatial-hash coincident vertex welding (deterministic lowest-index canonical)
+        std::unordered_map<CellKey, std::vector<uint32_t>, CellHash> grid;
+        std::vector<uint32_t> oldToCanonical(mesh->vertices.size(), 0);
+        std::vector<PGVec3d> canonPositions;
+        std::vector<float> canonMasks;
+        canonPositions.reserve(mesh->vertices.size());
+        canonMasks.reserve(mesh->vertices.size());
+
+        for (uint32_t i = 0; i < mesh->vertices.size(); ++i) {
+            const PGVec3d& p = mesh->vertices[i].position;
+            int64_t cx = static_cast<int64_t>(std::floor(p.x * invCell));
+            int64_t cy = static_cast<int64_t>(std::floor(p.y * invCell));
+            int64_t cz = static_cast<int64_t>(std::floor(p.z * invCell));
+            uint32_t found = UINT32_MAX;
+            for (int64_t dz = -1; dz <= 1 && found == UINT32_MAX; ++dz) {
+                for (int64_t dy = -1; dy <= 1 && found == UINT32_MAX; ++dy) {
+                    for (int64_t dx = -1; dx <= 1 && found == UINT32_MAX; ++dx) {
+                        auto it = grid.find(CellKey{cx + dx, cy + dy, cz + dz});
+                        if (it == grid.end()) continue;
+                        for (uint32_t ci : it->second) {
+                            PGVec3d d = sub(p, canonPositions[ci]);
+                            if (dot(d, d) <= tolSq) {
+                                found = ci;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (found != UINT32_MAX) {
+                oldToCanonical[i] = found;
+                rep.weldedVertices++;
+            } else {
+                uint32_t ci = static_cast<uint32_t>(canonPositions.size());
+                canonPositions.push_back(p);
+                canonMasks.push_back(mesh->vertices[i].mask);
+                oldToCanonical[i] = ci;
+                grid[CellKey{cx, cy, cz}].push_back(ci);
+            }
+        }
+
+        // 2. Clean faces: remove collapsed edges, zero-area slivers, and duplicate faces
+        struct CleanFace {
+            std::vector<uint32_t> verts;
+            std::vector<PGVec2f> uvs;
+            uint32_t materialSlot{0};
+            uint32_t flags{0};
+        };
+        std::vector<CleanFace> cleanFaces;
+        cleanFaces.reserve(mesh->faces.size());
+
+        struct FaceSetHash {
+            size_t operator()(const std::vector<uint32_t>& v) const {
+                size_t h = v.size();
+                for (uint32_t x : v) {
+                    h ^= std::hash<uint32_t>{}(x) + 0x9e3779b9 + (h << 6) + (h >> 2);
+                }
+                return h;
+            }
+        };
+        std::unordered_set<std::vector<uint32_t>, FaceSetHash> seenFaceSets;
+
+        for (const auto& f : mesh->faces) {
+            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > mesh->corners.size()) {
+                rep.removedDegenerateFaces++;
+                continue;
+            }
+            std::vector<uint32_t> fVerts;
+            std::vector<PGVec2f> fUVs;
+            fVerts.reserve(f.cornerCount);
+            fUVs.reserve(f.cornerCount);
+            bool validLookup = true;
+            for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                const auto& c = mesh->corners[f.cornerStart + k];
+                auto vit = mesh->vertIndex.find(c.vertexID);
+                if (vit == mesh->vertIndex.end()) { validLookup = false; break; }
+                uint32_t cv = oldToCanonical[vit->second];
+                if (!fVerts.empty() && fVerts.back() == cv) continue;
+                fVerts.push_back(cv);
+                fUVs.push_back(c.uv);
+            }
+            if (!validLookup) {
+                rep.removedDegenerateFaces++;
+                continue;
+            }
+            while (fVerts.size() > 1 && fVerts.front() == fVerts.back()) {
+                fVerts.pop_back();
+                fUVs.pop_back();
+            }
+            // Reject faces with repeated non-adjacent vertices or < 3 unique vertices
+            std::vector<uint32_t> sortedV = fVerts;
+            std::sort(sortedV.begin(), sortedV.end());
+            auto uniqEnd = std::unique(sortedV.begin(), sortedV.end());
+            if (static_cast<size_t>(uniqEnd - sortedV.begin()) != fVerts.size() || fVerts.size() < 3) {
+                rep.removedDegenerateFaces++;
+                continue;
+            }
+
+            std::vector<PGVec3d> pts;
+            pts.reserve(fVerts.size());
+            for (uint32_t vi : fVerts) pts.push_back(canonPositions[vi]);
+            PGVec3d fn = computeNewellNormal(pts);
+            if (lengthSq(fn) < 0.25 || computePolygonArea(pts, fn) < 1e-12) {
+                rep.removedDegenerateFaces++;
+                continue;
+            }
+            if (!seenFaceSets.insert(sortedV).second) {
+                rep.removedDuplicateFaces++;
+                continue;
+            }
+
+            CleanFace cf;
+            cf.verts = std::move(fVerts);
+            cf.uvs = std::move(fUVs);
+            cf.materialSlot = f.materialSlot;
+            cf.flags = f.flags;
+            cleanFaces.push_back(std::move(cf));
+        }
+
+        if (cleanFaces.empty()) {
+            DiagBuilder db;
+            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, 0, "Auto-repair found no valid non-degenerate faces");
+            db.flush(outDiagnostics);
+            return PG_ERR_DEGENERATE_GEOMETRY;
+        }
+
+        // 3. Optional open boundary loop hole capping (for loops of length 3..maxHoleEdges)
+        if (fillHoles && maxHoleEdges >= 3) {
+            auto dirKey = [](uint32_t a, uint32_t b) -> uint64_t {
+                return (static_cast<uint64_t>(a) << 32) | static_cast<uint64_t>(b);
+            };
+            std::unordered_map<uint64_t, uint32_t> dirEdgeCount;
+            dirEdgeCount.reserve(cleanFaces.size() * 4);
+            for (const auto& cf : cleanFaces) {
+                size_t n = cf.verts.size();
+                for (size_t k = 0; k < n; ++k) {
+                    uint32_t a = cf.verts[k];
+                    uint32_t b = cf.verts[(k + 1) % n];
+                    dirEdgeCount[dirKey(a, b)]++;
+                }
+            }
+
+            // Boundary half-edges (a -> b) lack an opposite (b -> a).
+            // The hole cap traverses the reversed directed edge (b -> a) so winding matches neighbors!
+            std::unordered_map<uint32_t, std::vector<uint32_t>> nextBoundary;
+            for (const auto& [dk, cnt] : dirEdgeCount) {
+                if (cnt != 1) continue;
+                uint32_t a = static_cast<uint32_t>(dk >> 32);
+                uint32_t b = static_cast<uint32_t>(dk & 0xFFFFFFFFu);
+                if (dirEdgeCount.find(dirKey(b, a)) == dirEdgeCount.end()) {
+                    nextBoundary[b].push_back(a);
+                }
+            }
+
+            std::unordered_set<uint64_t> visitedHoleEdges;
+            std::vector<uint32_t> sortedStarts;
+            sortedStarts.reserve(nextBoundary.size());
+            for (const auto& [u, _] : nextBoundary) sortedStarts.push_back(u);
+            std::sort(sortedStarts.begin(), sortedStarts.end());
+
+            for (uint32_t startU : sortedStarts) {
+                const auto& outs = nextBoundary[startU];
+                if (outs.size() != 1) continue;
+                uint32_t nextV = outs[0];
+                if (visitedHoleEdges.count(dirKey(startU, nextV))) continue;
+
+                std::vector<uint32_t> loop;
+                loop.push_back(startU);
+                uint32_t curr = nextV;
+                bool closed = false;
+                while (loop.size() <= maxHoleEdges) {
+                    if (curr == startU) {
+                        closed = true;
+                        break;
+                    }
+                    auto it = nextBoundary.find(curr);
+                    if (it == nextBoundary.end() || it->second.size() != 1) break;
+                    uint32_t nxt = it->second[0];
+                    if (visitedHoleEdges.count(dirKey(curr, nxt))) break;
+                    loop.push_back(curr);
+                    curr = nxt;
+                }
+
+                if (!closed || loop.size() < 3 || loop.size() > maxHoleEdges) continue;
+                for (size_t k = 0; k < loop.size(); ++k) {
+                    visitedHoleEdges.insert(dirKey(loop[k], loop[(k + 1) % loop.size()]));
+                }
+
+                if (loop.size() == 3) {
+                    CleanFace cap;
+                    cap.verts = {loop[0], loop[1], loop[2]};
+                    cap.uvs = {{0, 0}, {1, 0}, {0.5f, 1}};
+                    cleanFaces.push_back(std::move(cap));
+                    rep.filledHoles++;
+                } else {
+                    // Add centroid vertex + fan triangles (always planar-safe & manifold)
+                    PGVec3d centroid{0, 0, 0};
+                    for (uint32_t vi : loop) centroid = add(centroid, canonPositions[vi]);
+                    centroid = mul(centroid, 1.0 / static_cast<double>(loop.size()));
+                    uint32_t cIdx = static_cast<uint32_t>(canonPositions.size());
+                    canonPositions.push_back(centroid);
+                    canonMasks.push_back(0.0f);
+                    for (size_t k = 0; k < loop.size(); ++k) {
+                        uint32_t u = loop[k];
+                        uint32_t v = loop[(k + 1) % loop.size()];
+                        CleanFace tri;
+                        tri.verts = {u, v, cIdx};
+                        tri.uvs = {{0, 0}, {1, 0}, {0.5f, 0.5f}};
+                        cleanFaces.push_back(std::move(tri));
+                    }
+                    rep.filledHoles++;
+                }
+            }
+        }
+
+        // 4. Compact referenced vertices & build half-edge mesh
+        std::vector<uint8_t> usedVert(canonPositions.size(), 0);
+        for (const auto& cf : cleanFaces) {
+            for (uint32_t vi : cf.verts) usedVert[vi] = 1;
+        }
+        uint64_t nextID = std::max<uint64_t>(mesh->nextID, 1);
+        std::vector<PGVertexRecord> outVerts;
+        std::vector<uint64_t> canonToID(canonPositions.size(), 0);
+        for (size_t i = 0; i < canonPositions.size(); ++i) {
+            if (!usedVert[i]) continue;
+            uint64_t id = nextID++;
+            canonToID[i] = id;
+            outVerts.push_back({id, canonPositions[i], canonMasks[i]});
+        }
+
+        std::vector<FaceSpec> outFaces;
+        outFaces.reserve(cleanFaces.size());
+        for (const auto& cf : cleanFaces) {
+            FaceSpec fs;
+            fs.id = nextID++;
+            fs.materialSlot = cf.materialSlot;
+            fs.flags = cf.flags;
+            fs.vertexIDs.reserve(cf.verts.size());
+            for (uint32_t vi : cf.verts) fs.vertexIDs.push_back(canonToID[vi]);
+            fs.uvs = cf.uvs;
+            outFaces.push_back(std::move(fs));
+        }
+
+        PGMeshOpaque* built = buildMeshFromSpecs(mesh->uuid, nextID, outVerts, outFaces, nullptr, true);
+        if (!built) {
+            DiagBuilder db;
+            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, 0, "Auto-repair could not construct manifold mesh");
+            db.flush(outDiagnostics);
+            return PG_ERR_NON_MANIFOLD;
+        }
+
+        PGMeshRef published = nullptr;
+        PGStatus pubSt = validateAndPublish(built, &published, outDiagnostics);
+        if (pubSt != PG_OK || !published) {
+            return pubSt;
+        }
+
+        // 5. Optional consistent outward normal orientation
+        if (recalculateNormals && !published->readOnlyPreview) {
+            std::vector<PGVec3d> normalsBefore(published->faces.size());
+            for (size_t fi = 0; fi < published->faces.size(); ++fi) {
+                const auto& f = published->faces[fi];
+                std::vector<PGVec3d> pts;
+                for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                    auto vit = published->vertIndex.find(published->corners[f.cornerStart + k].vertexID);
+                    if (vit != published->vertIndex.end()) pts.push_back(published->vertices[vit->second].position);
+                }
+                normalsBefore[fi] = computeNewellNormal(pts);
+            }
+            PGMeshRef oriented = nullptr;
+            PGStatus normSt = pg_mesh_recalculate_normals(published, true, &oriented, nullptr);
+            if (normSt == PG_OK && oriented) {
+                size_t countCheck = std::min(normalsBefore.size(), oriented->faces.size());
+                for (size_t fi = 0; fi < countCheck; ++fi) {
+                    const auto& f = oriented->faces[fi];
+                    std::vector<PGVec3d> pts;
+                    for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                        auto vit = oriented->vertIndex.find(oriented->corners[f.cornerStart + k].vertexID);
+                        if (vit != oriented->vertIndex.end()) pts.push_back(oriented->vertices[vit->second].position);
+                    }
+                    PGVec3d nAfter = computeNewellNormal(pts);
+                    if (dot(normalsBefore[fi], nAfter) < -0.25) {
+                        rep.flippedFaces++;
+                    }
+                }
+                pg_mesh_release(published);
+                published = oriented;
+            }
+        }
+
+        // 6. Final manifold & watertight telemetry
+        uint32_t openEdges = 0;
+        for (size_t ei = 0; ei < published->edgeCorners.size(); ++ei) {
+            if (published->edgeCorners[ei].size() == 1) openEdges++;
+        }
+        rep.openBoundaryEdgesAfter = openEdges;
+        rep.isManifoldAfter = !published->readOnlyPreview;
+        rep.isWatertightAfter = rep.isManifoldAfter && (openEdges == 0);
+
+        if (outReport) *outReport = rep;
+        if (outMesh) *outMesh = published;
+        else pg_mesh_release(published);
+        return PG_OK;
+    } catch (const std::exception& e) {
+        return handleStdException(e, outDiagnostics);
+    } catch (...) {
+        return handleUnknownException(outDiagnostics);
+    }
+}

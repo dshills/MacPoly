@@ -311,11 +311,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "mesh_sculpt_stroke",
-            description: "Apply a sculpt brush stroke (draw, smooth, grab, inflate, mask) across 3D points on a mesh (auto-triangulates if needed).",
+            description: "Apply a sculpt brush stroke (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten) across 3D points on a mesh (auto-triangulates if needed).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "brush": MCPSchemaBuilder.string("Sculpt brush kind.", enumValues: ["draw", "smooth", "grab", "inflate", "mask"]),
+                    "brush": MCPSchemaBuilder.string("Sculpt brush kind.", enumValues: ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten"]),
                     "points": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D stroke sample point"), description: "Ordered array of [x,y,z] stroke points."),
                     "radius": MCPSchemaBuilder.number("Brush radius in meters (default 0.5)."),
                     "strength": MCPSchemaBuilder.number("Brush strength (default 0.5)."),
@@ -963,6 +963,36 @@ internal struct MCPToolRegistry: Sendable {
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
                 ]
             )
+        ),
+        // V1.9 One-Click Mesh Auto-Repair & 3D Weight Painting
+        MCPToolSchema(
+            name: "mesh_auto_repair",
+            description: "One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID to repair."),
+                    "weldTolerance": MCPSchemaBuilder.number("Vertex welding distance tolerance in meters (default 0.00001)."),
+                    "fillHoles": MCPSchemaBuilder.boolean("Whether to cap open boundary loops (default true)."),
+                    "maxHoleEdges": MCPSchemaBuilder.integer("Maximum boundary loop edge count to cap (default 32)."),
+                    "recalculateNormals": MCPSchemaBuilder.boolean("Whether to orient consistent outward normals (default true).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "rig_paint_weights",
+            description: "Paint normalized 3D vertex bone weights onto a skinned mesh with spherical cubic falloff (add, subtract, smooth, or set), preserving normalized top-4 influences.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Skinned mesh object name or UUID."),
+                    "joint": MCPSchemaBuilder.string("Joint name or 0-based joint index string (e.g. 'Lower' or '1')."),
+                    "center": MCPSchemaBuilder.vec3("World-space 3D brush center [x, y, z] in meters."),
+                    "radius": MCPSchemaBuilder.number("Spherical brush radius in meters (default 0.5)."),
+                    "strength": MCPSchemaBuilder.number("Brush strength in [0, 1] (default 0.8)."),
+                    "mode": MCPSchemaBuilder.string("Weight paint brush mode.", enumValues: ["add", "subtract", "smooth", "set"])
+                ],
+                required: ["object", "joint", "center"]
+            )
         )
     ]
 
@@ -1058,6 +1088,10 @@ internal struct MCPToolRegistry: Sendable {
             // V1.8 Cinema Area Lights & Real-Time Post-Processing
             case "add_area_light": return try await handleAddAreaLight(arguments)
             case "configure_post_process": return try await handleConfigurePostProcess(arguments)
+
+            // V1.9 One-Click Mesh Auto-Repair & 3D Weight Painting
+            case "mesh_auto_repair": return try await handleMeshAutoRepair(arguments)
+            case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             default:
                 return .error(
@@ -2067,9 +2101,24 @@ internal struct MCPToolRegistry: Sendable {
     private func handleMeshSculptStroke(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        let brushStr = try requireString("brush", in: args).lowercased()
-        guard let brush = SculptBrushKind(rawValue: brushStr) else {
-            throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(brushStr)'.", suggestedAction: "Use draw, smooth, grab, inflate, or mask.")
+        let rawBrush = try requireString("brush", in: args)
+        let brush: SculptBrushKind
+        if let exact = SculptBrushKind(rawValue: rawBrush) {
+            brush = exact
+        } else {
+            switch rawBrush.lowercased().replacingOccurrences(of: "_", with: "") {
+            case "draw": brush = .draw
+            case "smooth": brush = .smooth
+            case "grab": brush = .grab
+            case "inflate": brush = .inflate
+            case "mask": brush = .mask
+            case "crease": brush = .crease
+            case "pinch": brush = .pinch
+            case "claystrips", "clay": brush = .clayStrips
+            case "flatten", "scrape": brush = .flatten
+            default:
+                throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.", suggestedAction: "Use draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, or flatten.")
+            }
         }
         guard let rawPoints = args["points"]?.arrayValue, !rawPoints.isEmpty else {
             throw MCPToolError(code: "MISSING_POINTS", message: "mesh_sculpt_stroke requires a non-empty 'points' array of [x,y,z] coordinates.")
@@ -5116,6 +5165,114 @@ internal struct MCPToolRegistry: Sendable {
             "fxaaEnabled": .bool(pp.fxaaEnabled),
             "vignetteIntensity": .double(pp.vignetteIntensity),
             "exposureStops": .double(env.exposureStops),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V1.9 One-Click Mesh Auto-Repair & 3D Weight Painting Handlers
+
+    private func handleMeshAutoRepair(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let weldTol = args["weldTolerance"]?.doubleValue ?? 1e-5
+        let fillHoles = args["fillHoles"]?.boolValue ?? true
+        let maxHoleEdges = UInt32(max(3, min(256, args["maxHoleEdges"]?.intValue ?? 32)))
+        let recalcNormals = args["recalculateNormals"]?.boolValue ?? true
+
+        let (repaired, report): (MeshHandle, MeshHandle.MeshRepairReport)
+        switch baseMesh.autoRepair(
+            weldTolerance: weldTol,
+            fillHoles: fillHoles,
+            maxHoleEdges: maxHoleEdges,
+            recalculateNormals: recalcNormals
+        ) {
+        case .success(let pair):
+            repaired = pair.mesh
+            report = pair.report
+        case .failure(let err):
+            throw MCPToolError(code: "AUTO_REPAIR_FAILED", message: err.localizedDescription)
+        }
+
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: repaired, label: "Auto-Repair Mesh"),
+            label: "Auto-Repair Mesh"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "weldedVertices": .int(Int64(report.weldedVertices)),
+            "removedDegenerateFaces": .int(Int64(report.removedDegenerateFaces)),
+            "removedDuplicateFaces": .int(Int64(report.removedDuplicateFaces)),
+            "filledHoles": .int(Int64(report.filledHoles)),
+            "flippedFaces": .int(Int64(report.flippedFaces)),
+            "openBoundaryEdgesAfter": .int(Int64(report.openBoundaryEdgesAfter)),
+            "isManifoldAfter": .bool(report.isManifoldAfter),
+            "isWatertightAfter": .bool(report.isWatertightAfter),
+            "vertexCountAfter": .int(Int64(repaired.vertexCount)),
+            "faceCountAfter": .int(Int64(repaired.faceCount)),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleRigPaintWeights(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        guard case .mesh(let mData) = obj.kind,
+              let binding = mData.skinBinding,
+              let skel = snapshot.skeletons[binding.skeletonID] else {
+            throw MCPToolError(
+                code: "MESH_NOT_SKINNED",
+                message: "Object '\(obj.name)' is not bound to a skeleton.",
+                suggestedAction: "Call rig_bind_automatic_weights first."
+            )
+        }
+        let jointArg = try requireString("joint", in: args)
+        let jointIndex: Int
+        if let idx = Int(jointArg), idx >= 0 && idx < skel.joints.count {
+            jointIndex = idx
+        } else if let idx = skel.joints.firstIndex(where: { $0.name.caseInsensitiveCompare(jointArg) == .orderedSame }) {
+            jointIndex = idx
+        } else {
+            throw MCPToolError(code: "JOINT_NOT_FOUND", message: "Joint '\(jointArg)' not found on skeleton '\(skel.name)'.")
+        }
+        guard let center = args["center"]?.vec3Value else {
+            throw MCPToolError(code: "INVALID_CENTER", message: "rig_paint_weights requires 'center' as [x, y, z].")
+        }
+        let radius = max(1e-3, args["radius"]?.doubleValue ?? 0.5)
+        let strength = max(0.0, min(1.0, args["strength"]?.doubleValue ?? 0.8))
+        let modeStr = (args["mode"]?.stringValue ?? "add").lowercased()
+        guard let mode = WeightPaintBrushMode(rawValue: modeStr) else {
+            throw MCPToolError(code: "INVALID_MODE", message: "Unsupported weight paint mode '\(modeStr)'.", suggestedAction: "Use add, subtract, smooth, or set.")
+        }
+
+        let worldMat = snapshot.worldMatrix(objectID: obj.id)
+        let (newBinding, result) = binding.paintingWeights(
+            mesh: baseMesh,
+            worldMatrix: worldMat,
+            jointIndex: jointIndex,
+            jointCount: skel.joints.count,
+            centerWorld: center,
+            radiusMeters: radius,
+            strength: strength,
+            mode: mode
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .bindMeshToSkeleton(objectID: obj.id, binding: newBinding),
+            label: "Paint Skin Weights"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "jointIndex": .int(Int64(jointIndex)),
+            "jointName": .string(skel.joints[jointIndex].name),
+            "mode": .string(mode.rawValue),
+            "affectedVertexCount": .int(Int64(result.affectedVertexCount)),
+            "averageWeight": .double(result.averageWeight),
+            "maxWeight": .double(result.maxWeight),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))

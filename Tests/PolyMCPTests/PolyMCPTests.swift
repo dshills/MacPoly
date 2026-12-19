@@ -117,7 +117,7 @@ final class PolyMCPTests: XCTestCase {
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 66)
+        XCTAssertGreaterThanOrEqual(tools.count, 68)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -743,5 +743,70 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(renderRes.isError, "render_frame with V1.8 Post-FX + Area Light failed: \(renderRes.parsedText ?? .null)")
         XCTAssertEqual(renderRes.content.count, 2, "Expected JSON + inline PNG image block")
+    }
+
+    func testV19_ProSculptAutoRepairAndWeightPaintMCPTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // 1. Subdivide + ClayStrips pro sculpt stroke via MCP
+        let subRes = try await callTool(server: server, name: "modifier_add", arguments: [
+            "object": .string("Cube"),
+            "kind": .string("subdivide"),
+            "levels": .int(2)
+        ])
+        XCTAssertFalse(subRes.isError)
+        let modID = try XCTUnwrap(subRes.parsedText?["modifierID"]?.stringValue)
+        let applyRes = try await callTool(server: server, name: "modifier_apply_through", arguments: [
+            "object": .string("Cube"),
+            "modifierID": .string(modID)
+        ])
+        XCTAssertFalse(applyRes.isError)
+
+        let sculptRes = try await callTool(server: server, name: "mesh_sculpt_stroke", arguments: [
+            "object": .string("Cube"),
+            "brush": .string("clayStrips"),
+            "points": .array([.array([.double(0.0), .double(1.0), .double(0.0)])]),
+            "radius": .double(0.6),
+            "strength": .double(0.8)
+        ])
+        XCTAssertFalse(sculptRes.isError, "clayStrips sculpt failed: \(sculptRes.parsedText ?? .null)")
+
+        // 2. One-click mesh_auto_repair via MCP
+        let repairRes = try await callTool(server: server, name: "mesh_auto_repair", arguments: [
+            "object": .string("Cube"),
+            "fillHoles": .bool(true),
+            "recalculateNormals": .bool(true)
+        ])
+        XCTAssertFalse(repairRes.isError, "mesh_auto_repair failed: \(repairRes.parsedText ?? .null)")
+        XCTAssertEqual(repairRes.parsedText?["isManifoldAfter"]?.boolValue, true)
+        XCTAssertEqual(repairRes.parsedText?["isWatertightAfter"]?.boolValue, true)
+
+        // 3. Rig + bind + 3D rig_paint_weights via MCP
+        let skelRes = try await callTool(server: server, name: "rig_create_skeleton", arguments: [
+            "name": .string("PaintRig"),
+            "upperLength": .double(1.0),
+            "lowerLength": .double(1.0)
+        ])
+        XCTAssertFalse(skelRes.isError)
+        let skelID = try XCTUnwrap(skelRes.parsedText?["skeletonID"]?.stringValue)
+
+        let bindRes = try await callTool(server: server, name: "rig_bind_automatic_weights", arguments: [
+            "object": .string("Cube"),
+            "skeleton": .string(skelID)
+        ])
+        XCTAssertFalse(bindRes.isError)
+
+        let paintRes = try await callTool(server: server, name: "rig_paint_weights", arguments: [
+            "object": .string("Cube"),
+            "joint": .string("Lower"),
+            "center": .array([.double(0.0), .double(0.9), .double(0.0)]),
+            "radius": .double(1.2),
+            "strength": .double(1.0),
+            "mode": .string("set")
+        ])
+        XCTAssertFalse(paintRes.isError, "rig_paint_weights failed: \(paintRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(paintRes.parsedText?["affectedVertexCount"]?.intValue ?? 0, 0)
+        XCTAssertGreaterThan(paintRes.parsedText?["maxWeight"]?.doubleValue ?? 0.0, 0.85)
     }
 }

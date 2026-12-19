@@ -66,7 +66,7 @@ public struct SculptPanelView: View {
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: icon(for: brush))
-                                Text(brush.rawValue.capitalized)
+                                Text(brush.displayName)
                                     .font(.caption.weight(selected ? .semibold : .regular))
                             }
                             .frame(maxWidth: .infinity)
@@ -146,6 +146,10 @@ public struct SculptPanelView: View {
         case .grab: return "hand.draw"
         case .inflate: return "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left"
         case .mask: return "theatermask.and.paintbrush"
+        case .crease: return "chevron.down.2"
+        case .pinch: return "arrow.down.right.and.arrow.up.left"
+        case .clayStrips: return "rectangle.stack.fill"
+        case .flatten: return "line.3.horizontal.decrease"
         }
     }
 }

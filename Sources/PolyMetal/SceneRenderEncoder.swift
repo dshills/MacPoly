@@ -764,6 +764,27 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if let snap = overlayContext.snapMarker {
             Self.appendSnapMarker(to: &topLines, snap: snap, cameraPos: camPos)
         }
+        if !overlayContext.weightHeatmapPoints.isEmpty {
+            for pt in overlayContext.weightHeatmapPoints {
+                let w = min(max(pt.weight, 0.0), 1.0)
+                // Classic skinning weight heatmap: blue(0) -> cyan(0.25) -> green(0.5) -> yellow(0.75) -> red(1.0)
+                let col: SIMD4<Float>
+                if w < 0.25 {
+                    let t = w / 0.25
+                    col = SIMD4<Float>(0.08, 0.20 + 0.72 * t, 0.95, 0.92)
+                } else if w < 0.50 {
+                    let t = (w - 0.25) / 0.25
+                    col = SIMD4<Float>(0.08, 0.92, 0.95 * (1.0 - t) + 0.15 * t, 0.95)
+                } else if w < 0.75 {
+                    let t = (w - 0.50) / 0.25
+                    col = SIMD4<Float>(0.08 + 0.90 * t, 0.92, 0.15 * (1.0 - t), 0.98)
+                } else {
+                    let t = (w - 0.75) / 0.25
+                    col = SIMD4<Float>(1.0, 0.92 * (1.0 - t) + 0.12 * t, 0.08, 1.0)
+                }
+                topPoints.append(OverlayVertex(position: Self.relPos(pt.worldPosition, camPos), color: col, pointSize: 7.0 + w * 3.5))
+            }
+        }
 
         if !topTriangles.isEmpty {
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)

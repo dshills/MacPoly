@@ -317,6 +317,156 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
         }
         return MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: weightsMap, useDualQuaternion: useDualQuaternion)
     }
+
+    // MARK: - V1.9 3D Vertex Weight Painting
+
+    /// Returns the normalized influence weight [0, 1] of `jointIndex` on `vertexID`.
+    public func weight(forVertexID vertexID: UInt64, jointIndex: Int) -> Float {
+        guard let inf = vertexWeights[vertexID], jointIndex >= 0 else { return 0.0 }
+        let target = UInt16(jointIndex)
+        var total: Float = 0.0
+        for k in 0..<4 {
+            if inf.jointIndices[k] == target {
+                total += inf.weights[k]
+            }
+        }
+        return min(max(total, 0.0), 1.0)
+    }
+
+    /// Applies a 3D spherical weight-paint brush dab to `jointIndex`, preserving normalized top-4 influences.
+    public func paintingWeights(
+        mesh: MeshHandle,
+        worldMatrix: simd_double4x4,
+        jointIndex: Int,
+        jointCount: Int,
+        centerWorld: SIMD3<Double>,
+        radiusMeters: Double,
+        strength: Double,
+        mode: WeightPaintBrushMode
+    ) -> (binding: MeshSkinBinding, result: WeightPaintResult) {
+        let clampedJoint = max(0, min(max(jointCount - 1, 0), jointIndex))
+        let targetU16 = UInt16(clampedJoint)
+        let rad = max(1e-4, radiusMeters)
+        let str = max(0.0, min(1.0, strength))
+        let verts = Array(mesh.vertices)
+
+        // Snapshot current weights for `jointIndex` for smooth mode
+        var prevWeightByID: [UInt64: Float] = [:]
+        var worldPosByID: [UInt64: SIMD3<Double>] = [:]
+        worldPosByID.reserveCapacity(verts.count)
+        prevWeightByID.reserveCapacity(verts.count)
+        for v in verts {
+            let p4 = worldMatrix * SIMD4<Double>(v.position.x, v.position.y, v.position.z, 1.0)
+            worldPosByID[v.id] = SIMD3<Double>(p4.x, p4.y, p4.z)
+            prevWeightByID[v.id] = weight(forVertexID: v.id, jointIndex: clampedJoint)
+        }
+
+        var updated = self
+        var affected = 0
+        var sumW: Double = 0.0
+        var maxW: Double = 0.0
+
+        for v in verts {
+            guard let wp = worldPosByID[v.id] else { continue }
+            let d = simd_length(wp - centerWorld)
+            guard d <= rad else { continue }
+            let u = d / rad
+            let u2 = u * u
+            let u3 = u2 * u
+            let falloff = Float(1.0 - (3.0 * u2 - 2.0 * u3))
+            let alpha = Float(str) * falloff
+            guard alpha > 1e-6 else { continue }
+
+            let oldW = prevWeightByID[v.id] ?? 0.0
+            let newTargetW: Float
+            switch mode {
+            case .add:
+                newTargetW = min(1.0, oldW + alpha)
+            case .subtract:
+                newTargetW = max(0.0, oldW - alpha)
+            case .set:
+                newTargetW = min(1.0, max(0.0, oldW + (Float(str) - oldW) * falloff))
+            case .smooth:
+                // Local neighborhood average within 0.65 * radius
+                var nbSum: Float = 0.0
+                var nbCount: Float = 0.0
+                let nbRad = rad * 0.65
+                for other in verts {
+                    guard let owp = worldPosByID[other.id] else { continue }
+                    if simd_length(owp - wp) <= nbRad {
+                        nbSum += prevWeightByID[other.id] ?? 0.0
+                        nbCount += 1.0
+                    }
+                }
+                let avgW = nbCount > 0 ? (nbSum / nbCount) : oldW
+                newTargetW = min(1.0, max(0.0, oldW + (avgW - oldW) * alpha))
+            }
+
+            // Rebuild normalized top-4 influence vector
+            var pairs: [(joint: UInt16, weight: Float)] = []
+            if let existing = updated.vertexWeights[v.id] {
+                for k in 0..<4 {
+                    let j = existing.jointIndices[k]
+                    let w = existing.weights[k]
+                    if j != targetU16 && w > 1e-6 {
+                        pairs.append((j, w))
+                    }
+                }
+            }
+            let otherSum = pairs.reduce(Float(0)) { $0 + $1.weight }
+            let remaining = max(0.0, 1.0 - newTargetW)
+            if otherSum > 1e-6 {
+                let scale = remaining / otherSum
+                pairs = pairs.map { ($0.joint, $0.weight * scale) }
+            } else if remaining > 1e-6 {
+                let fallbackJoint: UInt16 = (clampedJoint == 0 && jointCount > 1) ? 1 : 0
+                if fallbackJoint != targetU16 {
+                    pairs.append((fallbackJoint, remaining))
+                }
+            }
+            if newTargetW > 1e-6 {
+                pairs.append((targetU16, newTargetW))
+            }
+            pairs.sort { $0.weight > $1.weight }
+            if pairs.isEmpty {
+                pairs.append((0, 1.0))
+            }
+
+            var jIdx = SIMD4<UInt16>(0, 0, 0, 0)
+            var jW = SIMD4<Float>(0, 0, 0, 0)
+            for k in 0..<min(4, pairs.count) {
+                jIdx[k] = pairs[k].joint
+                jW[k] = pairs[k].weight
+            }
+            updated.vertexWeights[v.id] = VertexSkinInfluence(jointIndices: jIdx, weights: jW)
+            let finalW = Double(updated.weight(forVertexID: v.id, jointIndex: clampedJoint))
+            affected += 1
+            sumW += finalW
+            if finalW > maxW { maxW = finalW }
+        }
+
+        let avgW = affected > 0 ? (sumW / Double(affected)) : 0.0
+        return (updated, WeightPaintResult(affectedVertexCount: affected, averageWeight: avgW, maxWeight: maxW))
+    }
+}
+
+public enum WeightPaintBrushMode: String, CaseIterable, Codable, Sendable, Hashable {
+    case add
+    case subtract
+    case smooth
+    case set
+}
+
+public struct WeightPaintResult: Sendable, Hashable, Codable {
+    public let affectedVertexCount: Int
+    public let averageWeight: Double
+    public let maxWeight: Double
+
+    public init(affectedVertexCount: Int, averageWeight: Double, maxWeight: Double) {
+        self.affectedVertexCount = affectedVertexCount
+        self.averageWeight = averageWeight
+        self.maxWeight = maxWeight
+    }
 }
 
 public struct ShapeKey: Sendable, Hashable, Codable, Identifiable {
