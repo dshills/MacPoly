@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v1.2.0 · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v1.7.0 (64 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -92,17 +92,25 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Primitives & objects:** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), empties, collections, and linked/unlinked duplicates.
 - **Hierarchy & transforms:** Reparent objects, organize collections, toggle viewport/render visibility or locks, rename objects, set local/world translation, Euler/quaternion rotation, scale, and apply transforms.
 
-### Mesh Topology & Modifiers
+### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers
 - **Half-edge mesh operations:** Inspect mesh topology statistics and bounds, run deterministic `PolyGeometry` modeling operations (extrude, inset, bevel, loop cut, merge/weld, triangulate, recalculate/flip normals, join/separate).
+- **Advanced V1.3 modeling & baking:** Exact CSG Booleans (`mesh_boolean`: union, difference, intersection), plane bisect (`mesh_bisect`), curve sweep & lathe (`add_curve_sweep`, `add_lathe_mesh`), 3D extruded beveled text (`add_text_3d`), SDF voxel remesh (`mesh_voxel_remesh`), QEM decimation (`mesh_decimate`), BVH high-to-low map baking (`bake_maps`: normal, AO, curvature, height), and 3D UV texture painting (`paint_texture_stroke`).
 - **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array) with deterministic evaluation diagnostics.
 
+### Character Rigging, IK & Shape Keys (V1.5)
+- **Skeletons & skinning:** Create hierarchical skeletons (`create_skeleton`), bind meshes with automatic distance/bone weights (`bind_skin`), pose joints with rotation/translation (`pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`add_ik_constraint`), create/animate morph target Shape Keys (`add_shape_key`, `set_shape_key_weight`).
+
+### Procedural Geometry & Shader Node Graphs (V1.6)
+- **Geometry nodes:** Create procedural node graphs (`create_geometry_node_graph`), add/connect typed generator, transform, noise displace, and deterministic scatter nodes (`add_geometry_node`, `connect_geometry_nodes`), and attach graphs to scene objects (`attach_geometry_node_graph`).
+- **Shader nodes:** Create procedural shader graphs (`create_shader_node_graph`), author noise/voronoi/gradient/ramp/PBR nodes with live Metal MSL compilation, and bake procedural PBR textures (`bake_shader_graph`).
+
 ### Materials, UVs, Cameras, Lighting & Animation
-- **PBR materials & UVs:** Create/edit PBR materials (base color, metallic, roughness, emissive, opacity), assign material slots, and run UV projection/unwrap/packing.
-- **Cameras & lighting:** Create/position perspective and orthographic cameras, set the active shot camera, and configure directional, point, and spot lights.
+- **PBR 2.0 materials & UVs:** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, and run UV projection/unwrap/packing.
+- **Cameras & lighting:** Create/position perspective and orthographic cameras, set the active shot camera, configure directional/point/spot lights, and select HDRI IBL environments.
 - **Animation:** Inspect/create animation clips, set/delete keyframes on transform tracks, and evaluate posed frames deterministically.
 
-### Visual Feedback Loop (Apple Silicon Metal Offscreen Rendering)
-- **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`), resolution (`16..4096`), sampling (`1` or `4`), and optional straight-alpha transparency. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
+### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
+- **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with À-Trous wavelet denoising, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`), sampling, and optional straight-alpha transparency. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
 - **`render_multiview_contact_sheet`:** Computes exact evaluated world bounds and renders a single 2×2 auto-framed contact sheet via Metal `OffscreenRenderer` containing four labeled views:
   1. **Top-Left (`FRONT +Z`)** — Orthographic front elevation
   2. **Top-Right (`RIGHT +X`)** — Orthographic right profile
@@ -112,7 +120,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
   Returning all four views in one compact image lets vision-capable AI agents immediately verify silhouette, proportions, alignment, floating parts, and lighting in a single round-trip.
 
 ### Interchange & Validation
-- **Export:** Export `.glb` (glTF 2.0 binary) or `.obj` (Wavefront OBJ) with explicit loss reporting, or validate package health and modifier stacks before delivery.
+- **Export:** Export `.glb` (glTF 2.0 binary with skins & morph targets), `.obj` (Wavefront OBJ), or 64-byte-aligned Apple Quick Look / RealityKit `.usdz` / `.usda` (`export_usdz`) with explicit loss reporting, or validate package health and modifier stacks before delivery.
 
 ---
 

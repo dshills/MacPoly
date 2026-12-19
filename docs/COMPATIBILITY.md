@@ -1,7 +1,7 @@
 # MacPoly Compatibility, Format Policy & Supported Subset
 
-**Baseline:** 1.0 · **Schema Version:** `1.0` (`com.macpoly.scene`)
-**Spec References:** [SPEC.md](../specs/SPEC.md) · [ACCEPTANCE.md](../specs/ACCEPTANCE.md)
+**Baseline:** 1.7 · **Schema Version:** `1.0` (`com.macpoly.scene`, strictly backward-compatible)
+**Spec References:** [SPEC.md](../specs/SPEC.md) · [ACCEPTANCE.md](../specs/ACCEPTANCE.md) · [MCP.md](MCP.md)
 
 ---
 
@@ -74,8 +74,8 @@ MacPoly exchanges self-contained binary glTF 2.0 (`.glb`) conforming to the [Khr
 | **Container** | Self-contained `.glb` binary with embedded buffers and PNG/JPEG images. | External `.gltf` + `.bin` / external URI references (rejected with diagnostic). |
 | **Scene & Hierarchy** | Active scene or selected subtrees (with ancestor empties), scene order, unique names, local TRS transforms, decomposable static matrices, compatible mesh sharing, meters, +Y up. | Shear matrices (rejected). |
 | **Geometry** | `TRIANGLES` mode (indexed or non-indexed on import; indexed on export), `POSITION`, `NORMAL`, `TANGENT` (parity-aware `w`), `TEXCOORD_0` (top-left origin), material-partitioned primitives, negative-scale winding preservation. | `POINTS`, `LINES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, sparse accessors, Draco/meshopt compression, multiple UV sets (`TEXCOORD_1+`), vertex colors (rejected or reported). |
-| **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE` and `MASK` (`alphaCutoff`), `doubleSided`, wrap/filter samplers. | `BLEND` transparency, `KHR_texture_transform`, clearcoat/transmission/sheen/specular extensions, custom shader graphs (reported as unsupported or loss). |
-| **Animation** | Named clips, node `translation`, `rotation` (XYZW quaternion), `scale` tracks; `STEP` and `LINEAR`; cubic vector import; bounded linear baking for cubic/mixed export (≤ 0.1 mm, ≤ 0.1°, ≤ 0.0001 scale error, max 12 subdivision levels); terminal loop key preservation. | Cubic quaternion (`CUBICSPLINE` rotation) import (rejected), skins/joints, morph targets/weights (rejected as unsupported required inputs). |
+| **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE` and `MASK` (`alphaCutoff`), `doubleSided`, wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `BLEND` transparency, `KHR_texture_transform`, Draco compression (reported as unsupported or loss). |
+| **Animation & Rigging** | Named clips, node `translation`, `rotation` (XYZW quaternion), `scale` tracks; `STEP` and `LINEAR`; cubic vector import; bounded linear baking for cubic/mixed export (≤ 0.1 mm, ≤ 0.1°, ≤ 0.0001 scale error, max 12 subdivision levels); terminal loop key preservation; **V1.5 glTF 2.0 `skins` (joints, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`) and morph targets (`targets`, `weights`) import/export**. | Cubic quaternion (`CUBICSPLINE` rotation) import (rejected cleanly). |
 | **Cameras & Lights** | Perspective and orthographic static cameras. | Lights (`KHR_lights_punctual`), studio environments, animated camera focal length, animated light intensity (omitted with explicit `lighting` / `optics` loss codes). |
 | **Authoring Data** | Evaluated meshes exported at full modifier settings; Current Pose export option freezes a single frame. | Base edit cages, modifier stacks, sculpt masks, UV pins, pivot helpers remain native to `.macpoly` (reported as informational conversions). |
 
@@ -104,17 +104,26 @@ Wavefront `.obj` provides static geometry exchange and mesh diagnostics.
 
 ---
 
-## 5. Deferred Capabilities (Beyond 1.0)
+## 5. Pixar USD (`.usda`) & Apple Quick Look / RealityKit (`.usdz`) Export (V1.7)
 
-In accordance with [SPEC.md §12](../specs/SPEC.md) and [PLAN.md §5](../specs/PLAN.md), the following feature tracks are explicitly out of scope for 1.0 and require separate schema feature flags, migrations, and qualification gates in future releases:
+MacPoly natively exports self-contained `.usda` text scenes and 64-byte-aligned uncompressed `.usdz` archives compatible with Apple Quick Look, RealityKit, visionOS, and USD pipelines:
 
-| Deferred Track | Scope |
-| --- | --- |
-| **Character Animation** | Skeletons, joints, inverse bind matrices, weight painting, IK, shape keys/morphs, clip blending, and glTF skin exchange. |
-| **Advanced Modeling** | Exact Booleans (union/intersection/difference), parametric curves & text outlines, sweeps, shrinkwrap, dynamic remeshing, multiresolution sculpt, 3D texture painting, and high-to-low normal baking. |
-| **Procedural Authoring** | Node-based geometry and shader graphs, typed fields, instancing scatter, reusable node groups, and deterministic CLI baking. |
-| **Production Rendering** | Progressive path tracing (Metal ray tracing), physical area/HDRI environment lights, motion blur, depth of field, denoising, multi-pass linear OpenEXR output. |
-| **Dynamics & Simulation** | Rigid bodies, constraints, cloth, particles, hair, smoke/fluid caches. |
-| **Motion & Finishing** | Camera tracking, compositing graph, timeline video/audio editing, and direct movie encoding (`AVAssetWriter`). |
-| **Automation & Exchange** | Versioned local scripting API, sandboxed extensions, USD/USDZ exchange, and asset library indexing. |
-| **Explicit Non-Goals** | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |
+- **Coordinate System & Units:** `upAxis = "Y"`, `metersPerUnit = 1.0`, V-flipped `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
+- **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG assets inside the `.usdz` archive.
+- **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`, and per-frame `timeSamples` for animated transforms.
+- **Archive Integrity:** Uncompressed ZIP (method `0`), 64-byte-aligned payload offsets via ZIP extra-field padding, and IEEE CRC-32 checksums.
+
+---
+
+## 6. Roadmap Status (Delivered V1.1–V1.7 & Remaining Tracks)
+
+| Track | Status | Scope |
+| --- | --- | --- |
+| **Character Animation** | **Delivered (V1.5)** | Skeletons, joints, inverse bind matrices, 2-Bone & FABRIK IK, LBS/DQS skinning, shape keys/morphs, and glTF 2.0 skin/morph exchange. |
+| **Advanced Modeling** | **Delivered (V1.3)** | Exact CSG Booleans (union/intersection/difference), plane bisect, curve sweeps, lathe, 3D extruded beveled text, SDF voxel remeshing, QEM decimation, 3D texture painting, and BVH high-to-low map baking. |
+| **Procedural Authoring** | **Delivered (V1.6)** | Interactive node-based geometry and shader graphs, deterministic surface scattering, 3D fBM noise displacement, live MSL compilation, and PBR map baking. |
+| **Production Rendering** | **Delivered (V1.4 / V1.7)** | Hardware Metal ray-traced path tracer, 5-pass À-Trous wavelet denoiser, HDRI IBL domes, depth of field, textured PBR `baseColor` sampling + alpha-masked shadows, and 32-bit Linear HDR TIFF / Albedo / Normal / Depth AOVs. |
+| **Movie & Native Exchange** | **Delivered (V1.1 / V1.7)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, `.usda` & `.usdz` export, and curated Asset Library. |
+| **AI & Local Automation** | **Delivered (V1.2–V1.7)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with 64 tools, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **Upcoming (V1.8+)** | Planned | Path-tracer Normal/MetallicRoughness/Emissive texture arrays + area lights + motion blur, real-time SSAO & HDR Bloom, extended sculpt brushes & weight painting, rigid-body/cloth simulation, and `.usdz` import. |
+| **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

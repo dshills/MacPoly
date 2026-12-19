@@ -163,6 +163,26 @@ internal enum ExportCommand {
                     evaluator: evaluator
                 )
                 (exportData, report) = try OBJExchange.exportOBJ(snapshot: objSnapshot, options: objOpts)
+
+            case .usdz:
+                let usdOpts = USDExportOptions(
+                    selectedObjectIDs: selectedObjectIDs,
+                    includeAnimation: options.currentPoseFrame == nil,
+                    approvedLosses: options.allowedLosses,
+                    evaluator: evaluator
+                )
+                (exportData, report) = try USDExporter.exportUSDZ(snapshot: snapshot, options: usdOpts)
+
+            case .usda:
+                let usdOpts = USDExportOptions(
+                    selectedObjectIDs: selectedObjectIDs,
+                    includeAnimation: options.currentPoseFrame == nil,
+                    approvedLosses: options.allowedLosses,
+                    evaluator: evaluator
+                )
+                let (usdaString, _, usdReport) = try USDExporter.exportUSDA(snapshot: snapshot, options: usdOpts)
+                exportData = Data(usdaString.utf8)
+                report = usdReport
             }
         } catch let exchangeErr as ExchangeError {
             return emitExchangeError(
@@ -236,7 +256,13 @@ internal enum ExportCommand {
             ))
         }
 
-        let outputKind: CLIOutputKind = (options.format == .glb) ? .glb : .obj
+        let outputKind: CLIOutputKind
+        switch options.format {
+        case .glb: outputKind = .glb
+        case .obj: outputKind = .obj
+        case .usdz: outputKind = .usdz
+        case .usda: outputKind = .usda
+        }
         let outputRecord = CLIOutputRecord(
             path: options.outputPath,
             kind: outputKind,
@@ -524,7 +550,7 @@ internal enum ExportCommand {
         }
 
         switch format {
-        case .glb:
+        case .glb, .usdz, .usda:
             var activeIDs = Set<ObjectID>()
             var distinctMeshes = Set<MeshID>()
             var distinctMaterials = Set<MaterialID>()

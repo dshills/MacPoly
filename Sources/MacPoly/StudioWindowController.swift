@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import PolyCore
+import PolyExchange
 
 // MARK: - Studio Window Controller (PLAT-02 / UI-01 / UI-02 Menu Action Routing)
 
@@ -115,6 +117,31 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func exportOBJAction(_ sender: Any?) {
         state.activeExchangeSheet = .exportOBJ
+    }
+
+    @objc public func exportUSDZAction(_ sender: Any?) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "usdz") ?? .data]
+        panel.nameFieldStringValue = "\(state.snapshot.name).usdz"
+        panel.title = "Export USDZ (Quick Look / RealityKit)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let report = USDExporter.preflightUSDExport(snapshot: state.snapshot)
+            let opts = USDExportOptions(
+                includeAnimation: true,
+                approvedLosses: report.requiredLossCodes,
+                evaluator: state.evaluator
+            )
+            let (data, _) = try USDExporter.exportUSDZ(snapshot: state.snapshot, options: opts)
+            try data.write(to: url, options: .atomic)
+            state.statusBannerMessage = "Exported USDZ to \(url.lastPathComponent)"
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "USDZ Export Failed"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
     }
 
     // MARK: - Edit Actions

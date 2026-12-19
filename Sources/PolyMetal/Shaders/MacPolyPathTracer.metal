@@ -38,13 +38,17 @@ struct PTInstanceMeta {
     uint pad0;
 };
 
-// Packed PBR 2.0 material (80 bytes)
+// Packed PBR 2.0 material (96 bytes, 16-byte aligned)
 struct PTMaterial {
     float4 baseColor;         // rgb = linear base color, a = alpha
     float4 emissiveAndCutoff; // rgb = linear emissive, w = alphaCutoff
     float4 pbrParams;         // x = metallic, y = roughness, z = occlusionStrength, w = flags
     float4 coatTransParams;   // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
     float4 sheenParams;       // rgb = sheenColor, w = sheenRoughness
+    int    baseColorTexIndex; // -1 = untextured, >= 0 = slice index in baseColorArray
+    uint   materialFlags;     // bit0 = doubleSided, bit1 = alphaMask
+    uint   pad0;
+    uint   pad1;
 };
 
 // Matches LightUniform in ShaderTypes.swift (64 bytes)
@@ -71,7 +75,7 @@ struct PTFrameUniforms {
     uint lightCount;
     uint hasGeometry;
     uint seed;
-    uint pad0;
+    uint hasAlphaMask;
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -95,6 +99,8 @@ struct PTResolveUniforms {
 };
 
 constant uint kPTInstFlagNegativeScale = 1u << 0;
+constant uint kPTMatFlagDoubleSided    = 1u << 0;
+constant uint kPTMatFlagAlphaMask      = 1u << 1;
 constant uint kPTResolveTransparent    = 1u << 0;
 constant uint kPTResolveToneMap        = 1u << 1;
 constant uint kPTResolveEncodeSRGB     = 1u << 2;
@@ -347,6 +353,32 @@ inline float3 ptLinearToSRGB(float3 c) {
     );
 }
 
+inline float2 ptInterpolateHitUV(
+    PTSubmeshMeta sm,
+    uint primitiveID,
+    float2 bary,
+    device const PTVertex* vertices,
+    device const uint* indices
+) {
+    uint triBase = sm.indexOffset + primitiveID * 3u;
+    uint i0 = indices[triBase + 0u];
+    uint i1 = indices[triBase + 1u];
+    uint i2 = indices[triBase + 2u];
+
+    PTVertex v0 = vertices[sm.vertexOffset + i0];
+    PTVertex v1 = vertices[sm.vertexOffset + i1];
+    PTVertex v2 = vertices[sm.vertexOffset + i2];
+
+    float w0 = max(0.0f, 1.0f - bary.x - bary.y);
+    float w1 = bary.x;
+    float w2 = bary.y;
+
+    float2 uv0 = float2(v0.positionAndU.w, v0.normalAndV.w);
+    float2 uv1 = float2(v1.positionAndU.w, v1.normalAndV.w);
+    float2 uv2 = float2(v2.positionAndU.w, v2.normalAndV.w);
+    return uv0 * w0 + uv1 * w1 + uv2 * w2;
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_kernel`)
 // ============================================================================
@@ -366,7 +398,9 @@ kernel void pathtrace_kernel(
     texture2d<float, access::read_write> aovNormal [[texture(2)]],
     texture2d<float, access::read_write> aovDepth [[texture(3)]],
     texture2d<float, access::sample> hdriTex [[texture(4)]],
-    sampler hdriSampler [[sampler(0)]]
+    texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    sampler hdriSampler [[sampler(0)]],
+    sampler texSampler [[sampler(1)]]
 ) {
     if (gid.x >= params.width || gid.y >= params.height) {
         return;
@@ -429,6 +463,9 @@ kernel void pathtrace_kernel(
     for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
+        PTInstanceMeta inst;
+        PTSubmeshMeta sm;
+        PTMaterial mat;
 
         if (params.hasGeometry != 0u) {
             ray r;
@@ -436,8 +473,32 @@ kernel void pathtrace_kernel(
             r.direction = rayDir;
             r.min_distance = (bounce == 0u) ? 1e-4f : 1e-3f;
             r.max_distance = 1e6f;
-            hit = inter.intersect(r, tlas, 0xFFu);
-            didHit = (hit.type == intersection_type::triangle);
+
+            for (uint maskStep = 0u; maskStep < 8u; ++maskStep) {
+                hit = inter.intersect(r, tlas, 0xFFu);
+                if (hit.type != intersection_type::triangle) {
+                    break;
+                }
+                inst = instances[hit.instance_id];
+                uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
+                sm = submeshes[inst.submeshBaseIndex + geomIdx];
+                mat = materials[sm.materialIndex];
+
+                if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u) {
+                    float2 mUV = ptInterpolateHitUV(sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
+                    float texAlpha = (mat.baseColorTexIndex >= 0)
+                        ? baseColorArray.sample(texSampler, mUV, uint(mat.baseColorTexIndex), level(0.0f)).a
+                        : 1.0f;
+                    float hitAlpha = saturate(mat.baseColor.a * texAlpha);
+                    if (hitAlpha < mat.emissiveAndCutoff.w) {
+                        r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
+                        continue;
+                    }
+                }
+
+                didHit = true;
+                break;
+            }
         }
 
         if (!didHit) {
@@ -463,12 +524,7 @@ kernel void pathtrace_kernel(
             break;
         }
 
-        // Fetch hit instance, submesh, triangle vertices, and material
-        PTInstanceMeta inst = instances[hit.instance_id];
-        uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
-        PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + geomIdx];
-        PTMaterial mat = materials[sm.materialIndex];
-
+        // Fetch hit triangle vertices and interpolate attributes
         uint triBase = sm.indexOffset + hit.primitive_id * 3u;
         uint i0 = indices[triBase + 0u];
         uint i1 = indices[triBase + 1u];
@@ -485,6 +541,9 @@ kernel void pathtrace_kernel(
 
         float3 localPos = v0.positionAndU.xyz * w0 + v1.positionAndU.xyz * w1 + v2.positionAndU.xyz * w2;
         float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * w1 + v2.normalAndV.xyz   * w2;
+        float2 hitUV    = float2(v0.positionAndU.w, v0.normalAndV.w) * w0
+                        + float2(v1.positionAndU.w, v1.normalAndV.w) * w1
+                        + float2(v2.positionAndU.w, v2.normalAndV.w) * w2;
 
         float3 worldP = (inst.modelMatrix * float4(localPos, 1.0f)).xyz;
 
@@ -512,7 +571,10 @@ kernel void pathtrace_kernel(
             N = Ng;
         }
 
-        float3 baseColor = saturate(mat.baseColor.rgb);
+        float4 texSample = (mat.baseColorTexIndex >= 0)
+            ? baseColorArray.sample(texSampler, hitUV, uint(mat.baseColorTexIndex), level(0.0f))
+            : float4(1.0f);
+        float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
         float3 emissive = max(mat.emissiveAndCutoff.rgb, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
@@ -599,8 +661,34 @@ kernel void pathtrace_kernel(
                     sRay.direction = L;
                     sRay.min_distance = 1e-3f;
                     sRay.max_distance = shadowMaxDist;
-                    auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
-                    occluded = (sHit.type != intersection_type::none);
+                    if (params.hasAlphaMask == 0u) {
+                        auto sHit = shadowInter.intersect(sRay, tlas, 0xFFu);
+                        occluded = (sHit.type != intersection_type::none);
+                    } else {
+                        for (uint sStep = 0u; sStep < 8u; ++sStep) {
+                            auto sHit = inter.intersect(sRay, tlas, 0xFFu);
+                            if (sHit.type != intersection_type::triangle) {
+                                break;
+                            }
+                            PTInstanceMeta sInst = instances[sHit.instance_id];
+                            uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
+                            PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
+                            PTMaterial sMat = materials[sSm.materialIndex];
+                            if ((sMat.materialFlags & kPTMatFlagAlphaMask) != 0u) {
+                                float2 sUV = ptInterpolateHitUV(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                                float texAlpha = (sMat.baseColorTexIndex >= 0)
+                                    ? baseColorArray.sample(texSampler, sUV, uint(sMat.baseColorTexIndex), level(0.0f)).a
+                                    : 1.0f;
+                                float sAlpha = saturate(sMat.baseColor.a * texAlpha);
+                                if (sAlpha < sMat.emissiveAndCutoff.w) {
+                                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                    continue;
+                                }
+                            }
+                            occluded = true;
+                            break;
+                        }
+                    }
                 }
 
                 if (!occluded) {

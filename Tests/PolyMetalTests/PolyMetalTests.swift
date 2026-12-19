@@ -1816,4 +1816,99 @@ final class PolyMetalTests: XCTestCase {
         renderer.shadingMode = .sceneLit
         XCTAssertEqual(renderer.pathTraceSampleCount, 0)
     }
+
+    func testPathTracerSamplesBaseColorTextureQuadrants() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Metal ray tracing unavailable")
+        }
+
+        // Build crisp 64x64 4-quadrant texture (Red TL, Green TR, Blue BL, Yellow BR)
+        let texSize = 64
+        var rgba = [UInt8](repeating: 255, count: texSize * texSize * 4)
+        for y in 0..<texSize {
+            for x in 0..<texSize {
+                let idx = (y * texSize + x) * 4
+                let right = x >= texSize / 2
+                let bottom = y >= texSize / 2
+                if !right && !bottom { // Red TL
+                    rgba[idx + 0] = 240; rgba[idx + 1] = 20; rgba[idx + 2] = 20
+                } else if right && !bottom { // Green TR
+                    rgba[idx + 0] = 20; rgba[idx + 1] = 240; rgba[idx + 2] = 20
+                } else if !right && bottom { // Blue BL
+                    rgba[idx + 0] = 20; rgba[idx + 1] = 40; rgba[idx + 2] = 240
+                } else { // Yellow BR
+                    rgba[idx + 0] = 240; rgba[idx + 1] = 230; rgba[idx + 2] = 20
+                }
+            }
+        }
+        let pngData = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(rgba), width: texSize, height: texSize, isSRGB: true).get()
+        let img = ImageResource(name: "QuadTex", format: .png, width: texSize, height: texSize, encodedBytes: pngData)
+
+        var snapshot = DocumentSnapshot.makeEmpty(name: "PTTexturedQuad")
+        snapshot.images[img.id] = img
+        let mat = MaterialResource(
+            name: "QuadMat",
+            baseColorFactor: SIMD4<Double>(1, 1, 1, 1),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.9,
+            baseColorTexture: TextureBinding(imageID: img.id)
+        )
+        snapshot.materials[mat.id] = mat
+
+        let meshID = MeshID()
+        let cube = MeshHandle.cube(id: meshID, size: SIMD3<Double>(2, 2, 2))
+        snapshot.meshes[meshID] = cube
+        snapshot.meshNames[meshID] = "Cube"
+
+        let cubeObj = SceneObject(
+            name: "TexturedCube",
+            collectionID: snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [mat.id]))
+        )
+        let camObj = SceneObject(
+            name: "Cam",
+            collectionID: snapshot.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 0, 3.2), target: .zero),
+            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 36)))
+        )
+        let lightObj = SceneObject(
+            name: "Key",
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0, 2, 5)),
+            kind: .light(LightData(kind: .directional, color: SIMD3<Double>(1, 1, 1), intensity: 4.0))
+        )
+        for obj in [cubeObj, camObj, lightObj] {
+            snapshot.objects[obj.id] = obj
+            snapshot.objectOrder.append(obj.id)
+            snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(obj.id)
+        }
+        snapshot.renderSettings.activeCameraID = camObj.id
+
+        let evaluator = SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let pathTracer = try MetalPathTracer(device: device)
+        let out = try pathTracer.renderFrame(
+            packet: packet,
+            width: 128,
+            height: 128,
+            settings: PathTracerSettings(samplesPerPixel: 16, maxBounces: 2, enableDenoiser: true, enableAOVExport: true)
+        )
+
+        func pixelAt(_ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
+            let i = (y * 128 + x) * 4
+            return (Int(out.rgba8SRGBBytes[i]), Int(out.rgba8SRGBBytes[i + 1]), Int(out.rgba8SRGBBytes[i + 2]))
+        }
+
+        // Sample 4 quadrants on the front face of the cube centered in the 128x128 frame
+        let tl = pixelAt(48, 48)
+        let tr = pixelAt(80, 48)
+        let bl = pixelAt(48, 80)
+        let br = pixelAt(80, 80)
+
+        XCTAssertGreaterThan(tl.r, tl.g + 40, "Top-left quadrant should be red, got \(tl)")
+        XCTAssertGreaterThan(tr.g, tr.r + 40, "Top-right quadrant should be green, got \(tr)")
+        XCTAssertGreaterThan(bl.b, bl.r + 40, "Bottom-left quadrant should be blue, got \(bl)")
+        XCTAssertGreaterThan(br.r + br.g, br.b * 2 + 60, "Bottom-right quadrant should be yellow, got \(br)")
+        XCTAssertNotNil(out.aovs?.albedoPNG)
+    }
 }

@@ -1,9 +1,9 @@
 # MacPoly Offline Help & 5-Minute Prop Tutorial
 
-**Version:** 1.0 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`)
+**Version:** 1.7 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`, backward-compatible)
 **Offline Reference:** Bundled inside `MacPoly.app/Contents/Resources/Docs/HELP.md`
 
-MacPoly is a native macOS 3D studio for hard-surface props, stylized environments, and short mechanical animations. Everything runs locally and offline on Apple Silicon—no login, no cloud account, and no middle mouse button or numeric keypad required.
+MacPoly is a native macOS 3D studio for hard-surface modeling, sculpting, rigging, procedural nodes, real-time Metal PBR look-dev, hardware Metal ray-traced path tracing, and local AI/MCP automation. Everything runs locally and offline on Apple Silicon—no login, no cloud account, and no middle mouse button or numeric keypad required.
 
 ---
 
@@ -29,6 +29,17 @@ Switching workspaces keeps your model, selection, and undo history intact:
 3. **UV & Materials** — Split 2D UV editor synchronized with the 3D viewport, image well, checker overlay, and PBR material slots.
 4. **Animate** — Camera preview, timeline, dope sheet, and Hermite value curves.
 5. **Render** — Active camera framing, output resolution (`16..4096`), `1×`/`4×` sampling, job queue, and rendered results.
+
+### Quick Studio Features (V1.1–V1.7)
+
+- **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
+- **Asset & Look-Dev Library (`Assets` toolbar button):** One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
+- **Advanced Modeling & Baking:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, QEM Decimation, BVH High-to-Low Map Baking (Normal/AO/Curvature/Height), and 3D Texture Painting.
+- **Character Rigging & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
+- **Procedural Geometry & Shader Nodes:** Interactive node graph editor with deterministic surface scattering, 3D fBM noise displacement, live Metal Shading Language (MSL) compilation, and PBR texture baking.
+- **Hardware Metal Ray-Traced Path Tracer:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, textured PBR `baseColor` sampling + alpha-masked shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
+- **Native Apple Ecosystem Export & Video:** Export 64-byte-aligned Quick Look / RealityKit `.usdz` and `.usda` packages alongside `.glb`, `.obj`, and native `AVAssetWriter` MP4 (H.264), HEVC (H.265), and Apple ProRes 422/4444 movies.
+- **Native MCP Control (`macpoly mcp`):** 64 Model Context Protocol tools with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
 
 > **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
 
@@ -242,8 +253,10 @@ The bundled `macpoly` CLI lives at `MacPoly.app/Contents/Helpers/macpoly` and sh
 macpoly validate Windmill.macpoly --json
 macpoly inspect Windmill.macpoly --json
 macpoly export Windmill.macpoly --format glb --output Windmill.glb --allow-loss lighting
-macpoly render Windmill.macpoly --clip Turn --frame 12 --output Turn-0012.png
+macpoly export Windmill.macpoly --format usdz --output Windmill.usdz --allow-loss lighting
+macpoly render Windmill.macpoly --clip Turn --frame 12 --engine pathtracer --spp 64 --output Turn-0012.png
 macpoly render Windmill.macpoly --clip Turn --range 0:47 --output Frames --resume
+macpoly mcp --live
 ```
 
 - Use `--json` for machine-readable UTF-8 stdout (`Schemas/cli-result.schema.json`); progress streams to stderr.

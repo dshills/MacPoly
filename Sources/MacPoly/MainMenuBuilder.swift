@@ -93,6 +93,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Export GLB (glTF 2.0)…", action: #selector(StudioWindowController.exportGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export Current Pose GLB…", action: #selector(StudioWindowController.exportCurrentPoseGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export Wavefront OBJ…", action: #selector(StudioWindowController.exportOBJAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Export USDZ (Quick Look / RealityKit)…", action: #selector(StudioWindowController.exportUSDZAction(_:)), keyEquivalent: "")
 
         let _ = appDelegate
         item.submenu = menu

@@ -1,0 +1,287 @@
+import SwiftUI
+import simd
+import PolyCore
+import PolyEvaluation
+
+/// Curated Asset, Material, Procedural Shader, and Look-Dev Studio Library (`V1.7`).
+@MainActor
+public struct AssetLibraryView: View {
+    @Bindable public var editorState: DocumentEditorState
+    @Binding public var isPresented: Bool
+
+    @State private var selectedTab: LibraryTab = .props
+
+    public enum LibraryTab: String, CaseIterable, Identifiable {
+        case props = "Starter Props"
+        case materials = "Materials & Shaders"
+        case studios = "Look-Dev Studios"
+        public var id: String { rawValue }
+    }
+
+    public init(editorState: DocumentEditorState, isPresented: Binding<Bool>) {
+        self.editorState = editorState
+        self._isPresented = isPresented
+    }
+
+    public var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("Asset & Material Library", systemImage: "square.grid.2x2")
+                    .font(.headline)
+                Spacer()
+                Picker("", selection: $selectedTab) {
+                    ForEach(LibraryTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 340)
+                Spacer()
+                Button("Done") { isPresented = false }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+
+            Divider()
+
+            ScrollView {
+                switch selectedTab {
+                case .props:
+                    propsGrid
+                case .materials:
+                    materialsGrid
+                case .studios:
+                    studiosGrid
+                }
+            }
+            .padding(14)
+        }
+        .frame(width: 640, height: 440)
+        .accessibilityIdentifier("macpoly.assetLibrary")
+    }
+
+    private var propsGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), spacing: 12)], spacing: 12) {
+            assetCard(title: "Beveled Crate", subtitle: "2m cube + live Bevel stack", icon: "shippingbox.fill", tint: .orange) {
+                spawnBeveledCrate()
+            }
+            assetCard(title: "Lathe Chalice", subtitle: "Revolved smooth vessel", icon: "wineglass.fill", tint: .cyan) {
+                editorState.addDefaultLatheVase()
+                isPresented = false
+            }
+            assetCard(title: "Curved Pipe", subtitle: "Parallel-transport 3D sweep", icon: "scribble.variable", tint: .teal) {
+                editorState.addDefaultCurveSweep()
+                isPresented = false
+            }
+            assetCard(title: "Sculpt Stone", subtitle: "Triangulated sphere base", icon: "circle.hexagongrid.fill", tint: .gray) {
+                spawnSculptStone()
+            }
+            assetCard(title: "3D Logo Text", subtitle: "Extruded beveled CoreText", icon: "textformat.size", tint: .purple) {
+                editorState.add3DText(text: "MACPOLY", fontName: "HelveticaNeue-Bold", heightMeters: 0.8, depth: 0.22, bevelSize: 0.02)
+                isPresented = false
+            }
+            assetCard(title: "Scatter Terrain", subtitle: "Geometry Nodes forest scatter", icon: "sparkles", tint: .green) {
+                spawnScatterTerrain()
+            }
+            assetCard(title: "2-Bone Rigged Arm", subtitle: "Cylinder + Armature + Auto Weights", icon: "figure.arms.open", tint: .blue) {
+                spawnRiggedArm()
+            }
+        }
+    }
+
+    private var materialsGrid: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("PBR 2.0 Surface Presets (Applied to Active Object)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+                ForEach(StudioMaterialPreset.allCases) { preset in
+                    Button {
+                        applyMaterialPreset(preset)
+                        isPresented = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(preset.swatchColor)
+                                .frame(width: 24, height: 24)
+                                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+                            Text(preset.rawValue).font(.caption.weight(.semibold))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(8)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            Divider()
+
+            Text("Procedural Shader Node Presets (Live MSL + Baked PBR Maps)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+                ForEach([
+                    ("Marble", "marble", Color(red: 0.88, green: 0.86, blue: 0.83)),
+                    ("Voronoi", "voronoi", Color(red: 0.22, green: 0.78, blue: 0.86)),
+                    ("Wood Grain", "wood", Color(red: 0.52, green: 0.32, blue: 0.16)),
+                    ("Brushed Metal", "brushedMetal", Color(red: 0.75, green: 0.78, blue: 0.82)),
+                    ("Checker", "checker", Color(red: 0.45, green: 0.46, blue: 0.48))
+                ], id: \.1) { item in
+                    Button {
+                        editorState.applyShaderNodePreset(item.1, bakeToMaterial: true)
+                        isPresented = false
+                    } label: {
+                        HStack(spacing: 8) {
+                            RoundedRectangle(cornerRadius: 5)
+                                .fill(item.2.gradient)
+                                .frame(width: 24, height: 24)
+                            Text(item.0).font(.caption.weight(.semibold))
+                            Spacer(minLength: 0)
+                        }
+                        .padding(8)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var studiosGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
+            studioCard(title: "Studio Softbox", subtitle: "Clean overhead & rim IBL", preset: .studio, bg: SIMD3<Double>(0.12, 0.125, 0.135), showSky: true, tint: .gray)
+            studioCard(title: "Daylight Sky", subtitle: "Rayleigh sky + sun disc", preset: .daylight, bg: SIMD3<Double>(0.55, 0.70, 0.88), showSky: true, tint: .blue)
+            studioCard(title: "Golden Sunset", subtitle: "Warm low horizon glow", preset: .sunset, bg: SIMD3<Double>(0.32, 0.16, 0.12), showSky: true, tint: .orange)
+            studioCard(title: "Architectural Courtyard", subtitle: "Stone bounce + open zenith", preset: .courtyard, bg: SIMD3<Double>(0.24, 0.26, 0.30), showSky: true, tint: .yellow)
+            studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
+        }
+    }
+
+    private func assetCard(title: String, subtitle: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(tint)
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
+            .padding(10)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func studioCard(title: String, subtitle: String, preset: EnvironmentPreset, bg: SIMD3<Double>, showSky: Bool, tint: Color) -> some View {
+        Button {
+            var env = editorState.snapshot.environment
+            env.preset = preset
+            env.backgroundColor = bg
+            env.hdriVisibleInBackground = showSky
+            _ = editorState.commit(.updateEnvironment(env))
+            isPresented = false
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: "sun.max.fill").font(.title3).foregroundStyle(tint)
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+            .padding(10)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Prop Spawners
+
+    private func spawnBeveledCrate() {
+        let meshID = MeshID()
+        let objID = ObjectID()
+        let mesh = MeshHandle.cube(id: meshID, size: SIMD3<Double>(2, 2, 2))
+        let bevelMod = ModifierSpec(name: "Crate Bevel", kind: .bevel(width: 0.08, segments: 2, filter: .all, angleDegrees: 30))
+        let obj = SceneObject(
+            id: objID,
+            name: "BeveledCrate",
+            collectionID: editorState.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0, 1, 0)),
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], modifiers: [bevelMod]))
+        )
+        _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "BeveledCrateMesh"))
+        isPresented = false
+    }
+
+    private func spawnSculptStone() {
+        let meshID = MeshID()
+        let objID = ObjectID()
+        let rawSphere = MeshHandle.uvSphere(id: meshID, radius: 1.0, segments: 24, rings: 16)
+        let triMesh: MeshHandle
+        if case .success(let res) = rawSphere.commitTriangulate() {
+            triMesh = res.mesh
+        } else {
+            triMesh = rawSphere
+        }
+        let obj = SceneObject(
+            id: objID,
+            name: "SculptStone",
+            collectionID: editorState.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0, 1, 0)),
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
+        )
+        _ = editorState.commit(.addObject(object: obj, mesh: triMesh, meshName: "SculptStoneMesh"))
+        isPresented = false
+    }
+
+    private func spawnScatterTerrain() {
+        let meshID = MeshID()
+        let objID = ObjectID()
+        let mesh = MeshHandle.plane(id: meshID, width: 6.0, depth: 6.0, segX: 8, segZ: 8)
+        let scatterGraph = GeometryNodeGraph.makeScatterPreset(seed: 421, count: 24, minScale: 0.15, maxScale: 0.35, instanceKind: .primitiveCone)
+        let obj = SceneObject(
+            id: objID,
+            name: "ScatterTerrain",
+            collectionID: editorState.snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], geometryGraph: scatterGraph))
+        )
+        _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "ScatterTerrainMesh"))
+        isPresented = false
+    }
+
+    private func spawnRiggedArm() {
+        let skel = SkeletonResource.makeTwoBoneRig(name: "ArmRig", origin: .zero, upperLength: 1.0, lowerLength: 1.0)
+        _ = editorState.commit(.createSkeleton(skeleton: skel))
+        let meshID = MeshID()
+        let objID = ObjectID()
+        let cyl = MeshHandle.cylinder(id: meshID, radius: 0.22, height: 2.0, segments: 16, capEnds: true)
+        let worldTransform = Transform(translation: SIMD3<Double>(0, 1.0, 0))
+        let binding = MeshSkinBinding.computeAutomaticWeights(
+            mesh: cyl,
+            meshWorldMatrix: worldTransform.matrix,
+            skeleton: skel,
+            useDualQuaternion: true
+        )
+        let obj = SceneObject(
+            id: objID,
+            name: "RiggedArm",
+            collectionID: editorState.snapshot.rootCollectionID,
+            transform: worldTransform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil], skinBinding: binding))
+        )
+        _ = editorState.commit(.addObject(object: obj, mesh: cyl, meshName: "RiggedArmMesh"))
+        isPresented = false
+    }
+
+    private func applyMaterialPreset(_ preset: StudioMaterialPreset) {
+        let mat = preset.apply(to: MaterialResource(name: preset.rawValue))
+        _ = editorState.commit(.createMaterial(material: mat))
+        if let activeID = editorState.selection.activeObjectID,
+           case .mesh = editorState.snapshot.objects[activeID]?.kind {
+            _ = editorState.commit(.assignMaterial(objectID: activeID, slotIndex: 0, materialID: mat.id))
+        }
+    }
+}

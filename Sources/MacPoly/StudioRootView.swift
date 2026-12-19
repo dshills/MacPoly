@@ -11,6 +11,7 @@ public struct StudioRootView: View {
     @Bindable var jobManager: RenderJobManager
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
     @State private var showingDiagnosticsPopover: Bool = false
+    @State private var showingAssetLibraryPopover: Bool = false
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -337,6 +338,20 @@ public struct StudioRootView: View {
                 .help("Toggle Procedural Geometry & Shader Node Graph Editor")
                 .accessibilityLabel("Toggle Node Graph Editor")
                 .accessibilityIdentifier("macpoly.toolbar.nodesToggle")
+
+                Button {
+                    showingAssetLibraryPopover.toggle()
+                } label: {
+                    Label("Assets", systemImage: "square.grid.2x2")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Open Curated Asset, Material & Studio Library")
+                .accessibilityLabel("Asset & Material Library")
+                .accessibilityIdentifier("macpoly.toolbar.assetLibraryButton")
+                .popover(isPresented: $showingAssetLibraryPopover) {
+                    AssetLibraryView(editorState: editorState, isPresented: $showingAssetLibraryPopover)
+                }
 
                 Toggle(isOn: $editorState.viewportOnly) {
                     Image(systemName: "rectangle.expand.vertical")

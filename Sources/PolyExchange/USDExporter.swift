@@ -1,0 +1,705 @@
+import Foundation
+import simd
+import PolyCore
+import PolyEvaluation
+
+// MARK: - Native Pixar USD (.usda) & Apple Quick Look / RealityKit (.usdz) Exporter (V1.7 / Track G)
+
+public struct USDExportOptions: Sendable {
+    public var selectedObjectIDs: Set<ObjectID>?
+    public var includeAnimation: Bool
+    public var approvedLosses: Set<ExchangeLossCode>
+    public var evaluator: SceneEvaluator?
+
+    public init(
+        selectedObjectIDs: Set<ObjectID>? = nil,
+        includeAnimation: Bool = true,
+        approvedLosses: Set<ExchangeLossCode> = [],
+        evaluator: SceneEvaluator? = nil
+    ) {
+        self.selectedObjectIDs = selectedObjectIDs
+        self.includeAnimation = includeAnimation
+        self.approvedLosses = approvedLosses
+        self.evaluator = evaluator
+    }
+}
+
+public enum USDExporter {
+
+    public static func preflightUSDExport(
+        snapshot: DocumentSnapshot,
+        options: USDExportOptions = USDExportOptions()
+    ) -> ExchangeConversionReport {
+        var losses: [ExchangeLossItem] = []
+        var notes: [String] = []
+        var warnings: [DiagnosticItem] = []
+        var errors: [DiagnosticItem] = []
+
+        if !snapshot.repairIssues.isEmpty {
+            errors.append(contentsOf: snapshot.repairIssues)
+        }
+
+        let evaluator = options.evaluator ?? SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        if packet.hasBlockingErrors {
+            errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
+        }
+
+        // Check if any objects have modifier stacks or geometry nodes (informational conversion)
+        let hasStacks = snapshot.objects.values.contains { obj in
+            if case .mesh(let m) = obj.kind {
+                return !m.modifiers.isEmpty || m.geometryGraph != nil
+            }
+            return false
+        }
+        if hasStacks {
+            notes.append("Modifier stacks and procedural geometry graphs are evaluated at full quality for USD export.")
+        }
+
+        // Check for animated optics (focal length / light intensity) — reported as `optics` loss
+        var animatedOptics: [String] = []
+        if let activeClipID = snapshot.renderSettings.activeClipID,
+           let clip = snapshot.clips[activeClipID] {
+            for track in clip.tracks where !track.keyframes.isEmpty {
+                switch track.target {
+                case .cameraFocalLength(let id), .lightIntensity(let id):
+                    animatedOptics.append(snapshot.objects[id]?.name ?? id.uuidString)
+                default:
+                    break
+                }
+            }
+        }
+        if !animatedOptics.isEmpty {
+            losses.append(ExchangeLossItem(
+                code: .optics,
+                message: "Animated camera focal length and light intensity tracks are baked to rest values in USDZ 1.0 export.",
+                affectedEntities: animatedOptics
+            ))
+        }
+
+        if !options.includeAnimation, !snapshot.clips.isEmpty {
+            losses.append(ExchangeLossItem(
+                code: .animation,
+                message: "Animation clips omitted because includeAnimation is disabled.",
+                affectedEntities: snapshot.clips.values.map(\.name).sorted()
+            ))
+        }
+
+        // Check for corrupt/missing referenced images
+        for imgID in snapshot.referencedImages() {
+            if let img = snapshot.images[imgID], img.isMissingOrCorrupt {
+                errors.append(DiagnosticItem(
+                    code: "exchange.usd.corrupt_image",
+                    severity: .error,
+                    message: "Referenced image '\(img.name)' is missing or corrupt; relink or replace before USD export.",
+                    targetEntity: img.id.uuidString
+                ))
+            }
+        }
+
+        // Warn on hidden-but-render-enabled objects
+        for obj in snapshot.objects.values {
+            if !snapshot.effectiveViewportVisible(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
+                warnings.append(DiagnosticItem(
+                    code: "exchange.usd.hidden_render_enabled",
+                    severity: .warning,
+                    message: "Object '\(obj.name)' is hidden in the viewport but enabled for render and will be included in USD export.",
+                    targetEntity: obj.id.uuidString
+                ))
+            }
+        }
+
+        return ExchangeConversionReport(
+            losses: losses,
+            informationalNotes: notes,
+            warnings: warnings,
+            errors: errors
+        )
+    }
+
+    public static func exportUSDA(
+        snapshot: DocumentSnapshot,
+        options: USDExportOptions = USDExportOptions()
+    ) throws -> (usdaString: String, textures: [String: Data], report: ExchangeConversionReport) {
+        let report = preflightUSDExport(snapshot: snapshot, options: options)
+        if report.isBlocked {
+            throw ExchangeError.blocked(report)
+        }
+        let unapproved = report.requiredLossCodes.subtracting(options.approvedLosses)
+        if !unapproved.isEmpty {
+            throw ExchangeError.unapprovedLosses(unapproved, report)
+        }
+
+        let evaluator = options.evaluator ?? SceneEvaluator()
+        let restPacket = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+
+        // Filter exported objects (preserve hierarchy ancestors when subset selected)
+        var includedObjectIDs = Set<ObjectID>()
+        if let selected = options.selectedObjectIDs {
+            for oid in selected {
+                var cur: ObjectID? = oid
+                while let id = cur, let obj = snapshot.objects[id] {
+                    includedObjectIDs.insert(id)
+                    cur = obj.parentID
+                }
+            }
+        } else {
+            for oid in snapshot.objectOrder {
+                if snapshot.effectiveRenderVisible(objectID: oid) {
+                    includedObjectIDs.insert(oid)
+                }
+            }
+        }
+
+        // Determine active clip for timeSamples
+        let activeClip: AnimationClip? = {
+            guard options.includeAnimation else { return nil }
+            if let cid = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[cid] {
+                return clip
+            }
+            return snapshot.clips.values.sorted(by: { $0.id < $1.id }).first
+        }()
+
+        // Pre-evaluate per-frame poses if animated
+        var framePoses: [(frame: Int, pose: EvaluatedPose)] = []
+        let animatedObjectIDs: Set<ObjectID> = {
+            guard let clip = activeClip else { return [] }
+            var ids = Set<ObjectID>()
+            for t in clip.tracks where !t.keyframes.isEmpty && t.target.isTransformChannel {
+                ids.insert(t.target.objectID)
+            }
+            return ids
+        }()
+
+        if let clip = activeClip, !animatedObjectIDs.isEmpty {
+            let lastFrame = clip.terminalKeyFrame ?? clip.endFrame
+            for f in clip.startFrame...lastFrame {
+                let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, frame: f)
+                framePoses.append((f, pose))
+            }
+        }
+
+        // Collect unique textures & assign USD material names
+        var textures: [String: Data] = [:]
+        var materialPrimNames: [MaterialID: String] = [:]
+        var usedMatNames = Set<String>()
+        for matID in snapshot.materials.keys.sorted() {
+            guard let mat = snapshot.materials[matID] else { continue }
+            let primName = uniqueUSDIdentifier(mat.name, used: &usedMatNames, fallback: "Material")
+            materialPrimNames[matID] = primName
+        }
+
+        // Instance lookup by ObjectID
+        let instanceByID: [ObjectID: RenderInstance] = Dictionary(
+            uniqueKeysWithValues: restPacket.instances.map { ($0.objectID, $0) }
+        )
+
+        var lines: [String] = []
+        lines.reserveCapacity(1024)
+        lines.append("#usda 1.0")
+        lines.append("(")
+        lines.append("    defaultPrim = \"Scene\"")
+        lines.append("    metersPerUnit = 1")
+        lines.append("    upAxis = \"Y\"")
+        if let clip = activeClip, !animatedObjectIDs.isEmpty {
+            let lastFrame = clip.terminalKeyFrame ?? clip.endFrame
+            lines.append("    framesPerSecond = \(clip.fps)")
+            lines.append("    timeCodesPerSecond = \(clip.fps)")
+            lines.append("    startTimeCode = \(clip.startFrame)")
+            lines.append("    endTimeCode = \(lastFrame)")
+        }
+        lines.append("    doc = \"Exported by MacPoly 1.7\"")
+        lines.append(")")
+        lines.append("")
+        lines.append("def Xform \"Scene\"")
+        lines.append("{")
+
+        // 1. Emit Materials Scope
+        if !snapshot.materials.isEmpty {
+            lines.append("    def Scope \"Materials\"")
+            lines.append("    {")
+            for matID in snapshot.materials.keys.sorted() {
+                guard let mat = snapshot.materials[matID],
+                      let primName = materialPrimNames[matID] else { continue }
+                emitMaterial(
+                    mat,
+                    primName: primName,
+                    images: snapshot.images,
+                    texturesOut: &textures,
+                    into: &lines
+                )
+            }
+            lines.append("    }")
+            lines.append("")
+        }
+
+        // 2. Emit Object Hierarchy recursively
+        var childrenByParent: [ObjectID?: [ObjectID]] = [:]
+        for oid in snapshot.objectOrder where includedObjectIDs.contains(oid) {
+            guard let obj = snapshot.objects[oid] else { continue }
+            let effectiveParent: ObjectID? = (obj.parentID != nil && includedObjectIDs.contains(obj.parentID!)) ? obj.parentID : nil
+            childrenByParent[effectiveParent, default: []].append(oid)
+        }
+
+        func emitSubtree(parentID: ObjectID?, indent: String, into outLines: inout [String]) {
+            let children = childrenByParent[parentID] ?? []
+            var usedNames = Set<String>()
+            for oid in children {
+                guard let obj = snapshot.objects[oid] else { continue }
+                let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object")
+                emitObjectPrim(
+                    obj: obj,
+                    primName: primName,
+                    indent: indent,
+                    snapshot: snapshot,
+                    restPacket: restPacket,
+                    instance: instanceByID[oid],
+                    materialPrimNames: materialPrimNames,
+                    isAnimated: animatedObjectIDs.contains(oid),
+                    framePoses: framePoses,
+                    emitChildren: { childIndent, childOut in
+                        emitSubtree(parentID: oid, indent: childIndent, into: &childOut)
+                    },
+                    into: &outLines
+                )
+            }
+        }
+
+        emitSubtree(parentID: nil, indent: "    ", into: &lines)
+
+        lines.append("}")
+        lines.append("")
+        return (lines.joined(separator: "\n"), textures, report)
+    }
+
+    public static func exportUSDZ(
+        snapshot: DocumentSnapshot,
+        options: USDExportOptions = USDExportOptions()
+    ) throws -> (data: Data, report: ExchangeConversionReport) {
+        let (usdaString, textures, report) = try exportUSDA(snapshot: snapshot, options: options)
+        var entries: [(name: String, data: Data)] = []
+        entries.append((name: "scene.usda", data: Data(usdaString.utf8)))
+        for key in textures.keys.sorted() {
+            if let blob = textures[key] {
+                entries.append((name: key, data: blob))
+            }
+        }
+        let archiveData = USDZArchiveWriter.buildArchive(entries: entries)
+        return (archiveData, report)
+    }
+
+    // MARK: - Material Emission (UsdPreviewSurface + UsdUVTexture)
+
+    private static func emitMaterial(
+        _ mat: MaterialResource,
+        primName: String,
+        images: [ImageID: ImageResource],
+        texturesOut: inout [String: Data],
+        into lines: inout [String]
+    ) {
+        let basePath = "/Scene/Materials/\(primName)"
+        lines.append("        def Material \"\(primName)\"")
+        lines.append("        {")
+        lines.append("            token outputs:surface.connect = <\(basePath)/PreviewSurface.outputs:surface>")
+
+        var hasBaseColorTex = false
+        var baseColorTexPath = ""
+        if let tex = mat.baseColorTexture,
+           let img = images[tex.imageID],
+           !img.isMissingOrCorrupt,
+           !img.encodedBytes.isEmpty {
+            let ext = img.format == .jpeg ? "jpg" : "png"
+            let rel = "textures/\(img.sha256).\(ext)"
+            texturesOut[rel] = img.encodedBytes
+            baseColorTexPath = rel
+            hasBaseColorTex = true
+        }
+
+        if hasBaseColorTex {
+            lines.append("            def Shader \"STReader\"")
+            lines.append("            {")
+            lines.append("                uniform token info:id = \"UsdPrimvarReader_float2\"")
+            lines.append("                token inputs:varname = \"st\"")
+            lines.append("                float2 outputs:result")
+            lines.append("            }")
+            lines.append("            def Shader \"DiffuseTexture\"")
+            lines.append("            {")
+            lines.append("                uniform token info:id = \"UsdUVTexture\"")
+            lines.append("                asset inputs:file = @\(baseColorTexPath)@")
+            lines.append("                float2 inputs:st.connect = <\(basePath)/STReader.outputs:result>")
+            lines.append("                token inputs:sourceColorSpace = \"sRGB\"")
+            lines.append("                token inputs:wrapS = \"repeat\"")
+            lines.append("                token inputs:wrapT = \"repeat\"")
+            lines.append("                float3 outputs:rgb")
+            lines.append("                float outputs:a")
+            lines.append("            }")
+        }
+
+        lines.append("            def Shader \"PreviewSurface\"")
+        lines.append("            {")
+        lines.append("                uniform token info:id = \"UsdPreviewSurface\"")
+        if hasBaseColorTex {
+            lines.append("                color3f inputs:diffuseColor.connect = <\(basePath)/DiffuseTexture.outputs:rgb>")
+        } else {
+            lines.append("                color3f inputs:diffuseColor = (\(fmt(mat.baseColorFactor.x)), \(fmt(mat.baseColorFactor.y)), \(fmt(mat.baseColorFactor.z)))")
+        }
+        lines.append("                float inputs:metallic = \(fmt(mat.metallicFactor))")
+        lines.append("                float inputs:roughness = \(fmt(mat.roughnessFactor))")
+        if mat.clearcoatFactor > 1e-6 {
+            lines.append("                float inputs:clearcoat = \(fmt(mat.clearcoatFactor))")
+            lines.append("                float inputs:clearcoatRoughness = \(fmt(mat.clearcoatRoughness))")
+        }
+        if mat.emissiveFactor.x > 1e-6 || mat.emissiveFactor.y > 1e-6 || mat.emissiveFactor.z > 1e-6 {
+            lines.append("                color3f inputs:emissiveColor = (\(fmt(mat.emissiveFactor.x)), \(fmt(mat.emissiveFactor.y)), \(fmt(mat.emissiveFactor.z)))")
+        }
+        let opacity = max(0.0, min(1.0, mat.baseColorFactor.w * (1.0 - mat.transmissionFactor)))
+        lines.append("                float inputs:opacity = \(fmt(opacity))")
+        if case .mask(let cutoff) = mat.alphaMode {
+            lines.append("                float inputs:opacityThreshold = \(fmt(cutoff))")
+        }
+        lines.append("                float inputs:ior = \(fmt(mat.ior))")
+        lines.append("                token outputs:surface")
+        lines.append("            }")
+        lines.append("        }")
+    }
+
+    // MARK: - Object Prim Emission
+
+    private static func emitObjectPrim(
+        obj: SceneObject,
+        primName: String,
+        indent: String,
+        snapshot: DocumentSnapshot,
+        restPacket: RenderPacket,
+        instance: RenderInstance?,
+        materialPrimNames: [MaterialID: String],
+        isAnimated: Bool,
+        framePoses: [(frame: Int, pose: EvaluatedPose)],
+        emitChildren: (String, inout [String]) -> Void,
+        into lines: inout [String]
+    ) {
+        let childIndent = indent + "    "
+        lines.append("\(indent)def Xform \"\(primName)\"")
+        lines.append("\(indent){")
+
+        // Emit transform ops (static or timeSamples)
+        if isAnimated && !framePoses.isEmpty {
+            var tSamples: [String] = []
+            var rSamples: [String] = []
+            var sSamples: [String] = []
+            for (frame, pose) in framePoses {
+                let tr = pose.objectTransforms[obj.id] ?? obj.transform
+                let q = tr.rotation.normalized() ?? .identity
+                tSamples.append("\(frame): (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
+                // USD quatf is (w, x, y, z)
+                rSamples.append("\(frame): (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+                sSamples.append("\(frame): (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
+            }
+            lines.append("\(childIndent)double3 xformOp:translate.timeSamples = { \(tSamples.joined(separator: ", ")) }")
+            lines.append("\(childIndent)quatf xformOp:orient.timeSamples = { \(rSamples.joined(separator: ", ")) }")
+            lines.append("\(childIndent)float3 xformOp:scale.timeSamples = { \(sSamples.joined(separator: ", ")) }")
+        } else {
+            let tr = obj.transform
+            let q = tr.rotation.normalized() ?? .identity
+            lines.append("\(childIndent)double3 xformOp:translate = (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
+            lines.append("\(childIndent)quatf xformOp:orient = (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+            lines.append("\(childIndent)float3 xformOp:scale = (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
+        }
+        lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\"]")
+
+        switch obj.kind {
+        case .mesh(let mData):
+            if let inst = instance, let evalMesh = restPacket.meshes[inst.contentKey] {
+                emitMeshGeometry(
+                    displayMesh: evalMesh.displayMesh,
+                    materialSlots: mData.materialSlots,
+                    materialPrimNames: materialPrimNames,
+                    doubleSided: mData.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
+                    indent: childIndent,
+                    into: &lines
+                )
+            }
+
+        case .camera(let cam):
+            lines.append("\(childIndent)def Camera \"Camera\"")
+            lines.append("\(childIndent){")
+            let ci = childIndent + "    "
+            switch cam.projection {
+            case .perspective(let fl):
+                lines.append("\(ci)token projection = \"perspective\"")
+                lines.append("\(ci)float focalLength = \(fmt(fl))")
+                lines.append("\(ci)float horizontalAperture = 36")
+                lines.append("\(ci)float verticalAperture = \(fmt(36.0 / snapshot.renderSettings.aspectRatio))")
+            case .orthographic(let w):
+                lines.append("\(ci)token projection = \"orthographic\"")
+                lines.append("\(ci)float horizontalAperture = \(fmt(w * 10.0))")
+                lines.append("\(ci)float verticalAperture = \(fmt((w / snapshot.renderSettings.aspectRatio) * 10.0))")
+            }
+            lines.append("\(ci)float2 clippingRange = (\(fmt(cam.nearClip)), \(fmt(cam.farClip)))")
+            lines.append("\(childIndent)}")
+
+        case .light(let light):
+            let lightPrimType = light.kind == .directional ? "DistantLight" : "SphereLight"
+            lines.append("\(childIndent)def \(lightPrimType) \"Light\"")
+            lines.append("\(childIndent){")
+            let li = childIndent + "    "
+            lines.append("\(li)color3f inputs:color = (\(fmt(light.color.x)), \(fmt(light.color.y)), \(fmt(light.color.z)))")
+            lines.append("\(li)float inputs:intensity = \(fmt(light.intensity))")
+            lines.append("\(childIndent)}")
+
+        case .empty:
+            break
+        }
+
+        emitChildren(childIndent, &lines)
+        lines.append("\(indent)}")
+    }
+
+    private static func emitMeshGeometry(
+        displayMesh: DisplayMeshHandle,
+        materialSlots: [MaterialID?],
+        materialPrimNames: [MaterialID: String],
+        doubleSided: Bool,
+        indent: String,
+        into lines: inout [String]
+    ) {
+        let verts = displayMesh.vertices
+        let indices = displayMesh.indices
+        let submeshes = displayMesh.submeshes
+        guard !verts.isEmpty, indices.count >= 3 else { return }
+
+        let triCount = indices.count / 3
+        let mi = indent + "    "
+
+        lines.append("\(indent)def Mesh \"Mesh\" (")
+        lines.append("\(mi)prepend apiSchemas = [\"MaterialBindingAPI\"]")
+        lines.append("\(indent))")
+        lines.append("\(indent){")
+        lines.append("\(mi)uniform token subdivisionScheme = \"none\"")
+        lines.append("\(mi)uniform bool doubleSided = \(doubleSided ? "1" : "0")")
+
+        // Points
+        var ptsStr: [String] = []
+        ptsStr.reserveCapacity(verts.count)
+        var nrmStr: [String] = []
+        nrmStr.reserveCapacity(verts.count)
+        var uvStr: [String] = []
+        uvStr.reserveCapacity(verts.count)
+
+        for i in 0..<verts.count {
+            let v = verts[i]
+            ptsStr.append("(\(fmtF(v.position.x)), \(fmtF(v.position.y)), \(fmtF(v.position.z)))")
+            nrmStr.append("(\(fmtF(v.normal.x)), \(fmtF(v.normal.y)), \(fmtF(v.normal.z)))")
+            // Flip V from MacPoly top-left (0,0) to USD bottom-left (0,0)
+            uvStr.append("(\(fmtF(v.uv.x)), \(fmtF(1.0 - v.uv.y)))")
+        }
+
+        let countsStr = Array(repeating: "3", count: triCount).joined(separator: ", ")
+        var idxStr: [String] = []
+        idxStr.reserveCapacity(indices.count)
+        for i in 0..<indices.count {
+            idxStr.append(String(indices[i]))
+        }
+
+        lines.append("\(mi)int[] faceVertexCounts = [\(countsStr)]")
+        lines.append("\(mi)int[] faceVertexIndices = [\(idxStr.joined(separator: ", "))]")
+        lines.append("\(mi)point3f[] points = [\(ptsStr.joined(separator: ", "))]")
+        lines.append("\(mi)normal3f[] normals = [\(nrmStr.joined(separator: ", "))] (")
+        lines.append("\(mi)    interpolation = \"vertex\"")
+        lines.append("\(mi))")
+        lines.append("\(mi)texCoord2f[] primvars:st = [\(uvStr.joined(separator: ", "))] (")
+        lines.append("\(mi)    interpolation = \"vertex\"")
+        lines.append("\(mi))")
+
+        // Material bindings
+        if submeshes.count <= 1 {
+            let slotIdx = Int(submeshes.first?.materialSlot ?? 0)
+            if slotIdx < materialSlots.count,
+               let matID = materialSlots[slotIdx],
+               let matPrim = materialPrimNames[matID] {
+                lines.append("\(mi)rel material:binding = </Scene/Materials/\(matPrim)>")
+            }
+        } else {
+            for (sIdx, sub) in submeshes.enumerated() {
+                let slotIdx = Int(sub.materialSlot)
+                let startTri = Int(sub.indexOffset) / 3
+                let subTriCount = Int(sub.indexCount) / 3
+                guard subTriCount > 0 else { continue }
+                let faceIndices = (startTri..<(startTri + subTriCount)).map(String.init).joined(separator: ", ")
+                lines.append("\(mi)def GeomSubset \"Subset_\(sIdx)\" (")
+                lines.append("\(mi)    prepend apiSchemas = [\"MaterialBindingAPI\"]")
+                lines.append("\(mi))")
+                lines.append("\(mi){")
+                lines.append("\(mi)    uniform token elementType = \"face\"")
+                lines.append("\(mi)    uniform token familyName = \"materialBind\"")
+                lines.append("\(mi)    int[] indices = [\(faceIndices)]")
+                if slotIdx < materialSlots.count,
+                   let matID = materialSlots[slotIdx],
+                   let matPrim = materialPrimNames[matID] {
+                    lines.append("\(mi)    rel material:binding = </Scene/Materials/\(matPrim)>")
+                }
+                lines.append("\(mi)}")
+            }
+        }
+
+        lines.append("\(indent)}")
+    }
+
+    // MARK: - Formatting Helpers
+
+    private static func uniqueUSDIdentifier(_ raw: String, used: inout Set<String>, fallback: String) -> String {
+        var cleaned = ""
+        for ch in raw {
+            if ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_") {
+                cleaned.append(ch)
+            } else {
+                cleaned.append("_")
+            }
+        }
+        if cleaned.isEmpty { cleaned = fallback }
+        if let first = cleaned.first, first.isNumber {
+            cleaned = "_" + cleaned
+        }
+        var candidate = cleaned
+        var suffix = 1
+        while !used.insert(candidate).inserted {
+            candidate = "\(cleaned)_\(suffix)"
+            suffix += 1
+        }
+        return candidate
+    }
+
+    private static func fmt(_ v: Double) -> String {
+        if !v.isFinite || abs(v) < 1e-12 { return "0" }
+        return String(format: "%.6g", v)
+    }
+
+    private static func fmtF(_ v: Float) -> String {
+        if !v.isFinite || abs(v) < 1e-7 { return "0" }
+        return String(format: "%.6g", v)
+    }
+}
+
+// MARK: - Spec-Compliant 64-Byte Aligned Uncompressed ZIP Writer (.usdz)
+
+public enum USDZArchiveWriter {
+
+    private struct CentralRecord {
+        let nameData: Data
+        let crc32: UInt32
+        let size: UInt32
+        let localHeaderOffset: UInt32
+    }
+
+    /// Builds an uncompressed ZIP archive where every entry's payload starts at an exact 64-byte boundary,
+    /// per the Pixar / Apple USDZ specification.
+    public static func buildArchive(entries: [(name: String, data: Data)]) -> Data {
+        var out = Data()
+        var centralRecords: [CentralRecord] = []
+        centralRecords.reserveCapacity(entries.count)
+
+        for entry in entries {
+            let nameData = Data(entry.name.utf8)
+            let payload = entry.data
+            let crc = computeCRC32(payload)
+            let localOffset = UInt32(out.count)
+
+            // Base local header size is 30 + nameData.count bytes.
+            // Add extra field padding so (localOffset + 30 + nameData.count + extraLen) % 64 == 0.
+            let baseEnd = out.count + 30 + nameData.count
+            var extraLen = (64 - (baseEnd % 64)) % 64
+            // USDZ standard extra field (header ID 0x1986, 4-byte header) requires extraLen == 0 or >= 4
+            if extraLen > 0 && extraLen < 4 {
+                extraLen += 64
+            }
+
+            var extraField = Data()
+            if extraLen >= 4 {
+                appendLE16(&extraField, 0x1986) // USDZ alignment extra field tag
+                appendLE16(&extraField, UInt16(extraLen - 4))
+                extraField.append(Data(repeating: 0, count: extraLen - 4))
+            }
+
+            // Local File Header (30 bytes)
+            appendLE32(&out, 0x04034b50)             // signature
+            appendLE16(&out, 20)                     // version needed (2.0)
+            appendLE16(&out, 0)                      // flags
+            appendLE16(&out, 0)                      // compression method = 0 (stored)
+            appendLE16(&out, 0)                      // mod time
+            appendLE16(&out, 0)                      // mod date
+            appendLE32(&out, crc)                    // CRC-32
+            appendLE32(&out, UInt32(payload.count))  // compressed size
+            appendLE32(&out, UInt32(payload.count))  // uncompressed size
+            appendLE16(&out, UInt16(nameData.count)) // file name length
+            appendLE16(&out, UInt16(extraField.count)) // extra field length
+            out.append(nameData)
+            out.append(extraField)
+            // Payload is now guaranteed 64-byte aligned!
+            out.append(payload)
+
+            centralRecords.append(CentralRecord(
+                nameData: nameData,
+                crc32: crc,
+                size: UInt32(payload.count),
+                localHeaderOffset: localOffset
+            ))
+        }
+
+        let centralDirOffset = UInt32(out.count)
+        for rec in centralRecords {
+            appendLE32(&out, 0x02014b50) // central dir signature
+            appendLE16(&out, 20)         // version made by
+            appendLE16(&out, 20)         // version needed
+            appendLE16(&out, 0)          // flags
+            appendLE16(&out, 0)          // compression method = 0
+            appendLE16(&out, 0)          // mod time
+            appendLE16(&out, 0)          // mod date
+            appendLE32(&out, rec.crc32)
+            appendLE32(&out, rec.size)
+            appendLE32(&out, rec.size)
+            appendLE16(&out, UInt16(rec.nameData.count))
+            appendLE16(&out, 0)          // extra length
+            appendLE16(&out, 0)          // comment length
+            appendLE16(&out, 0)          // disk number
+            appendLE16(&out, 0)          // internal attrs
+            appendLE32(&out, 0)          // external attrs
+            appendLE32(&out, rec.localHeaderOffset)
+            out.append(rec.nameData)
+        }
+        let centralDirSize = UInt32(out.count) - centralDirOffset
+
+        // End of Central Directory Record (22 bytes)
+        appendLE32(&out, 0x06054b50)
+        appendLE16(&out, 0)
+        appendLE16(&out, 0)
+        appendLE16(&out, UInt16(centralRecords.count))
+        appendLE16(&out, UInt16(centralRecords.count))
+        appendLE32(&out, centralDirSize)
+        appendLE32(&out, centralDirOffset)
+        appendLE16(&out, 0)
+
+        return out
+    }
+
+    public static func computeCRC32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFFFFFF
+        for byte in data {
+            crc ^= UInt32(byte)
+            for _ in 0..<8 {
+                let mask = UInt32(bitPattern: -Int32(crc & 1))
+                crc = (crc >> 1) ^ (0xEDB88320 & mask)
+            }
+        }
+        return ~crc
+    }
+
+    private static func appendLE16(_ data: inout Data, _ value: UInt16) {
+        var v = value.littleEndian
+        withUnsafeBytes(of: &v) { data.append(contentsOf: $0) }
+    }
+
+    private static func appendLE32(_ data: inout Data, _ value: UInt32) {
+        var v = value.littleEndian
+        withUnsafeBytes(of: &v) { data.append(contentsOf: $0) }
+    }
+}

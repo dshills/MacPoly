@@ -52,6 +52,8 @@ internal enum CLIStatus: String, Sendable, Codable {
 internal enum CLIOutputKind: String, Sendable, Codable {
     case glb
     case obj
+    case usdz
+    case usda
     case png
     case tiff
     case renderManifest

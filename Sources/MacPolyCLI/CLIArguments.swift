@@ -7,6 +7,8 @@ import PolyExchange
 internal enum ExportFormat: String, Sendable, Equatable {
     case glb
     case obj
+    case usdz
+    case usda
 }
 
 internal enum CLIRenderFormat: String, Sendable, Equatable {
@@ -349,8 +351,8 @@ internal enum CLIArgumentParser {
                         throw CLIUsageError(
                             command: .export,
                             code: "cli.invalid_format",
-                            message: "Unsupported export format '\(val)'. Expected 'glb' or 'obj'.",
-                            suggestedAction: "Pass '--format glb' or '--format obj'.",
+                            message: "Unsupported export format '\(val)'. Expected 'glb', 'obj', 'usdz', or 'usda'.",
+                            suggestedAction: "Pass '--format glb', '--format obj', '--format usdz', or '--format usda'.",
                             jsonRequested: jsonHint
                         )
                     }

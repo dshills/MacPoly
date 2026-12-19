@@ -1,28 +1,29 @@
-# MacPoly 1.0 Release Candidate Verification Report
+# MacPoly 1.7 Release Verification Report
 
-**Date:** 18 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22  
+**Date:** 19 December 2026  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V1.7  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
 
 ---
 
-## 1. Delivered Architecture & Targets
+## 1. Delivered Architecture, Targets & Post-1.0 Capabilities
 
-All nine native targets defined in `SPEC.md` §9 (`ARCH-01`) and `PLAN.md` §2 are built reproducibly via `project.yml` (`Scripts/bootstrap.sh`):
+All nine native targets defined in `SPEC.md` §9 (`ARCH-01`) plus `PolyMCP` (V1.2) are built reproducibly via `project.yml` (`Scripts/bootstrap.sh`):
 
 | Target | Language / Stack | Role |
 | --- | --- | --- |
-| `PolyGeometry` | C++20 static library + C ABI (`poly_geometry.h`) | Immutable reference-counted half-edge mesh, 64-bit persistent IDs, independent topology validator, 6 primitives, modeling ops, 5 modifiers, LSCM UV unwrap/packing, sculpt BVH + 5 brushes, `.mpmesh` binary codec |
-| `PolyCore` | Swift 6 strict concurrency | Typed UUIDs, double-precision TRS/XYZW math, 27,720,000 ticks/sec clock, scene graph, `DocumentReducer`, 512 MiB `TransactionHistory`, snapping, `CommandRegistry` & `Keymap` |
-| `PolyEvaluation` | Swift 6 strict concurrency | Stateless animation pose evaluator, modifier stack evaluator (5M tri / 256 array preflight caps), content-addressed LRU `SceneEvaluator`, immutable `RenderPacket` |
-| `PolyStorage` | Swift 6 strict concurrency | Canonical UTF-8 JSON & `.macpoly` package codecs, `DOC-02` pre-allocation limits, `0.9 -> 1.0` migration, repair mode, `FaultInjectingFileSystem`, coordinated safe replacement, `RecoveryManager` |
-| `PolyExchange` | Swift 6 strict concurrency | Khronos glTF 2.0 `.glb` and Wavefront `.obj` readers/writers, bounded cubic-to-linear track baking (≤ 0.1 mm / 0.1° / 0.0001), stable loss codes (`lighting`, `optics`, `materials`, `animation`, `hierarchy`) |
-| `PolyMetal` | Swift 6 + Metal Shading Language | GGX metallic-roughness PBR, tangent-space normal maps, 2048² PCF shadows, HDR linear resolve + ACES tone mapping, `1×`/`4×` rotated-grid supersampling, color-tagged sRGB PNGs, `R32Uint` + BVH picking, overlays |
-| `PolyJobs` | Swift 6 strict concurrency | Frozen-snapshot `RenderJobQueue`, preflight checks, atomic sibling staging, canonical `manifest.render.json`, verified `--resume`, immediate cancellation & `.tmp.` cleanup |
-| `MacPoly` | Native AppKit `NSDocument` + SwiftUI + `MTKView` | 5-workspace studio (`Model`, `Sculpt`, `UV & Materials`, `Animate`, `Render`), trackpad/mouse/tablet/keyboard controls, `⇧⌘P` Command Palette, Settings, Help/Tutorial, Diagnostics, Recovery/Repair UI |
-| `macpoly` (`MacPolyCLI`) | Swift 6 headless executable | Bundled CLI (`validate`, `inspect`, `export`, `render`, `benchmark`) with strict JSON schema output, stderr progress, exact exit codes (`0/2/3/4/5/6/130`), and `SIGINT` cleanup |
+| `PolyGeometry` | C++20 static library + C ABI (`poly_geometry.h`) | Immutable half-edge mesh, 64-bit persistent IDs, topology validator, 6 primitives, modeling ops, 5 modifiers, LSCM UV unwrap/packing, sculpt BVH + brushes, exact CSG Booleans, plane bisect, curve sweeps/lathe, SDF voxel remesh, QEM decimation, BVH high-to-low map baking, `.mpmesh` codec |
+| `PolyCore` | Swift 6 strict concurrency | Typed UUIDs, double-precision TRS/XYZW math, 27,720,000 ticks/sec clock, scene graph, `DocumentReducer`, 512 MiB `TransactionHistory`, snapping, `CommandRegistry`, PBR 2.0, skeletons/IK/shape keys, procedural geometry & shader node graphs |
+| `PolyEvaluation` | Swift 6 strict concurrency | Stateless animation pose evaluator, 2-Bone & FABRIK IK, LBS/DQS skinning, shape key morphing, procedural geometry node evaluator (deterministic scatter, fBM noise displace), modifier stack evaluator, LRU `SceneEvaluator`, `RenderPacket` |
+| `PolyStorage` | Swift 6 strict concurrency | Canonical UTF-8 JSON & `.macpoly` v1.0 package codecs (backward-compatible), `DOC-02` limits, `0.9 -> 1.0` migration, repair mode, `FaultInjectingFileSystem`, coordinated safe replacement, `RecoveryManager` |
+| `PolyExchange` | Swift 6 strict concurrency | Khronos glTF 2.0 `.glb` (with V1.5 skins & morph targets), Wavefront `.obj`, and V1.7 Pixar USD (`.usda`) & 64-byte-aligned Apple Quick Look / RealityKit `.usdz` exporter |
+| `PolyMetal` | Swift 6 + Metal Shading Language (MSL 3.1) | GGX PBR 2.0 (Clearcoat/Transmission/IOR/Sheen), Radiance `.hdr` + 5 procedural HDRI IBL domes, 16-tap Vogel-disk PCF shadows, **Hardware Metal Ray-Traced Path Tracer (`MTLAccelerationStructure` + 5-pass À-Trous Wavelet Denoiser + DoF + `texture2d_array` baseColor & alpha-mask shadows + 32-bit Linear HDR TIFF / AOVs)**, live Shader Graph MSL compiler, `AVAssetWriter` MP4/HEVC/ProRes export |
+| `PolyJobs` | Swift 6 strict concurrency | Frozen-snapshot `RenderJobQueue` (Raster + Path Tracer + Movie export), atomic staging, canonical `manifest.render.json`, verified `--resume`, immediate cancellation & `.tmp.` cleanup |
+| `PolyMCP` | Swift 6 strict concurrency | Native MCP 2025-03-26 JSON-RPC 2.0 server with **64 tools**, inline base64 PNG & 2×2 multiview visual feedback, and `0600` Unix-domain socket live GUI bridge |
+| `MacPoly` | Native AppKit `NSDocument` + SwiftUI + `MTKView` | 5-workspace studio, draggable 3D gizmos, Quick Radial Pie Menu (`Q`), interactive Geometry/Shader Node Graph editor, 3D bone overlays, 3D Texture Paint, curated Asset Library popover, Command Palette (`⇧⌘P`), MCP live status pill |
+| `macpoly` (`MacPolyCLI`) | Swift 6 headless executable | Bundled CLI (`validate`, `inspect`, `export`, `render`, `benchmark`, `mcp`) at `MacPoly.app/Contents/Helpers/macpoly` with strict JSON output and exact exit codes |
 
 ---
 
@@ -80,5 +81,6 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
 - `Examples/StarterProp.macpoly` — Guided 5-minute crate prop with inset, extrude, bevel, Mirror modifier, and LSCM UVs.
 - `Examples/Windmill.glb` — SHA-256 `ea67549d5bb87006a9625d41d0fd8f40d93113a055f3ff11826bf175561495cb` (9/9 Windmill animation oracle frames `0.0 m` / `0.0°` error, terminal key at `t = 2.0 s`).
+- `Examples/Windmill.usdz` — SHA-256 `f1d0f38f316e819c26fe45e0e0ea45a2856e7d35e12fab479aad3c360e9abb69` (64-byte-aligned uncompressed Quick Look / RealityKit USDZ archive with `UsdPreviewSurface`, embedded PNG texture, and animated rotor `timeSamples`).
 - `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).
 - `Fixtures/textures/blade_quadrants.png` — SHA-256 `374c24580d874c560bd56afa32b3f07864e970b01267fa449d6c58a1d410887c`.

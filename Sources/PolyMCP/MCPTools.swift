@@ -590,6 +590,19 @@ internal struct MCPToolRegistry: Sendable {
                 required: ["outputPath"]
             )
         ),
+        MCPToolSchema(
+            name: "export_usdz",
+            description: "Export the scene (with PBR materials, embedded textures, cameras, lights, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination .usdz file path."),
+                    "includeAnimation": MCPSchemaBuilder.boolean("Include active animation clip timeSamples (default true)."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes if any (e.g. optics, animation, or all)."),
+                    "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
+                ],
+                required: ["outputPath"]
+            )
+        ),
 
         // 44-51: V1.3 Advanced Modeling, Curves, 3D Text, Remeshing, Decimation & High-to-Low Baking
         MCPToolSchema(
@@ -978,6 +991,7 @@ internal struct MCPToolRegistry: Sendable {
             case "render_movie": return try await handleRenderMovie(arguments)
             case "export_glb": return try await handleExportGLB(arguments)
             case "export_obj": return try await handleExportOBJ(arguments)
+            case "export_usdz": return try await handleExportUSDZ(arguments)
 
             // V1.3 Advanced Modeling, Curves, 3D Text, Remeshing, Decimation & High-to-Low Baking
             case "mesh_boolean": return try await handleMeshBoolean(arguments)
@@ -2946,6 +2960,37 @@ internal struct MCPToolRegistry: Sendable {
         return .json(.object([
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
+            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "notes": .array(report.informationalNotes.map { .string($0) }),
+            "warnings": .array(report.warnings.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleExportUSDZ(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outPath = try requireString("outputPath", in: args)
+        let outURL = resolvePathURL(outPath)
+        let overwrite = args["overwrite"]?.boolValue ?? true
+        if !overwrite && FileManager.default.fileExists(atPath: outURL.path) {
+            throw MCPToolError(code: "FILE_EXISTS", message: "Destination '\(outURL.path)' already exists.", suggestedAction: "Set overwrite: true or choose a new outputPath.")
+        }
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let includeAnimation = args["includeAnimation"]?.boolValue ?? true
+        let approvedLosses = parseLossCodes(args["allowLoss"])
+        let options = USDExportOptions(
+            selectedObjectIDs: nil,
+            includeAnimation: includeAnimation,
+            approvedLosses: approvedLosses,
+            evaluator: renderEngine.evaluator
+        )
+        let (data, report) = try USDExporter.exportUSDZ(snapshot: snapshot, options: options)
+        try data.write(to: outURL, options: .atomic)
+
+        return .json(.object([
+            "outputPath": .string(outURL.path),
+            "bytes": .int(Int64(data.count)),
+            "format": .string("usdz"),
             "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
             "notes": .array(report.informationalNotes.map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
