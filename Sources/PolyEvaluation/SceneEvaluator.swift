@@ -249,10 +249,17 @@ public final class SceneEvaluator: Sendable {
                 effectiveBaseMesh = baseMesh
             }
 
-            // 4a. Evaluate or retrieve modifier stack from content-addressed cache
+            // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
             let baseMeshHash = effectiveBaseMesh.contentHashHex
+            let stackKeyBaseHash: String
+            if let geoGraph = meshData.geometryGraph {
+                let graphHash = GeometryNodeEvaluator.graphContentHash(geoGraph)
+                stackKeyBaseHash = "\(baseMeshHash):geograph:\(graphHash)"
+            } else {
+                stackKeyBaseHash = baseMeshHash
+            }
             let stackKey = ModifierStackEvaluator.contentKey(
-                baseMeshHash: baseMeshHash,
+                baseMeshHash: stackKeyBaseHash,
                 modifiers: meshData.modifiers,
                 quality: quality
             )
@@ -270,12 +277,63 @@ public final class SceneEvaluator: Sendable {
                 localBounds = hit.localBounds
             } else {
                 meshEvaluations += 1
-                let evaluated = ModifierStackEvaluator.evaluate(
-                    baseMesh: effectiveBaseMesh,
-                    modifiers: meshData.modifiers,
-                    quality: quality,
-                    maxTriangles: maxTriangles
-                )
+                let evaluated: EvaluatedStackResult
+                if let geoGraph = meshData.geometryGraph {
+                    switch GeometryNodeEvaluator.evaluate(
+                        graph: geoGraph,
+                        inputMesh: effectiveBaseMesh,
+                        maxTriangles: maxTriangles
+                    ) {
+                    case .success(let geoResult):
+                        let modResult = ModifierStackEvaluator.evaluate(
+                            baseMesh: geoResult.mesh,
+                            modifiers: meshData.modifiers,
+                            quality: quality,
+                            maxTriangles: maxTriangles
+                        )
+                        if geoResult.diagnostics.isEmpty && modResult.contentKey == stackKey {
+                            evaluated = modResult
+                        } else {
+                            var combinedDiags = geoResult.diagnostics
+                            combinedDiags.append(contentsOf: modResult.allDiagnostics)
+                            evaluated = EvaluatedStackResult(
+                                mesh: modResult.mesh,
+                                baseCage: effectiveBaseMesh,
+                                isValid: modResult.isValid,
+                                firstFailingModifierID: modResult.firstFailingModifierID,
+                                failingEnabledStageIndex: modResult.failingEnabledStageIndex,
+                                stageDiagnostics: modResult.stageDiagnostics,
+                                allDiagnostics: combinedDiags,
+                                usedViewportReducedLevel: modResult.usedViewportReducedLevel,
+                                triangleCount: modResult.triangleCount,
+                                contentKey: stackKey
+                            )
+                        }
+                    case .failure(let geoErr):
+                        let failDiag = DiagnosticItem(
+                            code: "GEONODE_EVAL_FAILED",
+                            severity: .error,
+                            message: "Geometry node graph '\(geoGraph.name)' on '\(obj.name)' failed: \(geoErr.localizedDescription)",
+                            targetEntity: oid.uuidString,
+                            suggestedAction: "Inspect geometry node links and parameters to resolve cycles or invalid inputs."
+                        )
+                        evaluated = EvaluatedStackResult(
+                            mesh: effectiveBaseMesh,
+                            baseCage: effectiveBaseMesh,
+                            isValid: false,
+                            allDiagnostics: [failDiag],
+                            triangleCount: ModifierStackEvaluator.derivedTriangleCount(of: effectiveBaseMesh),
+                            contentKey: stackKey
+                        )
+                    }
+                } else {
+                    evaluated = ModifierStackEvaluator.evaluate(
+                        baseMesh: effectiveBaseMesh,
+                        modifiers: meshData.modifiers,
+                        quality: quality,
+                        maxTriangles: maxTriangles
+                    )
+                }
                 let evalHash = evaluated.mesh.contentHashHex
                 let bounds = evaluated.mesh.bounds
                 storeStackCache(

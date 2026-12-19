@@ -11,6 +11,8 @@ public struct StudioRootView: View {
     @Bindable var jobManager: RenderJobManager
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
     @State private var showingDiagnosticsPopover: Bool = false
+    @State private var nodeDrawerHeight: CGFloat = 300
+    @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
     public init(
         editorState: DocumentEditorState,
@@ -49,7 +51,17 @@ public struct StudioRootView: View {
                 let leftW: CGFloat = allowLeft ? desiredLeftW : 0
 
                 let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
-                let allowTimeline = wantTimeline && (totalH - desiredTimelineH >= minCenterH)
+                let wantNodeEditor = !editorState.viewportOnly && editorState.isNodeEditorOpen
+                let availableBottomH = max(0, totalH - minCenterH)
+                let minNodeDrawerH: CGFloat = 180
+                let allowNodeEditor = wantNodeEditor && (availableBottomH >= minNodeDrawerH)
+                let maxNodeHForLayout: CGFloat = wantTimeline
+                    ? max(minNodeDrawerH, availableBottomH - desiredTimelineH)
+                    : availableBottomH
+                let effectiveNodeH: CGFloat = allowNodeEditor
+                    ? min(max(nodeDrawerHeight, minNodeDrawerH), maxNodeHForLayout)
+                    : 0
+                let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= desiredTimelineH)
                 let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
 
                 VStack(spacing: 0) {
@@ -79,6 +91,15 @@ public struct StudioRootView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if allowNodeEditor {
+                        nodeDrawerResizeHandle(
+                            minHeight: minNodeDrawerH,
+                            maxHeight: max(minNodeDrawerH, availableBottomH - (allowTimeline ? timelineH : 0))
+                        )
+                        NodeGraphEditorView(editorState: editorState)
+                            .frame(height: effectiveNodeH)
+                    }
 
                     if allowTimeline {
                         Divider()
@@ -307,6 +328,15 @@ public struct StudioRootView: View {
                 .help("Open Quick Radial Pie Menu (Q)")
                 .accessibilityLabel("Quick Radial Pie Menu")
                 .accessibilityIdentifier("macpoly.toolbar.pieMenuButton")
+
+                Toggle(isOn: $editorState.isNodeEditorOpen) {
+                    Label("Nodes", systemImage: "point.3.connected.trianglepath.dotted")
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Toggle Procedural Geometry & Shader Node Graph Editor")
+                .accessibilityLabel("Toggle Node Graph Editor")
+                .accessibilityIdentifier("macpoly.toolbar.nodesToggle")
 
                 Toggle(isOn: $editorState.viewportOnly) {
                     Image(systemName: "rectangle.expand.vertical")
@@ -623,6 +653,14 @@ public struct StudioRootView: View {
                 .help("Toggle Timeline Drawer")
 
                 Button {
+                    editorState.isNodeEditorOpen.toggle()
+                } label: {
+                    Image(systemName: "point.3.connected.trianglepath.dotted")
+                }
+                .buttonStyle(.borderless)
+                .help("Toggle Procedural Node Graph Editor")
+
+                Button {
                     editorState.showInspector.toggle()
                     editorState.preferences.showInspector = editorState.showInspector
                 } label: {
@@ -703,5 +741,35 @@ public struct StudioRootView: View {
         case .rotate: return "arrow.triangle.2.circlepath"
         case .scale: return "arrow.up.left.and.arrow.down.right"
         }
+    }
+
+    private func nodeDrawerResizeHandle(minHeight: CGFloat, maxHeight: CGFloat) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor).opacity(0.6))
+                .frame(height: 1)
+            Capsule()
+                .fill(Color.secondary.opacity(0.55))
+                .frame(width: 38, height: 3)
+        }
+        .frame(height: 7)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 1)
+                .onChanged { value in
+                    if nodeDrawerDragBaseHeight == nil {
+                        nodeDrawerDragBaseHeight = nodeDrawerHeight
+                    }
+                    let base = nodeDrawerDragBaseHeight ?? nodeDrawerHeight
+                    nodeDrawerHeight = min(maxHeight, max(minHeight, base - value.translation.height))
+                }
+                .onEnded { _ in
+                    nodeDrawerDragBaseHeight = nil
+                }
+        )
+        .help("Drag to resize Node Graph Editor drawer")
+        .accessibilityIdentifier("macpoly.nodeEditor.resizeHandle")
     }
 }

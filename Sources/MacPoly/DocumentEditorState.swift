@@ -112,6 +112,13 @@ public struct UVOverlayOptions: Sendable, Equatable {
     public var targetTexelsPerMeter: Double = 512.0
 }
 
+public enum NodeEditorMode: String, CaseIterable, Sendable, Identifiable {
+    case geometry = "Geometry Nodes"
+    case shader = "Shader Nodes"
+
+    public var id: String { rawValue }
+}
+
 // MARK: - Main-Actor Document Editor Authority (ARCH-02 / EDIT-01 / UI-01)
 
 @MainActor
@@ -229,6 +236,11 @@ public final class DocumentEditorState {
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     public var activeExchangeSheet: ExchangeSheetKind?
+
+    // V1.6 Procedural Geometry & Shader Node Graph Editor state
+    public var isNodeEditorOpen: Bool = false
+    public var nodeEditorMode: NodeEditorMode = .geometry
+    public var activeNodeShaderMaterialID: MaterialID? = nil
 
     // Document callbacks wired by MacPolyDocument
     public var onCommittedRevisionChanged: ((DocumentSnapshot) -> Void)?
@@ -3240,6 +3252,187 @@ public final class DocumentEditorState {
         let target: TrackTarget = .shapeKeyWeight(objectID, shapeKeyID)
         return clip.tracks.contains { track in
             track.target == target && track.keyframes.contains(where: { $0.tick == tick })
+        }
+    }
+
+    // MARK: - Procedural Geometry & Shader Node Graphs (V1.6 / Track C)
+
+    public var activeShaderMaterial: MaterialResource? {
+        if let explicitID = activeNodeShaderMaterialID, let mat = snapshot.materials[explicitID] {
+            return mat
+        }
+        if let slotMatID = activeMeshObjectData?.materialSlots.first ?? nil,
+           let mat = snapshot.materials[slotMatID] {
+            return mat
+        }
+        return snapshot.materials.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }.first
+    }
+
+    public func openNodeEditor(mode: NodeEditorMode, materialID: MaterialID? = nil) {
+        self.nodeEditorMode = mode
+        if let materialID {
+            self.activeNodeShaderMaterialID = materialID
+        }
+        if viewportOnly {
+            viewportOnly = false
+        }
+        self.isNodeEditorOpen = true
+    }
+
+    public func setGeometryGraph(_ graph: GeometryNodeGraph?, for objectID: ObjectID) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        _ = commit(.setGeometryGraph(objectID: objectID, graph: graph))
+    }
+
+    public func setShaderGraph(_ graph: ShaderNodeGraph?, for materialID: MaterialID) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        _ = commit(.setShaderGraph(materialID: materialID, graph: graph))
+    }
+
+    public func applyGeometryNodePreset(_ preset: GeometryNodeGraph) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              obj.kind.meshData != nil else {
+            reportTransientError("Select a mesh object to apply geometry nodes.")
+            return
+        }
+        if commit(.setGeometryGraph(objectID: activeID, graph: preset)) {
+            statusBannerMessage = "Applied '\(preset.name)' geometry node graph to '\(obj.name)'."
+        }
+    }
+
+    public func applyShaderNodePreset(_ presetName: String, bakeToMaterial: Bool) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+
+        let um = undoManager
+        let openedGroup = (um != nil && um?.groupingLevel == 0)
+        if openedGroup { um?.beginUndoGrouping() }
+        defer {
+            if openedGroup {
+                um?.setActionName("Apply Procedural Shader Preset")
+                um?.endUndoGrouping()
+            }
+        }
+
+        let targetMaterialID: MaterialID
+        if let existing = activeShaderMaterial {
+            targetMaterialID = existing.id
+        } else {
+            let created = MaterialResource(name: "Procedural \(presetName.capitalized)")
+            guard commit(.createMaterial(material: created)) else { return }
+            targetMaterialID = created.id
+            if let activeID = selection.activeObjectID,
+               snapshot.objects[activeID]?.kind.meshData != nil {
+                _ = commit(.assignMaterial(objectID: activeID, slotIndex: 0, materialID: targetMaterialID))
+            }
+        }
+
+        activeNodeShaderMaterialID = targetMaterialID
+        let presetGraph = ShaderNodeGraph.makePreset(presetName)
+
+        if bakeToMaterial {
+            guard commit(.setShaderGraph(materialID: targetMaterialID, graph: presetGraph)) else { return }
+            bakeShaderGraphToActiveMaterial(resolution: 256)
+        } else {
+            if commit(.setShaderGraph(materialID: targetMaterialID, graph: presetGraph)) {
+                let matName = snapshot.materials[targetMaterialID]?.name ?? "Material"
+                statusBannerMessage = "Applied '\(presetGraph.name)' shader graph to '\(matName)'."
+            }
+        }
+    }
+
+    public func bakeShaderGraphToActiveMaterial(resolution: Int = 256) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let material = activeShaderMaterial else {
+            reportTransientError("Select or create a material to bake procedural shader maps.")
+            return
+        }
+        guard let graph = material.shaderGraph else {
+            reportTransientError("Material '\(material.name)' has no shader node graph to bake.")
+            return
+        }
+        if case .failure(let cyc) = graph.topologicalOrder() {
+            reportTransientError(cyc.message)
+            return
+        }
+
+        let clampedRes = max(32, min(2048, resolution))
+        switch ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: clampedRes, height: clampedRes) {
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        case .success(let baked):
+            let sanitizedMatName = material.name
+                .replacingOccurrences(of: " ", with: "_")
+                .replacingOccurrences(of: "/", with: "_")
+
+            let baseColorImage = PolyCore.ImageResource(
+                name: "\(sanitizedMatName)_Procedural_BaseColor.png",
+                format: .png,
+                width: clampedRes,
+                height: clampedRes,
+                encodedBytes: baked.baseColorPNG
+            )
+            let hasMRMap = !baked.metallicRoughnessPNG.isEmpty
+            let mrImage = PolyCore.ImageResource(
+                name: "\(sanitizedMatName)_Procedural_ORM.png",
+                format: .png,
+                width: clampedRes,
+                height: clampedRes,
+                encodedBytes: baked.metallicRoughnessPNG
+            )
+
+            let um = undoManager
+            let openedGroup = (um != nil && um?.groupingLevel == 0)
+            if openedGroup { um?.beginUndoGrouping() }
+            defer {
+                if openedGroup {
+                    um?.setActionName("Bake Procedural Shader Maps")
+                    um?.endUndoGrouping()
+                }
+            }
+
+            guard commit(.addImage(image: baseColorImage)) else { return }
+            if hasMRMap {
+                guard commit(.addImage(image: mrImage)) else { return }
+            }
+
+            var updatedMaterial = snapshot.materials[material.id] ?? material
+            updatedMaterial.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
+            updatedMaterial.baseColorTexture = TextureBinding(imageID: baseColorImage.id)
+
+            if hasMRMap {
+                updatedMaterial.metallicRoughnessTexture = TextureBinding(imageID: mrImage.id)
+                let hasMetallicLink = graph.links.contains { $0.toSocket.lowercased() == "metallic" }
+                updatedMaterial.metallicFactor = (baked.defaultMetallic > 0.001 || hasMetallicLink) ? 1.0 : 0.0
+                updatedMaterial.roughnessFactor = 1.0
+            } else {
+                updatedMaterial.metallicFactor = max(0.0, min(1.0, baked.defaultMetallic))
+                updatedMaterial.roughnessFactor = max(0.0, min(1.0, baked.defaultRoughness))
+            }
+
+            if commit(.updateMaterial(material: updatedMaterial)) {
+                if shadingMode == .solid || shadingMode == .wireframe {
+                    shadingMode = .materialPreview
+                    reevaluateScene()
+                }
+                statusBannerMessage = "Baked \(clampedRes)×\(clampedRes) procedural maps onto '\(updatedMaterial.name)'."
+            }
         }
     }
 

@@ -11,6 +11,7 @@
 		03728C9348DE1812C5AE2F5D /* RadialPieMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81DDA167F2B41786A4C68EA1 /* RadialPieMenuView.swift */; };
 		0454B47CBCACE20347EC81E7 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
 		0466BD0927CED2985C0EEB29 /* CommandRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B948E0CF3A16950F6232714 /* CommandRegistry.swift */; };
+		05C970098238B381E8FA98F5 /* NodeGraphTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58E15BE11C2B8FE2844A8E7A /* NodeGraphTests.swift */; };
 		069717482E66F0BA385C7A33 /* SculptPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64316EC45E33C30B4A5DADD6 /* SculptPanelView.swift */; };
 		0A5036270AE1B96A27B042F6 /* pg_remesh_decimate.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 788F17C21A2FDA3BC38BA534 /* pg_remesh_decimate.cpp */; };
 		0BB4A3BB6A9E914EF65CE45F /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99A5CF8F34CC66DF218C8902 /* InspectorView.swift */; };
@@ -112,6 +113,7 @@
 		70D36899AB4870A8BA5FBC45 /* libPolyJobs.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 729E9B672CE2964A60276886 /* libPolyJobs.a */; };
 		71A1EA17D3A88981DD7F21EA /* libPolyMetal.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F1D7816552B8D8208298DC0 /* libPolyMetal.a */; };
 		73E4588B6A08206F7128B49C /* libPolyStorage.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 584EB3F1894CE16575658E62 /* libPolyStorage.a */; };
+		761CD7DF2D6946D9A96AC176 /* GeometryNodeEvaluator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BA9EFA5FED12C2B669707D5 /* GeometryNodeEvaluator.swift */; };
 		77D4950C0B1134016B6EF33C /* libPolyCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6FE960E1E25D8F100D6F4845 /* libPolyCore.a */; };
 		79487DCE57FDE9AC50FEEE0F /* DocumentReducer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 074C90696B283CEC22B9CA47 /* DocumentReducer.swift */; };
 		79525702FD39FB8D618CDEE9 /* pg_mesh_internal.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 30DB39B3B75AB924C96E5124 /* pg_mesh_internal.hpp */; };
@@ -124,6 +126,7 @@
 		7F7342946ED4681BD49422B5 /* OffscreenRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C615A7274AC8C853FAB4749 /* OffscreenRenderer.swift */; };
 		80C7DAEE86648F12F03D75EA /* libPolyCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6FE960E1E25D8F100D6F4845 /* libPolyCore.a */; };
 		8310EA2679032FD762C6F831 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
+		84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */; };
 		8829E6AC9AE377878DCCD252 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
 		8A92D080A9A47E7F621B3E1A /* Snapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25DAFD0EF4716F4F67A95B14 /* Snapping.swift */; };
 		8B91CD723BB4D3E8CA1FA71D /* MovieEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA19359BE6A0038855A94FF5 /* MovieEncoder.swift */; };
@@ -205,6 +208,7 @@
 		DC23B70909D009168344BD90 /* RenderJobRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE417533A65D48E6581BB157 /* RenderJobRunner.swift */; };
 		DD93443F41F5E4696A2817E1 /* StudioWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB30557FD03E79874DB196B /* StudioWindowController.swift */; };
 		DE3066686DB48C109C0BB6E5 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
+		DEA0FB0084C596FF4EE1CB26 /* ShaderGraphCompiler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3404C40BC72C2C054445CFDF /* ShaderGraphCompiler.swift */; };
 		DEA36FA9A419FBA748F9B40A /* libPolyJobs.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 729E9B672CE2964A60276886 /* libPolyJobs.a */; };
 		E2BDC8AFCF463EC13249B1C6 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
 		E3429D09F9877DE0E538329A /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32B8640F54767EABE1E9FB0 /* CoreMedia.framework */; };
@@ -227,6 +231,7 @@
 		EEEDAB39EEAE185C379ACC30 /* MCPProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087C4E18B193CCFD81956FDC /* MCPProtocol.swift */; };
 		EF9CB572CE5207CE27430A30 /* GizmoController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9708A8771AB3871FB4E3D8CC /* GizmoController.swift */; };
 		EFBAF2004850306E78D6E087 /* ShaderLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F33DD2B2FCBF7436A56A851 /* ShaderLibrary.swift */; };
+		F05299ABB4AC080A3E1B9AD7 /* NodeGraphEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA42F3E89D88975537D8F4F5 /* NodeGraphEditorView.swift */; };
 		F3EB4BA6E3AF8FA31ED40C16 /* ViewportNSView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D8920F667963AFAEAAD09B /* ViewportNSView.swift */; };
 		F4D41DBA9A40DCA69C11BF27 /* pg_primitives.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6297B2BAA7C76182DD2AD130 /* pg_primitives.cpp */; };
 		F517935FE1D7FCE314E42A33 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
@@ -886,6 +891,7 @@
 		2FC3EE43F737DA0391962D23 /* PolyStorageTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PolyStorageTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30DB39B3B75AB924C96E5124 /* pg_mesh_internal.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = pg_mesh_internal.hpp; sourceTree = "<group>"; };
 		3258653F655ADEF88EE6844E /* pg_bake.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_bake.cpp; sourceTree = "<group>"; };
+		3404C40BC72C2C054445CFDF /* ShaderGraphCompiler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderGraphCompiler.swift; sourceTree = "<group>"; };
 		382CE8CFA36D9DC3BF9F88E4 /* ShaderTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderTypes.swift; sourceTree = "<group>"; };
 		3BD5172F46A0A58282F4EA51 /* Resources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Resources.swift; sourceTree = "<group>"; };
 		3DA1AD2D4A5F4A1CA018B0D1 /* ImageIO.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ImageIO.framework; path = System/Library/Frameworks/ImageIO.framework; sourceTree = SDKROOT; };
@@ -907,6 +913,7 @@
 		560159E0B05CA21AA800393A /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
 		584EB3F1894CE16575658E62 /* libPolyStorage.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPolyStorage.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		5867A32B236A88FDFFD96788 /* MacPolyUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacPolyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		58E15BE11C2B8FE2844A8E7A /* NodeGraphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphTests.swift; sourceTree = "<group>"; };
 		5ACF95F631E1A1E36710B6C5 /* AnimationEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationEvaluator.swift; sourceTree = "<group>"; };
 		5BFE39023FBD79F431C3A0EE /* PolyCoreBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyCoreBootstrap.swift; sourceTree = "<group>"; };
 		5D944A051C946F4E0BF7BAE8 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -945,6 +952,7 @@
 		88A12F177B6098CD067F6EA5 /* AppKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppKit.framework; path = System/Library/Frameworks/AppKit.framework; sourceTree = SDKROOT; };
 		8AC232E43F256196E6A08D8F /* pg_math.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = pg_math.hpp; sourceTree = "<group>"; };
 		8B185A1EEA1ECBC6DBC5557F /* pg_curves_text.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_curves_text.cpp; sourceTree = "<group>"; };
+		8BA9EFA5FED12C2B669707D5 /* GeometryNodeEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryNodeEvaluator.swift; sourceTree = "<group>"; };
 		8D2CE600B092BA00D2A78B2A /* WindmillBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindmillBuilder.swift; sourceTree = "<group>"; };
 		8E90F32A9CBE7E92479E76F5 /* MainMenuBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainMenuBuilder.swift; sourceTree = "<group>"; };
 		8F33DD2B2FCBF7436A56A851 /* ShaderLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderLibrary.swift; sourceTree = "<group>"; };
@@ -963,6 +971,7 @@
 		A1B7640777C9D9D0659072CF /* MacPolyIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacPolyIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A879DFFC668BE8B70586F3DE /* HelpTutorialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpTutorialView.swift; sourceTree = "<group>"; };
 		A8E39E95E5C30738F646BFEC /* poly_geometry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = poly_geometry.h; sourceTree = "<group>"; };
+		A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphTypes.swift; sourceTree = "<group>"; };
 		AA154BC781378CD28E6BD3C4 /* StudioRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRootView.swift; sourceTree = "<group>"; };
 		AB03460C55E2C3B5E54FDF9B /* ExportCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportCommand.swift; sourceTree = "<group>"; };
 		AE562B5EAD7E44A958DEF4C8 /* ValidateInspectCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidateInspectCommands.swift; sourceTree = "<group>"; };
@@ -1013,6 +1022,7 @@
 		F7A8CF382A94EFD33753C71B /* HDRILoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HDRILoader.swift; sourceTree = "<group>"; };
 		F8702944AACD115E71025E3C /* PickService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickService.swift; sourceTree = "<group>"; };
 		F9E83FDEDFFCEC2A3229EDC2 /* TexturePaintEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TexturePaintEngine.swift; sourceTree = "<group>"; };
+		FA42F3E89D88975537D8F4F5 /* NodeGraphEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphEditorView.swift; sourceTree = "<group>"; };
 		FFE722CD24CC404883F2CECF /* MacPolyCLI */ = {isa = PBXFileReference; includeInIndex = 0; path = MacPolyCLI; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -1274,6 +1284,7 @@
 				680AF19B220A8C581A469277 /* MacPolyApp.swift */,
 				C2A58292C4A0105514F9C21E /* MacPolyDocument.swift */,
 				8E90F32A9CBE7E92479E76F5 /* MainMenuBuilder.swift */,
+				FA42F3E89D88975537D8F4F5 /* NodeGraphEditorView.swift */,
 				81DDA167F2B41786A4C68EA1 /* RadialPieMenuView.swift */,
 				F088641C14CE6A90CFC76887 /* RecoveryDialogView.swift */,
 				45B4D63307A69E953792C397 /* RenderJobManager.swift */,
@@ -1332,6 +1343,7 @@
 		653F307F279BDFC429C01B95 /* PolyEvaluationTests */ = {
 			isa = PBXGroup;
 			children = (
+				58E15BE11C2B8FE2844A8E7A /* NodeGraphTests.swift */,
 				1E1CFABB5D3879A0FDD49335 /* PolyEvaluationTests.swift */,
 				BCD4F8AF80EFF14321E1F6EB /* RiggingSkinningTests.swift */,
 			);
@@ -1451,10 +1463,12 @@
 			isa = PBXGroup;
 			children = (
 				5ACF95F631E1A1E36710B6C5 /* AnimationEvaluator.swift */,
+				8BA9EFA5FED12C2B669707D5 /* GeometryNodeEvaluator.swift */,
 				E432CABBF274F1341FB452EA /* ModifierStackEvaluator.swift */,
 				E4E507E948441DCA9D794CF0 /* PolyEvaluationBootstrap.swift */,
 				BD3BAB12362B7BBDBA24808F /* RenderPacket.swift */,
 				19BF30AC30BE589393D71D64 /* SceneEvaluator.swift */,
+				3404C40BC72C2C054445CFDF /* ShaderGraphCompiler.swift */,
 				D9872099C7B1EA7D7D727025 /* SkinningEvaluator.swift */,
 			);
 			path = PolyEvaluation;
@@ -1491,6 +1505,7 @@
 				967B881D73DF50964236076F /* Identifiers.swift */,
 				F633EF74119227AEA3F5F786 /* MathTypes.swift */,
 				2B867F015D5447C6D3D3F745 /* MeshHandle.swift */,
+				A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */,
 				5BFE39023FBD79F431C3A0EE /* PolyCoreBootstrap.swift */,
 				CCAE9A85D25B282E339B6CD6 /* RenderSettings.swift */,
 				3BD5172F46A0A58282F4EA51 /* Resources.swift */,
@@ -2371,6 +2386,7 @@
 				EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */,
 				4A50327FCD9688939AE9DC50 /* MathTypes.swift in Sources */,
 				5569663C177CA5D7A77E00C5 /* MeshHandle.swift in Sources */,
+				84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */,
 				AD9B5FCE3403786B981E8CF0 /* PolyCoreBootstrap.swift in Sources */,
 				4D51CB8BC7735BD282F09BBC /* RenderSettings.swift in Sources */,
 				FADB7C130959526B4EC40A1D /* Resources.swift in Sources */,
@@ -2432,6 +2448,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				05C970098238B381E8FA98F5 /* NodeGraphTests.swift in Sources */,
 				252B28E5C4F02F6E37AADA1C /* PolyEvaluationTests.swift in Sources */,
 				338DA65E9CE6184CA735ECE7 /* RiggingSkinningTests.swift in Sources */,
 			);
@@ -2539,6 +2556,7 @@
 				61EA9CE717EF6CE1D3563ED3 /* MacPolyApp.swift in Sources */,
 				D5B101A1CB8E9F90536E1DE1 /* MacPolyDocument.swift in Sources */,
 				B3EC347B6C31406956CA9DE8 /* MainMenuBuilder.swift in Sources */,
+				F05299ABB4AC080A3E1B9AD7 /* NodeGraphEditorView.swift in Sources */,
 				03728C9348DE1812C5AE2F5D /* RadialPieMenuView.swift in Sources */,
 				19999EBE822671F984D41E7A /* RecoveryDialogView.swift in Sources */,
 				B0D3E010C54955D7C1277E40 /* RenderJobManager.swift in Sources */,
@@ -2569,10 +2587,12 @@
 			buildActionMask = 2147483647;
 			files = (
 				FC05CC5A410E3C5C5BD298BD /* AnimationEvaluator.swift in Sources */,
+				761CD7DF2D6946D9A96AC176 /* GeometryNodeEvaluator.swift in Sources */,
 				9871B42C52274C916B38200F /* ModifierStackEvaluator.swift in Sources */,
 				157F707E971152AA2EDFC2DB /* PolyEvaluationBootstrap.swift in Sources */,
 				E63E1AFCE393BC1F06B4600A /* RenderPacket.swift in Sources */,
 				15AAF984431421A760470ED3 /* SceneEvaluator.swift in Sources */,
+				DEA0FB0084C596FF4EE1CB26 /* ShaderGraphCompiler.swift in Sources */,
 				5E7E0A473D6E074DFCF2D5FE /* SkinningEvaluator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 35 tools, actually 43)
+        // tools/list (>= 63 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 51)
+        XCTAssertGreaterThanOrEqual(tools.count, 63)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -583,5 +583,125 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(bridgeServer.isRunning)
         XCTAssertFalse(FileManager.default.fileExists(atPath: sockPath))
         XCTAssertFalse(MCPLiveBridgeClient.isServerReachable(socketPath: sockPath))
+    }
+
+    // MARK: - 5. V1.6 Procedural Geometry & Shader Node Graph Tools
+
+    func testProceduralGeometryAndShaderNodeGraphTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // 1. geo_nodes_create_scatter: deterministic placementHashHex + triangle count
+        let scatter1 = try await callTool(server: server, name: "geo_nodes_create_scatter", arguments: [
+            "object": .string("Cube"),
+            "seed": .int(421),
+            "count": .int(16),
+            "minScale": .double(0.15),
+            "maxScale": .double(0.35),
+            "instanceKind": .string("cone")
+        ])
+        XCTAssertFalse(scatter1.isError, "geo_nodes_create_scatter failed: \(scatter1.parsedText ?? .null)")
+        let hash1 = try XCTUnwrap(scatter1.parsedText?["placementHashHex"]?.stringValue)
+        XCTAssertFalse(hash1.isEmpty)
+        XCTAssertEqual(scatter1.parsedText?["instanceCount"]?.intValue, 16)
+        XCTAssertGreaterThan(scatter1.parsedText?["evaluatedTriangleCount"]?.intValue ?? 0, 12)
+
+        // Re-running with identical seed & parameters yields the exact same placementHashHex
+        let scatter2 = try await callTool(server: server, name: "geo_nodes_create_scatter", arguments: [
+            "object": .string("Cube"),
+            "seed": .int(421),
+            "count": .int(16),
+            "minScale": .double(0.15),
+            "maxScale": .double(0.35),
+            "instanceKind": .string("cone")
+        ])
+        XCTAssertFalse(scatter2.isError)
+        XCTAssertEqual(scatter2.parsedText?["placementHashHex"]?.stringValue, hash1)
+
+        // Validate attached geometry graph is a valid DAG
+        let valGeo = try await callTool(server: server, name: "node_graph_validate", arguments: [
+            "object": .string("Cube")
+        ])
+        XCTAssertFalse(valGeo.isError)
+        XCTAssertEqual(valGeo.parsedText?["isValid"]?.boolValue, true)
+        XCTAssertGreaterThanOrEqual(valGeo.parsedText?["topologicalOrder"]?.arrayValue?.count ?? 0, 6)
+        XCTAssertEqual(valGeo.parsedText?["cyclePorts"]?.arrayValue?.count, 0)
+
+        // Noise displace & clear
+        let noiseRes = try await callTool(server: server, name: "geo_nodes_create_noise_displace", arguments: [
+            "object": .string("Cube"),
+            "seed": .int(42),
+            "scale": .double(1.5),
+            "amplitude": .double(0.25),
+            "detail": .int(3)
+        ])
+        XCTAssertFalse(noiseRes.isError, "geo_nodes_create_noise_displace failed: \(noiseRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(noiseRes.parsedText?["evaluatedTriangleCount"]?.intValue ?? 0, 0)
+
+        let clearRes = try await callTool(server: server, name: "geo_nodes_clear", arguments: [
+            "object": .string("Cube")
+        ])
+        XCTAssertFalse(clearRes.isError)
+        XCTAssertEqual(clearRes.parsedText?["hadGeometryGraph"]?.boolValue, true)
+
+        // 2. shader_nodes_create_preset("voronoi") + shader_nodes_inspect_msl
+        let shaderRes = try await callTool(server: server, name: "shader_nodes_create_preset", arguments: [
+            "preset": .string("voronoi"),
+            "name": .string("AlienVoronoi"),
+            "resolution": .int(64),
+            "object": .string("Cube")
+        ])
+        XCTAssertFalse(shaderRes.isError, "shader_nodes_create_preset failed: \(shaderRes.parsedText ?? .null)")
+        let matID = try XCTUnwrap(shaderRes.parsedText?["materialID"]?.stringValue)
+        XCTAssertFalse(matID.isEmpty)
+        let mslLength = try XCTUnwrap(shaderRes.parsedText?["compiledMSLLength"]?.intValue)
+        XCTAssertGreaterThan(mslLength, 0)
+        let baseDigest = try XCTUnwrap(shaderRes.parsedText?["baseColorSHA256"]?.stringValue)
+        let mrDigest = try XCTUnwrap(shaderRes.parsedText?["metallicRoughnessSHA256"]?.stringValue)
+        XCTAssertEqual(baseDigest.count, 64)
+        XCTAssertEqual(mrDigest.count, 64)
+        XCTAssertEqual(shaderRes.parsedText?["assignedObjectName"]?.stringValue, "Cube")
+
+        let valShader = try await callTool(server: server, name: "node_graph_validate", arguments: [
+            "material": .string(matID)
+        ])
+        XCTAssertFalse(valShader.isError)
+        XCTAssertEqual(valShader.parsedText?["isValid"]?.boolValue, true)
+        XCTAssertEqual(valShader.parsedText?["topologicalOrder"]?.arrayValue?.count, 4)
+
+        let inspectMSL = try await callTool(server: server, name: "shader_nodes_inspect_msl", arguments: [
+            "material": .string("AlienVoronoi")
+        ])
+        XCTAssertFalse(inspectMSL.isError, "shader_nodes_inspect_msl failed: \(inspectMSL.parsedText ?? .null)")
+        let mslSource = try XCTUnwrap(inspectMSL.parsedText?["msl"]?.stringValue)
+        XCTAssertFalse(mslSource.isEmpty)
+        XCTAssertEqual(mslSource.count, mslLength)
+
+        // 3. node_graph_validate detecting an explicit cycle with exact port names
+        let cycleRes = try await callTool(server: server, name: "node_graph_validate", arguments: [
+            "nodes": .array([
+                .object(["id": .string("nodeA"), "name": .string("NoiseA")]),
+                .object(["id": .string("nodeB"), "name": .string("MixB")])
+            ]),
+            "links": .array([
+                .object([
+                    "fromNodeID": .string("nodeA"),
+                    "fromSocket": .string("Fac"),
+                    "toNodeID": .string("nodeB"),
+                    "toSocket": .string("InputA")
+                ]),
+                .object([
+                    "fromNodeID": .string("nodeB"),
+                    "fromSocket": .string("Color"),
+                    "toNodeID": .string("nodeA"),
+                    "toSocket": .string("Vector")
+                ])
+            ])
+        ])
+        XCTAssertFalse(cycleRes.isError)
+        XCTAssertEqual(cycleRes.parsedText?["isValid"]?.boolValue, false)
+        let cyclePorts = try XCTUnwrap(cycleRes.parsedText?["cyclePorts"]?.arrayValue?.compactMap(\.stringValue))
+        XCTAssertTrue(cyclePorts.contains("NoiseA.Fac -> MixB.InputA"), "Expected exact cycle port, got: \(cyclePorts)")
+        XCTAssertTrue(cyclePorts.contains("MixB.Color -> NoiseA.Vector"), "Expected exact cycle port, got: \(cyclePorts)")
     }
 }

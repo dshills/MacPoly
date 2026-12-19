@@ -43,23 +43,27 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var skinBinding: MeshSkinBinding?
     /// Optional morph targets / shape keys (V1.5 / Track A).
     public var shapeKeys: [ShapeKey]
+    /// Optional procedural geometry node graph (V1.6 / Track C).
+    public var geometryGraph: GeometryNodeGraph?
 
     public init(
         meshID: MeshID,
         materialSlots: [MaterialID?] = [nil],
         modifiers: [ModifierSpec] = [],
         skinBinding: MeshSkinBinding? = nil,
-        shapeKeys: [ShapeKey] = []
+        shapeKeys: [ShapeKey] = [],
+        geometryGraph: GeometryNodeGraph? = nil
     ) {
         self.meshID = meshID
         self.materialSlots = materialSlots
         self.modifiers = modifiers
         self.skinBinding = skinBinding
         self.shapeKeys = shapeKeys
+        self.geometryGraph = geometryGraph
     }
 
     private enum CodingKeys: String, CodingKey {
-        case meshID, materialSlots, modifiers, skinBinding, shapeKeys
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, geometryGraph
     }
 
     public init(from decoder: any Decoder) throws {
@@ -69,6 +73,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         modifiers = try c.decode([ModifierSpec].self, forKey: .modifiers)
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
+        geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
     }
 }
 

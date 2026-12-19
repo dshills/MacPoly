@@ -166,6 +166,10 @@ public enum DocumentCommand: Sendable {
     case setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double)
     case removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID)
 
+    // Procedural Geometry & Shader Node Graphs (V1.6 / Track C)
+    case setGeometryGraph(objectID: ObjectID, graph: GeometryNodeGraph?)
+    case setShaderGraph(materialID: MaterialID, graph: ShaderNodeGraph?)
+
     public var undoLabel: String {
         switch self {
         case .addObject(let obj, _, _): return "Add \(obj.name)"
@@ -226,6 +230,8 @@ public enum DocumentCommand: Sendable {
         case .addShapeKey(_, let key): return "Add Shape Key \(key.name)"
         case .setShapeKeyWeight: return "Adjust Shape Key"
         case .removeShapeKey: return "Remove Shape Key"
+        case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
+        case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
         }
     }
 }
@@ -1481,6 +1487,29 @@ public enum DocumentReducer {
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
                 affectedObjectIDs = [objectID]
+
+            case .setGeometryGraph(let objectID, let graph):
+                try ensureUnlocked(objectID, in: next)
+                guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.objectNotFound(objectID)
+                }
+                if let graph, case .failure(let cyc) = graph.topologicalOrder() {
+                    throw PolyCoreError.invalidOperation(cyc.message)
+                }
+                mData.geometryGraph = graph
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .setShaderGraph(let materialID, let graph):
+                guard var mat = next.materials[materialID] else {
+                    throw PolyCoreError.materialNotFound(materialID)
+                }
+                if let graph, case .failure(let cyc) = graph.topologicalOrder() {
+                    throw PolyCoreError.invalidOperation(cyc.message)
+                }
+                mat.shaderGraph = graph
+                next.materials[materialID] = mat
             }
 
             next.revision = nextRevision ?? (snapshot.revision + 1)

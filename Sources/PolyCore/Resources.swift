@@ -192,6 +192,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var sheenRoughness: Double
     public var transmissionFactor: Double
     public var ior: Double
+    /// Optional procedural shader node graph (V1.6 / Track C).
+    public var shaderGraph: ShaderNodeGraph?
 
     public init(
         id: MaterialID = MaterialID(),
@@ -214,7 +216,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         sheenColor: SIMD3<Double> = .zero,
         sheenRoughness: Double = 0.5,
         transmissionFactor: Double = 0.0,
-        ior: Double = 1.5
+        ior: Double = 1.5,
+        shaderGraph: ShaderNodeGraph? = nil
     ) {
         self.id = id
         self.name = name
@@ -237,6 +240,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         self.sheenRoughness = sheenRoughness
         self.transmissionFactor = transmissionFactor
         self.ior = ior
+        self.shaderGraph = shaderGraph
     }
 
     public var usesExtendedPBR: Bool {
@@ -248,7 +252,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case id, name, baseColorFactor, metallicFactor, roughnessFactor
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
-        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior
+        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, shaderGraph
     }
 
     public init(from decoder: any Decoder) throws {
@@ -274,6 +278,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         sheenRoughness = try c.decodeIfPresent(Double.self, forKey: .sheenRoughness) ?? 0.5
         transmissionFactor = try c.decodeIfPresent(Double.self, forKey: .transmissionFactor) ?? 0.0
         ior = try c.decodeIfPresent(Double.self, forKey: .ior) ?? 1.5
+        shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
     }
 
     public var referencedImageIDs: Set<ImageID> {

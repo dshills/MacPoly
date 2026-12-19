@@ -8,7 +8,7 @@ import PolyJobs
 import PolyMetal
 import PolyStorage
 
-// MARK: - MCP Tool Registry & Executor (57 Tools)
+// MARK: - MCP Tool Registry & Executor (63 Tools)
 
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
@@ -830,6 +830,90 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object", "shapeKey", "weight"]
             )
+        ),
+
+        // 58-63: V1.6 Procedural Geometry & Shader Node Graphs
+        MCPToolSchema(
+            name: "geo_nodes_create_scatter",
+            description: "Attach a deterministic procedural scatter GeometryNodeGraph preset to a mesh object, evaluating it to verify and return placementHashHex, instanceCount, and evaluatedTriangleCount.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed for point distribution and instance variation (default 421)."),
+                    "count": MCPSchemaBuilder.integer("Number of points/instances to scatter across mesh faces (default 24, range 1...10000)."),
+                    "minScale": MCPSchemaBuilder.number("Minimum uniform instance scale (> 0, default 0.15)."),
+                    "maxScale": MCPSchemaBuilder.number("Maximum uniform instance scale (>= minScale, default 0.35)."),
+                    "instanceKind": MCPSchemaBuilder.string("Primitive shape to instance at each scattered point (default 'cone').", enumValues: ["cone", "cube", "sphere", "cylinder"])
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "geo_nodes_create_noise_displace",
+            description: "Attach a deterministic 3D procedural noise displacement GeometryNodeGraph preset to a mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed for 3D noise (default 42)."),
+                    "scale": MCPSchemaBuilder.number("Noise frequency scale (> 0, default 1.5)."),
+                    "amplitude": MCPSchemaBuilder.number("Surface displacement amplitude in meters (default 0.25)."),
+                    "detail": MCPSchemaBuilder.integer("Fractal octave detail level (1...8, default 3).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "geo_nodes_clear",
+            description: "Remove any attached GeometryNodeGraph from a mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "shader_nodes_create_preset",
+            description: "Create or update a material with a procedural ShaderNodeGraph preset (marble, voronoi, wood, brushedMetal, checker), compile it to Metal Shading Language (MSL), bake baseColor + metallicRoughness PNG textures, embed them in the material, and optionally assign the material to an object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "preset": MCPSchemaBuilder.string("Procedural shader graph preset.", enumValues: ["marble", "voronoi", "wood", "brushedMetal", "checker"]),
+                    "material": MCPSchemaBuilder.string("Optional existing material name or UUID to update (or new material name if not a UUID)."),
+                    "name": MCPSchemaBuilder.string("Optional material name when creating a new material."),
+                    "resolution": MCPSchemaBuilder.integer("Square texture bake resolution in pixels (16...2048, default 256)."),
+                    "object": MCPSchemaBuilder.string("Optional mesh object name or UUID to assign this material to."),
+                    "slot": MCPSchemaBuilder.integer("Material slot index when assigning to 'object' (default 0).")
+                ],
+                required: ["preset"]
+            )
+        ),
+        MCPToolSchema(
+            name: "node_graph_validate",
+            description: "Validate either an object's geometryGraph, a material's shaderGraph, or a custom JSON node graph ({nodes, links}) for cycles, returning isValid, topologicalOrder, or exact cyclePorts.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Optional mesh object name or UUID whose geometryGraph should be validated."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID whose shaderGraph should be validated."),
+                    "graph": MCPSchemaBuilder.object(
+                        properties: [
+                            "nodes": MCPSchemaBuilder.array(items: .object(["description": .string("Node descriptor string or {id, name} object.")]), description: "Nodes in the custom graph."),
+                            "links": MCPSchemaBuilder.array(items: .object(["description": .string("Link object {fromNodeID|from, fromSocket, toNodeID|to, toSocket}.")]), description: "Directed links in the custom graph.")
+                        ]
+                    ),
+                    "nodes": MCPSchemaBuilder.array(items: .object(["description": .string("Node descriptor string or {id, name} object.")]), description: "Top-level custom graph nodes array (alternative to 'graph.nodes')."),
+                    "links": MCPSchemaBuilder.array(items: .object(["description": .string("Link object {fromNodeID|from, fromSocket, toNodeID|to, toSocket}.")]), description: "Top-level custom graph links array (alternative to 'graph.links').")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "shader_nodes_inspect_msl",
+            description: "Inspect the compiled Metal Shading Language (MSL) source generated for a material's ShaderNodeGraph.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "material": MCPSchemaBuilder.string("Material name or UUID with an attached shaderGraph.")
+                ],
+                required: ["material"]
+            )
         )
     ]
 
@@ -912,6 +996,14 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
+
+            // V1.6 Procedural Geometry & Shader Node Graphs
+            case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
+            case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
+            case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)
+            case "shader_nodes_create_preset": return try await handleShaderNodesCreatePreset(arguments)
+            case "node_graph_validate": return try await handleNodeGraphValidate(arguments)
+            case "shader_nodes_inspect_msl": return try await handleShaderNodesInspectMSL(arguments)
 
             default:
                 return .error(
@@ -3821,6 +3913,589 @@ internal struct MCPToolRegistry: Sendable {
             if !existing.contains(candidate) { return candidate }
             idx += 1
         }
+    }
+
+    // MARK: - 58-63: V1.6 Procedural Geometry & Shader Node Graph Handlers
+
+    private func handleGeoNodesCreateScatter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objIdent = try requireString("object", in: args)
+        let (obj, _, baseMesh) = try resolveMeshObject(objIdent, in: snapshot)
+
+        let seed = args["seed"]?.intValue ?? 421
+        let count = args["count"]?.intValue ?? 24
+        guard (1...10_000).contains(count) else {
+            throw MCPToolError(
+                code: "INVALID_SCATTER_COUNT",
+                message: "Scatter count must be between 1 and 10000 (got \(count)).",
+                suggestedAction: "Provide an integer count in 1...10000."
+            )
+        }
+
+        let minScale = args["minScale"]?.doubleValue ?? 0.15
+        let maxScale = args["maxScale"]?.doubleValue ?? 0.35
+        guard minScale.isFinite, maxScale.isFinite, minScale > 0.0, maxScale >= minScale else {
+            throw MCPToolError(
+                code: "INVALID_SCALE_RANGE",
+                message: "Scatter scale range requires finite values with 0 < minScale <= maxScale.",
+                suggestedAction: "Provide positive minScale and maxScale >= minScale."
+            )
+        }
+
+        let rawKind = (args["instanceKind"]?.stringValue ?? "cone").trimmingCharacters(in: .whitespacesAndNewlines)
+        let instanceKind: GeometryNodeKind
+        let canonicalKind: String
+        switch rawKind.lowercased() {
+        case "cone", "primitivecone":
+            instanceKind = .primitiveCone
+            canonicalKind = "cone"
+        case "cube", "box", "primitivecube":
+            instanceKind = .primitiveCube
+            canonicalKind = "cube"
+        case "sphere", "uvsphere", "primitivesphere":
+            instanceKind = .primitiveSphere
+            canonicalKind = "sphere"
+        case "cylinder", "primitivecylinder":
+            instanceKind = .primitiveCylinder
+            canonicalKind = "cylinder"
+        default:
+            throw MCPToolError(
+                code: "INVALID_INSTANCE_KIND",
+                message: "Unknown scatter instanceKind '\(rawKind)'.",
+                suggestedAction: "Use 'cone', 'cube', 'sphere', or 'cylinder'."
+            )
+        }
+
+        let graph = GeometryNodeGraph.makeScatterPreset(
+            seed: seed,
+            count: count,
+            minScale: minScale,
+            maxScale: maxScale,
+            instanceKind: instanceKind
+        )
+
+        let evalResult = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: baseMesh).get()
+
+        _ = try await host.applyCommand(
+            .setGeometryGraph(objectID: obj.id, graph: graph),
+            label: "Attach Scatter Geometry Nodes"
+        )
+
+        let evaluatedTriangleCount = ModifierStackEvaluator.derivedTriangleCount(of: evalResult.mesh)
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "graphID": .string(graph.id.uuidString),
+            "graphName": .string(graph.name),
+            "nodeCount": .int(Int64(graph.nodes.count)),
+            "linkCount": .int(Int64(graph.links.count)),
+            "seed": .int(Int64(seed)),
+            "count": .int(Int64(count)),
+            "minScale": .double(minScale),
+            "maxScale": .double(maxScale),
+            "instanceKind": .string(canonicalKind),
+            "placementHashHex": .string(evalResult.placementHashHex),
+            "instanceCount": .int(Int64(evalResult.distributedPoints.count)),
+            "evaluatedVertexCount": .int(Int64(evalResult.mesh.vertexCount)),
+            "evaluatedFaceCount": .int(Int64(evalResult.mesh.faceCount)),
+            "evaluatedTriangleCount": .int(Int64(evaluatedTriangleCount)),
+            "diagnostics": .array(evalResult.diagnostics.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleGeoNodesCreateNoiseDisplace(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objIdent = try requireString("object", in: args)
+        let (obj, _, baseMesh) = try resolveMeshObject(objIdent, in: snapshot)
+
+        let seed = args["seed"]?.intValue ?? 42
+        let scale = args["scale"]?.doubleValue ?? 1.5
+        let amplitude = args["amplitude"]?.doubleValue ?? 0.25
+        let detail = args["detail"]?.intValue ?? 3
+
+        guard scale.isFinite, scale > 0.0 else {
+            throw MCPToolError(
+                code: "INVALID_NOISE_SCALE",
+                message: "Noise scale must be finite and greater than 0.",
+                suggestedAction: "Provide a positive finite 'scale' (e.g. 1.5)."
+            )
+        }
+        guard amplitude.isFinite else {
+            throw MCPToolError(
+                code: "INVALID_NOISE_AMPLITUDE",
+                message: "Noise amplitude must be finite.",
+                suggestedAction: "Provide a finite 'amplitude' in meters (e.g. 0.25)."
+            )
+        }
+        guard (1...8).contains(detail) else {
+            throw MCPToolError(
+                code: "INVALID_NOISE_DETAIL",
+                message: "Noise detail must be between 1 and 8 (got \(detail)).",
+                suggestedAction: "Provide an integer detail in 1...8."
+            )
+        }
+
+        let graph = GeometryNodeGraph.makeNoiseDisplacePreset(
+            seed: seed,
+            scale: scale,
+            amplitude: amplitude,
+            detail: detail
+        )
+
+        let evalResult = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: baseMesh).get()
+
+        _ = try await host.applyCommand(
+            .setGeometryGraph(objectID: obj.id, graph: graph),
+            label: "Attach Noise Displace Geometry Nodes"
+        )
+
+        let evaluatedTriangleCount = ModifierStackEvaluator.derivedTriangleCount(of: evalResult.mesh)
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "graphID": .string(graph.id.uuidString),
+            "graphName": .string(graph.name),
+            "nodeCount": .int(Int64(graph.nodes.count)),
+            "linkCount": .int(Int64(graph.links.count)),
+            "seed": .int(Int64(seed)),
+            "scale": .double(scale),
+            "amplitude": .double(amplitude),
+            "detail": .int(Int64(detail)),
+            "evaluatedVertexCount": .int(Int64(evalResult.mesh.vertexCount)),
+            "evaluatedFaceCount": .int(Int64(evalResult.mesh.faceCount)),
+            "evaluatedTriangleCount": .int(Int64(evaluatedTriangleCount)),
+            "evaluatedBounds": .from(evalResult.mesh.bounds),
+            "diagnostics": .array(evalResult.diagnostics.map(JSONValue.from))
+        ]))
+    }
+
+    private func handleGeoNodesClear(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objIdent = try requireString("object", in: args)
+        let (obj, _, _) = try resolveMeshObject(objIdent, in: snapshot)
+
+        let previousGraph = obj.kind.meshData?.geometryGraph
+        _ = try await host.applyCommand(
+            .setGeometryGraph(objectID: obj.id, graph: nil),
+            label: "Remove Geometry Nodes"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "hadGeometryGraph": .bool(previousGraph != nil),
+            "clearedGraphName": previousGraph.map { .string($0.name) } ?? .null
+        ]))
+    }
+
+    private func handleShaderNodesCreatePreset(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let rawPreset = try requireString("preset", in: args).trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let canonicalPreset: String
+        switch rawPreset.lowercased() {
+        case "marble":
+            canonicalPreset = "marble"
+        case "voronoi", "cellular", "alien":
+            canonicalPreset = "voronoi"
+        case "wood", "woodgrain":
+            canonicalPreset = "wood"
+        case "brushedmetal", "metal":
+            canonicalPreset = "brushedMetal"
+        case "checker":
+            canonicalPreset = "checker"
+        default:
+            throw MCPToolError(
+                code: "INVALID_SHADER_PRESET",
+                message: "Unknown shader node preset '\(rawPreset)'.",
+                suggestedAction: "Use 'marble', 'voronoi', 'wood', 'brushedMetal', or 'checker'."
+            )
+        }
+
+        let resolution = args["resolution"]?.intValue ?? 256
+        guard (16...2048).contains(resolution) else {
+            throw MCPToolError(
+                code: "INVALID_RESOLUTION",
+                message: "Procedural shader bake resolution must be between 16 and 2048 (got \(resolution)).",
+                suggestedAction: "Provide an integer resolution in 16...2048 (default 256)."
+            )
+        }
+
+        // Validate optional object assignment up front before mutating document state
+        var targetObject: SceneObject? = nil
+        if let objIdent = args["object"]?.stringValue, !objIdent.isEmpty {
+            let (obj, _, _) = try resolveMeshObject(objIdent, in: snapshot)
+            targetObject = obj
+        }
+        let slot = max(0, args["slot"]?.intValue ?? 0)
+
+        let graph = ShaderNodeGraph.makePreset(canonicalPreset)
+        let customName = args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Resolve existing material to update, or create a new MaterialResource
+        var material: MaterialResource
+        let createdNewMaterial: Bool
+        if let matIdent = args["material"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !matIdent.isEmpty {
+            if let existing = try? resolveMaterial(matIdent, in: snapshot) {
+                material = existing
+                createdNewMaterial = false
+                if let customName, !customName.isEmpty {
+                    material.name = customName
+                }
+            } else if MaterialID(uuidString: matIdent) != nil {
+                let available = snapshot.materials.values.map(\.name).sorted().joined(separator: ", ")
+                throw MCPToolError(
+                    code: "MATERIAL_NOT_FOUND",
+                    message: "Material '\(matIdent)' was not found.",
+                    suggestedAction: available.isEmpty ? "Omit 'material' or pass a name to create a new procedural material." : "Available materials: \(available)."
+                )
+            } else {
+                let matName = (customName?.isEmpty == false) ? customName! : matIdent
+                material = MaterialResource(name: matName)
+                createdNewMaterial = true
+            }
+        } else {
+            let matName = (customName?.isEmpty == false) ? customName! : graph.name
+            material = MaterialResource(name: matName)
+            createdNewMaterial = true
+        }
+
+        // Compile to MSL and bake procedural baseColor + metallicRoughness PNG textures
+        let compiledMSL = try ShaderGraphCompiler.compileToMSL(graph: graph).get()
+        let baked = try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: resolution, height: resolution).get()
+
+        let baseColorImage = ImageResource(
+            name: "\(material.name)_\(canonicalPreset)_baseColor.png",
+            format: .png,
+            width: resolution,
+            height: resolution,
+            encodedBytes: baked.baseColorPNG
+        )
+        let metallicRoughnessImage = ImageResource(
+            name: "\(material.name)_\(canonicalPreset)_metallicRoughness.png",
+            format: .png,
+            width: resolution,
+            height: resolution,
+            encodedBytes: baked.metallicRoughnessPNG
+        )
+
+        _ = try await host.applyCommand(.addImage(image: baseColorImage), label: "Embed Procedural Base Color Texture")
+        _ = try await host.applyCommand(.addImage(image: metallicRoughnessImage), label: "Embed Procedural Metallic-Roughness Texture")
+
+        material.shaderGraph = graph
+        material.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
+        material.metallicFactor = 1.0
+        material.roughnessFactor = 1.0
+        material.baseColorTexture = TextureBinding(imageID: baseColorImage.id)
+        material.metallicRoughnessTexture = TextureBinding(imageID: metallicRoughnessImage.id)
+
+        if createdNewMaterial {
+            _ = try await host.applyCommand(.createMaterial(material: material), label: "Create Procedural Shader Material")
+        } else {
+            _ = try await host.applyCommand(.updateMaterial(material: material), label: "Update Procedural Shader Material")
+        }
+
+        if let targetObject {
+            _ = try await host.applyCommand(
+                .assignMaterial(objectID: targetObject.id, slotIndex: slot, materialID: material.id),
+                label: "Assign Procedural Shader Material"
+            )
+        }
+
+        var response: [String: JSONValue] = [
+            "materialID": .string(material.id.uuidString),
+            "materialName": .string(material.name),
+            "preset": .string(canonicalPreset),
+            "graphID": .string(graph.id.uuidString),
+            "graphName": .string(graph.name),
+            "nodeCount": .int(Int64(graph.nodes.count)),
+            "linkCount": .int(Int64(graph.links.count)),
+            "resolution": .int(Int64(resolution)),
+            "compiledMSLLength": .int(Int64(compiledMSL.count)),
+            "baseColorImageID": .string(baseColorImage.id.uuidString),
+            "baseColorSHA256": .string(baseColorImage.sha256),
+            "baseColorByteCount": .int(Int64(baseColorImage.encodedBytes.count)),
+            "metallicRoughnessImageID": .string(metallicRoughnessImage.id.uuidString),
+            "metallicRoughnessSHA256": .string(metallicRoughnessImage.sha256),
+            "metallicRoughnessByteCount": .int(Int64(metallicRoughnessImage.encodedBytes.count)),
+            "imageDigests": .object([
+                "baseColor": .string(baseColorImage.sha256),
+                "metallicRoughness": .string(metallicRoughnessImage.sha256)
+            ]),
+            "defaultMetallic": .double(baked.defaultMetallic),
+            "defaultRoughness": .double(baked.defaultRoughness),
+            "createdNewMaterial": .bool(createdNewMaterial)
+        ]
+
+        if let targetObject {
+            response["assignedObjectID"] = .string(targetObject.id.uuidString)
+            response["assignedObjectName"] = .string(targetObject.name)
+            response["assignedSlot"] = .int(Int64(slot))
+        }
+
+        return .json(.object(response))
+    }
+
+    private func handleNodeGraphValidate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+
+        // 1. Validate an object's attached geometryGraph
+        if let objIdent = args["object"]?.stringValue, !objIdent.isEmpty {
+            let (obj, _, _) = try resolveMeshObject(objIdent, in: snapshot)
+            guard let graph = obj.kind.meshData?.geometryGraph else {
+                throw MCPToolError(
+                    code: "NO_GEOMETRY_GRAPH",
+                    message: "Object '\(obj.name)' does not have an attached geometry node graph.",
+                    suggestedAction: "Attach one with geo_nodes_create_scatter or geo_nodes_create_noise_displace."
+                )
+            }
+            let nodeNames = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.name) })
+            let nodeKeys = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.id.uuidString) })
+            return formatNodeGraphValidationResult(
+                result: graph.topologicalOrder(),
+                source: "geometryGraph",
+                nodeCount: graph.nodes.count,
+                linkCount: graph.links.count,
+                nodeNames: nodeNames,
+                nodeKeys: nodeKeys,
+                extraFields: [
+                    "objectID": .string(obj.id.uuidString),
+                    "objectName": .string(obj.name),
+                    "graphID": .string(graph.id.uuidString),
+                    "graphName": .string(graph.name)
+                ]
+            )
+        }
+
+        // 2. Validate a material's attached shaderGraph
+        if let matIdent = args["material"]?.stringValue, !matIdent.isEmpty {
+            let mat = try resolveMaterial(matIdent, in: snapshot)
+            guard let graph = mat.shaderGraph else {
+                throw MCPToolError(
+                    code: "NO_SHADER_GRAPH",
+                    message: "Material '\(mat.name)' does not have an attached shader node graph.",
+                    suggestedAction: "Attach one with shader_nodes_create_preset."
+                )
+            }
+            let nodeNames = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.name) })
+            let nodeKeys = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.id.uuidString) })
+            return formatNodeGraphValidationResult(
+                result: graph.topologicalOrder(),
+                source: "shaderGraph",
+                nodeCount: graph.nodes.count,
+                linkCount: graph.links.count,
+                nodeNames: nodeNames,
+                nodeKeys: nodeKeys,
+                extraFields: [
+                    "materialID": .string(mat.id.uuidString),
+                    "materialName": .string(mat.name),
+                    "graphID": .string(graph.id.uuidString),
+                    "graphName": .string(graph.name)
+                ]
+            )
+        }
+
+        // 3. Validate a custom JSON graph ({ nodes: [...], links: [...] } either nested in 'graph' or top-level)
+        let graphObj = args["graph"]?.objectValue
+        let rawNodes = graphObj?["nodes"]?.arrayValue ?? args["nodes"]?.arrayValue
+        let rawLinks = graphObj?["links"]?.arrayValue ?? args["links"]?.arrayValue
+
+        guard rawNodes != nil || rawLinks != nil else {
+            throw MCPToolError(
+                code: "MISSING_VALIDATION_TARGET",
+                message: "Specify 'object', 'material', or custom 'nodes'/'links' (or 'graph': {nodes, links}) to validate.",
+                suggestedAction: "Provide 'object', 'material', or custom JSON {nodes: [...], links: [...]}."
+            )
+        }
+
+        var nodeIDs: [NodeID] = []
+        var nodeNames: [NodeID: String] = [:]
+        var nodeKeys: [NodeID: String] = [:]
+        var keyToNodeID: [String: NodeID] = [:]
+
+        if let rawNodes {
+            nodeIDs.reserveCapacity(rawNodes.count)
+            for (idx, item) in rawNodes.enumerated() {
+                if let label = item.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
+                    let nid = NodeID(uuidString: label) ?? NodeID()
+                    nodeIDs.append(nid)
+                    nodeNames[nid] = label
+                    nodeKeys[nid] = label
+                    keyToNodeID[label] = nid
+                } else if let obj = item.objectValue {
+                    let idStr = obj["id"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let nameStr = obj["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let primaryKey = (idStr?.isEmpty == false) ? idStr! : (nameStr?.isEmpty == false ? nameStr! : "")
+                    guard !primaryKey.isEmpty else {
+                        throw MCPToolError(
+                            code: "INVALID_CUSTOM_NODE",
+                            message: "Custom node at index \(idx) requires a non-empty 'id' or 'name'."
+                        )
+                    }
+                    let displayName = (nameStr?.isEmpty == false) ? nameStr! : primaryKey
+                    let nid = idStr.flatMap(NodeID.init(uuidString:)) ?? NodeID()
+                    nodeIDs.append(nid)
+                    nodeNames[nid] = displayName
+                    nodeKeys[nid] = primaryKey
+                    if let idStr, !idStr.isEmpty {
+                        keyToNodeID[idStr] = nid
+                    }
+                    if let nameStr, !nameStr.isEmpty, keyToNodeID[nameStr] == nil {
+                        keyToNodeID[nameStr] = nid
+                    }
+                } else {
+                    throw MCPToolError(
+                        code: "INVALID_CUSTOM_NODE",
+                        message: "Custom node at index \(idx) must be a string or an object with 'id' and/or 'name'."
+                    )
+                }
+            }
+        }
+
+        let linksArray = rawLinks ?? []
+        var parsedLinks: [NodeLink] = []
+        parsedLinks.reserveCapacity(linksArray.count)
+
+        for (idx, item) in linksArray.enumerated() {
+            guard let obj = item.objectValue else {
+                throw MCPToolError(
+                    code: "INVALID_CUSTOM_LINK",
+                    message: "Custom link at index \(idx) must be an object."
+                )
+            }
+            let fromKey = (obj["fromNodeID"]?.stringValue ?? obj["fromNode"]?.stringValue ?? obj["from"]?.stringValue)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let toKey = (obj["toNodeID"]?.stringValue ?? obj["toNode"]?.stringValue ?? obj["to"]?.stringValue)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let fromKey, !fromKey.isEmpty, let toKey, !toKey.isEmpty else {
+                throw MCPToolError(
+                    code: "INVALID_CUSTOM_LINK",
+                    message: "Custom link at index \(idx) requires non-empty source ('fromNodeID'/'from') and target ('toNodeID'/'to') node identifiers."
+                )
+            }
+
+            let fromSocket = obj["fromSocket"]?.stringValue ?? obj["fromPort"]?.stringValue ?? obj["output"]?.stringValue ?? "Out"
+            let toSocket = obj["toSocket"]?.stringValue ?? obj["toPort"]?.stringValue ?? obj["input"]?.stringValue ?? "In"
+
+            let fromID: NodeID
+            if let existing = keyToNodeID[fromKey] {
+                fromID = existing
+            } else if rawNodes == nil {
+                let nid = NodeID(uuidString: fromKey) ?? NodeID()
+                nodeIDs.append(nid)
+                nodeNames[nid] = fromKey
+                nodeKeys[nid] = fromKey
+                keyToNodeID[fromKey] = nid
+                fromID = nid
+            } else {
+                throw MCPToolError(
+                    code: "UNKNOWN_NODE_REFERENCE",
+                    message: "Custom link at index \(idx) references unknown source node '\(fromKey)'.",
+                    suggestedAction: "Ensure every link's source node is listed in 'nodes'."
+                )
+            }
+
+            let toID: NodeID
+            if let existing = keyToNodeID[toKey] {
+                toID = existing
+            } else if rawNodes == nil {
+                let nid = NodeID(uuidString: toKey) ?? NodeID()
+                nodeIDs.append(nid)
+                nodeNames[nid] = toKey
+                nodeKeys[nid] = toKey
+                keyToNodeID[toKey] = nid
+                toID = nid
+            } else {
+                throw MCPToolError(
+                    code: "UNKNOWN_NODE_REFERENCE",
+                    message: "Custom link at index \(idx) references unknown target node '\(toKey)'.",
+                    suggestedAction: "Ensure every link's target node is listed in 'nodes'."
+                )
+            }
+
+            parsedLinks.append(NodeLink(
+                fromNodeID: fromID,
+                fromSocket: fromSocket,
+                toNodeID: toID,
+                toSocket: toSocket
+            ))
+        }
+
+        let topoResult = NodeGraphTopology.topologicalOrder(
+            nodeIDs: nodeIDs,
+            nodeNames: nodeNames,
+            links: parsedLinks
+        )
+
+        return formatNodeGraphValidationResult(
+            result: topoResult,
+            source: "custom",
+            nodeCount: nodeIDs.count,
+            linkCount: parsedLinks.count,
+            nodeNames: nodeNames,
+            nodeKeys: nodeKeys
+        )
+    }
+
+    private func formatNodeGraphValidationResult(
+        result: Result<[NodeID], NodeGraphCycleError>,
+        source: String,
+        nodeCount: Int,
+        linkCount: Int,
+        nodeNames: [NodeID: String],
+        nodeKeys: [NodeID: String],
+        extraFields: [String: JSONValue] = [:]
+    ) -> MCPToolCallResult {
+        var payload = extraFields
+        payload["source"] = .string(source)
+        payload["nodeCount"] = .int(Int64(nodeCount))
+        payload["linkCount"] = .int(Int64(linkCount))
+
+        switch result {
+        case .success(let order):
+            payload["isValid"] = .bool(true)
+            payload["topologicalOrder"] = .array(order.map { .string(nodeNames[$0] ?? $0.uuidString) })
+            payload["topologicalOrderIDs"] = .array(order.map { .string(nodeKeys[$0] ?? $0.uuidString) })
+            payload["cyclePorts"] = .array([])
+        case .failure(let cycleError):
+            payload["isValid"] = .bool(false)
+            payload["topologicalOrder"] = .array([])
+            payload["cycleNodeIDs"] = .array(cycleError.cycleNodeIDs.map { .string(nodeKeys[$0] ?? $0.uuidString) })
+            payload["cyclePorts"] = .array(cycleError.cyclePorts.map { .string($0) })
+            payload["message"] = .string(cycleError.message)
+        }
+
+        return .json(.object(payload))
+    }
+
+    private func handleShaderNodesInspectMSL(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let matIdent = try requireString("material", in: args)
+        let material = try resolveMaterial(matIdent, in: snapshot)
+
+        guard let graph = material.shaderGraph else {
+            throw MCPToolError(
+                code: "NO_SHADER_GRAPH",
+                message: "Material '\(material.name)' does not have an attached shader node graph.",
+                suggestedAction: "Create or attach a shader graph first with shader_nodes_create_preset."
+            )
+        }
+
+        let msl = try ShaderGraphCompiler.compileToMSL(graph: graph).get()
+
+        return .json(.object([
+            "materialID": .string(material.id.uuidString),
+            "materialName": .string(material.name),
+            "graphID": .string(graph.id.uuidString),
+            "graphName": .string(graph.name),
+            "nodeCount": .int(Int64(graph.nodes.count)),
+            "linkCount": .int(Int64(graph.links.count)),
+            "mslLength": .int(Int64(msl.count)),
+            "msl": .string(msl)
+        ]))
     }
 
     // MARK: - Resolution & Parsing Helpers

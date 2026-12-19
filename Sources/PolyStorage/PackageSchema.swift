@@ -554,7 +554,7 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior"
+        "transmissionFactor", "ior", "shaderGraph"
     ]
 
     public static func encodeMaterial(
@@ -630,6 +630,9 @@ public enum PackageCodec {
         }
         if abs(material.ior - 1.5) > 1e-12 {
             obj["ior"] = .double(material.ior)
+        }
+        if let shaderGraph = material.shaderGraph {
+            obj["shaderGraph"] = encodeShaderNodeGraph(shaderGraph)
         }
 
         try mergeUnknownKeys(prefix: "material:\(material.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
@@ -824,6 +827,13 @@ public enum PackageCodec {
             ior = 1.5
         }
 
+        let shaderGraph: ShaderNodeGraph?
+        if let sgVal = dict["shaderGraph"], !sgVal.isNull {
+            shaderGraph = try decodeShaderNodeGraph(sgVal, member: member)
+        } else {
+            shaderGraph = nil
+        }
+
         let lossless = captureUnknownKeys(
             from: dict,
             knownKeys: materialKnownKeys,
@@ -853,7 +863,8 @@ public enum PackageCodec {
             sheenColor: sheenColor,
             sheenRoughness: sheenRoughness,
             transmissionFactor: transmissionFactor,
-            ior: ior
+            ior: ior,
+            shaderGraph: shaderGraph
         )
         return (material, lossless)
     }
@@ -1204,7 +1215,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "camera", "light"
+        "geometryGraph", "camera", "light"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1308,6 +1319,9 @@ public enum PackageCodec {
                 }
                 if !m.shapeKeys.isEmpty {
                     oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
+                }
+                if let geometryGraph = m.geometryGraph {
+                    oObj["geometryGraph"] = encodeGeometryNodeGraph(geometryGraph)
                 }
             case .camera(let cam):
                 oObj["kind"] = .string("camera")
@@ -1675,12 +1689,19 @@ public enum PackageCodec {
                         shapeKeys.append(try decodeShapeKey(item, member: member))
                     }
                 }
+                let geometryGraph: GeometryNodeGraph?
+                if let ggVal = oObj["geometryGraph"], !ggVal.isNull {
+                    geometryGraph = try decodeGeometryNodeGraph(ggVal, member: member)
+                } else {
+                    geometryGraph = nil
+                }
                 kind = .mesh(MeshObjectData(
                     meshID: meshID,
                     materialSlots: slots,
                     modifiers: modifiers,
                     skinBinding: skinBinding,
-                    shapeKeys: shapeKeys
+                    shapeKeys: shapeKeys,
+                    geometryGraph: geometryGraph
                 ))
             case "camera":
                 guard let camObj = oObj["camera"]?.objectValue else {
@@ -2524,6 +2545,219 @@ public enum PackageCodec {
             }
         }
         return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas)
+    }
+
+    // MARK: - Procedural Node Graph Codecs (V1.6 / Track C)
+
+    private static func encodeNodeValue(_ value: NodeValue) -> CanonicalJSONValue {
+        switch value {
+        case .float(let d):
+            return .object(["type": .string("float"), "value": .double(d)])
+        case .int(let i):
+            return .object(["type": .string("int"), "value": .int64(Int64(i))])
+        case .bool(let b):
+            return .object(["type": .string("bool"), "value": .bool(b)])
+        case .vec3(let v):
+            return .object(["type": .string("vec3"), "value": .vec3(v)])
+        case .color(let c):
+            return .object(["type": .string("color"), "value": .vec4(c)])
+        case .string(let s):
+            return .object(["type": .string("string"), "value": .string(s)])
+        }
+    }
+
+    private static func decodeNodeValue(
+        _ value: CanonicalJSONValue,
+        member: String,
+        path: String
+    ) throws -> NodeValue {
+        guard let obj = value.objectValue,
+              let typeStr = obj["type"]?.stringValue,
+              let inner = obj["value"] else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid node parameter value at \(path).")
+        }
+        switch typeStr {
+        case "float":
+            guard let d = inner.doubleValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Expected finite float at \(path).")
+            }
+            return .float(d)
+        case "int":
+            guard let i = inner.intValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Expected integer at \(path).")
+            }
+            return .int(i)
+        case "bool":
+            guard let b = inner.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Expected boolean at \(path).")
+            }
+            return .bool(b)
+        case "vec3":
+            return .vec3(try inner.asVec3(member: member, path: path))
+        case "color":
+            return .color(try inner.asVec4(member: member, path: path))
+        case "string":
+            guard let s = inner.stringValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Expected string at \(path).")
+            }
+            return .string(s)
+        default:
+            throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported node value type '\(typeStr)' at \(path).")
+        }
+    }
+
+    private static func encodeNodeLink(_ link: NodeLink) -> CanonicalJSONValue {
+        .object([
+            "id": .string(link.id.uuidString.lowercased()),
+            "fromNodeID": .string(link.fromNodeID.uuidString),
+            "fromSocket": .string(link.fromSocket),
+            "toNodeID": .string(link.toNodeID.uuidString),
+            "toSocket": .string(link.toSocket)
+        ])
+    }
+
+    private static func decodeNodeLink(_ value: CanonicalJSONValue, member: String) throws -> NodeLink {
+        guard let obj = value.objectValue,
+              let idStr = obj["id"]?.stringValue, let id = UUID(uuidString: idStr),
+              let fromStr = obj["fromNodeID"]?.stringValue, let fromID = NodeID(uuidString: fromStr),
+              let fromSocket = obj["fromSocket"]?.stringValue,
+              let toStr = obj["toNodeID"]?.stringValue, let toID = NodeID(uuidString: toStr),
+              let toSocket = obj["toSocket"]?.stringValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid node link entry.")
+        }
+        return NodeLink(id: id, fromNodeID: fromID, fromSocket: fromSocket, toNodeID: toID, toSocket: toSocket)
+    }
+
+    private static func encodeGeometryNodeGraph(_ graph: GeometryNodeGraph) -> CanonicalJSONValue {
+        let nodeValues: [CanonicalJSONValue] = graph.nodes.map { node in
+            var paramsObj: [String: CanonicalJSONValue] = [:]
+            paramsObj.reserveCapacity(node.parameters.count)
+            for k in node.parameters.keys.sorted() {
+                if let v = node.parameters[k] {
+                    paramsObj[k] = encodeNodeValue(v)
+                }
+            }
+            return .object([
+                "id": .string(node.id.uuidString),
+                "name": .string(node.name),
+                "kind": .string(node.kind.rawValue),
+                "canvasPosition": .array([.double(node.canvasPosition.x), .double(node.canvasPosition.y)]),
+                "parameters": .object(paramsObj)
+            ])
+        }
+        return .object([
+            "id": .string(graph.id.uuidString),
+            "name": .string(graph.name),
+            "nodes": .array(nodeValues),
+            "links": .array(graph.links.map { encodeNodeLink($0) })
+        ])
+    }
+
+    private static func decodeGeometryNodeGraph(_ value: CanonicalJSONValue, member: String) throws -> GeometryNodeGraph {
+        guard let obj = value.objectValue,
+              let idStr = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idStr),
+              let nodesArr = obj["nodes"]?.arrayValue,
+              let linksArr = obj["links"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'geometryGraph' object.")
+        }
+        let name = obj["name"]?.stringValue ?? "Geometry Nodes"
+        var nodes: [GeometryNode] = []
+        nodes.reserveCapacity(nodesArr.count)
+        for (idx, item) in nodesArr.enumerated() {
+            guard let nObj = item.objectValue,
+                  let nidStr = nObj["id"]?.stringValue, let nid = NodeID(uuidString: nidStr),
+                  let kindStr = nObj["kind"]?.stringValue, let kind = GeometryNodeKind(rawValue: kindStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid geometry node at index \(idx).")
+            }
+            let nName = nObj["name"]?.stringValue ?? kind.rawValue
+            let canvasPos: SIMD2<Double>
+            if let posArr = nObj["canvasPosition"]?.arrayValue, posArr.count == 2,
+               let px = posArr[0].doubleValue, let py = posArr[1].doubleValue {
+                canvasPos = SIMD2<Double>(px, py)
+            } else {
+                canvasPos = .zero
+            }
+            var params: [String: NodeValue] = [:]
+            if let pObj = nObj["parameters"]?.objectValue {
+                params.reserveCapacity(pObj.count)
+                for (pk, pv) in pObj {
+                    params[pk] = try decodeNodeValue(pv, member: member, path: "geometryGraph.nodes[\(idx)].parameters.\(pk)")
+                }
+            }
+            nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos, parameters: params))
+        }
+        var links: [NodeLink] = []
+        links.reserveCapacity(linksArr.count)
+        for item in linksArr {
+            links.append(try decodeNodeLink(item, member: member))
+        }
+        return GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links)
+    }
+
+    private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph) -> CanonicalJSONValue {
+        let nodeValues: [CanonicalJSONValue] = graph.nodes.map { node in
+            var paramsObj: [String: CanonicalJSONValue] = [:]
+            paramsObj.reserveCapacity(node.parameters.count)
+            for k in node.parameters.keys.sorted() {
+                if let v = node.parameters[k] {
+                    paramsObj[k] = encodeNodeValue(v)
+                }
+            }
+            return .object([
+                "id": .string(node.id.uuidString),
+                "name": .string(node.name),
+                "kind": .string(node.kind.rawValue),
+                "canvasPosition": .array([.double(node.canvasPosition.x), .double(node.canvasPosition.y)]),
+                "parameters": .object(paramsObj)
+            ])
+        }
+        return .object([
+            "id": .string(graph.id.uuidString),
+            "name": .string(graph.name),
+            "nodes": .array(nodeValues),
+            "links": .array(graph.links.map { encodeNodeLink($0) })
+        ])
+    }
+
+    private static func decodeShaderNodeGraph(_ value: CanonicalJSONValue, member: String) throws -> ShaderNodeGraph {
+        guard let obj = value.objectValue,
+              let idStr = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idStr),
+              let nodesArr = obj["nodes"]?.arrayValue,
+              let linksArr = obj["links"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'shaderGraph' object.")
+        }
+        let name = obj["name"]?.stringValue ?? "Shader Nodes"
+        var nodes: [ShaderNode] = []
+        nodes.reserveCapacity(nodesArr.count)
+        for (idx, item) in nodesArr.enumerated() {
+            guard let nObj = item.objectValue,
+                  let nidStr = nObj["id"]?.stringValue, let nid = NodeID(uuidString: nidStr),
+                  let kindStr = nObj["kind"]?.stringValue, let kind = ShaderNodeKind(rawValue: kindStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid shader node at index \(idx).")
+            }
+            let nName = nObj["name"]?.stringValue ?? kind.rawValue
+            let canvasPos: SIMD2<Double>
+            if let posArr = nObj["canvasPosition"]?.arrayValue, posArr.count == 2,
+               let px = posArr[0].doubleValue, let py = posArr[1].doubleValue {
+                canvasPos = SIMD2<Double>(px, py)
+            } else {
+                canvasPos = .zero
+            }
+            var params: [String: NodeValue] = [:]
+            if let pObj = nObj["parameters"]?.objectValue {
+                params.reserveCapacity(pObj.count)
+                for (pk, pv) in pObj {
+                    params[pk] = try decodeNodeValue(pv, member: member, path: "shaderGraph.nodes[\(idx)].parameters.\(pk)")
+                }
+            }
+            nodes.append(ShaderNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos, parameters: params))
+        }
+        var links: [NodeLink] = []
+        links.reserveCapacity(linksArr.count)
+        for item in linksArr {
+            links.append(try decodeNodeLink(item, member: member))
+        }
+        return ShaderNodeGraph(id: id, name: name, nodes: nodes, links: links)
     }
 
     private static func decodeNullableEntityID<ID: EntityID>(

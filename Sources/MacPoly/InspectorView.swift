@@ -73,6 +73,7 @@ public struct InspectorView: View {
                     switch obj.kind {
                     case .mesh(let mData):
                         sharedMeshSection(obj: obj, meshData: mData)
+                        geometryNodesSection(obj: obj, meshData: mData)
                         modifierStackSection(obj: obj, meshData: mData)
                         advancedModelingSection(obj: obj)
                         shapeKeysSection(obj: obj, meshData: mData)
@@ -385,6 +386,80 @@ public struct InspectorView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Procedural Geometry Nodes (V1.6 / Track C)
+
+    private func geometryNodesSection(obj: SceneObject, meshData: MeshObjectData) -> some View {
+        let graph = meshData.geometryGraph
+        let hasCycle: Bool = {
+            if let g = graph, case .failure = g.topologicalOrder() { return true }
+            return false
+        }()
+
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Label("Procedural Geometry Nodes", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if graph != nil {
+                        Button("Clear") {
+                            editorState.setGeometryGraph(nil, for: obj.id)
+                        }
+                        .controlSize(.mini)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("macpoly.inspector.geometryNodes.clear")
+                    }
+                }
+
+                if let graph {
+                    HStack(spacing: 6) {
+                        Image(systemName: hasCycle ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(hasCycle ? .red : .cyan)
+                        Text("\(graph.name) · \(graph.nodes.count) nodes · \(graph.links.count) links")
+                            .font(.caption)
+                            .foregroundStyle(hasCycle ? .red : .secondary)
+                            .lineLimit(1)
+                    }
+                } else {
+                    Text("Attach a non-destructive procedural node graph to displace or scatter geometry.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.openNodeEditor(mode: .geometry)
+                    } label: {
+                        Label("Open Node Editor", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("macpoly.inspector.geometryNodes.openEditor")
+
+                    Spacer()
+                }
+
+                HStack(spacing: 5) {
+                    Button("Noise Displace") {
+                        editorState.applyGeometryNodePreset(.makeNoiseDisplacePreset())
+                    }
+                    .controlSize(.mini)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("macpoly.inspector.geometryNodes.presetNoise")
+
+                    Button("Scatter Instances") {
+                        editorState.applyGeometryNodePreset(.makeScatterPreset())
+                    }
+                    .controlSize(.mini)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("macpoly.inspector.geometryNodes.presetScatter")
+                }
+            }
+        }
+        .accessibilityIdentifier("macpoly.inspector.geometryNodes")
     }
 
     // MARK: - Modifier Stack (GEO-03)

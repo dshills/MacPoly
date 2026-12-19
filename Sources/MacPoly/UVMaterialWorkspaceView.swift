@@ -456,6 +456,9 @@ public struct MaterialEditorPanelView: View {
                 _ = editorState.commit(.updateMaterial(material: updated))
             }
 
+            // V1.6 Procedural Shader Node Graph Section
+            shaderNodeGraphSection(mat)
+
             // Base color sliders (linear RGB)
             colorChannelSlider("Base R", value: mat.baseColorFactor.x) { v in
                 var copy = mat; copy.baseColorFactor.x = v
@@ -535,6 +538,89 @@ public struct MaterialEditorPanelView: View {
                 _ = editorState.commit(.updateMaterial(material: copy))
             }
         }
+    }
+
+    // MARK: - V1.6 Procedural Shader Node Graph Section
+
+    private func shaderNodeGraphSection(_ mat: MaterialResource) -> some View {
+        let presets: [(title: String, key: String)] = [
+            ("Marble", "marble"),
+            ("Voronoi", "voronoi"),
+            ("Wood", "wood"),
+            ("Brushed Metal", "brushedmetal"),
+            ("Checker", "checker")
+        ]
+        let columns = [GridItem(.adaptive(minimum: 74), spacing: 5)]
+
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Label("Shader Node Graph", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Button("Open Node Editor") {
+                        editorState.openNodeEditor(mode: .shader, materialID: mat.id)
+                    }
+                    .controlSize(.mini)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("macpoly.materials.shaderNodes.openEditor")
+                }
+
+                if let graph = mat.shaderGraph {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                        Text("\(graph.name) · \(graph.nodes.count) nodes")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("Bake") {
+                            editorState.activeNodeShaderMaterialID = mat.id
+                            editorState.bakeShaderGraphToActiveMaterial(resolution: 256)
+                        }
+                        .controlSize(.mini)
+                        .buttonStyle(.bordered)
+                        .help("Bake procedural shader graph maps onto '\(mat.name)'")
+
+                        Button {
+                            editorState.setShaderGraph(nil, for: mat.id)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Clear Shader Node Graph")
+                    }
+                } else {
+                    Text("Pick a procedural preset or open the Node Editor to author custom PBR graphs.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 5) {
+                    ForEach(presets, id: \.key) { preset in
+                        Button {
+                            editorState.activeNodeShaderMaterialID = mat.id
+                            editorState.applyShaderNodePreset(preset.key, bakeToMaterial: true)
+                        } label: {
+                            Text(preset.title)
+                                .font(.caption2.weight(.medium))
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 3)
+                                .padding(.horizontal, 6)
+                                .background(Color.orange.opacity(0.14), in: Capsule())
+                                .overlay(Capsule().stroke(Color.orange.opacity(0.35), lineWidth: 0.75))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("macpoly.materials.shaderNodes.preset.\(preset.key)")
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("macpoly.materials.shaderNodes")
     }
 
     private func colorChannelSlider(
