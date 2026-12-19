@@ -1174,5 +1174,29 @@ final class PolyMCPTests: XCTestCase {
             "wallThickness": .double(0.03)
         ])
         XCTAssertFalse(domeRes.isError, "object_add_geodesic_dome failed: \(domeRes.parsedText ?? .null)")
+
+        // V3.1 Spectral Optical Dispersion ("Diamond Fire") material creation + Path Tracer render
+        let dispMatRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("FireDiamond"),
+            "baseColor": .array([.double(0.98), .double(0.99), .double(1.0), .double(1.0)]),
+            "transmission": .double(0.96),
+            "ior": .double(2.417),
+            "dispersion": .double(0.90)
+        ])
+        XCTAssertFalse(dispMatRes.isError, "Dispersion material_create failed: \(dispMatRes.parsedText ?? .null)")
+        XCTAssertEqual(dispMatRes.parsedText?["dispersion"]?.doubleValue ?? 0.0, 0.90, accuracy: 1e-6)
+        _ = try await callTool(server: server, name: "material_assign", arguments: [
+            "object": .string("HeroDiamond"),
+            "material": .string("FireDiamond")
+        ])
+        let dispRender = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8),
+            "bounces": .int(6)
+        ])
+        XCTAssertFalse(dispRender.isError, "V3.1 spectral dispersion Path Tracer render failed: \(dispRender.parsedText ?? .null)")
     }
 }

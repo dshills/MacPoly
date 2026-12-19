@@ -554,7 +554,7 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior", "shaderGraph"
+        "transmissionFactor", "ior", "dispersion", "shaderGraph"
     ]
 
     public static func encodeMaterial(
@@ -630,6 +630,9 @@ public enum PackageCodec {
         }
         if abs(material.ior - 1.5) > 1e-12 {
             obj["ior"] = .double(material.ior)
+        }
+        if abs(material.dispersion - 0.0) > 1e-12 {
+            obj["dispersion"] = .double(material.dispersion)
         }
         if let shaderGraph = material.shaderGraph {
             obj["shaderGraph"] = encodeShaderNodeGraph(shaderGraph)
@@ -827,6 +830,16 @@ public enum PackageCodec {
             ior = 1.5
         }
 
+        let dispersion: Double
+        if let val = dict["dispersion"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'dispersion'.")
+            }
+            dispersion = v
+        } else {
+            dispersion = 0.0
+        }
+
         let shaderGraph: ShaderNodeGraph?
         if let sgVal = dict["shaderGraph"], !sgVal.isNull {
             shaderGraph = try decodeShaderNodeGraph(sgVal, member: member)
@@ -864,6 +877,7 @@ public enum PackageCodec {
             sheenRoughness: sheenRoughness,
             transmissionFactor: transmissionFactor,
             ior: ior,
+            dispersion: dispersion,
             shaderGraph: shaderGraph
         )
         return (material, lossless)

@@ -872,6 +872,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case matteCeramic = "Matte Ceramic"
     case warmOak = "Warm Oak"
     case darkStone = "Dark Stone"
+    case diamondFire = "Diamond Fire"
+    case roseGold = "18k Rose Gold"
 
     public var id: String { rawValue }
 
@@ -883,6 +885,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .matteCeramic: return Color(red: 0.91, green: 0.89, blue: 0.86)
         case .warmOak: return Color(red: 0.64, green: 0.44, blue: 0.26)
         case .darkStone: return Color(red: 0.28, green: 0.30, blue: 0.32)
+        case .diamondFire: return Color(red: 0.90, green: 0.96, blue: 1.00)
+        case .roseGold: return Color(red: 0.95, green: 0.70, blue: 0.56)
         }
     }
 
@@ -952,8 +956,33 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.clearcoatRoughness = 0.2
             copy.transmissionFactor = 0.0
             copy.ior = 1.5
+            copy.dispersion = 0.0
             copy.sheenColor = SIMD3<Double>(0.08, 0.09, 0.10)
             copy.sheenRoughness = 0.85
+            copy.doubleSided = false
+        case .diamondFire:
+            copy.baseColorFactor = SIMD4<Double>(0.98, 0.99, 1.0, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.015
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.01
+            copy.transmissionFactor = 0.96
+            copy.ior = 2.417
+            copy.dispersion = 0.88
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .roseGold:
+            copy.baseColorFactor = SIMD4<Double>(0.95, 0.68, 0.52, 1.0)
+            copy.metallicFactor = 0.98
+            copy.roughnessFactor = 0.15
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.1
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
             copy.doubleSided = false
         }
         return copy
@@ -1041,6 +1070,9 @@ public struct AdvancedPBRMaterialSectionView: View {
                 }
                 pbrSlider("IOR", value: material.ior, range: 1.0...2.5, id: "ior") { v in
                     var copy = material; copy.ior = v; onUpdate(copy)
+                }
+                pbrSlider("Dispersion", value: material.dispersion, range: 0.0...1.0, id: "dispersion") { v in
+                    var copy = material; copy.dispersion = v; onUpdate(copy)
                 }
 
                 Divider().padding(.vertical, 1)

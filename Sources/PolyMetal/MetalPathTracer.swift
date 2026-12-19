@@ -96,7 +96,7 @@ internal struct PTMaterial: Sendable {
     var metallicRoughnessTexIndex: Int32
     var emissiveTexIndex: Int32
     var materialFlags: UInt32
-    var pad0: UInt32 = 0
+    var dispersion: Float = 0.0
     var pad1: UInt32 = 0
     var pad2: UInt32 = 0
 
@@ -1204,7 +1204,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             normalTexIndex: normalTexIndex,
             metallicRoughnessTexIndex: metallicRoughnessTexIndex,
             emissiveTexIndex: emissiveTexIndex,
-            materialFlags: matFlags
+            materialFlags: matFlags,
+            dispersion: Float(min(max(mat.dispersion, 0.0), 1.0))
         )
     }
 

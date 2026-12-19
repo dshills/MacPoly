@@ -54,7 +54,7 @@ struct PTMaterial {
     int    metallicRoughnessTexIndex;// -1 = untextured, >= 0 = slice in metallicRoughnessArray
     int    emissiveTexIndex;         // -1 = untextured, >= 0 = slice in emissiveArray
     uint   materialFlags;            // bit0 = doubleSided, bit1 = alphaMask
-    uint   pad0;
+    float  dispersion;               // V3.1 spectral optical dispersion strength [0..1]
     uint   pad1;
     uint   pad2;
 };
@@ -521,6 +521,7 @@ kernel void pathtrace_kernel(
     float3 radiance = float3(0.0f);
     float3 throughput = float3(1.0f);
     float alpha = 1.0f;
+    int spectralChannel = -1; // -1 = polychromatic RGB; 0 = R (650nm), 1 = G (532nm), 2 = B (450nm)
 
     float3 primaryAlbedo = float3(0.0f);
     float4 primaryNormal = float4(0.0f); // xyz = world normal, w = 1 if primary hit
@@ -912,7 +913,21 @@ kernel void pathtrace_kernel(
             float uBase = (uLobe - pCoat) * invBaseProb;
 
             if (transmission > 1e-3f && uBase < transmission) {
-                // 2. Dielectric glass refraction / reflection (Snell's law + Schlick Fresnel + TIR)
+                // 2. Dielectric glass refraction / reflection + V3.1 Hero-Wavelength Spectral Dispersion ("Diamond Fire")
+                float dispersion = saturate(mat.dispersion);
+                float effectiveIOR = ior;
+                if (dispersion > 1e-4f && ior > 1.05f) {
+                    if (spectralChannel < 0) {
+                        spectralChannel = min(int(rngNextFloat(rng) * 3.0f), 2);
+                        float3 heroWeight = (spectralChannel == 0)
+                            ? float3(3.0f, 0.0f, 0.0f)
+                            : ((spectralChannel == 1) ? float3(0.0f, 3.0f, 0.0f) : float3(0.0f, 0.0f, 3.0f));
+                        throughput *= heroWeight;
+                    }
+                    float iorShift = (spectralChannel == 0) ? -1.0f : ((spectralChannel == 2) ? 1.0f : 0.0f);
+                    effectiveIOR = max(1.01f, ior + iorShift * dispersion * 0.14f * (ior - 1.0f));
+                }
+
                 float alphaG = max(roughness * roughness, 0.001f);
                 float3 H;
                 if (roughness < 0.04f) {
@@ -922,10 +937,11 @@ kernel void pathtrace_kernel(
                     H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
                 }
 
-                float eta = frontFace ? (1.0f / ior) : ior;
+                float f0Disp = pow((effectiveIOR - 1.0f) / (effectiveIOR + 1.0f), 2.0f);
+                float eta = frontFace ? (1.0f / effectiveIOR) : effectiveIOR;
                 float cosI = clamp(dot(V, H), 0.0f, 1.0f);
                 float sin2T = eta * eta * max(0.0f, 1.0f - cosI * cosI);
-                float Fr = ptFresnelSchlickScalar(cosI, f0Dielectric);
+                float Fr = ptFresnelSchlickScalar(cosI, f0Disp);
 
                 bool tir = (sin2T >= 1.0f);
                 if (tir || rngNextFloat(rng) < Fr) {

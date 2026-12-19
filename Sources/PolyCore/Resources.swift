@@ -234,6 +234,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var sheenRoughness: Double
     public var transmissionFactor: Double
     public var ior: Double
+    /// V3.1 Spectral optical dispersion strength in [0, 1] (Cauchy prism / diamond fire in Path Tracer 2.0).
+    public var dispersion: Double
     /// Optional procedural shader node graph (V1.6 / Track C).
     public var shaderGraph: ShaderNodeGraph?
 
@@ -259,6 +261,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         sheenRoughness: Double = 0.5,
         transmissionFactor: Double = 0.0,
         ior: Double = 1.5,
+        dispersion: Double = 0.0,
         shaderGraph: ShaderNodeGraph? = nil
     ) {
         self.id = id
@@ -282,11 +285,13 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         self.sheenRoughness = sheenRoughness
         self.transmissionFactor = transmissionFactor
         self.ior = ior
+        self.dispersion = min(max(dispersion, 0.0), 1.0)
         self.shaderGraph = shaderGraph
     }
 
     public var usesExtendedPBR: Bool {
         clearcoatFactor > 1e-6 || transmissionFactor > 1e-6 || abs(ior - 1.5) > 1e-6 ||
+        dispersion > 1e-6 ||
         sheenColor.x > 1e-6 || sheenColor.y > 1e-6 || sheenColor.z > 1e-6
     }
 
@@ -294,7 +299,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case id, name, baseColorFactor, metallicFactor, roughnessFactor
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
-        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, shaderGraph
+        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion, shaderGraph
     }
 
     public init(from decoder: any Decoder) throws {
@@ -320,6 +325,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         sheenRoughness = try c.decodeIfPresent(Double.self, forKey: .sheenRoughness) ?? 0.5
         transmissionFactor = try c.decodeIfPresent(Double.self, forKey: .transmissionFactor) ?? 0.0
         ior = try c.decodeIfPresent(Double.self, forKey: .ior) ?? 1.5
+        dispersion = try c.decodeIfPresent(Double.self, forKey: .dispersion) ?? 0.0
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
     }
 

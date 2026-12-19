@@ -235,7 +235,8 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
-            "JewelersAtelier": ("Jeweler's Atelier", "Brilliant diamond, sapphire & ruby inside glass geodesic cloche"),
+            "CosmicObservatory": ("Cosmic Observatory", "Alpine twilight geodesic observatory, brass telescope & spectral crystal orrery"),
+            "JewelersAtelier": ("Jeweler's Atelier", "Spectral-fire diamond, sapphire & ruby inside glass geodesic cloche"),
             "MistyLanternGarden": ("Misty Lantern Garden", "Twilight Japanese torii, glowing pagoda lantern & exponential height fog"),
             "SciFiSpacecraft": ("Sci-Fi Interceptor", "Hard-surface mirrored wings, glowing ion cores & 3D-printable STL"),
             "MechanicalShowcase": ("Mechanical Showcase", "Titanium enclosure, Gold gear, Crimson coil & Twisted crystal"),
@@ -269,7 +270,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

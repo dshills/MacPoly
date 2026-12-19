@@ -400,7 +400,7 @@ def build_jewelers_atelier():
         ("material_create", {"name": "RoyalVelvet", "baseColor": [0.05, 0.08, 0.16, 1.0], "metallic": 0.0, "roughness": 0.88, "sheenColor": [0.22, 0.34, 0.58], "sheenRoughness": 0.42}),
         ("material_create", {"name": "RoseGold18k", "baseColor": [0.95, 0.68, 0.52, 1.0], "metallic": 0.98, "roughness": 0.14}),
         ("material_create", {"name": "Platinum950", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.12}),
-        ("material_create", {"name": "BrilliantDiamond", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 2.417, "clearcoat": 1.0, "clearcoatRoughness": 0.01}),
+        ("material_create", {"name": "BrilliantDiamond", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.012, "transmission": 0.96, "ior": 2.417, "dispersion": 0.92, "clearcoat": 1.0, "clearcoatRoughness": 0.01}),
         ("material_create", {"name": "RoyalSapphire", "baseColor": [0.08, 0.28, 0.92, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.92, "ior": 1.77, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
         ("material_create", {"name": "PigeonBloodRuby", "baseColor": [0.90, 0.06, 0.18, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.90, "ior": 1.77, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
         ("material_create", {"name": "EmeraldCutGreen", "baseColor": [0.06, 0.72, 0.34, 1.0], "metallic": 0.0, "roughness": 0.025, "transmission": 0.88, "ior": 1.58, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
@@ -435,6 +435,74 @@ def build_jewelers_atelier():
     run_mcp_session("JewelersAtelier", calls)
 
 
+def build_cosmic_observatory():
+    macpoly_path = os.path.join(EXAMPLES, "CosmicObservatory.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CosmicObservatory.usdz")
+    png_path = os.path.join(EXAMPLES, "CosmicObservatory.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CosmicObservatory"}),
+        # Astral Observatory PBR 2.0 materials (including V3.1 Spectral Dispersion Prism Crystal!)
+        ("material_create", {"name": "ObsidianFloor", "baseColor": [0.05, 0.06, 0.09, 1.0], "metallic": 0.15, "roughness": 0.16, "clearcoat": 0.85, "clearcoatRoughness": 0.06}),
+        ("material_create", {"name": "StarlightMarble", "baseColor": [0.78, 0.76, 0.72, 1.0], "metallic": 0.0, "roughness": 0.34}),
+        ("material_create", {"name": "AntiquedBrass", "baseColor": [0.88, 0.68, 0.30, 1.0], "metallic": 0.96, "roughness": 0.22}),
+        ("material_create", {"name": "DomeCopper", "baseColor": [0.22, 0.44, 0.40, 1.0], "metallic": 0.78, "roughness": 0.30}),
+        ("material_create", {"name": "AlpineCliff", "baseColor": [0.18, 0.20, 0.24, 1.0], "metallic": 0.0, "roughness": 0.82}),
+        ("material_create", {"name": "SnowCap", "baseColor": [0.82, 0.88, 0.96, 1.0], "metallic": 0.0, "roughness": 0.55}),
+        ("material_create", {"name": "AstralPrism", "baseColor": [0.96, 0.98, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 2.417, "dispersion": 0.95, "clearcoat": 1.0, "clearcoatRoughness": 0.01}),
+        ("material_create", {"name": "SunCoreGlow", "baseColor": [1.0, 0.78, 0.35, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.2, 2.4, 0.65]}),
+        ("material_create", {"name": "NebulaCyan", "baseColor": [0.30, 0.88, 1.0, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [0.85, 2.4, 3.6]}),
+        # Rocky mountain peaks receding into the twilight blue-hour mist
+        ("object_add_terrain", {"name": "SummitMountains", "preset": "alpinePeaks", "size": 28.0, "heightScale": 4.8, "resolution": 44, "seed": 512, "translation": [0.0, -2.1, -12.0], "valleyMaterial": "AlpineCliff", "cliffMaterial": "AlpineCliff", "peakMaterial": "SnowCap"}),
+        # Elevated circular obsidian & brass observatory terrace
+        ("object_add_primitive", {"kind": "cylinder", "name": "ObservatoryDeck", "radius": 4.2, "height": 0.45, "segments": 48, "translation": [0.0, -0.22, 0.0], "material": "ObsidianFloor"}),
+        ("object_add_primitive", {"kind": "torus", "name": "DeckBrassRing", "majorRadius": 4.22, "minorRadius": 0.07, "majorSegments": 64, "minorSegments": 16, "translation": [0.0, 0.01, 0.0], "material": "AntiquedBrass"}),
+        # Rear Main Observatory Drum + Geodesic Verdigris Copper Dome + Brass Refracting Telescope
+        ("object_add_primitive", {"kind": "cylinder", "name": "ObservatoryDrum", "radius": 2.05, "height": 1.75, "segments": 36, "translation": [-1.25, 0.87, -2.0], "material": "StarlightMarble"}),
+        ("object_add_geodesic_dome", {"name": "ObservatoryDome", "radius": 2.08, "subdivisions": 2, "hemisphere": True, "wallThickness": 0.08, "translation": [-1.25, 1.72, -2.0], "material": "DomeCopper"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "TelescopeTube", "radius": 0.24, "height": 2.6, "segments": 24, "translation": [-0.35, 3.15, -1.65], "rotationDegrees": [0.0, 0.0, -48.0], "material": "AntiquedBrass"}),
+        ("object_add_primitive", {"kind": "torus", "name": "TelescopeLensRim", "majorRadius": 0.26, "minorRadius": 0.05, "majorSegments": 28, "minorSegments": 12, "translation": [0.62, 4.02, -1.65], "rotationDegrees": [0.0, 0.0, -48.0], "material": "NebulaCyan"}),
+        # Classical Marble Observatory Archway & Fluted Columns framing the right terrace
+        ("object_add_archway", {"name": "TerraceArch", "style": "semicircular", "span": 1.85, "height": 2.75, "depth": 0.44, "archThickness": 0.28, "segments": 20, "translation": [2.25, 0.0, -1.35], "rotationDegrees": [0.0, -28.0, 0.0], "material": "StarlightMarble"}),
+        ("object_add_fluted_column", {"name": "ColLeft", "radius": 0.18, "height": 2.55, "flutes": 16, "translation": [-3.15, 0.0, 0.45], "material": "StarlightMarble"}),
+        ("object_add_fluted_column", {"name": "ColRight", "radius": 0.18, "height": 2.55, "flutes": 16, "translation": [3.20, 0.0, 0.85], "material": "StarlightMarble"}),
+        # Centerpiece Celestial Armillary Orrery: Pedestal + Interlocking Gold Rings + Spectral Dispersion Diamond Core + Moons
+        ("object_add_primitive", {"kind": "cylinder", "name": "OrreryPedestal", "radius": 0.56, "height": 0.62, "segments": 24, "translation": [0.45, 0.31, 0.85], "material": "StarlightMarble"}),
+        ("object_add_primitive", {"kind": "torus", "name": "ArmillaryOuter", "majorRadius": 0.82, "minorRadius": 0.036, "majorSegments": 48, "minorSegments": 14, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [22.0, 15.0, 0.0], "material": "AntiquedBrass"}),
+        ("object_add_primitive", {"kind": "torus", "name": "ArmillaryMid", "majorRadius": 0.64, "minorRadius": 0.032, "majorSegments": 48, "minorSegments": 14, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [72.0, -32.0, 18.0], "material": "AntiquedBrass"}),
+        ("object_add_primitive", {"kind": "torus", "name": "ArmillaryInner", "majorRadius": 0.46, "minorRadius": 0.026, "majorSegments": 48, "minorSegments": 12, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [-42.0, 50.0, 28.0], "material": "AntiquedBrass"}),
+        ("object_add_gemstone", {"name": "SpectralOrreryCore", "cut": "brilliant", "radius": 0.28, "crownHeight": 0.14, "pavilionDepth": 0.24, "facets": 16, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [18.0, 22.0, 10.0], "material": "AstralPrism"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "MoonSun", "radius": 0.11, "translation": [1.22, 1.72, 0.72], "material": "SunCoreGlow"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "MoonCyan", "radius": 0.085, "translation": [-0.12, 1.98, 1.15], "material": "NebulaCyan"}),
+        # Twilight sky + warm orrery key + moonlight rim + V2.9 Exponential Blue-Hour Height Fog
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.03, 0.05, 0.11],
+            "exposureStops": -0.30,
+            "ambientIntensity": 0.28,
+            "hdriRotationDegrees": 135.0,
+            "hdriBackgroundBlur": 0.18,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "OrreryWarmKey", "kind": "point", "position": [1.35, 2.05, 1.45], "color": [1.0, 0.72, 0.34], "intensity": 26.0, "range": 12.0, "castsShadows": True}),
+        ("object_add_light", {"name": "StarlightRim", "kind": "directional", "position": [-8.0, 10.0, 6.0], "target": [0.0, 1.5, -1.5], "color": [0.58, 0.76, 1.0], "intensity": 1.65, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.068,
+            "fogColor": [0.10, 0.16, 0.30],
+            "fogHeightFalloff": 0.34,
+            "fogBaseHeight": -0.35,
+            "fogStartDistance": 3.0,
+            "fogMaxOpacity": 0.86
+        }),
+        ("object_add_camera", {"name": "ObservatoryHeroCam", "position": [1.85, 2.35, 6.45], "target": [-0.15, 1.75, -0.85], "focalLengthMM": 35.0, "setActive": True}),
+        ("animation_create_turntable", {"mode": "spinObject", "object": "ArmillaryMid", "frameCount": 96, "fps": 24, "clipName": "CelestialOrbit"}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ObservatoryHeroCam", "width": 960, "height": 600, "spp": 80, "bounces": 8, "denoise": True, "apertureFStop": 3.2, "focusDistance": 5.8, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CosmicObservatory", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -448,6 +516,7 @@ if __name__ == "__main__":
         ("SciFiSpacecraft", build_scifi_spacecraft),
         ("MistyLanternGarden", build_misty_lantern_garden),
         ("JewelersAtelier", build_jewelers_atelier),
+        ("CosmicObservatory", build_cosmic_observatory),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -455,4 +524,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.0 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.1 showcase example(s) successfully!")
