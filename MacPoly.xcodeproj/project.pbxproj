@@ -168,6 +168,7 @@
 		998F96DB3CEB95EECADAC5BC /* AncientMonumentGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9357AA1A2986DDFEBFEC021C /* AncientMonumentGenerators.swift */; };
 		99960F90AA06A593629F5B53 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
 		9A2BF308044F2EA608215062 /* pg_boolean.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E74752153FF317BD0E8D54C0 /* pg_boolean.cpp */; };
+		9AC0F76D7B77704D01B10011 /* GoldenAgeAtelierGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF75F017A77E24FE40CE685 /* GoldenAgeAtelierGenerators.swift */; };
 		9ACC86B45325CE4737C7014A /* libPolyGeometry.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A9DE96C107F5C4150419A54 /* libPolyGeometry.a */; };
 		9EA8E4234E4AE747298803F8 /* pg_bake.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 3258653F655ADEF88EE6844E /* pg_bake.cpp */; };
 		9F7D64F02204F51C0EB95377 /* Text3DGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF945AB07EAD219B38C4DC1F /* Text3DGenerator.swift */; };
@@ -1092,6 +1093,7 @@
 		F8702944AACD115E71025E3C /* PickService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickService.swift; sourceTree = "<group>"; };
 		F9E83FDEDFFCEC2A3229EDC2 /* TexturePaintEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TexturePaintEngine.swift; sourceTree = "<group>"; };
 		FA42F3E89D88975537D8F4F5 /* NodeGraphEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphEditorView.swift; sourceTree = "<group>"; };
+		FCF75F017A77E24FE40CE685 /* GoldenAgeAtelierGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenAgeAtelierGenerators.swift; sourceTree = "<group>"; };
 		FF81A65B2D4EC324DE341D55 /* StringInstrumentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StringInstrumentGenerators.swift; sourceTree = "<group>"; };
 		FFE722CD24CC404883F2CECF /* MacPolyCLI */ = {isa = PBXFileReference; includeInIndex = 0; path = MacPolyCLI; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -1589,6 +1591,7 @@
 				E01EF89908EE94D529959E5F /* Diagnostics.swift */,
 				01D5B0F81FC4D4627550BCCC /* DocumentModel.swift */,
 				074C90696B283CEC22B9CA47 /* DocumentReducer.swift */,
+				FCF75F017A77E24FE40CE685 /* GoldenAgeAtelierGenerators.swift */,
 				967B881D73DF50964236076F /* Identifiers.swift */,
 				0572EDB812631C4E6F8E017E /* JapaneseArchitectureGenerators.swift */,
 				4A0877E1B0E1B64F31B2A6E7 /* MaritimeVesselGenerators.swift */,
@@ -2499,6 +2502,7 @@
 				2CEC152C96D22608043F9765 /* Diagnostics.swift in Sources */,
 				0D5F0891CC144AC563D1AA76 /* DocumentModel.swift in Sources */,
 				79487DCE57FDE9AC50FEEE0F /* DocumentReducer.swift in Sources */,
+				9AC0F76D7B77704D01B10011 /* GoldenAgeAtelierGenerators.swift in Sources */,
 				EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */,
 				150C81E2A0AA3B38E7DCEE12 /* JapaneseArchitectureGenerators.swift in Sources */,
 				BCC432A77FFD81BF9D86E17B /* MaritimeVesselGenerators.swift in Sources */,

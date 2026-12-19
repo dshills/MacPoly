@@ -95,6 +95,8 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case courtyard
     /// V4.5 Procedural Arctic Aurora Borealis & Starfield Night Sky HDRI dome.
     case auroraNight
+    /// V5.6 Deep-Space Milky Way & Crimson-Gold-Sapphire Cosmic Nebula HDRI dome.
+    case cosmicNebula
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

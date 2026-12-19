@@ -2032,6 +2032,7 @@ public struct InspectorView: View {
                     Text("Sunset").tag(EnvironmentPreset.sunset)
                     Text("Courtyard").tag(EnvironmentPreset.courtyard)
                     Text("Aurora Night").tag(EnvironmentPreset.auroraNight)
+                    Text("Cosmic Nebula").tag(EnvironmentPreset.cosmicNebula)
                     Text("Transparent").tag(EnvironmentPreset.transparent)
                 }
                 .controlSize(.small)

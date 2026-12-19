@@ -1878,4 +1878,44 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(ptRes.isError, "V5.5 15-shader Victorian Path Tracer render failed: \(ptRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 144, "Expected 144+ native MCP tools in V5.5!")
     }
+
+    func testV56_CosmicNebulaHDRIBiplaneAndTiffanyLamp() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let envRes = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("cosmicNebula"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envRes.isError, "V5.6 cosmicNebula environment_set failed: \(envRes.parsedText ?? .null)")
+
+        let planeRes = try await callTool(server: server, name: "object_add_biplane", arguments: [
+            "name": .string("RedBaronBiplane")
+        ])
+        XCTAssertFalse(planeRes.isError, "object_add_biplane failed: \(planeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(planeRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let lampRes = try await callTool(server: server, name: "object_add_tiffany_lamp", arguments: [
+            "name": .string("ArtNouveauTiffany"),
+            "translation": .array([.double(2.2), .double(0.0), .double(1.0)])
+        ])
+        XCTAssertFalse(lampRes.isError, "object_add_tiffany_lamp failed: \(lampRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(lampRes.parsedText?["faceCount"]?.intValue ?? 0, 400)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("NebulaCam"),
+            "position": .array([.double(5.5), .double(3.0), .double(7.5)]),
+            "target": .array([.double(0.0), .double(1.4), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("NebulaCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V5.6 cosmicNebula Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 146, "Expected 146+ native MCP tools in V5.6!")
+    }
 }

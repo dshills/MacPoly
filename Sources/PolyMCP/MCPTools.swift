@@ -474,7 +474,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -2257,6 +2257,39 @@ internal struct MCPToolRegistry: Sendable {
                     "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm Edison cabin windows & cyclops headlamps).")
                 ]
             )
+        ),
+        // V5.6 Golden-Age Aviation & Art-Nouveau Atelier Generators (146 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_biplane",
+            description: "Add a watertight 3-slot 1920s Barnstormer / Aerobatic Biplane resting on landing wheels at Y = 0, facing +Z (slot 0 = sculpted tapered fuselage, twin stacked wings, tail fin & stabilizer; slot 1 = brushed-aluminum radial engine cowling, 7 radial cylinders, 2-blade propeller, interplane struts & tires; slot 2 = wingtip navigation beacons & cockpit gauge glow).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "wingSpan": MCPSchemaBuilder.number("Upper wingspan along X in meters (2.5..24, default 7.8)."),
+                    "length": MCPSchemaBuilder.number("Fuselage nose-to-tail length in meters (2..20, default 6.2)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (painted fuselage & twin biplane wings)."),
+                    "metalMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (brushed-aluminum radial cowling, propeller, struts & wheels)."),
+                    "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (wingtip navigation beacons & wing landing spotlight).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_tiffany_lamp",
+            description: "Add a watertight 3-slot Art-Nouveau Louis Comfort Tiffany Leaded Stained-Glass Table Lamp resting on Y = 0 (slot 0 = cast antique bronze lily-pad base, fluted stem, top crown finial & pull chains; slot 1 = scalloped domed stained-glass shade engineered for V5.2 `stainedGlass`; slot 2 = warm glowing Edison filament bulb core).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Total lamp height to crown finial in meters (0.28..4, default 0.68)."),
+                    "shadeRadius": MCPSchemaBuilder.number("Stained-glass dome shade outer radius in meters (0.10..2, default 0.26)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bronzeMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (patinated bronze lily-pad base, stem & finial)."),
+                    "shadeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (leaded stained-glass dome shade)."),
+                    "bulbMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing Edison tungsten bulb).")
+                ]
+            )
         )
     ]
 
@@ -2496,6 +2529,10 @@ internal struct MCPToolRegistry: Sendable {
             // V5.5 Victorian Heritage & Grand Transit Generators (144 Native MCP Tools!)
             case "object_add_clock_tower": return try await handleObjectAddClockTower(arguments)
             case "object_add_streetcar": return try await handleObjectAddStreetcar(arguments)
+
+            // V5.6 Golden-Age Aviation & Art-Nouveau Atelier Generators (146 Native MCP Tools!)
+            case "object_add_biplane": return try await handleObjectAddBiplane(arguments)
+            case "object_add_tiffany_lamp": return try await handleObjectAddTiffanyLamp(arguments)
 
             default:
                 return .error(
@@ -3967,7 +4004,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, or transparent."
                 )
             }
             env.preset = preset
@@ -9849,6 +9886,78 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Vintage Streetcar (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddBiplane(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try GoldenAgeAtelierGenerators.vintageBiplane(
+            wingSpan: args["wingSpan"]?.doubleValue ?? 7.8,
+            length: args["length"]?.doubleValue ?? 6.2
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageBiplane", in: snapshot)
+        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let metalSlot: MaterialID? = try args["metalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lightSlot: MaterialID? = try args["lightMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, metalSlot, lightSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Vintage Biplane (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddTiffanyLamp(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try GoldenAgeAtelierGenerators.tiffanyLamp(
+            height: args["height"]?.doubleValue ?? 0.68,
+            shadeRadius: args["shadeRadius"]?.doubleValue ?? 0.26
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TiffanyLamp", in: snapshot)
+        let bronzeSlot: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let shadeSlot: MaterialID? = try args["shadeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let bulbSlot: MaterialID? = try args["bulbMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bronzeSlot, shadeSlot, bulbSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Tiffany Lamp (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

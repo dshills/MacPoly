@@ -2114,6 +2114,57 @@ def build_victorian_clocktower_fog():
     run_mcp_session("VictorianClocktowerFog", calls)
 
 
+def build_cosmic_biplane_odyssey():
+    macpoly_path = os.path.join(EXAMPLES, "CosmicBiplaneOdyssey.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CosmicBiplaneOdyssey.usdz")
+    png_path = os.path.join(EXAMPLES, "CosmicBiplaneOdyssey.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CosmicBiplaneOdyssey"}),
+        # V5.6 36th Flagship Showcase! Aerobatic Crimson Biplane banking over a Starlight Mirror Sea & Art-Nouveau Tiffany Beacon beneath MacPoly's Hubble Cosmic Nebula HDRI Dome!
+        ("material_create", {"name": "StarlightMirrorSea", "baseColor": [0.010, 0.015, 0.032, 1.0], "metallic": 0.14, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "surfacePattern": "waterRipples", "patternScale": 0.48}),
+        ("material_create", {"name": "CrimsonEnamelWing", "baseColor": [0.76, 0.05, 0.09, 1.0], "metallic": 0.30, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "PolishedRadialAlum", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.12, "surfacePattern": "brushedMetal", "patternScale": 3.2}),
+        ("material_create", {"name": "NavBeaconAmber", "baseColor": [1.0, 0.88, 0.50, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [22.0, 14.0, 4.5]}),
+        ("material_create", {"name": "AntiqueBronzeBase", "baseColor": [0.22, 0.16, 0.10, 1.0], "metallic": 0.92, "roughness": 0.28, "surfacePattern": "hammeredMetal", "patternScale": 3.6}),
+        ("material_create", {"name": "TiffanyJewelShade", "baseColor": [0.86, 0.56, 0.88, 1.0], "metallic": 0.06, "roughness": 0.08, "clearcoat": 1.0, "subsurface": 0.36, "subsurfaceColor": [1.0, 0.72, 0.42], "surfacePattern": "stainedGlass", "patternScale": 1.85}),
+        ("material_create", {"name": "ObsidianSkyIsland", "baseColor": [0.09, 0.10, 0.14, 1.0], "metallic": 0.08, "roughness": 0.72, "surfacePattern": "marble", "patternScale": 0.42}),
+        ("material_create", {"name": "SanctuaryMarble", "baseColor": [0.80, 0.78, 0.84, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.65, "surfacePattern": "marble", "patternScale": 1.4}),
+        # Shimmering Starlight Mirror Cloud-Sea reflecting the Hubble Cosmic Nebula!
+        ("object_add_primitive", {"kind": "plane", "name": "StarlightSea", "size": 180.0, "translation": [0.0, 0.0, -20.0], "material": "StarlightMirrorSea"}),
+        # Astral Basalt Promontory Island on Right holding the Giant Art-Nouveau Tiffany Lantern Beacon!
+        ("object_add_cliff_island", {"name": "AstralPromontory", "radius": 8.5, "height": 3.4, "plateauRadius": 3.2, "seed": 709, "segments": 36, "translation": [5.8, -0.2, -7.2], "material": "ObsidianSkyIsland"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "BeaconPlinth", "radius": 1.85, "height": 0.36, "segments": 32, "translation": [5.4, 3.36, -6.8], "material": "SanctuaryMarble"}),
+        # V5.6 HERO 2: Monumental Art-Nouveau Tiffany Stained-Glass Lantern Beacon atop the island!
+        ("object_add_tiffany_lamp", {"name": "TiffanySkyBeacon", "height": 3.4, "shadeRadius": 1.32, "translation": [5.4, 3.54, -6.8], "bronzeMaterial": "AntiqueBronzeBase", "shadeMaterial": "TiffanyJewelShade", "bulbMaterial": "NavBeaconAmber"}),
+        # Distant twin basalt sea stacks framing the horizon beneath the Milky Way Nebula
+        ("object_add_cliff_island", {"name": "HorizonSpire_L", "radius": 9.0, "height": 7.5, "plateauRadius": 1.2, "seed": 419, "segments": 32, "translation": [-14.5, -0.4, -26.0], "material": "ObsidianSkyIsland"}),
+        ("object_add_cliff_island", {"name": "HorizonSpire_R", "radius": 10.5, "height": 8.2, "plateauRadius": 1.5, "seed": 521, "segments": 32, "translation": [17.5, -0.4, -30.0], "material": "ObsidianSkyIsland"}),
+        # V5.6 HERO 1: Crimson & Brushed-Aluminum 1920s Aerobatic Biplane banking majestically through the cosmic dusk!
+        ("object_add_biplane", {"name": "CrimsonNebulaBiplane", "wingSpan": 7.6, "length": 6.0, "translation": [-1.85, 3.65, -2.4], "rotationDegrees": [-9.0, 52.0, -18.0], "bodyMaterial": "CrimsonEnamelWing", "metalMaterial": "PolishedRadialAlum", "lightMaterial": "NavBeaconAmber"}),
+        # V5.6 Hubble Cosmic Nebula & Milky Way HDRI Sky Dome + Warm Tiffany Beacon Glow + Rim Sunlight!
+        ("environment_set", {
+            "preset": "cosmicNebula",
+            "backgroundColor": [0.004, 0.005, 0.014],
+            "exposureStops": -0.38,
+            "ambientIntensity": 0.18,
+            "hdriRotationDegrees": 110.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "NebulaKeyLight", "kind": "directional", "position": [14.0, 12.0, 12.0], "target": [-1.5, 4.0, -3.0], "color": [1.0, 0.84, 0.72], "intensity": 2.6, "castsShadows": True}),
+        ("object_add_light", {"name": "SapphireRimLight", "kind": "directional", "position": [-16.0, 8.0, -18.0], "target": [-1.5, 4.0, -2.5], "color": [0.36, 0.68, 1.0], "intensity": 1.8, "castsShadows": False}),
+        ("object_add_light", {"name": "TiffanyBeaconCoreLight", "kind": "point", "position": [5.4, 5.65, -6.8], "color": [1.0, 0.76, 0.34], "intensity": 16.0, "range": 14.0, "castsShadows": True}),
+        ("object_add_light", {"name": "TiffanyShadeFill", "kind": "point", "position": [4.0, 6.2, -4.4], "color": [1.0, 0.88, 0.72], "intensity": 11.0, "range": 10.0, "castsShadows": False}),
+        # AgX Cinema + Kodak 2383 + Silky Panavision Anamorphic Flares!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.56, "chromaticAberration": 0.14, "vignetteIntensity": 0.22}),
+        ("object_add_camera", {"name": "CosmicOdysseyCam", "position": [1.4, 3.2, 8.6], "target": [0.8, 4.4, -4.5], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CosmicOdysseyCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 11.2, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CosmicBiplaneOdyssey", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2152,6 +2203,7 @@ if __name__ == "__main__":
         ("SamuraiDojoArmory", build_samurai_dojo_armory),
         ("LunarCraterOutpost", build_lunar_crater_outpost),
         ("VictorianClocktowerFog", build_victorian_clocktower_fog),
+        ("CosmicBiplaneOdyssey", build_cosmic_biplane_odyssey),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2159,4 +2211,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.5 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.6 showcase example(s) successfully!")

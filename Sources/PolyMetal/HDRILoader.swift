@@ -792,6 +792,41 @@ public enum HDRILoader {
                 let abyssNadir = SIMD3<Float>(0.003, 0.008, 0.016)
                 return simd_mix(snowHorizon, abyssNadir, SIMD3<Float>(repeating: gT))
             }
+
+        case .cosmicNebula:
+            // V5.6 Deep-Space Hubble Cosmic Nebula & Milky Way Starfield HDRI Dome (512x256 FP16)
+            let az = atan2(dir.z, dir.x)
+            let galDist = abs(dir.y * 0.82 - dir.x * 0.42 + dir.z * 0.38)
+            let galBand = exp(-galDist * galDist * 7.5)
+            let n1 = 0.5 + 0.5 * sin(dir.x * 5.2 + dir.y * 4.1 - dir.z * 3.7 + sin(dir.z * 8.3 + dir.y * 6.1) * 1.4)
+            let n2 = 0.5 + 0.5 * cos(dir.x * 9.4 - dir.y * 7.6 + dir.z * 6.8 + cos(dir.x * 11.2 - dir.z * 9.5) * 1.1)
+            let n3 = 0.5 + 0.5 * sin((dir.x + dir.z) * 14.5 - dir.y * 12.0)
+            let cloud = pow(max(0.0, n1 * 0.55 + n2 * 0.30 + n3 * 0.15), 1.65)
+            var col = SIMD3<Float>(0.004, 0.005, 0.014)
+            let magentaCloud = SIMD3<Float>(1.45, 0.16, 0.62) * (galBand * cloud * 1.85)
+            let amberCore    = SIMD3<Float>(1.85, 0.92, 0.24) * (exp(-galDist * galDist * 22.0) * pow(n2, 2.0) * 1.65)
+            let sapphireHalo = SIMD3<Float>(0.12, 0.52, 1.65) * (exp(-galDist * galDist * 3.8) * (1.0 - n1 * 0.45) * 0.95)
+            col += magentaCloud + amberCore + sapphireHalo
+            let elev = asin(min(max(dir.y, -1.0), 1.0))
+            let gridAz = floor((az + Float.pi) * 92.0)
+            let gridEl = floor((elev + Float.pi * 0.5) * 92.0)
+            let cellHash = sin(gridAz * 127.1 + gridEl * 311.7) * 43758.5453
+            let starSeed = cellHash - floor(cellHash)
+            if starSeed > 0.955 {
+                let fAz = ((az + Float.pi) * 92.0) - gridAz - 0.5
+                let fEl = ((elev + Float.pi * 0.5) * 92.0) - gridEl - 0.5
+                let pinpoint = max(0.0, 1.0 - (fAz * fAz + fEl * fEl) * 18.0)
+                let mag = pow((starSeed - 0.955) / 0.045, 1.5)
+                let tintHash = sin(gridAz * 269.5 + gridEl * 183.3) * 19531.17
+                let tint = tintHash - floor(tintHash)
+                let starCol = simd_mix(
+                    SIMD3<Float>(0.68, 0.84, 1.0),
+                    SIMD3<Float>(1.0, 0.88, 0.65),
+                    SIMD3<Float>(repeating: tint)
+                )
+                col += starCol * (pinpoint * (1.1 + mag * 7.5))
+            }
+            return col
         }
     }
 }
