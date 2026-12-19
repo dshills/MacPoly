@@ -499,6 +499,8 @@ public struct StudioRootView: View {
                     ("Cosmic Nebula", EnvironmentPreset.cosmicNebula),
                     ("Martian Sky", EnvironmentPreset.marsDustSky),
                     ("Emerald Canopy", EnvironmentPreset.emeraldForest),
+                    ("Alpine Dawn", EnvironmentPreset.alpineDawn),
+                    ("Imperial Dusk", EnvironmentPreset.imperialTwilight),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in

@@ -249,6 +249,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case starryOpal
     case quiltedLeather
     case stainedOakPlanks
+    case cloisonneEnamel
+    case celestialStarfield
 
     public var shaderCode: UInt32 {
         switch self {
@@ -291,6 +293,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .starryOpal: return 36
         case .quiltedLeather: return 37
         case .stainedOakPlanks: return 38
+        case .cloisonneEnamel: return 39
+        case .celestialStarfield: return 40
         }
     }
 
@@ -335,6 +339,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .starryOpal: return "Black Fire Opal"
         case .quiltedLeather: return "Chesterfield Quilted Leather"
         case .stainedOakPlanks: return "Hand-Scraped Oak Planks"
+        case .cloisonneEnamel: return "Imperial Cloisonné Enamel"
+        case .celestialStarfield: return "Celestial Lapis Starfield"
         }
     }
 }

@@ -106,6 +106,7 @@
 		5A34B81611A54D01DAD957C4 /* ExportCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB03460C55E2C3B5E54FDF9B /* ExportCommand.swift */; };
 		5B1CFA85A46D76E0226625AC /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3DA1AD2D4A5F4A1CA018B0D1 /* ImageIO.framework */; };
 		5B828073BFF87E85C5DC2FF4 /* MarsFrontierGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8A43699F5694BB3BD58A3F /* MarsFrontierGenerators.swift */; };
+		5C61429C83F5CAE76A8386FE /* GrandWondersGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F4A0CA96A6805114299A76 /* GrandWondersGenerators.swift */; };
 		5C6DC821063B690DCC274663 /* WindmillBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2CE600B092BA00D2A78B2A /* WindmillBuilder.swift */; };
 		5D9389E096868DB07C63A631 /* libPolyExchange.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0015875489DF905579CB2744 /* libPolyExchange.a */; };
 		5E29F323955A8DFE20BBAFD5 /* PrecisionStructuralGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B40E14A443E3D16A1C5EE02 /* PrecisionStructuralGenerators.swift */; };
@@ -1070,6 +1071,7 @@
 		B406FCE8B7B053708D314CA3 /* Shaders */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Shaders; path = Sources/PolyMetal/Shaders; sourceTree = SOURCE_ROOT; };
 		B4C8125B15ED4D0DF535F126 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		B5A0F116123E0E9B65D73395 /* EditorCameraController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCameraController.swift; sourceTree = "<group>"; };
+		B8F4A0CA96A6805114299A76 /* GrandWondersGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrandWondersGenerators.swift; sourceTree = "<group>"; };
 		BCB42AAADDB932EDDDBF8814 /* AcousticInstrumentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcousticInstrumentGenerators.swift; sourceTree = "<group>"; };
 		BCD4F8AF80EFF14321E1F6EB /* RiggingSkinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiggingSkinningTests.swift; sourceTree = "<group>"; };
 		BD3BAB12362B7BBDBA24808F /* RenderPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderPacket.swift; sourceTree = "<group>"; };
@@ -1623,6 +1625,7 @@
 				074C90696B283CEC22B9CA47 /* DocumentReducer.swift */,
 				FCF75F017A77E24FE40CE685 /* GoldenAgeAtelierGenerators.swift */,
 				99A4C5F6A68F4623156C1A0B /* GoldenAgeTransportGenerators.swift */,
+				B8F4A0CA96A6805114299A76 /* GrandWondersGenerators.swift */,
 				967B881D73DF50964236076F /* Identifiers.swift */,
 				0572EDB812631C4E6F8E017E /* JapaneseArchitectureGenerators.swift */,
 				960F2368BE5D22CD67318AFC /* JazzAgeAtelierGenerators.swift */,
@@ -2547,6 +2550,7 @@
 				79487DCE57FDE9AC50FEEE0F /* DocumentReducer.swift in Sources */,
 				9AC0F76D7B77704D01B10011 /* GoldenAgeAtelierGenerators.swift in Sources */,
 				626B338F929C8649DCD8D706 /* GoldenAgeTransportGenerators.swift in Sources */,
+				5C61429C83F5CAE76A8386FE /* GrandWondersGenerators.swift in Sources */,
 				EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */,
 				150C81E2A0AA3B38E7DCEE12 /* JapaneseArchitectureGenerators.swift in Sources */,
 				EB877E552261E51F6E4FE984 /* JazzAgeAtelierGenerators.swift in Sources */,

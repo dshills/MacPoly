@@ -926,6 +926,68 @@ public enum HDRILoader {
                 let humusDeep = SIMD3<Float>(0.03, 0.06, 0.03)
                 return simd_mix(fernMist, humusDeep, SIMD3<Float>(repeating: gT))
             }
+
+        case .alpineDawn:
+            // V7.0 Rose-Gold Himalayan Alpenglow Mountain Sunrise HDRI Dome (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.44, 0.16, -0.88))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                let horizon = SIMD3<Float>(1.65, 0.72, 0.44)
+                let roseMid = SIMD3<Float>(0.92, 0.42, 0.62)
+                let zenith  = SIMD3<Float>(0.12, 0.24, 0.56)
+                var col = simd_mix(horizon, roseMid, SIMD3<Float>(repeating: smoothstep(0.0, 0.24, y)))
+                col = simd_mix(col, zenith, SIMD3<Float>(repeating: smoothstep(0.20, 0.78, y)))
+                // High wispy sunlit alpenglow cirrus clouds
+                let cloud = 0.5 + 0.5 * sin(az * 5.0 + y * 14.0 + sin(az * 11.0 - y * 8.0) * 1.1)
+                let cloudBand = smoothstep(0.05, 0.20, y) * (1.0 - smoothstep(0.26, 0.54, y))
+                col += SIMD3<Float>(1.15, 0.52, 0.42) * (pow(cloud, 2.2) * cloudBand * 0.65)
+                // Warm golden-rose solar aureole & crisp dawn sun disc
+                col += SIMD3<Float>(1.9, 1.05, 0.48) * (pow(cosSun, 10.0) * 1.35)
+                col += SIMD3<Float>(22.0, 16.5, 9.8) * smoothstep(0.9978, 0.9994, cosSun)
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                let mistGlow = SIMD3<Float>(0.42, 0.28, 0.34)
+                let snowShadow = SIMD3<Float>(0.12, 0.14, 0.22)
+                return simd_mix(mistGlow, snowShadow, SIMD3<Float>(repeating: gT))
+            }
+
+        case .imperialTwilight:
+            // V7.0 Royal Indigo & Burnished Copper Imperial Dusk HDRI Dome with Early Evening Stars (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let moonDir = simd_normalize(SIMD3<Float>(-0.46, 0.38, -0.80))
+            let cosMoon = max(simd_dot(dir, moonDir), 0.0)
+            if y >= 0.0 {
+                let copperHorizon = SIMD3<Float>(1.15, 0.34, 0.16)
+                let royalViolet   = SIMD3<Float>(0.24, 0.12, 0.42)
+                let deepIndigo    = SIMD3<Float>(0.02, 0.04, 0.16)
+                var col = simd_mix(copperHorizon, royalViolet, SIMD3<Float>(repeating: smoothstep(0.0, 0.20, y)))
+                col = simd_mix(col, deepIndigo, SIMD3<Float>(repeating: smoothstep(0.18, 0.72, y)))
+                // Silver crescent moon halo
+                col += SIMD3<Float>(0.36, 0.48, 0.78) * (pow(cosMoon, 14.0) * 0.75)
+                col += SIMD3<Float>(7.5, 8.2, 9.6) * smoothstep(0.9972, 0.9993, cosMoon)
+                // Crisp pinpoint evening stars above dusk band
+                if y > 0.22 {
+                    let elev = asin(min(max(y, 0.0), 1.0))
+                    let gAz = floor((az + Float.pi) * 150.0)
+                    let gEl = floor(elev * 150.0)
+                    let h = sin(gAz * 127.1 + gEl * 311.7) * 43758.5453
+                    let seed = h - floor(h)
+                    if seed > 0.974 {
+                        let fA = ((az + Float.pi) * 150.0) - gAz - 0.5
+                        let fE = (elev * 150.0) - gEl - 0.5
+                        let pt = exp(-(fA * fA + fE * fE) * 62.0)
+                        col += SIMD3<Float>(0.96, 0.92, 0.84) * (pt * smoothstep(0.22, 0.52, y) * 2.8)
+                    }
+                }
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                let duskWater = SIMD3<Float>(0.22, 0.09, 0.12)
+                let deepNadir = SIMD3<Float>(0.02, 0.02, 0.06)
+                return simd_mix(duskWater, deepNadir, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }

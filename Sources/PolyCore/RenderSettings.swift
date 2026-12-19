@@ -101,6 +101,10 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case marsDustSky
     /// V6.4 Sunlit Pacific Northwest / Studio Ghibli Emerald Forest Canopy HDRI dome.
     case emeraldForest
+    /// V7.0 Rose-Gold Himalayan Alpenglow Mountain Sunrise HDRI dome (1024x512 FP16).
+    case alpineDawn
+    /// V7.0 Royal Indigo & Burnished Copper Imperial Pagoda Dusk HDRI dome (1024x512 FP16).
+    case imperialTwilight
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

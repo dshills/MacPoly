@@ -338,6 +338,18 @@ public struct AssetLibraryView: View {
             assetCard(title: "Swiss Chalet", subtitle: "Carved-timber mountain chalet, balcony & snow eaves", icon: "house.fill", tint: .brown) {
                 spawnMeshAsset(name: "SwissChalet") { try GoldenAgeTransportGenerators.swissChalet() }
             }
+            assetCard(title: "Taj Mahal Pavilion", subtitle: "Mughal marble onion dome, 4 minarets & chhatri cupolas", icon: "building.columns.circle.fill", tint: .yellow) {
+                spawnMeshAsset(name: "TajMahalPavilion") { try GrandWondersGenerators.tajMahalPavilion() }
+            }
+            assetCard(title: "Suspension Bridge", subtitle: "Art-Deco twin-tower catenary suspension bridge span", icon: "road.lanes", tint: .red) {
+                spawnMeshAsset(name: "SuspensionBridge") { try GrandWondersGenerators.suspensionBridge() }
+            }
+            assetCard(title: "Imperial Gate", subtitle: "Forbidden-City triple-roof Paifang gate & silk lanterns", icon: "archway.fill", tint: .orange) {
+                spawnMeshAsset(name: "ImperialGate") { try GrandWondersGenerators.imperialLanternGate() }
+            }
+            assetCard(title: "Royal Crown Jewel", subtitle: "24k gold sovereign coronation crown on velvet cushion", icon: "crown.fill", tint: .purple) {
+                spawnMeshAsset(name: "RoyalCrown") { try GrandWondersGenerators.royalCrownJewel() }
+            }
         }
     }
 
@@ -438,6 +450,8 @@ public struct AssetLibraryView: View {
                 studioCard(title: "Cosmic Nebula", subtitle: "Hubble magenta-gold-sapphire Milky Way sky", preset: .cosmicNebula, bg: SIMD3<Double>(0.006, 0.006, 0.018), showSky: true, tint: .purple)
                 studioCard(title: "Martian Dust Sky", subtitle: "Ochre Mars dust horizon & blue solar Mie halo", preset: .marsDustSky, bg: SIMD3<Double>(0.42, 0.16, 0.07), showSky: true, tint: .orange)
                 studioCard(title: "Emerald Canopy", subtitle: "Sunlit Pacific Northwest dappled forest dome", preset: .emeraldForest, bg: SIMD3<Double>(0.08, 0.22, 0.08), showSky: true, tint: .green)
+                studioCard(title: "Alpine Dawn", subtitle: "Rose-gold Himalayan alpenglow mountain sunrise", preset: .alpineDawn, bg: SIMD3<Double>(0.54, 0.30, 0.36), showSky: true, tint: .pink)
+                studioCard(title: "Imperial Dusk", subtitle: "Royal indigo & copper twilight with evening stars", preset: .imperialTwilight, bg: SIMD3<Double>(0.10, 0.06, 0.20), showSky: true, tint: .indigo)
                 studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
             }
         }
@@ -455,6 +469,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "TajMahalAlpenglowPalace": ("Taj Mahal Alpenglow Palace (V7.0)", "50TH FLAGSHIP SHOWCASE (200 Native MCP Tools · 40 3D Metal Shaders · 12 HDRI Domes!): Rose-Gold Alpine Dawn, Taj Mahal Onion-Dome Mausoleum, Ming Cloisonné, Lapis Starfield & Imperial Crown"),
             "SwissAlpineChaletMotorcycle": ("Swiss Alpine Chalet & Moto (V6.9)", "49th Showcase (192 MCP Tools · 38 3D Shaders!): Hand-Scraped Alpine Oak Chalet, Quilted Leather Café Racer Motorcycle & Twilight Matterhorn Peaks"),
             "AtlantisBioluminescentTemple": ("Atlantis Bioluminescent Temple (V6.8)", "48th Showcase (188 MCP Tools · 36 3D Shaders · 3× Faster Voronoi Bump!): Sunken Atlantean Trident Temple, Black Fire-Opal Guardian Dragon & Glowing Bio-Coral Reef"),
             "SantoriniSunsetVilla": ("Santorini Sunset Villa (V6.7)", "47th Showcase (184 Native MCP Tools · 34 Built-In 3D Shaders!): Cycladic Domed Villa, Terracotta Barrel Tiles, Royal Baroque State Coach & Golden Hour Aegean Sea"),
@@ -528,7 +543,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

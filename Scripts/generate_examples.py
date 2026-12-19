@@ -2975,6 +2975,73 @@ def build_swiss_alpine_chalet_motorcycle():
     run_mcp_session("SwissAlpineChaletMotorcycle", calls)
 
 
+def build_taj_mahal_alpenglow_palace():
+    macpoly_path = os.path.join(EXAMPLES, "TajMahalAlpenglowPalace.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "TajMahalAlpenglowPalace.usdz")
+    png_path = os.path.join(EXAMPLES, "TajMahalAlpenglowPalace.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "TajMahalAlpenglowPalace"}),
+        # V7.0 50TH FLAGSHIP SHOWCASE GRAND MILESTONE!! (200 Native MCP Tools · 40 Built-In 3D Metal Shaders · 12 Procedural HDRI Sky Domes!)
+        # Rose-Gold Alpenglow Dawn (`alpineDawn` #11) illuminating a monumental Carrara Marble & `cloisonneEnamel` (#39)
+        # Taj Mahal Pavilion reflected symmetrically across a rippled turquoise Charbagh Reflecting Pool,
+        # with foreground `celestialStarfield` (#40) Lapis Vault Plinth bearing the Imperial Coronation Crown!
+        ("material_create", {"name": "PalaceRedSandstoneCourtyard", "baseColor": [0.58, 0.26, 0.18, 1.0], "metallic": 0.0, "roughness": 0.56, "surfacePattern": "moroccanZellige", "patternScale": 0.55}),
+        ("material_create", {"name": "MakranaWhiteMarble", "baseColor": [0.96, 0.94, 0.91, 1.0], "metallic": 0.02, "roughness": 0.18, "clearcoat": 0.72, "clearcoatRoughness": 0.06, "surfacePattern": "marble", "patternScale": 0.55}),
+        ("material_create", {"name": "Mughal24kGoldFinial", "baseColor": [0.99, 0.80, 0.28, 1.0], "metallic": 0.99, "roughness": 0.09, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "SanctuaryDawnIwanGlow", "baseColor": [1.0, 0.74, 0.30, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [4.2, 2.0, 0.55]}),
+        ("material_create", {"name": "MingCloisonnePlinth", "baseColor": [0.05, 0.46, 0.56, 1.0], "metallic": 0.34, "roughness": 0.10, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "cloisonneEnamel", "patternScale": 1.45}),
+        ("material_create", {"name": "CelestialLapisCushion", "baseColor": [0.04, 0.09, 0.30, 1.0], "metallic": 0.24, "roughness": 0.08, "clearcoat": 1.0, "surfacePattern": "celestialStarfield", "patternScale": 1.8}),
+        ("material_create", {"name": "CrownRubyDiamondFire", "baseColor": [0.96, 0.12, 0.22, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.94, "ior": 2.25, "dispersion": 0.45, "emissive": [1.6, 0.24, 0.36]}),
+        ("material_create", {"name": "CharbaghPoolWater", "baseColor": [0.02, 0.18, 0.28, 1.0], "metallic": 0.16, "roughness": 0.025, "clearcoat": 1.0, "clearcoatRoughness": 0.012, "surfacePattern": "waterRipples", "patternScale": 0.48}),
+        ("material_create", {"name": "CypressBark", "baseColor": [0.24, 0.14, 0.08, 1.0], "metallic": 0.0, "roughness": 0.84}),
+        ("material_create", {"name": "GardenCypressFoliage", "baseColor": [0.06, 0.24, 0.10, 1.0], "metallic": 0.0, "roughness": 0.72}),
+        # Grand Charbagh Palace Courtyard Floor!
+        ("object_add_primitive", {"kind": "plane", "name": "CharbaghCourtyardFloor", "size": 160.0, "translation": [0.0, 0.0, -20.0], "material": "PalaceRedSandstoneCourtyard"}),
+        # V7.0 HERO 1: Monumental White-Marble Taj Mahal Onion-Dome Mausoleum Pavilion & 4 Minarets!
+        ("object_add_taj_mahal", {"name": "GrandTajMahal", "width": 14.5, "height": 11.8, "translation": [0.0, 0.0, -14.5], "marbleMaterial": "MakranaWhiteMarble", "goldMaterial": "Mughal24kGoldFinial", "windowMaterial": "SanctuaryDawnIwanGlow"}),
+        # V7.0 TOOL #199: Marble-Rimmed Rippled Charbagh Reflecting Pool mirroring the Taj Mahal domes!
+        ("scene_create_reflection_pool", {"targetObject": "GrandTajMahal", "width": 5.2, "length": 11.5, "waterMaterial": "CharbaghPoolWater", "rimMaterial": "MakranaWhiteMarble"}),
+        # Foreground Left Ming Cloisonné (#39) Exhibition Pedestal crowned with the 24k Gold Imperial Coronation Crown (`object_add_royal_crown`) on a self-illuminated `celestialStarfield` (#40) Lapis Cushion!
+        ("object_add_primitive", {"kind": "cylinder", "name": "CloisonneCrownPedestal", "radius": 0.76, "height": 0.78, "segments": 16, "translation": [-2.75, 0.39, 2.75], "material": "MingCloisonnePlinth"}),
+        ("object_add_royal_crown", {"name": "SovereignCoronationCrown", "radius": 0.50, "height": 0.72, "translation": [-2.75, 0.78, 2.75], "rotationDegrees": [0.0, 26.0, 0.0], "velvetMaterial": "CelestialLapisCushion", "goldMaterial": "Mughal24kGoldFinial", "jewelMaterial": "CrownRubyDiamondFire"}),
+        # Flanking Symmetrical Charbagh Garden Cypresses & Glowing Bronze Garden Lanterns!
+        ("object_add_lantern_post", {"name": "PoolLantern_L", "height": 3.2, "translation": [-3.8, 0.0, -1.8], "metalMaterial": "Mughal24kGoldFinial", "glassMaterial": "SanctuaryDawnIwanGlow"}),
+        ("object_add_lantern_post", {"name": "PoolLantern_R", "height": 3.2, "translation": [3.8, 0.0, -1.8], "metalMaterial": "Mughal24kGoldFinial", "glassMaterial": "SanctuaryDawnIwanGlow"}),
+        ("object_add_procedural_tree", {"name": "CharbaghCypress_L1", "height": 4.8, "trunkRadius": 0.14, "branchDepth": 2, "seed": 701, "translation": [-5.8, 0.0, -4.5], "barkMaterial": "CypressBark", "foliageMaterial": "GardenCypressFoliage"}),
+        ("object_add_procedural_tree", {"name": "CharbaghCypress_R1", "height": 4.8, "trunkRadius": 0.14, "branchDepth": 2, "seed": 703, "translation": [5.8, 0.0, -4.5], "barkMaterial": "CypressBark", "foliageMaterial": "GardenCypressFoliage"}),
+        ("object_add_procedural_tree", {"name": "CharbaghCypress_L2", "height": 5.2, "trunkRadius": 0.15, "branchDepth": 2, "seed": 707, "translation": [-6.4, 0.0, -10.0], "barkMaterial": "CypressBark", "foliageMaterial": "GardenCypressFoliage"}),
+        ("object_add_procedural_tree", {"name": "CharbaghCypress_R2", "height": 5.2, "trunkRadius": 0.15, "branchDepth": 2, "seed": 709, "translation": [6.4, 0.0, -10.0], "barkMaterial": "CypressBark", "foliageMaterial": "GardenCypressFoliage"}),
+        # V7.0 1024x512 Rose-Gold Himalayan Alpenglow Dawn HDRI Sky Dome (`alpineDawn`) + Warm Dawn Sun Key + Crown Spotlight!
+        ("environment_set", {
+            "preset": "alpineDawn",
+            "backgroundColor": [0.54, 0.30, 0.36],
+            "exposureStops": -0.42,
+            "ambientIntensity": 0.36,
+            "hdriRotationDegrees": 12.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AlpenglowDawnSun", "kind": "directional", "position": [22.0, 10.5, -14.0], "target": [0.0, 4.0, -14.0], "color": [1.0, 0.78, 0.56], "intensity": 5.8, "castsShadows": True}),
+        ("object_add_light", {"name": "CrownKeySoftbox", "kind": "area", "position": [-0.6, 3.2, 6.2], "target": [-2.65, 1.3, 3.85], "color": [1.0, 0.90, 0.74], "intensity": 14.0, "areaWidth": 2.0, "areaHeight": 1.6, "castsShadows": False}),
+        ("object_add_light", {"name": "DawnRoseSkyFill", "kind": "area", "position": [-12.0, 8.0, 8.0], "target": [0.0, 4.0, -12.0], "color": [0.92, 0.68, 0.84], "intensity": 18.0, "areaWidth": 6.0, "areaHeight": 4.0, "castsShadows": False}),
+        # V6.0 `goldenHour` LUT + AgX + 6-Point Starburst Optical Diffraction + Soft Alpenglow Morning Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "goldenHour", "filmGrain": 0.10, "anamorphicGlare": 0.44, "chromaticAberration": 0.08, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.008,
+            "fogColor": [0.82, 0.54, 0.48],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.4,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.48
+        }),
+        ("object_add_camera", {"name": "TajAlpenglowCam", "position": [-0.65, 2.35, 8.4], "target": [-0.25, 3.35, -13.5], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "TajAlpenglowCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 12.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("TajMahalAlpenglowPalace", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3027,6 +3094,7 @@ if __name__ == "__main__":
         ("SantoriniSunsetVilla", build_santorini_sunset_villa),
         ("AtlantisBioluminescentTemple", build_atlantis_bioluminescent_temple),
         ("SwissAlpineChaletMotorcycle", build_swiss_alpine_chalet_motorcycle),
+        ("TajMahalAlpenglowPalace", build_taj_mahal_alpenglow_palace),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3034,4 +3102,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.9 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.0 showcase example(s) successfully!")

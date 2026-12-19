@@ -2781,4 +2781,93 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.stainedOakPlanks.shaderCode, 38)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 192, "Expected 192+ native MCP tools in V6.9!")
     }
+
+    func testV70_200NativeMCPTools40Shaders12HDRIDomesAndGrandWonders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("GrandV70Test")])
+
+        let cloRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("MingCloisonne"),
+            "baseColor": .array([.double(0.06), .double(0.48), .double(0.56), .double(1.0)]),
+            "surfacePattern": .string("cloisonneEnamel"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(cloRes.isError)
+
+        let starRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("LapisStarVault"),
+            "baseColor": .array([.double(0.06), .double(0.12), .double(0.36), .double(1.0)]),
+            "surfacePattern": .string("celestialStarfield"),
+            "patternScale": .double(1.5)
+        ])
+        XCTAssertFalse(starRes.isError)
+
+        let tajRes = try await callTool(server: server, name: "object_add_taj_mahal", arguments: [
+            "name": .string("TajMahal"),
+            "goldMaterial": .string("MingCloisonne")
+        ])
+        XCTAssertFalse(tajRes.isError, "object_add_taj_mahal failed: \(tajRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(tajRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let bridgeRes = try await callTool(server: server, name: "object_add_suspension_bridge", arguments: [
+            "name": .string("GoldenGate"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-24.0)])
+        ])
+        XCTAssertFalse(bridgeRes.isError, "object_add_suspension_bridge failed: \(bridgeRes.parsedText ?? .null)")
+
+        let gateRes = try await callTool(server: server, name: "object_add_imperial_gate", arguments: [
+            "name": .string("ImperialPaifang"),
+            "translation": .array([.double(-8.0), .double(0.0), .double(5.0)])
+        ])
+        XCTAssertFalse(gateRes.isError, "object_add_imperial_gate failed: \(gateRes.parsedText ?? .null)")
+
+        let crownRes = try await callTool(server: server, name: "object_add_royal_crown", arguments: [
+            "name": .string("ImperialCrown"),
+            "translation": .array([.double(3.0), .double(0.0), .double(8.0)]),
+            "velvetMaterial": .string("LapisStarVault")
+        ])
+        XCTAssertFalse(crownRes.isError, "object_add_royal_crown failed: \(crownRes.parsedText ?? .null)")
+
+        let poolRes = try await callTool(server: server, name: "scene_create_reflection_pool", arguments: [
+            "targetObject": .string("TajMahal"),
+            "width": .double(5.0),
+            "length": .double(8.0)
+        ])
+        XCTAssertFalse(poolRes.isError, "scene_create_reflection_pool failed: \(poolRes.parsedText ?? .null)")
+
+        let focRes = try await callTool(server: server, name: "scene_focus_camera_on_object", arguments: [
+            "object": .string("TajMahal"),
+            "focalLengthMM": .double(28.0)
+        ])
+        XCTAssertFalse(focRes.isError, "scene_focus_camera_on_object failed: \(focRes.parsedText ?? .null)")
+
+        let envDawn = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("alpineDawn"), "hdriVisibleInBackground": .bool(true)])
+        XCTAssertFalse(envDawn.isError)
+        let envDusk = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("imperialTwilight"), "hdriVisibleInBackground": .bool(true)])
+        XCTAssertFalse(envDusk.isError)
+        _ = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("alpineDawn"), "hdriVisibleInBackground": .bool(true)])
+
+        let statsRes = try await callTool(server: server, name: "scene_summary_stats", arguments: [:])
+        XCTAssertFalse(statsRes.isError)
+        XCTAssertGreaterThan(statsRes.parsedText?["totalFaces"]?.intValue ?? 0, 1500)
+
+        let auditRes = try await callTool(server: server, name: "scene_v7_grand_showcase_audit", arguments: [:])
+        XCTAssertFalse(auditRes.isError)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["nativeMCPToolCount"]?.intValue ?? 0, 200)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["builtIn3DMetalShaderCount"]?.intValue ?? 0, 40)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["proceduralHDRIDomeCount"]?.intValue ?? 0, 12)
+        XCTAssertEqual(auditRes.parsedText?["activeSceneReady"]?.boolValue, true)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.0 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.cloisonneEnamel.shaderCode, 39)
+        XCTAssertEqual(ProceduralSurfacePattern.celestialStarfield.shaderCode, 40)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 200, "Expected 200+ native MCP tools in MacPoly V7.0!")
+    }
 }

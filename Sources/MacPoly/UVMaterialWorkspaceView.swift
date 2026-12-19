@@ -913,6 +913,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case australianFireOpal = "Black Fire Opal"
     case chesterfieldQuilted = "Quilted Leather"
     case alpineStainedPlanks = "Alpine Oak Planks"
+    case imperialCloisonne = "Ming Cloisonné"
+    case celestialLapisVault = "Lapis Starfield"
 
     public var id: String { rawValue }
 
@@ -965,6 +967,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .australianFireOpal: return Color(red: 0.16, green: 0.24, blue: 0.56)
         case .chesterfieldQuilted: return Color(red: 0.42, green: 0.18, blue: 0.08)
         case .alpineStainedPlanks: return Color(red: 0.46, green: 0.28, blue: 0.14)
+        case .imperialCloisonne: return Color(red: 0.08, green: 0.56, blue: 0.62)
+        case .celestialLapisVault: return Color(red: 0.10, green: 0.18, blue: 0.56)
         }
     }
 
@@ -1687,6 +1691,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .stainedOakPlanks
             copy.patternScale = 1.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .imperialCloisonne:
+            copy.baseColorFactor = SIMD4<Double>(0.06, 0.46, 0.56, 1.0)
+            copy.metallicFactor = 0.36
+            copy.roughnessFactor = 0.10
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .cloisonneEnamel
+            copy.patternScale = 1.6
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .celestialLapisVault:
+            copy.baseColorFactor = SIMD4<Double>(0.05, 0.10, 0.34, 1.0)
+            copy.metallicFactor = 0.24
+            copy.roughnessFactor = 0.08
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .celestialStarfield
+            copy.patternScale = 1.5
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
