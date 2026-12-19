@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v2.8.0 (88 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v2.9.0 (89 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -107,7 +107,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Materials, UVs, Cameras, Lighting & Animation
 - **PBR 2.0 materials & Smart UVs (V2.4):** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, run UV projection/unwrap/packing, or run one-click **Smart UV Auto-Seam, LSCM Unwrap & Texel Density Equalizer (`uv_smart_unwrap`)**.
-- **Cameras, Auto Studio Stage & cinema post-FX (V2.2–V2.7):** Create/position perspective and orthographic cameras, auto-frame any subject at exact azimuth/elevation/focal length with calibrated DoF `focusDistance` (**`camera_frame_subject`**), configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
+- **Cameras, Auto Studio Stage, Volumetric Atmosphere & cinema post-FX (V2.2–V2.9):** Create/position perspective and orthographic cameras, auto-frame any subject at exact azimuth/elevation/focal length with calibrated DoF `focusDistance` (**`camera_frame_subject`**), configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, configure **Physically-Based Analytical Exponential Height Fog & Atmospheric Haze (`configure_atmosphere`: `clear`, `goldenMist`, `blueHourHaze`, `alpineFog`)** shared identically across Raster and Path Tracer, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
 - **Animation & 360° Turntables (V2.3):** Inspect/create animation clips, set/delete keyframes on transform tracks, evaluate posed frames deterministically, or generate a seamless looping 360° orbital camera or object spin clip in one step (**`animation_create_turntable`**).
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)

@@ -143,6 +143,72 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     }
 }
 
+/// Physically-based analytical exponential height fog and atmospheric haze shared
+/// identically across both the Real-Time Metal Viewport and Hardware Metal Path Tracer 2.0.
+public struct AtmosphereSettings: Sendable, Hashable, Codable {
+    /// Linear volumetric extinction density in m⁻¹ (0.0 disables atmospheric fog).
+    public var fogDensity: Double
+    /// Linear RGB in-scattering haze color.
+    public var fogColor: SIMD3<Double>
+    /// Exponential vertical falloff in m⁻¹ (higher values hug low ground/water).
+    public var fogHeightFalloff: Double
+    /// World-space Y altitude (meters) where fog density peaks.
+    public var fogBaseHeight: Double
+    /// Distance (meters) from the camera before atmospheric attenuation starts.
+    public var fogStartDistance: Double
+    /// Upper cap on fog opacity in [0, 1].
+    public var fogMaxOpacity: Double
+
+    public init(
+        fogDensity: Double = 0.0,
+        fogColor: SIMD3<Double> = SIMD3<Double>(0.55, 0.65, 0.78),
+        fogHeightFalloff: Double = 0.30,
+        fogBaseHeight: Double = 0.0,
+        fogStartDistance: Double = 0.5,
+        fogMaxOpacity: Double = 0.88
+    ) {
+        self.fogDensity = max(0.0, fogDensity)
+        self.fogColor = fogColor
+        self.fogHeightFalloff = max(0.0, fogHeightFalloff)
+        self.fogBaseHeight = fogBaseHeight
+        self.fogStartDistance = max(0.0, fogStartDistance)
+        self.fogMaxOpacity = min(max(fogMaxOpacity, 0.0), 1.0)
+    }
+
+    public var isActive: Bool {
+        fogDensity > 1e-6 && fogMaxOpacity > 1e-6
+    }
+
+    public static let clear = AtmosphereSettings()
+
+    public static let goldenMist = AtmosphereSettings(
+        fogDensity: 0.055,
+        fogColor: SIMD3<Double>(0.90, 0.58, 0.30),
+        fogHeightFalloff: 0.42,
+        fogBaseHeight: 0.15,
+        fogStartDistance: 0.8,
+        fogMaxOpacity: 0.86
+    )
+
+    public static let blueHourHaze = AtmosphereSettings(
+        fogDensity: 0.050,
+        fogColor: SIMD3<Double>(0.20, 0.32, 0.52),
+        fogHeightFalloff: 0.35,
+        fogBaseHeight: 0.20,
+        fogStartDistance: 0.8,
+        fogMaxOpacity: 0.88
+    )
+
+    public static let alpineFog = AtmosphereSettings(
+        fogDensity: 0.032,
+        fogColor: SIMD3<Double>(0.68, 0.78, 0.88),
+        fogHeightFalloff: 0.22,
+        fogBaseHeight: 0.0,
+        fogStartDistance: 1.5,
+        fogMaxOpacity: 0.82
+    )
+}
+
 public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var preset: EnvironmentPreset
     /// Linear RGB background color.
@@ -162,6 +228,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var hdriVisibleInBackground: Bool
     /// Real-time & look-dev post-processing stack (SSAO, HDR Bloom, FXAA, Vignette).
     public var postProcess: PostProcessSettings
+    /// Physically-based analytical height fog & atmospheric haze (V2.9).
+    public var atmosphere: AtmosphereSettings
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -173,7 +241,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriRotationDegrees: Double = 0.0,
         hdriBackgroundBlur: Double = 0.15,
         hdriVisibleInBackground: Bool = false,
-        postProcess: PostProcessSettings = PostProcessSettings()
+        postProcess: PostProcessSettings = PostProcessSettings(),
+        atmosphere: AtmosphereSettings = AtmosphereSettings()
     ) {
         self.preset = preset
         self.backgroundColor = backgroundColor
@@ -185,12 +254,13 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         self.hdriBackgroundBlur = hdriBackgroundBlur
         self.hdriVisibleInBackground = hdriVisibleInBackground
         self.postProcess = postProcess
+        self.atmosphere = atmosphere
     }
 
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess
+        case postProcess, atmosphere
     }
 
     public init(from decoder: any Decoder) throws {
@@ -205,6 +275,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriBackgroundBlur = try c.decodeIfPresent(Double.self, forKey: .hdriBackgroundBlur) ?? 0.15
         hdriVisibleInBackground = try c.decodeIfPresent(Bool.self, forKey: .hdriVisibleInBackground) ?? false
         postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
+        atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -220,6 +291,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         try c.encode(hdriVisibleInBackground, forKey: .hdriVisibleInBackground)
         if postProcess != PostProcessSettings() {
             try c.encode(postProcess, forKey: .postProcess)
+        }
+        if atmosphere != AtmosphereSettings() {
+            try c.encode(atmosphere, forKey: .atmosphere)
         }
     }
 }

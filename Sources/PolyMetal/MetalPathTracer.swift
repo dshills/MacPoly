@@ -114,6 +114,8 @@ internal struct PTFrameUniforms: Sendable {
     var backgroundAndAlpha: SIMD4<Float>
     var hdriParams: SIMD4<Float>
     var shutterParams: SIMD4<Float>
+    var fogColorAndDensity: SIMD4<Float>
+    var fogHeightParams: SIMD4<Float>
     var width: UInt32
     var height: UInt32
     var sampleIndex: UInt32
@@ -1399,6 +1401,19 @@ public final class MetalPathTracer: @unchecked Sendable {
         let hdriVisible: Float = (!transparentBackground && env.hdriVisibleInBackground) ? 1.0 : 0.0
         let ambientIntensity = Float(max(0.0, env.ambientIntensity))
         let exposureLinear = Float(exp2(env.exposureStops))
+        let atmo = env.atmosphere
+        let fogColorAndDensity = SIMD4<Float>(
+            Float(max(0.0, atmo.fogColor.x)),
+            Float(max(0.0, atmo.fogColor.y)),
+            Float(max(0.0, atmo.fogColor.z)),
+            Float(max(0.0, atmo.fogDensity))
+        )
+        let fogHeightParams = SIMD4<Float>(
+            Float(max(0.0, atmo.fogHeightFalloff)),
+            Float(atmo.fogBaseHeight - packet.cameraPositionWorld.y),
+            Float(max(0.0, atmo.fogStartDistance)),
+            Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
+        )
 
         return PTFrameUniforms(
             invViewProjMatrix: invViewProjFloat,
@@ -1410,6 +1425,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             backgroundAndAlpha: SIMD4<Float>(bgRGB, transparentBackground ? 1.0 : 0.0),
             hdriParams: SIMD4<Float>(hdriRot, hdriVisible, ambientIntensity, exposureLinear),
             shutterParams: SIMD4<Float>(effectiveShutter, 0.0, 0.0, 0.0),
+            fogColorAndDensity: fogColorAndDensity,
+            fogHeightParams: fogHeightParams,
             width: UInt32(width),
             height: UInt32(height),
             sampleIndex: 0,

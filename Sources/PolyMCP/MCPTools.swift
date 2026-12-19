@@ -1312,6 +1312,21 @@ internal struct MCPToolRegistry: Sendable {
                     "infillFraction": MCPSchemaBuilder.number("Infill fraction in [0, 1] for filament mass estimate (default 0.20).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "configure_atmosphere",
+            description: "Configure physically-based analytical exponential height fog and atmospheric haze shared identically across both Real-Time Metal and Hardware Metal Path Tracer 2.0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "preset": MCPSchemaBuilder.string("Optional one-click atmospheric fog preset.", enumValues: ["clear", "goldenMist", "blueHourHaze", "alpineFog"]),
+                    "fogDensity": MCPSchemaBuilder.number("Linear volumetric extinction density in m⁻¹ (0 disables fog; typical 0.01..0.15)."),
+                    "fogColor": MCPSchemaBuilder.vec3("Linear RGB in-scattering haze color [r, g, b]."),
+                    "fogHeightFalloff": MCPSchemaBuilder.number("Vertical exponential falloff rate in m⁻¹ (higher hugs ground/water; default 0.30)."),
+                    "fogBaseHeight": MCPSchemaBuilder.number("World-space Y altitude in meters of peak mist density (default 0.0)."),
+                    "fogStartDistance": MCPSchemaBuilder.number("Camera distance in meters before fog begins accumulating (default 0.5)."),
+                    "fogMaxOpacity": MCPSchemaBuilder.number("Upper cap on fog opacity in [0, 1] (default 0.88).")
+                ]
+            )
         )
     ]
 
@@ -1447,6 +1462,9 @@ internal struct MCPToolRegistry: Sendable {
             case "export_stl": return try await handleExportSTL(arguments)
             case "import_stl": return try await handleImportSTL(arguments)
             case "scene_print_prep_check": return try await handleScenePrintPrepCheck(arguments)
+
+            // V2.9 Physically-Based Volumetric Atmosphere & Exponential Height Fog
+            case "configure_atmosphere": return try await handleConfigureAtmosphere(arguments)
 
             default:
                 return .error(
@@ -6643,6 +6661,46 @@ internal struct MCPToolRegistry: Sendable {
                     "fitsBuildVolume": .bool(o.fitsBuildVolume)
                 ])
             })
+        ]))
+    }
+
+    // MARK: - V2.9 Physically-Based Atmosphere & Exponential Height Fog
+
+    private func handleConfigureAtmosphere(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var env = snapshot.environment
+        var atmo = env.atmosphere
+
+        if let preset = args["preset"]?.stringValue {
+            switch preset {
+            case "clear": atmo = .clear
+            case "goldenMist": atmo = .goldenMist
+            case "blueHourHaze": atmo = .blueHourHaze
+            case "alpineFog": atmo = .alpineFog
+            default:
+                throw MCPToolError(code: "INVALID_ARGUMENT", message: "Unknown atmosphere preset '\(preset)'. Use clear, goldenMist, blueHourHaze, or alpineFog.")
+            }
+        }
+        if let v = args["fogDensity"]?.doubleValue { atmo.fogDensity = max(0.0, v) }
+        if let c = args["fogColor"]?.vec3Value { atmo.fogColor = c }
+        if let v = args["fogHeightFalloff"]?.doubleValue { atmo.fogHeightFalloff = max(0.0, v) }
+        if let v = args["fogBaseHeight"]?.doubleValue { atmo.fogBaseHeight = v }
+        if let v = args["fogStartDistance"]?.doubleValue { atmo.fogStartDistance = max(0.0, v) }
+        if let v = args["fogMaxOpacity"]?.doubleValue { atmo.fogMaxOpacity = min(max(v, 0.0), 1.0) }
+
+        env.atmosphere = atmo
+        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Atmosphere")
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "isActive": .bool(atmo.isActive),
+            "fogDensity": .double(atmo.fogDensity),
+            "fogColor": .from(atmo.fogColor),
+            "fogHeightFalloff": .double(atmo.fogHeightFalloff),
+            "fogBaseHeight": .double(atmo.fogBaseHeight),
+            "fogStartDistance": .double(atmo.fogStartDistance),
+            "fogMaxOpacity": .double(atmo.fogMaxOpacity),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
         ]))
     }
 

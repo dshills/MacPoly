@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 88 tools)
+        // tools/list (>= 89 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 88)
+        XCTAssertGreaterThanOrEqual(tools.count, 89)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1120,5 +1120,32 @@ final class PolyMCPTests: XCTestCase {
         let impBin = try await callTool(server: stlServer, name: "import_stl", arguments: ["path": .string(binSTL), "unitScale": .double(0.001), "name": .string("ReimportedGear")])
         XCTAssertFalse(impBin.isError, "Binary import_stl failed: \(impBin.parsedText ?? .null)")
         XCTAssertEqual(impBin.parsedText?["isWatertight"]?.boolValue, true)
+
+        // V2.9 Physically-Based Exponential Height Fog (Raster + Path Tracer)
+        let atmoRes = try await callTool(server: server, name: "configure_atmosphere", arguments: [
+            "preset": .string("goldenMist"),
+            "fogDensity": .double(0.08),
+            "fogHeightFalloff": .double(0.35)
+        ])
+        XCTAssertFalse(atmoRes.isError, "configure_atmosphere failed: \(atmoRes.parsedText ?? .null)")
+        XCTAssertEqual(atmoRes.parsedText?["isActive"]?.boolValue, true)
+        XCTAssertEqual(atmoRes.parsedText?["fogDensity"]?.doubleValue ?? 0.0, 0.08, accuracy: 1e-6)
+
+        let fogRaster = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("raster"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120)
+        ])
+        XCTAssertFalse(fogRaster.isError, "V2.9 height fog raster render failed: \(fogRaster.parsedText ?? .null)")
+
+        let fogPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(fogPT.isError, "V2.9 height fog path tracer render failed: \(fogPT.parsedText ?? .null)")
     }
 }

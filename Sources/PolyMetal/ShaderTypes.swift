@@ -350,7 +350,7 @@ public enum ShaderConstants {
     public static let shadowMapSize: Int = 2048
 }
 
-/// Frame-wide uniforms shared between vertex and fragment stages (368 bytes).
+/// Frame-wide uniforms shared between vertex and fragment stages (400 bytes).
 public struct FrameUniforms: Sendable {
     public var viewProjMatrix: simd_float4x4
     public var viewMatrix: simd_float4x4
@@ -368,6 +368,10 @@ public struct FrameUniforms: Sendable {
     public var shadowParams: SIMD4<Float>
     /// x = hdriRotationRadians, y = hdriBackgroundBlur, z = hdriVisibleInBackground (0/1), w = ambientIntensity.
     public var hdriParams: SIMD4<Float>
+    /// rgb = linear atmospheric fog color, w = extinction density in m⁻¹ (0 = disabled).
+    public var fogColorAndDensity: SIMD4<Float>
+    /// x = heightFalloff (m⁻¹), y = camera-relative baseHeight (m), z = startDistance (m), w = maxOpacity [0..1].
+    public var fogHeightParams: SIMD4<Float>
     public var lightCount: UInt32
     /// 0 = wireframe, 1 = solid, 2 = materialPreview, 3 = sceneLit.
     public var shadingMode: UInt32
@@ -413,6 +417,8 @@ public struct FrameUniforms: Sendable {
         hdriBackgroundBlur: Float = 0.15,
         hdriVisibleInBackground: Float = 0.0,
         ambientIntensity: Float? = nil,
+        fogColorAndDensity: SIMD4<Float> = SIMD4<Float>(0.55, 0.65, 0.78, 0.0),
+        fogHeightParams: SIMD4<Float> = SIMD4<Float>(0.30, 0.0, 0.5, 0.88),
         lightCount: UInt32 = 0,
         shadingMode: UInt32 = 3,
         diagnosticMode: UInt32 = 0,
@@ -429,6 +435,8 @@ public struct FrameUniforms: Sendable {
         self.viewportParams = viewportParams
         self.shadowParams = shadowParams
         self.hdriParams = SIMD4<Float>(hdriRotationRadians, hdriBackgroundBlur, hdriVisibleInBackground, resolvedAmbient)
+        self.fogColorAndDensity = fogColorAndDensity
+        self.fogHeightParams = fogHeightParams
         self.lightCount = lightCount
         self.shadingMode = shadingMode
         self.diagnosticMode = diagnosticMode

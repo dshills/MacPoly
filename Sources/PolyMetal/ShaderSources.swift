@@ -38,6 +38,8 @@ struct FrameUniforms {
     float4 viewportParams;
     float4 shadowParams;
     float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground, w = ambientIntensity
+    float4 fogColorAndDensity; // rgb = linear fog color, w = extinction density (m^-1)
+    float4 fogHeightParams;    // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
     uint lightCount;
     uint shadingMode;
     uint diagnosticMode;
@@ -428,6 +430,44 @@ vertex SkyboxVaryings skybox_vertex(uint vid [[vertex_id]]) {
     return out;
 }
 
+static inline float computeHeightFogFactor(
+    float3 startPosRel,
+    float3 rayDir,
+    float dist,
+    float4 fogColorAndDensity,
+    float4 fogHeightParams
+) {
+    float density = fogColorAndDensity.w;
+    float maxOpacity = fogHeightParams.w;
+    if (density <= 1e-6f || maxOpacity <= 1e-6f) {
+        return 0.0f;
+    }
+    float startDist = max(fogHeightParams.z, 0.0f);
+    float d = max(dist - startDist, 0.0f);
+    if (d <= 1e-5f) {
+        return 0.0f;
+    }
+    float t0 = min(dist, startDist);
+    float y0 = startPosRel.y + rayDir.y * t0;
+    float y1 = startPosRel.y + rayDir.y * dist;
+    float baseH = fogHeightParams.y;
+    float falloff = max(fogHeightParams.x, 0.0f);
+    float h0 = max(y0 - baseH, 0.0f);
+    float h1 = max(y1 - baseH, 0.0f);
+
+    float opticalDepth;
+    if (falloff <= 1e-4f) {
+        opticalDepth = density * d;
+    } else {
+        float a = falloff * (h1 - h0);
+        float factor = (abs(a) > 1e-4f)
+            ? ((1.0f - exp(-clamp(a, -40.0f, 40.0f))) / a)
+            : (1.0f - 0.5f * a);
+        opticalDepth = density * d * exp(-min(falloff * h0, 40.0f)) * factor;
+    }
+    return clamp(1.0f - exp(-max(opticalDepth, 0.0f)), 0.0f, maxOpacity);
+}
+
 fragment float4 skybox_fragment(
     SkyboxVaryings in [[stage_in]],
     constant FrameUniforms& frame [[buffer(1)]],
@@ -446,6 +486,9 @@ fragment float4 skybox_fragment(
     float3 skyColor = (blur > 0.01f)
         ? sampleHDRISpecular(hdriTex, hdriSampler, rayDir, blur * 0.72f, rotRad)
         : sample_hdri_equirect(hdriTex, hdriSampler, rayDir, rotRad);
+
+    float skyFog = computeHeightFogFactor(float3(0.0f), rayDir, 60.0f, frame.fogColorAndDensity, frame.fogHeightParams);
+    skyColor = mix(skyColor, frame.fogColorAndDensity.rgb, skyFog);
 
     return float4(skyColor, 1.0f);
 }
@@ -809,6 +852,14 @@ fragment float4 pbr_fragment(
         emissive *= emissiveTex.sample(emissiveSampler, in.uv).rgb;
     }
     Lo += emissive;
+
+    // 8b. V2.9 Physically-Based Analytical Exponential Height Fog
+    if (frame.fogColorAndDensity.w > 1e-6f) {
+        float fragDist = length(in.worldPos);
+        float3 viewRay = (fragDist > 1e-5f) ? (in.worldPos / fragDist) : float3(0.0f, 0.0f, -1.0f);
+        float fogF = computeHeightFogFactor(float3(0.0f), viewRay, fragDist, frame.fogColorAndDensity, frame.fogHeightParams);
+        Lo = mix(Lo, frame.fogColorAndDensity.rgb, fogF);
+    }
 
     // 9. Optional viewport selection tint (always 0 in offscreen final render)
     if (inst.selectionTint.a > 0.001f) {

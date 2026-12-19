@@ -266,6 +266,21 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hdriBackgroundBlur = Float(min(max(env.hdriBackgroundBlur, 0.0), 1.0))
         let hdriVisibleInBackground: Float = (!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none) ? 1.0 : 0.0
 
+        let atmo = env.atmosphere
+        let fogDensity: Float = (diagnosticMode == .none && shadingCode >= 2) ? Float(max(0.0, atmo.fogDensity)) : 0.0
+        let fogColorAndDensity = SIMD4<Float>(
+            Float(max(0.0, atmo.fogColor.x)),
+            Float(max(0.0, atmo.fogColor.y)),
+            Float(max(0.0, atmo.fogColor.z)),
+            fogDensity
+        )
+        let fogHeightParams = SIMD4<Float>(
+            Float(max(0.0, atmo.fogHeightFalloff)),
+            Float(atmo.fogBaseHeight - packet.cameraPositionWorld.y),
+            Float(max(0.0, atmo.fogStartDistance)),
+            Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
+        )
+
         let frame = FrameUniforms(
             viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
             viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
@@ -285,6 +300,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             hdriBackgroundBlur: hdriBackgroundBlur,
             hdriVisibleInBackground: hdriVisibleInBackground,
             ambientIntensity: ambientIntensity,
+            fogColorAndDensity: fogColorAndDensity,
+            fogHeightParams: fogHeightParams,
             lightCount: lightCount,
             shadingMode: shadingCode,
             diagnosticMode: diagnosticMode.rawValue,

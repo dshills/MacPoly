@@ -309,14 +309,104 @@ def build_scifi_spacecraft():
     run_mcp_session("SciFiSpacecraft", calls)
 
 
+def build_misty_lantern_garden():
+    macpoly_path = os.path.join(EXAMPLES, "MistyLanternGarden.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "MistyLanternGarden.usdz")
+    png_path = os.path.join(EXAMPLES, "MistyLanternGarden.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "MistyLanternGarden"}),
+        # Rich twilight Japanese garden PBR materials
+        ("material_create", {"name": "TwilightWater", "baseColor": [0.02, 0.05, 0.09, 1.0], "metallic": 0.05, "roughness": 0.025, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "VermilionLacquer", "baseColor": [0.76, 0.12, 0.06, 1.0], "metallic": 0.04, "roughness": 0.24, "clearcoat": 0.65, "clearcoatRoughness": 0.12}),
+        ("material_create", {"name": "DarkSlate", "baseColor": [0.09, 0.10, 0.12, 1.0], "metallic": 0.05, "roughness": 0.58}),
+        ("material_create", {"name": "MossyGranite", "baseColor": [0.34, 0.36, 0.33, 1.0], "metallic": 0.0, "roughness": 0.78}),
+        ("material_create", {"name": "GardenMoss", "baseColor": [0.10, 0.24, 0.12, 1.0], "metallic": 0.0, "roughness": 0.85}),
+        ("material_create", {"name": "LanternFlame", "baseColor": [1.0, 0.72, 0.26, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [5.5, 2.5, 0.65]}),
+        ("material_create", {"name": "MapleBark", "baseColor": [0.16, 0.11, 0.08, 1.0], "metallic": 0.0, "roughness": 0.86}),
+        ("material_create", {"name": "AutumnMaple", "baseColor": [0.68, 0.14, 0.07, 1.0], "metallic": 0.0, "roughness": 0.65}),
+        # Mirror-calm twilight reflecting pond stretching into the mist
+        ("object_add_primitive", {"kind": "plane", "name": "KoiPond", "size": 36.0, "translation": [0.0, 0.0, -4.0], "material": "TwilightWater"}),
+        # Mossy granite island for the foreground Stone Pagoda Lantern (Toro)
+        ("object_add_rounded_box", {"name": "LanternIsland", "width": 1.55, "height": 0.26, "depth": 1.55, "bevelRadius": 0.12, "segments": 3, "translation": [-1.25, 0.06, 0.65], "material": "GardenMoss"}),
+        # Stone Pagoda Lantern (stepped base + shaft + glowing firebox + flared pagoda roof + finial)
+        ("object_add_rounded_box", {"name": "LanternPlinth", "width": 0.68, "height": 0.18, "depth": 0.68, "bevelRadius": 0.04, "segments": 2, "translation": [-1.25, 0.28, 0.65], "material": "MossyGranite"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "LanternPost", "radius": 0.14, "height": 0.72, "segments": 12, "translation": [-1.25, 0.72, 0.65], "material": "MossyGranite"}),
+        ("object_add_rounded_box", {"name": "LanternPlatform", "width": 0.54, "height": 0.12, "depth": 0.54, "bevelRadius": 0.03, "segments": 2, "translation": [-1.25, 1.12, 0.65], "material": "MossyGranite"}),
+        ("object_add_rounded_box", {"name": "LanternCoreGlow", "width": 0.30, "height": 0.36, "depth": 0.30, "bevelRadius": 0.04, "segments": 2, "translation": [-1.25, 1.36, 0.65], "material": "LanternFlame"}),
+        ("object_add_primitive", {"kind": "cone", "name": "LanternRoof", "radiusBottom": 0.56, "radiusTop": 0.09, "height": 0.34, "segments": 8, "translation": [-1.25, 1.70, 0.65], "material": "MossyGranite"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "LanternFinial", "radius": 0.085, "translation": [-1.25, 1.91, 0.65], "material": "MossyGranite"}),
+        # Classic Vermilion Torii Gate rising from the misty pond in mid-ground
+        ("object_add_primitive", {"kind": "cylinder", "name": "ToriiBase_L", "radius": 0.24, "height": 0.44, "segments": 20, "translation": [-1.28, 0.18, -2.6], "material": "DarkSlate"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "ToriiBase_R", "radius": 0.24, "height": 0.44, "segments": 20, "translation": [1.28, 0.18, -2.6], "material": "DarkSlate"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "ToriiPillar_L", "radius": 0.17, "height": 3.25, "segments": 24, "translation": [-1.20, 1.75, -2.6], "rotationDegrees": [0.0, 0.0, -2.5], "material": "VermilionLacquer"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "ToriiPillar_R", "radius": 0.17, "height": 3.25, "segments": 24, "translation": [1.20, 1.75, -2.6], "rotationDegrees": [0.0, 0.0, 2.5], "material": "VermilionLacquer"}),
+        ("object_add_rounded_box", {"name": "ToriiNukiBeam", "width": 3.25, "height": 0.22, "depth": 0.20, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 2.72, -2.6], "material": "VermilionLacquer"}),
+        ("object_add_rounded_box", {"name": "ToriiKasagiBeam", "width": 3.95, "height": 0.28, "depth": 0.34, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 3.36, -2.6], "material": "VermilionLacquer"}),
+        ("object_add_rounded_box", {"name": "ToriiRoofCap", "width": 4.15, "height": 0.14, "depth": 0.42, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 3.56, -2.6], "material": "DarkSlate"}),
+        ("object_add_rounded_box", {"name": "ToriiPlaque", "width": 0.42, "height": 0.56, "depth": 0.10, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, 3.04, -2.56], "material": "DarkSlate"}),
+        # Stepping stones leading across the mirror pond toward the Torii
+        ("object_add_rounded_box", {"name": "StepStone1", "width": 0.72, "height": 0.14, "depth": 0.56, "bevelRadius": 0.06, "segments": 2, "translation": [0.20, 0.02, 1.45], "rotationDegrees": [0.0, 12.0, 0.0], "material": "MossyGranite"}),
+        ("object_add_rounded_box", {"name": "StepStone2", "width": 0.66, "height": 0.14, "depth": 0.52, "bevelRadius": 0.06, "segments": 2, "translation": [-0.15, 0.02, 0.45], "rotationDegrees": [0.0, -8.0, 0.0], "material": "MossyGranite"}),
+        ("object_add_rounded_box", {"name": "StepStone3", "width": 0.70, "height": 0.14, "depth": 0.54, "bevelRadius": 0.06, "segments": 2, "translation": [0.18, 0.02, -0.58], "rotationDegrees": [0.0, 6.0, 0.0], "material": "MossyGranite"}),
+        ("object_add_rounded_box", {"name": "StepStone4", "width": 0.68, "height": 0.14, "depth": 0.52, "bevelRadius": 0.06, "segments": 2, "translation": [-0.08, 0.02, -1.55], "rotationDegrees": [0.0, -5.0, 0.0], "material": "MossyGranite"}),
+        # Distant misty shore & autumn Japanese Maple trees veiled by height fog
+        ("object_add_rounded_box", {"name": "FarShore_L", "width": 3.4, "height": 0.42, "depth": 2.6, "bevelRadius": 0.18, "segments": 3, "translation": [-3.2, 0.08, -4.6], "material": "GardenMoss"}),
+        ("object_add_rounded_box", {"name": "FarShore_R", "width": 3.4, "height": 0.42, "depth": 2.6, "bevelRadius": 0.18, "segments": 3, "translation": [3.2, 0.08, -4.4], "material": "GardenMoss"}),
+        ("object_add_procedural_tree", {"name": "MapleTree_L", "height": 3.6, "trunkRadius": 0.16, "branchDepth": 2, "seed": 404, "translation": [-3.0, 0.25, -4.4], "barkMaterial": "MapleBark", "foliageMaterial": "AutumnMaple"}),
+        ("object_add_procedural_tree", {"name": "MapleTree_R", "height": 3.9, "trunkRadius": 0.17, "branchDepth": 2, "seed": 808, "translation": [2.9, 0.25, -4.2], "barkMaterial": "MapleBark", "foliageMaterial": "AutumnMaple"}),
+        # Distant second Torii silhouette deeper in the fog for dramatic aerial perspective!
+        ("object_add_primitive", {"kind": "cylinder", "name": "DistantTorii_L", "radius": 0.18, "height": 3.6, "segments": 16, "translation": [-1.25, 1.80, -8.5], "material": "VermilionLacquer"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "DistantTorii_R", "radius": 0.18, "height": 3.6, "segments": 16, "translation": [1.25, 1.80, -8.5], "material": "VermilionLacquer"}),
+        ("object_add_rounded_box", {"name": "DistantToriiBeam", "width": 4.0, "height": 0.30, "depth": 0.36, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 3.55, -8.5], "material": "VermilionLacquer"}),
+        # Distant misty mountain ridge silhouettes behind the pond
+        ("object_add_terrain", {"name": "DistantRidge", "preset": "alpinePeaks", "size": 26.0, "heightScale": 4.5, "resolution": 40, "seed": 909, "translation": [0.0, -0.45, -16.5], "valleyMaterial": "DarkSlate", "cliffMaterial": "DarkSlate", "peakMaterial": "DarkSlate"}),
+        # Twilight blue-hour sky + warm amber lantern point light + cool moonlight rim
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.04, 0.06, 0.12],
+            "exposureStops": -0.40,
+            "ambientIntensity": 0.24,
+            "hdriRotationDegrees": 148.0,
+            "hdriBackgroundBlur": 0.22,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "LanternWarmGlow", "kind": "point", "position": [-1.25, 1.38, 0.95], "color": [1.0, 0.56, 0.16], "intensity": 22.0, "range": 9.5, "castsShadows": True}),
+        ("object_add_light", {"name": "MoonRimKey", "kind": "directional", "position": [6.0, 9.0, 6.0], "target": [0.0, 1.2, -2.6], "color": [0.55, 0.72, 1.0], "intensity": 1.35, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema"}),
+        # V2.9 Physically-Based Exponential Height Fog hugging the pond and softening the distant Torii & mountains!
+        ("configure_atmosphere", {
+            "fogDensity": 0.088,
+            "fogColor": [0.10, 0.16, 0.28],
+            "fogHeightFalloff": 0.44,
+            "fogBaseHeight": 0.10,
+            "fogStartDistance": 2.2,
+            "fogMaxOpacity": 0.86
+        }),
+        ("object_add_camera", {"name": "GardenHeroCam", "position": [1.10, 1.75, 5.95], "target": [-0.25, 1.65, -2.4], "focalLengthMM": 34.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "GardenHeroCam", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "apertureFStop": 3.5, "focusDistance": 6.2, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("MistyLanternGarden", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
-    build_mechanical_showcase()
-    build_sculpted_vase_studio()
-    build_physics_domino_drop()
-    build_modern_pavilion()
-    build_alpine_landscape()
-    build_articulated_robot()
-    build_cinematic_watch_macro()
-    build_scifi_spacecraft()
-    print("All 8 MacPoly V2.8 showcase examples generated successfully!")
+    builders = [
+        ("MechanicalShowcase", build_mechanical_showcase),
+        ("SculptedVaseStudio", build_sculpted_vase_studio),
+        ("PhysicsDominoDrop", build_physics_domino_drop),
+        ("ModernPavilion", build_modern_pavilion),
+        ("AlpineLandscape", build_alpine_landscape),
+        ("ArticulatedRobot", build_articulated_robot),
+        ("CinematicWatchMacro", build_cinematic_watch_macro),
+        ("SciFiSpacecraft", build_scifi_spacecraft),
+        ("MistyLanternGarden", build_misty_lantern_garden),
+    ]
+    requested = set(sys.argv[1:])
+    ran = 0
+    for name, fn in builders:
+        if not requested or name in requested:
+            fn()
+            ran += 1
+    print(f"Generated {ran} MacPoly V2.9 showcase example(s) successfully!")

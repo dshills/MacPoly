@@ -63,7 +63,7 @@ struct PTLightUniform {
     float4 spotParams;        // spot: (innerCos, outerCos, castsShadows, 0); area: (width, height, castsShadows, rollRad)
 };
 
-// Path tracer frame uniforms (304 bytes, 16-byte aligned)
+// Path tracer frame uniforms (336 bytes, 16-byte aligned)
 struct PTFrameUniforms {
     float4x4 invViewProjMatrix;
     float4x4 nextInvViewProjMatrix;
@@ -74,6 +74,8 @@ struct PTFrameUniforms {
     float4 backgroundAndAlpha;     // rgb = linear bg color, w = transparentBackground (0/1)
     float4 hdriParams;             // x = rotationRadians, y = hdriVisibleInBackground (0/1), z = ambientIntensity, w = exposureLinear
     float4 shutterParams;          // x = motionBlurShutter [0..1], yzw = reserved
+    float4 fogColorAndDensity;     // rgb = linear atmospheric fog color, w = extinction density (m^-1)
+    float4 fogHeightParams;        // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
     uint width;
     uint height;
     uint sampleIndex;
@@ -110,6 +112,44 @@ constant uint kPTMatFlagAlphaMask      = 1u << 1;
 constant uint kPTResolveTransparent    = 1u << 0;
 constant uint kPTResolveToneMap        = 1u << 1;
 constant uint kPTResolveEncodeSRGB     = 1u << 2;
+
+static inline float ptComputeHeightFogFactor(
+    float3 startPosRel,
+    float3 rayDir,
+    float dist,
+    float4 fogColorAndDensity,
+    float4 fogHeightParams
+) {
+    float density = fogColorAndDensity.w;
+    float maxOpacity = fogHeightParams.w;
+    if (density <= 1e-6f || maxOpacity <= 1e-6f) {
+        return 0.0f;
+    }
+    float startDist = max(fogHeightParams.z, 0.0f);
+    float d = max(dist - startDist, 0.0f);
+    if (d <= 1e-5f) {
+        return 0.0f;
+    }
+    float t0 = min(dist, startDist);
+    float y0 = startPosRel.y + rayDir.y * t0;
+    float y1 = startPosRel.y + rayDir.y * dist;
+    float baseH = fogHeightParams.y;
+    float falloff = max(fogHeightParams.x, 0.0f);
+    float h0 = max(y0 - baseH, 0.0f);
+    float h1 = max(y1 - baseH, 0.0f);
+
+    float opticalDepth;
+    if (falloff <= 1e-4f) {
+        opticalDepth = density * d;
+    } else {
+        float a = falloff * (h1 - h0);
+        float factor = (abs(a) > 1e-4f)
+            ? ((1.0f - exp(-clamp(a, -40.0f, 40.0f))) / a)
+            : (1.0f - 0.5f * a);
+        opticalDepth = density * d * exp(-min(falloff * h0, 40.0f)) * factor;
+    }
+    return clamp(1.0f - exp(-max(opticalDepth, 0.0f)), 0.0f, maxOpacity);
+}
 
 // ============================================================================
 // Math, RNG, Stratification & Color Helpers
@@ -540,19 +580,26 @@ kernel void pathtrace_kernel(
                 if (transparentBg) {
                     alpha = 0.0f;
                     primaryAlbedo = float3(0.0f);
-                } else if (hdriVisible) {
-                    float3 sky = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
+                } else {
+                    float3 sky = hdriVisible
+                        ? sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot)
+                        : params.backgroundAndAlpha.rgb;
+                    if (params.fogColorAndDensity.w > 1e-6f) {
+                        float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
+                        sky = mix(sky, params.fogColorAndDensity.rgb, skyFog);
+                    }
                     radiance += throughput * sky;
                     primaryAlbedo = saturate(sky);
-                } else {
-                    radiance += throughput * params.backgroundAndAlpha.rgb;
-                    primaryAlbedo = saturate(params.backgroundAndAlpha.rgb);
                 }
                 primaryNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
                 primaryDepth = 0.0f;
             } else {
                 float envScale = max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
                 float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot) * envScale;
+                if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
+                    float skyFog = ptComputeHeightFogFactor(rayOrigin, rayDir, 60.0f, params.fogColorAndDensity, params.fogHeightParams);
+                    envCol = mix(envCol, params.fogColorAndDensity.rgb, skyFog);
+                }
                 radiance += throughput * envCol;
             }
             break;
@@ -669,6 +716,15 @@ kernel void pathtrace_kernel(
         if (!frontFace && transmission > 1e-3f) {
             float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
             throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
+        }
+
+        // V2.9 Physically-Based Analytical Exponential Height Fog & Aerial Perspective
+        if (bounce <= 2u && params.fogColorAndDensity.w > 1e-6f) {
+            float hitFog = ptComputeHeightFogFactor(rayOrigin, rayDir, hit.distance, params.fogColorAndDensity, params.fogHeightParams);
+            if (hitFog > 1e-5f) {
+                radiance += throughput * params.fogColorAndDensity.rgb * hitFog;
+                throughput *= (1.0f - hitFog);
+            }
         }
 
         // Emissive contribution

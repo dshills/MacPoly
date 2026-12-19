@@ -360,9 +360,9 @@ public struct StudioRootView: View {
                     Label("FX", systemImage: "sparkles")
                 }
                 .buttonStyle(.bordered)
-                .tint(editorState.snapshot.environment.postProcess.isActive ? .accentColor : .secondary)
+                .tint((editorState.snapshot.environment.postProcess.isActive || editorState.snapshot.environment.atmosphere.isActive) ? .accentColor : .secondary)
                 .controlSize(.small)
-                .help("Real-Time Post-Processing (SSAO, HDR Bloom, FXAA, Vignette)")
+                .help("Real-Time Post-Processing & Volumetric Atmosphere (SSAO, HDR Bloom, Height Fog, FXAA)")
                 .accessibilityLabel("Post-Processing Effects")
                 .accessibilityIdentifier("macpoly.toolbar.postFXButton")
                 .popover(isPresented: $showingPostFXPopover) {
@@ -807,10 +807,17 @@ public struct StudioRootView: View {
     private var postFXPopover: some View {
         let env = editorState.snapshot.environment
         let pp = env.postProcess
+        let atmo = env.atmosphere
 
         func updatePP(_ mutate: (inout PostProcessSettings) -> Void) {
             var nextEnv = editorState.snapshot.environment
             mutate(&nextEnv.postProcess)
+            _ = editorState.commit(.updateEnvironment(nextEnv))
+        }
+
+        func updateAtmo(_ mutate: (inout AtmosphereSettings) -> Void) {
+            var nextEnv = editorState.snapshot.environment
+            mutate(&nextEnv.atmosphere)
             _ = editorState.commit(.updateEnvironment(nextEnv))
         }
 
@@ -899,8 +906,49 @@ public struct StudioRootView: View {
                 ), in: -3...3)
                 Text(String(format: "%+.1f EV", env.exposureStops)).font(.caption2.monospacedDigit()).frame(width: 44, alignment: .trailing)
             }
+
+            Divider()
+
+            HStack {
+                Label("Atmosphere & Fog", systemImage: "cloud.fog")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Clear") {
+                    updateAtmo { $0 = .clear }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            HStack(spacing: 4) {
+                Button("Golden Mist") { updateAtmo { $0 = .goldenMist } }
+                    .buttonStyle(.bordered).controlSize(.mini)
+                Button("Blue Hour") { updateAtmo { $0 = .blueHourHaze } }
+                    .buttonStyle(.bordered).controlSize(.mini)
+                Button("Alpine") { updateAtmo { $0 = .alpineFog } }
+                    .buttonStyle(.bordered).controlSize(.mini)
+            }
+
+            HStack {
+                Text("Density").font(.caption2).frame(width: 62, alignment: .leading)
+                Slider(value: Binding(get: { atmo.fogDensity }, set: { v in updateAtmo { $0.fogDensity = v } }), in: 0...0.25)
+                Text(String(format: "%.3f", atmo.fogDensity)).font(.caption2.monospacedDigit()).frame(width: 40, alignment: .trailing)
+            }
+
+            if atmo.isActive {
+                HStack {
+                    Text("Falloff").font(.caption2).frame(width: 62, alignment: .leading)
+                    Slider(value: Binding(get: { atmo.fogHeightFalloff }, set: { v in updateAtmo { $0.fogHeightFalloff = v } }), in: 0...1.5)
+                    Text(String(format: "%.2f", atmo.fogHeightFalloff)).font(.caption2.monospacedDigit()).frame(width: 40, alignment: .trailing)
+                }
+                HStack {
+                    Text("Start (m)").font(.caption2).frame(width: 62, alignment: .leading)
+                    Slider(value: Binding(get: { atmo.fogStartDistance }, set: { v in updateAtmo { $0.fogStartDistance = v } }), in: 0...10.0)
+                    Text(String(format: "%.1f", atmo.fogStartDistance)).font(.caption2.monospacedDigit()).frame(width: 40, alignment: .trailing)
+                }
+            }
         }
         .padding(12)
-        .frame(width: 300)
+        .frame(width: 310)
     }
 }
