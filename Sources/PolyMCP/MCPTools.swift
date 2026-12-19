@@ -1991,6 +1991,38 @@ internal struct MCPToolRegistry: Sendable {
                     "railMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (steel railway tracks & sleepers).")
                 ]
             )
+        ),
+        // V4.9 Ancient Monumental Architecture Generators (130 Native MCP Tools Milestone!)
+        MCPToolSchema(
+            name: "object_add_pyramid",
+            description: "Add a watertight 2-slot Monumental Stepped Pyramid resting on Y = 0 (slot 0 = terraced limestone masonry courses & front ceremonial stairway; slot 1 = gleaming 24k gold pyramidion capstone & gilded sanctuary lintel).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "baseWidth": MCPSchemaBuilder.number("Base square width in meters (default 14.0)."),
+                    "height": MCPSchemaBuilder.number("Total pyramid height to apex in meters (default 10.5)."),
+                    "steps": MCPSchemaBuilder.integer("Number of terraced limestone courses (3..16, default 7)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (terraced limestone masonry)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gold pyramidion capstone & portal lintel).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_obelisk",
+            description: "Add a watertight 2-slot Classical Egyptian / Roman Monolithic Tapered Obelisk resting on Y = 0 (slot 0 = stepped granite pedestal & tapered monolithic shaft; slot 1 = 24k gold pyramidion apex cap & gilded relief collar).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "baseWidth": MCPSchemaBuilder.number("Pedestal base width in meters (default 1.15)."),
+                    "height": MCPSchemaBuilder.number("Total obelisk height to gold apex in meters (default 7.8)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (granite pedestal & shaft)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gold pyramidion apex & trim).")
+                ]
+            )
         )
     ]
 
@@ -2200,6 +2232,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.8 Alpine Railway Heritage Generators (128 Native MCP Tools!)
             case "object_add_steam_locomotive": return try await handleObjectAddSteamLocomotive(arguments)
             case "object_add_stone_viaduct": return try await handleObjectAddStoneViaduct(arguments)
+
+            // V4.9 Ancient Monumental Architecture Generators (130 Native MCP Tools Milestone!)
+            case "object_add_pyramid": return try await handleObjectAddPyramid(arguments)
+            case "object_add_obelisk": return try await handleObjectAddObelisk(arguments)
 
             default:
                 return .error(
@@ -8918,6 +8954,77 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Stone Viaduct (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPyramid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try AncientMonumentGenerators.steppedPyramid(
+            baseWidth: args["baseWidth"]?.doubleValue ?? 14.0,
+            height: args["height"]?.doubleValue ?? 10.5,
+            steps: Int(args["steps"]?.intValue ?? 7)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GreatPyramid", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, goldSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Monumental Pyramid (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddObelisk(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try AncientMonumentGenerators.ancientObelisk(
+            baseWidth: args["baseWidth"]?.doubleValue ?? 1.15,
+            height: args["height"]?.doubleValue ?? 7.8
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AncientObelisk", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, goldSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Granite Obelisk (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

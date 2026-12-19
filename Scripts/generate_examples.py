@@ -1646,6 +1646,71 @@ def build_alpine_express_viaduct():
     run_mcp_session("AlpineExpressViaduct", calls)
 
 
+def build_sahara_oasis_twilight():
+    macpoly_path = os.path.join(EXAMPLES, "SaharaOasisTwilight.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "SaharaOasisTwilight.usdz")
+    png_path = os.path.join(EXAMPLES, "SaharaOasisTwilight.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "SaharaOasisTwilight"}),
+        # Nile Temple Oasis PBR 2.0 + Hand-Hammered 24k Gold Capstones + Rippled Oasis Water + AgX Cinema!
+        ("material_create", {"name": "NileOasisWater", "baseColor": [0.014, 0.048, 0.068, 1.0], "metallic": 0.12, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.012, "surfacePattern": "waterRipples", "patternScale": 0.85}),
+        ("material_create", {"name": "SaharaGoldSand", "baseColor": [0.68, 0.48, 0.24, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "marble", "patternScale": 0.35}),
+        ("material_create", {"name": "GizaLimestone", "baseColor": [0.72, 0.58, 0.36, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "brick", "patternScale": 0.55}),
+        ("material_create", {"name": "AswanRoseGranite", "baseColor": [0.36, 0.22, 0.17, 1.0], "metallic": 0.05, "roughness": 0.44, "surfacePattern": "terrazzo", "patternScale": 1.6}),
+        ("material_create", {"name": "Hammered24kElectrum", "baseColor": [1.0, 0.78, 0.24, 1.0], "metallic": 1.0, "roughness": 0.14, "surfacePattern": "hammeredMetal", "patternScale": 3.2}),
+        ("material_create", {"name": "TempleBrazierFire", "baseColor": [1.0, 0.84, 0.38, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [20.0, 11.2, 2.4]}),
+        ("material_create", {"name": "DarkBronzeBrazier", "baseColor": [0.10, 0.075, 0.05, 1.0], "metallic": 0.90, "roughness": 0.34}),
+        ("material_create", {"name": "OasisPalmBark", "baseColor": [0.24, 0.15, 0.08, 1.0], "metallic": 0.0, "roughness": 0.88, "surfacePattern": "woodGrain", "patternScale": 3.0}),
+        ("material_create", {"name": "OasisDatePalmGreen", "baseColor": [0.10, 0.28, 0.11, 1.0], "metallic": 0.0, "roughness": 0.65}),
+        # Desert Floor + Inset Shimmering Rippled Nile Oasis Reflecting Pool framed by Travertine Curbs!
+        ("object_add_primitive", {"kind": "plane", "name": "SaharaDesertFloor", "size": 160.0, "translation": [0.0, -0.05, -20.0], "material": "SaharaGoldSand"}),
+        ("object_add_rounded_box", {"name": "NileReflectingPool", "width": 8.4, "height": 0.08, "depth": 22.0, "bevelRadius": 0.01, "segments": 1, "translation": [0.0, 0.02, 1.5], "material": "NileOasisWater"}),
+        ("object_add_rounded_box", {"name": "PoolCurb_L", "width": 0.75, "height": 0.36, "depth": 22.0, "bevelRadius": 0.04, "segments": 2, "translation": [-4.4, 0.14, 1.5], "material": "GizaLimestone"}),
+        ("object_add_rounded_box", {"name": "PoolCurb_R", "width": 0.75, "height": 0.36, "depth": 22.0, "bevelRadius": 0.04, "segments": 2, "translation": [4.4, 0.14, 1.5], "material": "GizaLimestone"}),
+        # Towering Great Pyramid with 24k Hand-Hammered Gold Capstone + Flanking Distant Pyramid!
+        ("object_add_pyramid", {"name": "GreatGoldenPyramid", "baseWidth": 22.0, "height": 16.2, "steps": 9, "translation": [0.0, 0.0, -24.5], "stoneMaterial": "GizaLimestone", "goldMaterial": "Hammered24kElectrum"}),
+        ("object_add_pyramid", {"name": "CompanionPyramid_L", "baseWidth": 14.0, "height": 10.5, "steps": 7, "translation": [-19.5, 0.0, -34.0], "stoneMaterial": "GizaLimestone", "goldMaterial": "Hammered24kElectrum"}),
+        # Twin Monolithic Aswan Rose-Granite & 24k Gold Obelisks flanking the Temple Processional Pool!
+        ("object_add_obelisk", {"name": "WestTempleObelisk", "baseWidth": 1.35, "height": 8.6, "translation": [-4.8, 0.0, -6.2], "stoneMaterial": "AswanRoseGranite", "goldMaterial": "Hammered24kElectrum"}),
+        ("object_add_obelisk", {"name": "EastTempleObelisk", "baseWidth": 1.35, "height": 8.6, "translation": [4.8, 0.0, -6.2], "stoneMaterial": "AswanRoseGranite", "goldMaterial": "Hammered24kElectrum"}),
+        # Flanking Fluted Limestone Temple Colonnade & Burning Bronze Torch Braziers!
+        ("object_add_fluted_column", {"name": "TempleCol_FL", "height": 5.2, "radius": 0.44, "flutes": 14, "translation": [-6.2, 0.0, 1.8], "material": "GizaLimestone"}),
+        ("object_add_fluted_column", {"name": "TempleCol_FR", "height": 5.2, "radius": 0.44, "flutes": 14, "translation": [6.2, 0.0, 1.8], "material": "GizaLimestone"}),
+        ("object_add_lantern_post", {"name": "OasisTorch_L", "height": 2.9, "baseRadius": 0.16, "armReach": 0.34, "translation": [-4.4, 0.32, 0.5], "ironMaterial": "DarkBronzeBrazier", "glassMaterial": "TempleBrazierFire"}),
+        ("object_add_lantern_post", {"name": "OasisTorch_R", "height": 2.9, "baseRadius": 0.16, "armReach": 0.34, "translation": [4.4, 0.32, 0.5], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "DarkBronzeBrazier", "glassMaterial": "TempleBrazierFire"}),
+        # Flanking Oasis Palm Trees silhouetted against the golden sunset!
+        ("object_add_procedural_tree", {"name": "OasisTree_L", "height": 5.6, "trunkRadius": 0.15, "branchDepth": 3, "seed": 419, "translation": [-8.2, 0.0, -2.5], "barkMaterial": "OasisPalmBark", "foliageMaterial": "OasisDatePalmGreen"}),
+        ("object_add_procedural_tree", {"name": "OasisTree_R", "height": 5.2, "trunkRadius": 0.14, "branchDepth": 3, "seed": 521, "translation": [8.4, 0.0, -3.2], "barkMaterial": "OasisPalmBark", "foliageMaterial": "OasisDatePalmGreen"}),
+        # Blazing Sahara Golden Sunset + V4.6 Panavision Anamorphic Glare + AgX Cinema + Warm Desert Haze!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.22, 0.11, 0.07],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.30,
+            "hdriRotationDegrees": 132.0,
+            "hdriBackgroundBlur": 0.05,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "SaharaSunsetKey", "kind": "directional", "position": [-26.0, 11.0, 14.0], "target": [0.0, 7.0, -22.0], "color": [1.0, 0.68, 0.30], "intensity": 3.5, "castsShadows": True}),
+        ("object_add_light", {"name": "TorchWarmGlow_L", "kind": "point", "position": [-4.2, 3.0, 0.5], "color": [1.0, 0.66, 0.22], "intensity": 20.0, "range": 12.0, "castsShadows": True}),
+        ("object_add_light", {"name": "TorchWarmGlow_R", "kind": "point", "position": [4.2, 3.0, 0.5], "color": [1.0, 0.66, 0.22], "intensity": 20.0, "range": 12.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "anamorphicGlare": 0.62, "chromaticAberration": 0.16, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.012,
+            "fogColor": [0.58, 0.36, 0.22],
+            "fogHeightFalloff": 0.10,
+            "fogBaseHeight": 1.0,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.70
+        }),
+        ("object_add_camera", {"name": "OasisHeroCam", "position": [2.2, 2.35, 13.8], "target": [0.0, 5.2, -16.0], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "OasisHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 22.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("SaharaOasisTwilight", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1677,6 +1742,7 @@ if __name__ == "__main__":
         ("MediterraneanSailingSunset", build_mediterranean_sailing_sunset),
         ("ArtDecoStarportNoir", build_art_deco_starport_noir),
         ("AlpineExpressViaduct", build_alpine_express_viaduct),
+        ("SaharaOasisTwilight", build_sahara_oasis_twilight),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1684,4 +1750,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.8 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.9 showcase example(s) successfully!")

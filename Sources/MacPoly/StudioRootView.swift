@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import PolyCore
 import PolyJobs
 import PolyMetal
@@ -15,6 +16,10 @@ public struct StudioRootView: View {
     @State private var showingPostFXPopover: Bool = false
     @State private var showingLensPopover: Bool = false
     @State private var showingSkyPopover: Bool = false
+    @State private var showingBeautySnapPopover: Bool = false
+    @State private var beautySnapSamples: Int = 64
+    @State private var beautySnapStatus: String? = nil
+    @State private var beautySnapBusy: Bool = false
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -423,6 +428,22 @@ public struct StudioRootView: View {
                 .accessibilityIdentifier("macpoly.toolbar.viewportOnly")
 
                 Button {
+                    showingBeautySnapPopover.toggle()
+                } label: {
+                    Label("Snap", systemImage: "camera.shutter.button.fill")
+                }
+                .buttonStyle(.bordered)
+                .tint(.orange)
+                .controlSize(.small)
+                .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
+                .help("1-Click Path-Traced Beauty Shot (Copy to Clipboard or Save PNG)")
+                .accessibilityLabel("Quick Path-Traced Beauty Shot")
+                .accessibilityIdentifier("macpoly.toolbar.beautySnapButton")
+                .popover(isPresented: $showingBeautySnapPopover) {
+                    beautySnapPopover
+                }
+
+                Button {
                     editorState.setWorkspace(.render)
                 } label: {
                     Label("Render", systemImage: "photo.artframe")
@@ -531,6 +552,102 @@ public struct StudioRootView: View {
         }
         .padding(14)
         .frame(width: 295)
+    }
+
+    private var beautySnapPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Path-Traced Beauty Shot", systemImage: "camera.shutter.button.fill")
+                    .font(.headline)
+                Spacer()
+                Text("\(beautySnapSamples) spp")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Picker("Quality", selection: $beautySnapSamples) {
+                Text("Fast (32 spp)").tag(32)
+                Text("Studio (64 spp)").tag(64)
+                Text("Hero (128 spp)").tag(128)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+
+            HStack(spacing: 8) {
+                Button {
+                    triggerBeautySnap(copyToClipboard: true)
+                } label: {
+                    Label("Copy PNG", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(beautySnapBusy)
+
+                Button {
+                    triggerBeautySnap(copyToClipboard: false)
+                } label: {
+                    Label("Save PNG…", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(beautySnapBusy)
+            }
+
+            if let status = beautySnapStatus {
+                Text(status)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+
+    private func triggerBeautySnap(copyToClipboard: Bool) {
+        guard let packet = editorState.currentPacket else {
+            beautySnapStatus = "No evaluated scene ready yet."
+            return
+        }
+        let spp = beautySnapSamples
+        let width = (spp >= 128) ? 1440 : 1200
+        let height = (spp >= 128) ? 900 : 750
+        beautySnapBusy = true
+        beautySnapStatus = "Hardware ray-tracing \(width)×\(height) @ \(spp) spp…"
+        Task {
+            do {
+                let output = try await Task.detached(priority: .userInitiated) {
+                    let tracer = try MetalPathTracer()
+                    let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
+                    return try tracer.renderFrame(packet: packet, width: width, height: height, settings: settings)
+                }.value
+                await MainActor.run {
+                    beautySnapBusy = false
+                    let ms = Int(output.renderTimeMilliseconds.rounded())
+                    if copyToClipboard {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setData(output.pngData, forType: .png)
+                        beautySnapStatus = "Copied \(width)×\(height) PNG to clipboard (\(ms) ms)!"
+                    } else {
+                        let panel = NSSavePanel()
+                        panel.allowedContentTypes = [.png]
+                        panel.nameFieldStringValue = "\(editorState.snapshot.name)_Beauty.png"
+                        if panel.runModal() == .OK, let url = panel.url {
+                            try? output.pngData.write(to: url, options: .atomic)
+                            beautySnapStatus = "Saved \(url.lastPathComponent) (\(ms) ms)!"
+                        } else {
+                            beautySnapStatus = "Rendered in \(ms) ms (save cancelled)."
+                        }
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = "Render failed: \(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     private var cinemaLensPopover: some View {

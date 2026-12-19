@@ -1593,5 +1593,16 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(viaductRes.isError, "object_add_stone_viaduct failed: \(viaductRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 128, "Expected 128+ native MCP tools in V4.8")
+
+        // V4.9 Monumental Pyramid & Classical Granite Obelisk (130 Native MCP Tools Milestone!)
+        let pyrRes = try await callTool(server: server, name: "object_add_pyramid", arguments: [
+            "name": .string("KhufuPyramid")
+        ])
+        XCTAssertFalse(pyrRes.isError, "object_add_pyramid failed: \(pyrRes.parsedText ?? .null)")
+        let obRes = try await callTool(server: server, name: "object_add_obelisk", arguments: [
+            "name": .string("LuxorObelisk")
+        ])
+        XCTAssertFalse(obRes.isError, "object_add_obelisk failed: \(obRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 130, "Expected 130+ native MCP tools in V4.9")
     }
 }
