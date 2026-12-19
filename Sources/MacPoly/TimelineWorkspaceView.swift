@@ -427,13 +427,13 @@ public struct TimelineWorkspaceView: View {
                         let tick = TimeClock.secondsToTicks(f / Double(fps))
                         let vals: [Double]
                         switch track.target {
-                        case .objectTranslation, .objectScale:
+                        case .objectTranslation, .objectScale, .jointTranslation:
                             let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero)
                             vals = [v.x, v.y, v.z]
-                        case .lightIntensity, .cameraFocalLength:
+                        case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
                             let s = AnimationEvaluator.sampleScalar(track: track, at: tick, defaultValue: 0)
                             vals = [s]
-                        case .objectRotation:
+                        case .objectRotation, .jointRotation:
                             let q = AnimationEvaluator.sampleQuaternion(track: track, at: tick, defaultValue: .identity)
                             let deg = q.toEulerXYZDegrees()
                             vals = [deg.x, deg.y, deg.z]
@@ -506,6 +506,9 @@ public struct TimelineWorkspaceView: View {
         case .objectScale: return "Scale"
         case .lightIntensity: return "Light Intensity"
         case .cameraFocalLength: return "Focal Length"
+        case .jointTranslation: return "Joint Position"
+        case .jointRotation: return "Joint Rotation"
+        case .shapeKeyWeight: return "Shape Key"
         }
     }
 }

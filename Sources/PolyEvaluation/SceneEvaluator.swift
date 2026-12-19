@@ -136,6 +136,24 @@ public final class SceneEvaluator: Sendable {
         let pose = animResult.pose
         let worldMatrices = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: pose)
 
+        // 1b. Evaluate skeletons (FK + Analytic 2-Bone IK / FABRIK)
+        var evaluatedSkeletons: [EvaluatedSkeleton] = []
+        var evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton] = [:]
+        if !snapshot.skeletons.isEmpty {
+            evaluatedSkeletons.reserveCapacity(snapshot.skeletons.count)
+            for skelID in snapshot.skeletons.keys.sorted() {
+                if let skel = snapshot.skeletons[skelID] {
+                    let evalSkel = SkinningEvaluator.evaluateSkeleton(
+                        skel,
+                        pose: pose,
+                        objectWorldMatrices: worldMatrices
+                    )
+                    evaluatedSkeletons.append(evalSkel)
+                    evaluatedSkeletonsByID[skelID] = evalSkel
+                }
+            }
+        }
+
         var diagnostics: [DiagnosticItem] = animResult.diagnostics
         var hasBlockingErrors = animResult.hasErrors
 
@@ -206,8 +224,33 @@ public final class SceneEvaluator: Sendable {
                 continue
             }
 
+            let worldMatrix = worldMatrices[oid] ?? obj.transform.matrix
+
+            // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
+            let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }
+            let sourceSkeleton = meshData.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
+            let hasActiveShapeKeys = meshData.shapeKeys.contains { key in
+                let w = pose.shapeKeyWeights[key.id] ?? key.weight
+                return w.isFinite && abs(w) > 1e-9 && !key.vertexDeltas.isEmpty
+            }
+            let hasActiveSkinning = (meshData.skinBinding != nil && evalSkeleton != nil && !(meshData.skinBinding?.vertexWeights.isEmpty ?? true))
+            let effectiveBaseMesh: MeshHandle
+            if hasActiveShapeKeys || hasActiveSkinning {
+                effectiveBaseMesh = SkinningEvaluator.deformMesh(
+                    baseMesh: baseMesh,
+                    meshWorldMatrix: worldMatrix,
+                    shapeKeys: meshData.shapeKeys,
+                    skinBinding: meshData.skinBinding,
+                    evaluatedSkeleton: evalSkeleton,
+                    pose: pose,
+                    skeleton: sourceSkeleton
+                )
+            } else {
+                effectiveBaseMesh = baseMesh
+            }
+
             // 4a. Evaluate or retrieve modifier stack from content-addressed cache
-            let baseMeshHash = baseMesh.contentHashHex
+            let baseMeshHash = effectiveBaseMesh.contentHashHex
             let stackKey = ModifierStackEvaluator.contentKey(
                 baseMeshHash: baseMeshHash,
                 modifiers: meshData.modifiers,
@@ -228,7 +271,7 @@ public final class SceneEvaluator: Sendable {
             } else {
                 meshEvaluations += 1
                 let evaluated = ModifierStackEvaluator.evaluate(
-                    baseMesh: baseMesh,
+                    baseMesh: effectiveBaseMesh,
                     modifiers: meshData.modifiers,
                     quality: quality,
                     maxTriangles: maxTriangles
@@ -294,23 +337,24 @@ public final class SceneEvaluator: Sendable {
             let hasEnabledModifiers = meshData.modifiers.contains(where: \.enabled)
             var editCageKey: String? = nil
             if quality == .viewport && hasEnabledModifiers && ((isActive && selection.mode == .edit) || !stackResult.isValid) {
+                let rawBaseMeshHash = baseMesh.contentHashHex
                 let cageKey = ModifierStackEvaluator.contentKey(
-                    baseMeshHash: baseMeshHash,
+                    baseMeshHash: rawBaseMeshHash,
                     modifiers: [],
                     quality: .viewport
                 )
-                protectedDisplayKeys.insert(baseMeshHash)
+                protectedDisplayKeys.insert(rawBaseMeshHash)
                 if packetMeshes[cageKey] == nil {
                     if let cageDisplay = resolveDisplayMesh(
                         mesh: baseMesh,
-                        meshHash: baseMeshHash,
+                        meshHash: rawBaseMeshHash,
                         displayTriangulations: &displayTriangulations,
                         displayCacheHits: &displayCacheHits,
                         diagnostics: &diagnostics
                     ) {
                         packetMeshes[cageKey] = EvaluatedRenderMesh(
                             contentKey: cageKey,
-                            evaluatedMeshHash: baseMeshHash,
+                            evaluatedMeshHash: rawBaseMeshHash,
                             meshHandle: baseMesh,
                             displayMesh: cageDisplay.displayMesh,
                             localBounds: baseMesh.bounds,
@@ -374,7 +418,6 @@ public final class SceneEvaluator: Sendable {
             }
 
             // 4e. Build instance transform data (Double world + Float camera-relative + inverse-transpose normal)
-            let worldMatrix = worldMatrices[oid] ?? obj.transform.matrix
             let cameraRelModel = RenderMathHelpers.cameraRelativeModelMatrix(
                 worldMatrix: worldMatrix,
                 cameraPositionWorld: cameraPosWorld
@@ -463,7 +506,8 @@ public final class SceneEvaluator: Sendable {
             hasBlockingErrors: hasBlockingErrors,
             diagnostics: diagnostics,
             stats: stats,
-            evaluatedPose: pose
+            evaluatedPose: pose,
+            skeletons: evaluatedSkeletons
         )
     }
 

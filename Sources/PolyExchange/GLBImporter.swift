@@ -115,16 +115,17 @@ public enum GLBImporter {
             }
         }
 
-        // 5. Check top-level skins (unsupported in 1.0)
-        if let skins = root["skins"] as? [Any], !skins.isEmpty {
-            let msg = "glTF skins (skeletal rigging) are not supported in MacPoly 1.0."
+        // 5. Check top-level skins (reject only when allowSkinsAndMorphs == false)
+        let rawSkins = root["skins"] as? [Any] ?? []
+        if !rawSkins.isEmpty && !options.allowSkinsAndMorphs {
+            let msg = "glTF skins (skeletal rigging) are not supported when allowSkinsAndMorphs is false."
             if options.allowPartialPreview {
                 isPartialPreview = true
                 warnings.append(DiagnosticItem(
                     code: "GLB_UNSUPPORTED_SKINS",
                     severity: .warning,
                     message: "\(msg) Skinning omitted in partial preview.",
-                    suggestedAction: "Bake deformed meshes before importing."
+                    suggestedAction: "Enable allowSkinsAndMorphs or bake deformed meshes before importing."
                 ))
             } else {
                 throw ExchangeError.unsupportedFeature(msg)
@@ -184,14 +185,33 @@ public enum GLBImporter {
                 throw ExchangeError.invalidInput("glTF mesh[\(meshIdx)] must be an object.")
             }
 
-            // Reject morph target weights on mesh
+            // Parse or reject morph target weights on mesh
+            var meshDefaultWeights: [Double] = []
             if let weights = meshObj["weights"] as? [Any], !weights.isEmpty {
-                let msg = "glTF morph targets (mesh.weights on mesh[\(meshIdx)]) are not supported in MacPoly 1.0."
-                if options.allowPartialPreview {
-                    isPartialPreview = true
-                    warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_MORPH_TARGETS", severity: .warning, message: msg))
+                if !options.allowSkinsAndMorphs {
+                    let msg = "glTF morph targets (mesh.weights on mesh[\(meshIdx)]) are not supported when allowSkinsAndMorphs is false."
+                    if options.allowPartialPreview {
+                        isPartialPreview = true
+                        warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_MORPH_TARGETS", severity: .warning, message: msg))
+                    } else {
+                        throw ExchangeError.unsupportedFeature(msg)
+                    }
                 } else {
-                    throw ExchangeError.unsupportedFeature(msg)
+                    for (wi, wItem) in weights.enumerated() {
+                        guard let wVal = doubleValue(wItem) else {
+                            throw ExchangeError.invalidInput("glTF mesh[\(meshIdx)].weights[\(wi)] is not a finite number.")
+                        }
+                        meshDefaultWeights.append(wVal)
+                    }
+                }
+            }
+
+            var targetNames: [String] = []
+            if options.allowSkinsAndMorphs,
+               let extras = meshObj["extras"] as? [String: Any],
+               let rawNames = extras["targetNames"] as? [Any] {
+                for nameItem in rawNames {
+                    targetNames.append((nameItem as? String) ?? "")
                 }
             }
 
@@ -204,8 +224,11 @@ public enum GLBImporter {
                 meshIndex: meshIdx,
                 meshName: meshName,
                 primitives: primitives,
+                meshDefaultWeights: meshDefaultWeights,
+                targetNames: targetNames,
                 reader: reader,
                 materialIDsByIndex: materialIDsByIndex,
+                allowSkinsAndMorphs: options.allowSkinsAndMorphs,
                 allowPartialPreview: options.allowPartialPreview,
                 isPartialPreview: &isPartialPreview,
                 warnings: &warnings,
@@ -228,6 +251,8 @@ public enum GLBImporter {
             rawNodes: rawNodes,
             meshCount: rawMeshes.count,
             cameraCount: parsedCameras.count,
+            skinCount: rawSkins.count,
+            allowSkinsAndMorphs: options.allowSkinsAndMorphs,
             allowPartialPreview: options.allowPartialPreview,
             isPartialPreview: &isPartialPreview,
             warnings: &warnings
@@ -237,15 +262,56 @@ public enum GLBImporter {
         let rootNodeIndices = try resolveSceneRoots(root: root, parsedNodes: parsedNodes)
         try validateNodeHierarchy(parsedNodes: parsedNodes, rootIndices: rootNodeIndices)
 
+        // 14b. Parse glTF skins into SkeletonResources (V1.5)
+        let parsedSkins: ParsedSkinsResult
+        if options.allowSkinsAndMorphs && !rawSkins.isEmpty {
+            parsedSkins = try parseSkins(
+                rawSkins: rawSkins,
+                parsedNodes: parsedNodes,
+                reader: reader
+            )
+        } else {
+            parsedSkins = ParsedSkinsResult(
+                skeletonsByID: [:],
+                skinIndexToSkeletonID: [:],
+                jointNodeToSkeletonJoints: [:],
+                allJointNodeIndices: []
+            )
+        }
+
+        // Determine which joint nodes have no non-joint payload (mesh/camera) so pure joint nodes live only in SkeletonResource
+        var hasNonJointPayloadMemo: [Int: Bool] = [:]
+        func nodeHasNonJointPayload(_ idx: Int) -> Bool {
+            if let cached = hasNonJointPayloadMemo[idx] { return cached }
+            let n = parsedNodes[idx]
+            if n.meshIndex != nil || n.cameraIndex != nil {
+                hasNonJointPayloadMemo[idx] = true
+                return true
+            }
+            for c in n.children {
+                if nodeHasNonJointPayload(c) {
+                    hasNonJointPayloadMemo[idx] = true
+                    return true
+                }
+            }
+            hasNonJointPayloadMemo[idx] = false
+            return false
+        }
+
         // 15. Construct isolated DocumentSnapshot hierarchy
         let rootCollectionID = CollectionID()
         var objects: [ObjectID: SceneObject] = [:]
         var objectOrder: [ObjectID] = []
         var nodeIndexToObjectID: [Int: ObjectID] = [:]
+        var objectShapeKeyIDs: [ObjectID: [ShapeKeyID]] = [:]
         var firstCameraObjectID: ObjectID? = nil
         var nodeNameAllocator = UniqueNameAllocator()
 
         func emitNode(nodeIdx: Int, parentObjID: ObjectID?, siblingOrder: Int) {
+            if parsedSkins.allJointNodeIndices.contains(nodeIdx) && !nodeHasNonJointPayload(nodeIdx) {
+                return
+            }
+
             let pNode = parsedNodes[nodeIdx]
             let oid = ObjectID()
             nodeIndexToObjectID[nodeIdx] = oid
@@ -256,10 +322,60 @@ public enum GLBImporter {
 
             let primaryKind: ObjectKind
             if let mIdx = pNode.meshIndex, let mInfo = importedMeshes[mIdx] {
+                var skinBinding: MeshSkinBinding? = nil
+                if options.allowSkinsAndMorphs,
+                   let skinIdx = pNode.skinIndex,
+                   let skelID = parsedSkins.skinIndexToSkeletonID[skinIdx],
+                   let skel = parsedSkins.skeletonsByID[skelID] {
+                    let maxJoint = UInt16(max(0, min(skel.joints.count - 1, Int(UInt16.max))))
+                    var clampedWeights: [UInt64: VertexSkinInfluence] = [:]
+                    if let rawWeights = mInfo.vertexSkinInfluences {
+                        clampedWeights.reserveCapacity(rawWeights.count)
+                        for (vid, inf) in rawWeights {
+                            var j = inf.jointIndices
+                            var w = inf.weights
+                            for c in 0..<4 {
+                                if j[c] > maxJoint || w[c] <= 0.0 || !w[c].isFinite {
+                                    j[c] = 0
+                                    w[c] = 0.0
+                                }
+                            }
+                            clampedWeights[vid] = VertexSkinInfluence(jointIndices: j, weights: w)
+                        }
+                    }
+                    skinBinding = MeshSkinBinding(
+                        skeletonID: skelID,
+                        vertexWeights: clampedWeights,
+                        useDualQuaternion: false
+                    )
+                }
+
+                var nodeShapeKeys: [ShapeKey] = []
+                if options.allowSkinsAndMorphs && !mInfo.shapeKeys.isEmpty {
+                    nodeShapeKeys.reserveCapacity(mInfo.shapeKeys.count)
+                    for (skIdx, baseSK) in mInfo.shapeKeys.enumerated() {
+                        let effectiveWeight: Double
+                        if let nodeW = pNode.weights, skIdx < nodeW.count {
+                            effectiveWeight = nodeW[skIdx]
+                        } else {
+                            effectiveWeight = baseSK.weight
+                        }
+                        nodeShapeKeys.append(ShapeKey(
+                            id: ShapeKeyID(),
+                            name: baseSK.name,
+                            weight: effectiveWeight,
+                            vertexDeltas: baseSK.vertexDeltas
+                        ))
+                    }
+                    objectShapeKeyIDs[oid] = nodeShapeKeys.map(\.id)
+                }
+
                 primaryKind = .mesh(MeshObjectData(
                     meshID: mInfo.meshID,
                     materialSlots: mInfo.materialSlots,
-                    modifiers: []
+                    modifiers: [],
+                    skinBinding: skinBinding,
+                    shapeKeys: nodeShapeKeys
                 ))
             } else if let cIdx = pNode.cameraIndex {
                 primaryKind = .camera(parsedCameras[cIdx])
@@ -301,13 +417,21 @@ public enum GLBImporter {
             }
 
             for childIdx in pNode.children {
+                if parsedSkins.allJointNodeIndices.contains(childIdx) && !nodeHasNonJointPayload(childIdx) {
+                    continue
+                }
                 emitNode(nodeIdx: childIdx, parentObjID: oid, siblingOrder: nextChildOrder)
                 nextChildOrder += 1
             }
         }
 
-        for (i, rootIdx) in rootNodeIndices.enumerated() {
-            emitNode(nodeIdx: rootIdx, parentObjID: nil, siblingOrder: i)
+        var rootSiblingOrder = 0
+        for rootIdx in rootNodeIndices {
+            if parsedSkins.allJointNodeIndices.contains(rootIdx) && !nodeHasNonJointPayload(rootIdx) {
+                continue
+            }
+            emitNode(nodeIdx: rootIdx, parentObjID: nil, siblingOrder: rootSiblingOrder)
+            rootSiblingOrder += 1
         }
 
         // 16. Parse animations (STEP, LINEAR, CUBICSPLINE vector -> cubicHermite; reject CUBICSPLINE rotation)
@@ -315,6 +439,8 @@ public enum GLBImporter {
             root: root,
             reader: reader,
             nodeIndexToObjectID: nodeIndexToObjectID,
+            jointNodeToSkeletonJoints: parsedSkins.jointNodeToSkeletonJoints,
+            objectShapeKeyIDs: objectShapeKeyIDs,
             options: options,
             isPartialPreview: &isPartialPreview,
             warnings: &warnings
@@ -348,6 +474,7 @@ public enum GLBImporter {
             materials: materialsByID,
             images: imagesByID,
             clips: clipsByID,
+            skeletons: parsedSkins.skeletonsByID,
             environment: EnvironmentSettings(),
             renderSettings: renderSettings,
             isReadOnly: isPartialPreview,
@@ -842,6 +969,110 @@ public enum GLBImporter {
             return out
         }
 
+        func readJointsVec4(accessorIndex: Int) throws -> [SIMD4<UInt16>] {
+            let acc = try accessor(at: accessorIndex)
+            guard acc.elementType == .vec4 else {
+                throw ExchangeError.invalidInput("JOINTS_0 accessor[\(accessorIndex)] must have type VEC4.")
+            }
+            guard !acc.normalized else {
+                throw ExchangeError.invalidInput("JOINTS_0 accessor[\(accessorIndex)] cannot be normalized.")
+            }
+            guard acc.componentType == .unsignedByte || acc.componentType == .unsignedShort else {
+                throw ExchangeError.invalidInput("JOINTS_0 accessor[\(accessorIndex)] must use UNSIGNED_BYTE or UNSIGNED_SHORT.")
+            }
+            let bv = bufferViews[acc.bufferViewIndex]
+            let compSize = acc.componentType.byteSize
+            let stride = bv.byteStride ?? (4 * compSize)
+            let base = binData.startIndex + bv.byteOffset + acc.byteOffset
+            var out: [SIMD4<UInt16>] = []
+            out.reserveCapacity(acc.count)
+            for i in 0..<acc.count {
+                let p = base + i * stride
+                switch acc.componentType {
+                case .unsignedByte:
+                    out.append(SIMD4<UInt16>(
+                        UInt16(binData[p]),
+                        UInt16(binData[p + 1]),
+                        UInt16(binData[p + 2]),
+                        UInt16(binData[p + 3])
+                    ))
+                case .unsignedShort:
+                    out.append(SIMD4<UInt16>(
+                        readUInt16LE(binData, at: p),
+                        readUInt16LE(binData, at: p + 2),
+                        readUInt16LE(binData, at: p + 4),
+                        readUInt16LE(binData, at: p + 6)
+                    ))
+                default:
+                    throw ExchangeError.invalidInput("Invalid JOINTS_0 componentType.")
+                }
+            }
+            return out
+        }
+
+        func readWeightsVec4(accessorIndex: Int) throws -> [SIMD4<Float>] {
+            let acc = try accessor(at: accessorIndex)
+            guard acc.elementType == .vec4 else {
+                throw ExchangeError.invalidInput("WEIGHTS_0 accessor[\(accessorIndex)] must have type VEC4.")
+            }
+            let validType = (acc.componentType == .float && !acc.normalized)
+                || ((acc.componentType == .unsignedByte || acc.componentType == .unsignedShort) && acc.normalized)
+            guard validType else {
+                throw ExchangeError.invalidInput("WEIGHTS_0 accessor[\(accessorIndex)] must be FLOAT or normalized UNSIGNED_BYTE/UNSIGNED_SHORT.")
+            }
+            let bv = bufferViews[acc.bufferViewIndex]
+            let compSize = acc.componentType.byteSize
+            let stride = bv.byteStride ?? (4 * compSize)
+            let base = binData.startIndex + bv.byteOffset + acc.byteOffset
+            var out: [SIMD4<Float>] = []
+            out.reserveCapacity(acc.count)
+            for i in 0..<acc.count {
+                let p = base + i * stride
+                let x = readComponent(at: p, type: acc.componentType, normalized: acc.normalized)
+                let y = readComponent(at: p + compSize, type: acc.componentType, normalized: acc.normalized)
+                let z = readComponent(at: p + 2 * compSize, type: acc.componentType, normalized: acc.normalized)
+                let w = readComponent(at: p + 3 * compSize, type: acc.componentType, normalized: acc.normalized)
+                guard x.isFinite && y.isFinite && z.isFinite && w.isFinite else {
+                    throw ExchangeError.invalidInput("Non-finite WEIGHTS_0 value in accessor[\(accessorIndex)] at element \(i).")
+                }
+                out.append(SIMD4<Float>(Float(x), Float(y), Float(z), Float(w)))
+            }
+            return out
+        }
+
+        func readMat4(accessorIndex: Int) throws -> [simd_double4x4] {
+            let acc = try accessor(at: accessorIndex)
+            guard acc.elementType == .mat4 else {
+                throw ExchangeError.invalidInput("Expected MAT4 accessor at index \(accessorIndex).")
+            }
+            guard acc.componentType == .float && !acc.normalized else {
+                throw ExchangeError.invalidInput("MAT4 accessor[\(accessorIndex)] must be unnormalized FLOAT.")
+            }
+            let bv = bufferViews[acc.bufferViewIndex]
+            let stride = bv.byteStride ?? 64
+            let base = binData.startIndex + bv.byteOffset + acc.byteOffset
+            var out: [simd_double4x4] = []
+            out.reserveCapacity(acc.count)
+            for i in 0..<acc.count {
+                let p = base + i * stride
+                var m = [Double](repeating: 0.0, count: 16)
+                for k in 0..<16 {
+                    let v = Double(Float(bitPattern: readUInt32LE(binData, at: p + k * 4)))
+                    guard v.isFinite else {
+                        throw ExchangeError.invalidInput("Non-finite MAT4 value in accessor[\(accessorIndex)] at element \(i).")
+                    }
+                    m[k] = v
+                }
+                out.append(simd_double4x4(columns: (
+                    SIMD4<Double>(m[0], m[1], m[2], m[3]),
+                    SIMD4<Double>(m[4], m[5], m[6], m[7]),
+                    SIMD4<Double>(m[8], m[9], m[10], m[11]),
+                    SIMD4<Double>(m[12], m[13], m[14], m[15])
+                )))
+            }
+            return out
+        }
+
         private func readComponent(at pos: Int, type: AccessorComponentType, normalized: Bool) -> Double {
             switch type {
             case .byte:
@@ -1203,14 +1434,19 @@ public enum GLBImporter {
         let meshID: MeshID
         let handle: MeshHandle
         let materialSlots: [MaterialID?]
+        let vertexSkinInfluences: [UInt64: VertexSkinInfluence]?
+        let shapeKeys: [ShapeKey]
     }
 
     private static func buildMeshFromPrimitives(
         meshIndex: Int,
         meshName: String,
         primitives: [Any],
+        meshDefaultWeights: [Double],
+        targetNames: [String],
         reader: AccessorReader,
         materialIDsByIndex: [MaterialID],
+        allowSkinsAndMorphs: Bool,
         allowPartialPreview: Bool,
         isPartialPreview: inout Bool,
         warnings: inout [DiagnosticItem],
@@ -1227,6 +1463,11 @@ public enum GLBImporter {
 
         var hasAnyUVs = false
         var hasAnyNormals = false
+        var hasAnySkinWeights = false
+        var combinedJointIndices: [SIMD4<UInt16>] = []
+        var combinedSkinWeights: [SIMD4<Float>] = []
+        var morphTargetCount = 0
+        var combinedMorphDeltas: [[SIMD3<Double>]] = []
         var totalTriangles = 0
 
         for (primIdx, primItem) in primitives.enumerated() {
@@ -1248,8 +1489,9 @@ public enum GLBImporter {
                 }
             }
 
-            // Reject morph targets
-            if let targets = prim["targets"] as? [Any], !targets.isEmpty {
+            // Handle or reject morph targets
+            let rawTargets = prim["targets"] as? [Any]
+            if let targets = rawTargets, !targets.isEmpty, !allowSkinsAndMorphs {
                 let msg = "Morph targets on mesh '\(meshName)' primitive \(primIdx) are not supported."
                 if allowPartialPreview {
                     isPartialPreview = true
@@ -1276,8 +1518,8 @@ public enum GLBImporter {
                 throw ExchangeError.invalidInput("glTF mesh[\(meshIndex)].primitives[\(primIdx)] missing attributes.")
             }
 
-            // Reject skinning vertex attributes
-            if attributes["JOINTS_0"] != nil || attributes["WEIGHTS_0"] != nil {
+            // Handle or reject skinning vertex attributes
+            if (attributes["JOINTS_0"] != nil || attributes["WEIGHTS_0"] != nil) && !allowSkinsAndMorphs {
                 let msg = "Skinned mesh attributes (JOINTS_0/WEIGHTS_0) on mesh '\(meshName)' are not supported."
                 if allowPartialPreview {
                     isPartialPreview = true
@@ -1316,6 +1558,57 @@ public enum GLBImporter {
                 hasAnyUVs = true
             } else {
                 uvs = nil
+            }
+
+            var primJoints: [SIMD4<UInt16>]? = nil
+            var primWeights: [SIMD4<Float>]? = nil
+            if allowSkinsAndMorphs && (attributes["JOINTS_0"] != nil || attributes["WEIGHTS_0"] != nil) {
+                guard let jointsAccIdx = intValue(attributes["JOINTS_0"]),
+                      let weightsAccIdx = intValue(attributes["WEIGHTS_0"]) else {
+                    throw ExchangeError.invalidInput("Skinned primitive \(primIdx) in mesh '\(meshName)' must provide both JOINTS_0 and WEIGHTS_0.")
+                }
+                let j = try reader.readJointsVec4(accessorIndex: jointsAccIdx)
+                let w = try reader.readWeightsVec4(accessorIndex: weightsAccIdx)
+                guard j.count == vertCount && w.count == vertCount else {
+                    throw ExchangeError.invalidInput("JOINTS_0/WEIGHTS_0 count does not match POSITION count (\(vertCount)) in mesh '\(meshName)'.")
+                }
+                primJoints = j
+                primWeights = w
+                hasAnySkinWeights = true
+            }
+
+            var primTargetDeltas: [[SIMD3<Double>]] = []
+            if allowSkinsAndMorphs, let targets = rawTargets, !targets.isEmpty {
+                if morphTargetCount == 0 {
+                    morphTargetCount = targets.count
+                    combinedMorphDeltas = Array(
+                        repeating: Array(repeating: .zero, count: combinedPositions.count),
+                        count: morphTargetCount
+                    )
+                } else if targets.count > morphTargetCount {
+                    let extra = targets.count - morphTargetCount
+                    for _ in 0..<extra {
+                        combinedMorphDeltas.append(Array(repeating: .zero, count: combinedPositions.count))
+                    }
+                    morphTargetCount = targets.count
+                }
+                primTargetDeltas.reserveCapacity(targets.count)
+                for (tIdx, targetItem) in targets.enumerated() {
+                    guard let targetDict = targetItem as? [String: Any] else {
+                        throw ExchangeError.invalidInput("glTF mesh[\(meshIndex)].primitives[\(primIdx)].targets[\(tIdx)] must be an object.")
+                    }
+                    if let posDeltaAccIdx = intValue(targetDict["POSITION"]) {
+                        let deltas = try reader.readVec3(accessorIndex: posDeltaAccIdx)
+                        guard deltas.count == vertCount else {
+                            throw ExchangeError.invalidInput(
+                                "Morph target[\(tIdx)] POSITION count (\(deltas.count)) does not match base POSITION count (\(vertCount))."
+                            )
+                        }
+                        primTargetDeltas.append(deltas)
+                    } else {
+                        primTargetDeltas.append(Array(repeating: .zero, count: vertCount))
+                    }
+                }
             }
 
             let indices: [UInt32]
@@ -1368,6 +1661,31 @@ public enum GLBImporter {
             // Append vertices WITHOUT spatial welding, preserving exact indexed topology!
             let baseVertexOffset = UInt32(combinedPositions.count)
             combinedPositions.append(contentsOf: positions)
+
+            if hasAnySkinWeights {
+                if combinedJointIndices.count < Int(baseVertexOffset) {
+                    let missing = Int(baseVertexOffset) - combinedJointIndices.count
+                    combinedJointIndices.append(contentsOf: repeatElement(SIMD4<UInt16>(0, 0, 0, 0), count: missing))
+                    combinedSkinWeights.append(contentsOf: repeatElement(SIMD4<Float>(1, 0, 0, 0), count: missing))
+                }
+                if let pj = primJoints, let pw = primWeights {
+                    combinedJointIndices.append(contentsOf: pj)
+                    combinedSkinWeights.append(contentsOf: pw)
+                } else {
+                    combinedJointIndices.append(contentsOf: repeatElement(SIMD4<UInt16>(0, 0, 0, 0), count: vertCount))
+                    combinedSkinWeights.append(contentsOf: repeatElement(SIMD4<Float>(1, 0, 0, 0), count: vertCount))
+                }
+            }
+
+            if morphTargetCount > 0 {
+                for tIdx in 0..<morphTargetCount {
+                    if tIdx < primTargetDeltas.count {
+                        combinedMorphDeltas[tIdx].append(contentsOf: primTargetDeltas[tIdx])
+                    } else {
+                        combinedMorphDeltas[tIdx].append(contentsOf: repeatElement(.zero, count: vertCount))
+                    }
+                }
+            }
 
             for tri in 0..<primTriCount {
                 let i0 = indices[tri * 3]
@@ -1426,10 +1744,59 @@ public enum GLBImporter {
                     )
                 })
             }
+
+            let verts = built.mesh.vertices
+            let vertCount = min(verts.count, combinedPositions.count)
+
+            var vertexSkinInfluences: [UInt64: VertexSkinInfluence]? = nil
+            if hasAnySkinWeights && combinedJointIndices.count >= vertCount && combinedSkinWeights.count >= vertCount {
+                var map: [UInt64: VertexSkinInfluence] = [:]
+                map.reserveCapacity(vertCount)
+                for i in 0..<vertCount {
+                    map[verts[i].id] = VertexSkinInfluence(
+                        jointIndices: combinedJointIndices[i],
+                        weights: combinedSkinWeights[i]
+                    )
+                }
+                vertexSkinInfluences = map
+            }
+
+            var shapeKeys: [ShapeKey] = []
+            if morphTargetCount > 0 {
+                shapeKeys.reserveCapacity(morphTargetCount)
+                for tIdx in 0..<morphTargetCount {
+                    let skName: String
+                    if tIdx < targetNames.count, !targetNames[tIdx].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        skName = targetNames[tIdx]
+                    } else {
+                        skName = "ShapeKey_\(tIdx)"
+                    }
+                    let defaultWeight = (tIdx < meshDefaultWeights.count) ? meshDefaultWeights[tIdx] : 0.0
+                    var deltasMap: [UInt64: SIMD3<Double>] = [:]
+                    let deltas = combinedMorphDeltas[tIdx]
+                    if deltas.count >= vertCount {
+                        for i in 0..<vertCount {
+                            let d = deltas[i]
+                            if d.x != 0.0 || d.y != 0.0 || d.z != 0.0 {
+                                deltasMap[verts[i].id] = d
+                            }
+                        }
+                    }
+                    shapeKeys.append(ShapeKey(
+                        id: ShapeKeyID(),
+                        name: skName,
+                        weight: defaultWeight,
+                        vertexDeltas: deltasMap
+                    ))
+                }
+            }
+
             return ImportedMeshInfo(
                 meshID: meshID,
                 handle: built.mesh,
-                materialSlots: slotMaterials.isEmpty ? [nil] : slotMaterials
+                materialSlots: slotMaterials.isEmpty ? [nil] : slotMaterials,
+                vertexSkinInfluences: vertexSkinInfluences,
+                shapeKeys: shapeKeys
             )
 
         case .failure(let err):
@@ -1441,7 +1808,7 @@ public enum GLBImporter {
         }
     }
 
-    // MARK: - Nodes & Hierarchy
+    // MARK: - Nodes, Skins & Hierarchy
 
     private struct ParsedNode {
         let name: String
@@ -1449,12 +1816,23 @@ public enum GLBImporter {
         let children: [Int]
         let meshIndex: Int?
         let cameraIndex: Int?
+        let skinIndex: Int?
+        let weights: [Double]?
+    }
+
+    private struct ParsedSkinsResult {
+        let skeletonsByID: [SkeletonID: SkeletonResource]
+        let skinIndexToSkeletonID: [Int: SkeletonID]
+        let jointNodeToSkeletonJoints: [Int: [(SkeletonID, JointID)]]
+        let allJointNodeIndices: Set<Int>
     }
 
     private static func parseNodes(
         rawNodes: [Any],
         meshCount: Int,
         cameraCount: Int,
+        skinCount: Int,
+        allowSkinsAndMorphs: Bool,
         allowPartialPreview: Bool,
         isPartialPreview: inout Bool,
         warnings: inout [DiagnosticItem]
@@ -1468,22 +1846,44 @@ public enum GLBImporter {
             }
             let name = (nObj["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Node_\(i)"
 
-            if nObj["skin"] != nil {
-                let msg = "Node '\(name)' references a glTF skin, which is not supported in 1.0."
-                if allowPartialPreview {
-                    isPartialPreview = true
-                    warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_SKINS", severity: .warning, message: msg))
+            var skinIdx: Int? = nil
+            if let rawSkin = nObj["skin"] {
+                if !allowSkinsAndMorphs {
+                    let msg = "Node '\(name)' references a glTF skin, which is not supported when allowSkinsAndMorphs is false."
+                    if allowPartialPreview {
+                        isPartialPreview = true
+                        warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_SKINS", severity: .warning, message: msg))
+                    } else {
+                        throw ExchangeError.unsupportedFeature(msg)
+                    }
                 } else {
-                    throw ExchangeError.unsupportedFeature(msg)
+                    guard let s = intValue(rawSkin), s >= 0 && s < skinCount else {
+                        throw ExchangeError.invalidInput("glTF node '\(name)' references out-of-bounds skin.")
+                    }
+                    skinIdx = s
                 }
             }
+
+            var nodeWeights: [Double]? = nil
             if let weights = nObj["weights"] as? [Any], !weights.isEmpty {
-                let msg = "Node '\(name)' defines morph target weights, which are not supported in 1.0."
-                if allowPartialPreview {
-                    isPartialPreview = true
-                    warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_MORPH_TARGETS", severity: .warning, message: msg))
+                if !allowSkinsAndMorphs {
+                    let msg = "Node '\(name)' defines morph target weights, which are not supported when allowSkinsAndMorphs is false."
+                    if allowPartialPreview {
+                        isPartialPreview = true
+                        warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_MORPH_TARGETS", severity: .warning, message: msg))
+                    } else {
+                        throw ExchangeError.unsupportedFeature(msg)
+                    }
                 } else {
-                    throw ExchangeError.unsupportedFeature(msg)
+                    var parsedW: [Double] = []
+                    parsedW.reserveCapacity(weights.count)
+                    for (wi, wItem) in weights.enumerated() {
+                        guard let d = doubleValue(wItem) else {
+                            throw ExchangeError.invalidInput("glTF node '\(name)' has invalid morph weight at index \(wi).")
+                        }
+                        parsedW.append(d)
+                    }
+                    nodeWeights = parsedW
                 }
             }
 
@@ -1578,10 +1978,117 @@ public enum GLBImporter {
                 transform: transform,
                 children: children,
                 meshIndex: meshIdx,
-                cameraIndex: camIdx
+                cameraIndex: camIdx,
+                skinIndex: skinIdx,
+                weights: nodeWeights
             ))
         }
         return result
+    }
+
+    private static func parseSkins(
+        rawSkins: [Any],
+        parsedNodes: [ParsedNode],
+        reader: AccessorReader
+    ) throws -> ParsedSkinsResult {
+        var parentNodeOf: [Int: Int] = [:]
+        for (idx, node) in parsedNodes.enumerated() {
+            for c in node.children {
+                parentNodeOf[c] = idx
+            }
+        }
+
+        var skeletonsByID: [SkeletonID: SkeletonResource] = [:]
+        var skinIndexToSkeletonID: [Int: SkeletonID] = [:]
+        var jointNodeToSkeletonJoints: [Int: [(SkeletonID, JointID)]] = [:]
+        var allJointNodeIndices = Set<Int>()
+
+        for (skinIdx, item) in rawSkins.enumerated() {
+            guard let skinObj = item as? [String: Any] else {
+                throw ExchangeError.invalidInput("glTF skin[\(skinIdx)] must be an object.")
+            }
+            let skelName = (skinObj["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Skeleton_\(skinIdx)"
+            guard let rawJoints = skinObj["joints"] as? [Any], !rawJoints.isEmpty else {
+                throw ExchangeError.invalidInput("glTF skin[\(skinIdx)] missing non-empty 'joints' array.")
+            }
+
+            var jointNodeIndices: [Int] = []
+            jointNodeIndices.reserveCapacity(rawJoints.count)
+            for jItem in rawJoints {
+                guard let nodeIdx = intValue(jItem), nodeIdx >= 0 && nodeIdx < parsedNodes.count else {
+                    throw ExchangeError.invalidInput("glTF skin[\(skinIdx)] references out-of-bounds joint node index.")
+                }
+                jointNodeIndices.append(nodeIdx)
+                allJointNodeIndices.insert(nodeIdx)
+            }
+
+            let inverseBindMatrices: [simd_double4x4]
+            if let ibmAccIdx = intValue(skinObj["inverseBindMatrices"]) {
+                let mats = try reader.readMat4(accessorIndex: ibmAccIdx)
+                guard mats.count == jointNodeIndices.count else {
+                    throw ExchangeError.invalidInput(
+                        "glTF skin[\(skinIdx)].inverseBindMatrices count (\(mats.count)) does not match joints count (\(jointNodeIndices.count))."
+                    )
+                }
+                inverseBindMatrices = mats
+            } else {
+                inverseBindMatrices = Array(repeating: matrix_identity_double4x4, count: jointNodeIndices.count)
+            }
+
+            let skelID = SkeletonID()
+            var jointIDs: [JointID] = []
+            jointIDs.reserveCapacity(jointNodeIndices.count)
+            var nodeToJointID: [Int: JointID] = [:]
+            for nodeIdx in jointNodeIndices {
+                let jid = JointID()
+                jointIDs.append(jid)
+                if nodeToJointID[nodeIdx] == nil {
+                    nodeToJointID[nodeIdx] = jid
+                }
+            }
+
+            var jointNodes: [JointNode] = []
+            jointNodes.reserveCapacity(jointNodeIndices.count)
+            for (jPos, nodeIdx) in jointNodeIndices.enumerated() {
+                let pNode = parsedNodes[nodeIdx]
+                let jid = jointIDs[jPos]
+                let parentJointID = parentNodeOf[nodeIdx].flatMap { nodeToJointID[$0] }
+
+                // Estimate bone length from first child joint's local translation offset when present
+                var boneLen = 0.5
+                if let firstChildJointIdx = pNode.children.first(where: { nodeToJointID[$0] != nil }) {
+                    let childLen = simd_length(parsedNodes[firstChildJointIdx].transform.translation)
+                    if childLen.isFinite && childLen > 1e-4 {
+                        boneLen = childLen
+                    }
+                }
+
+                jointNodes.append(JointNode(
+                    id: jid,
+                    name: pNode.name,
+                    parentJointID: parentJointID,
+                    restLocalTransform: pNode.transform,
+                    inverseBindMatrix: inverseBindMatrices[jPos],
+                    boneLength: boneLen
+                ))
+                jointNodeToSkeletonJoints[nodeIdx, default: []].append((skelID, jid))
+            }
+
+            let skeleton = SkeletonResource(
+                id: skelID,
+                name: skelName,
+                joints: jointNodes
+            )
+            skeletonsByID[skelID] = skeleton
+            skinIndexToSkeletonID[skinIdx] = skelID
+        }
+
+        return ParsedSkinsResult(
+            skeletonsByID: skeletonsByID,
+            skinIndexToSkeletonID: skinIndexToSkeletonID,
+            jointNodeToSkeletonJoints: jointNodeToSkeletonJoints,
+            allJointNodeIndices: allJointNodeIndices
+        )
     }
 
     private static func resolveSceneRoots(root: [String: Any], parsedNodes: [ParsedNode]) throws -> [Int] {
@@ -1654,6 +2161,8 @@ public enum GLBImporter {
         root: [String: Any],
         reader: AccessorReader,
         nodeIndexToObjectID: [Int: ObjectID],
+        jointNodeToSkeletonJoints: [Int: [(SkeletonID, JointID)]],
+        objectShapeKeyIDs: [ObjectID: [ShapeKeyID]],
         options: GLBImportOptions,
         isPartialPreview: inout Bool,
         warnings: inout [DiagnosticItem]
@@ -1666,6 +2175,19 @@ public enum GLBImporter {
         var clipsByID: [ClipID: AnimationClip] = [:]
         var firstClipID: ClipID? = nil
         var clipNameAllocator = UniqueNameAllocator()
+
+        func deduplicateKeyframes(_ keyframes: [Keyframe]) -> [Keyframe] {
+            var dedupedKeys: [Keyframe] = []
+            dedupedKeys.reserveCapacity(keyframes.count)
+            for key in keyframes {
+                if let last = dedupedKeys.last, last.tick == key.tick {
+                    dedupedKeys[dedupedKeys.count - 1] = key
+                } else {
+                    dedupedKeys.append(key)
+                }
+            }
+            return dedupedKeys
+        }
 
         for (animIdx, animItem) in rawAnims.enumerated() {
             guard let animObj = animItem as? [String: Any] else {
@@ -1694,10 +2216,12 @@ public enum GLBImporter {
 
                 // Per glTF spec: when target.node is omitted, the channel should be ignored
                 guard let nodeIdx = intValue(targetObj["node"]) else { continue }
-                guard let oid = nodeIndexToObjectID[nodeIdx] else { continue }
+                let targetOID = nodeIndexToObjectID[nodeIdx]
+                let targetJoints = options.allowSkinsAndMorphs ? (jointNodeToSkeletonJoints[nodeIdx] ?? []) : []
+                guard targetOID != nil || !targetJoints.isEmpty else { continue }
 
-                if path == "weights" {
-                    let msg = "Morph target weight animation in '\(clipName)' is not supported in 1.0."
+                if path == "weights" && !options.allowSkinsAndMorphs {
+                    let msg = "Morph target weight animation in '\(clipName)' is not supported when allowSkinsAndMorphs is false."
                     if options.allowPartialPreview {
                         isPartialPreview = true
                         warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_MORPH_ANIMATION", severity: .warning, message: msg))
@@ -1757,12 +2281,82 @@ public enum GLBImporter {
                     maxSampleSeconds = lastT
                 }
 
-                let target: TrackTarget
-                var keyframes: [Keyframe] = []
-
                 switch path {
+                case "weights":
+                    guard let oid = targetOID,
+                          let shapeKeyIDs = objectShapeKeyIDs[oid],
+                          !shapeKeyIDs.isEmpty else {
+                        continue
+                    }
+                    let targetCount = shapeKeyIDs.count
+                    let scalars = try reader.readScalars(accessorIndex: outputAccIdx)
+
+                    if interpolation == .cubicHermite {
+                        let expectedCount = clampedTimes.count * 3 * targetCount
+                        guard scalars.count == expectedCount else {
+                            throw ExchangeError.invalidInput(
+                                "CUBICSPLINE weights output count (\(scalars.count)) must equal 3 * targetCount * inputCount (\(expectedCount))."
+                            )
+                        }
+                        for m in 0..<targetCount {
+                            var keys: [Keyframe] = []
+                            keys.reserveCapacity(clampedTimes.count)
+                            for k in 0..<clampedTimes.count {
+                                let base = k * 3 * targetCount
+                                let inTan = scalars[base + m]
+                                let val = scalars[base + targetCount + m]
+                                let outTan = scalars[base + 2 * targetCount + m]
+                                let tick = snapTimestampToTick(clampedTimes[k], fps: fps)
+                                keys.append(Keyframe(
+                                    tick: tick,
+                                    value: .scalar(val),
+                                    interpolation: .cubicHermite,
+                                    inTangent: [inTan],
+                                    outTangent: [outTan]
+                                ))
+                            }
+                            tracks.append(AnimationTrack(
+                                target: .shapeKeyWeight(oid, shapeKeyIDs[m]),
+                                keyframes: deduplicateKeyframes(keys)
+                            ))
+                        }
+                    } else {
+                        let expectedCount = clampedTimes.count * targetCount
+                        guard scalars.count == expectedCount else {
+                            throw ExchangeError.invalidInput(
+                                "Morph weights output count (\(scalars.count)) must equal targetCount * inputCount (\(expectedCount))."
+                            )
+                        }
+                        for m in 0..<targetCount {
+                            var keys: [Keyframe] = []
+                            keys.reserveCapacity(clampedTimes.count)
+                            for k in 0..<clampedTimes.count {
+                                let val = scalars[k * targetCount + m]
+                                let tick = snapTimestampToTick(clampedTimes[k], fps: fps)
+                                keys.append(Keyframe(
+                                    tick: tick,
+                                    value: .scalar(val),
+                                    interpolation: interpolation
+                                ))
+                            }
+                            tracks.append(AnimationTrack(
+                                target: .shapeKeyWeight(oid, shapeKeyIDs[m]),
+                                keyframes: deduplicateKeyframes(keys)
+                            ))
+                        }
+                    }
+
                 case "translation", "scale":
-                    target = (path == "translation") ? .objectTranslation(oid) : .objectScale(oid)
+                    if path == "scale" && targetOID == nil && !targetJoints.isEmpty {
+                        warnings.append(DiagnosticItem(
+                            code: "GLB_JOINT_SCALE_OMITTED",
+                            severity: .warning,
+                            message: "Joint scale animation channel in '\(clipName)' is not supported by skeleton tracks and was omitted."
+                        ))
+                        continue
+                    }
+
+                    var keyframes: [Keyframe] = []
                     let vecs = try reader.readVec3(accessorIndex: outputAccIdx)
 
                     if interpolation == .cubicHermite {
@@ -1800,8 +2394,37 @@ public enum GLBImporter {
                         }
                     }
 
+                    let dedupedKeys = deduplicateKeyframes(keyframes)
+
+                    if path == "translation" {
+                        for (skelID, jointID) in targetJoints {
+                            tracks.append(AnimationTrack(
+                                target: .jointTranslation(skelID, jointID),
+                                keyframes: dedupedKeys
+                            ))
+                        }
+                    }
+
+                    if let oid = targetOID {
+                        let target: TrackTarget = (path == "translation") ? .objectTranslation(oid) : .objectScale(oid)
+                        let track = AnimationTrack(target: target, keyframes: dedupedKeys)
+                        if case .objectScale = target {
+                            let scaleIssues = AnimationEvaluator.validateScaleTrack(track)
+                            if !scaleIssues.isEmpty {
+                                if options.allowPartialPreview {
+                                    isPartialPreview = true
+                                    warnings.append(contentsOf: scaleIssues)
+                                    continue
+                                } else {
+                                    throw ExchangeError.invalidInput(scaleIssues.first?.message ?? "Scale animation crosses zero.")
+                                }
+                            }
+                        }
+                        tracks.append(track)
+                    }
+
                 case "rotation":
-                    target = .objectRotation(oid)
+                    var keyframes: [Keyframe] = []
                     let vecs = try reader.readVec4(accessorIndex: outputAccIdx)
                     guard vecs.count == clampedTimes.count else {
                         throw ExchangeError.invalidInput(
@@ -1826,35 +2449,23 @@ public enum GLBImporter {
                         ))
                     }
 
+                    let dedupedKeys = deduplicateKeyframes(keyframes)
+                    for (skelID, jointID) in targetJoints {
+                        tracks.append(AnimationTrack(
+                            target: .jointRotation(skelID, jointID),
+                            keyframes: dedupedKeys
+                        ))
+                    }
+                    if let oid = targetOID {
+                        tracks.append(AnimationTrack(
+                            target: .objectRotation(oid),
+                            keyframes: dedupedKeys
+                        ))
+                    }
+
                 default:
                     throw ExchangeError.unsupportedFeature("Unsupported glTF animation target path '\(path)'.")
                 }
-
-                // Deduplicate colliding ticks (keep latest sample if Float32 rounding collided)
-                var dedupedKeys: [Keyframe] = []
-                dedupedKeys.reserveCapacity(keyframes.count)
-                for key in keyframes {
-                    if let last = dedupedKeys.last, last.tick == key.tick {
-                        dedupedKeys[dedupedKeys.count - 1] = key
-                    } else {
-                        dedupedKeys.append(key)
-                    }
-                }
-
-                let track = AnimationTrack(target: target, keyframes: dedupedKeys)
-                if case .objectScale = target {
-                    let scaleIssues = AnimationEvaluator.validateScaleTrack(track)
-                    if !scaleIssues.isEmpty {
-                        if options.allowPartialPreview {
-                            isPartialPreview = true
-                            warnings.append(contentsOf: scaleIssues)
-                            continue
-                        } else {
-                            throw ExchangeError.invalidInput(scaleIssues.first?.message ?? "Scale animation crosses zero.")
-                        }
-                    }
-                }
-                tracks.append(track)
             }
 
             if tracks.isEmpty { continue }

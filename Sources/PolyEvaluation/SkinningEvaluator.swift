@@ -1,0 +1,917 @@
+import Foundation
+import simd
+import PolyCore
+import PolyGeometry
+
+// MARK: - Character Skinning, Analytic 2-Bone IK, FABRIK & Shape Keys (V1.5 / Track A)
+
+/// Pure functional evaluator for skeletal forward/inverse kinematics, shape-key morphing,
+/// Linear Blend Skinning (LBS), and Dual-Quaternion Skinning (DQS).
+public enum SkinningEvaluator {
+
+    // MARK: - Skeleton Forward & Inverse Kinematics
+
+    /// Evaluates a skeleton's world joint matrices and visual bone segments for a given pose and scene object transforms.
+    public static func evaluateSkeleton(
+        _ skeleton: SkeletonResource,
+        pose: EvaluatedPose = EvaluatedPose(),
+        objectWorldMatrices: [ObjectID: simd_double4x4] = [:]
+    ) -> EvaluatedSkeleton {
+        guard !skeleton.joints.isEmpty else {
+            return EvaluatedSkeleton(
+                id: skeleton.id,
+                name: skeleton.name,
+                bones: [],
+                jointWorldMatrices: [:],
+                jointInverseBindMatrices: [:]
+            )
+        }
+
+        let orderedIndices = topologicalJointOrder(joints: skeleton.joints)
+        let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
+
+        // 1. Seed local transforms: rest -> interactive poseOverrides -> animated clip pose.
+        var localTransforms: [JointID: Transform] = [:]
+        localTransforms.reserveCapacity(skeleton.joints.count)
+        for joint in skeleton.joints {
+            var local = skeleton.poseOverrides[joint.id] ?? joint.restLocalTransform
+            if let animT = pose.jointTranslations[joint.id], animT.isFinite {
+                local.translation = animT
+            }
+            if let animR = pose.jointRotations[joint.id], let normR = animR.normalized() {
+                local.rotation = normR
+            }
+            localTransforms[joint.id] = local
+        }
+
+        // 2. Initial forward kinematics world matrices (parent-before-child).
+        var worldByID = computeWorldMatrices(
+            orderedIndices: orderedIndices,
+            joints: skeleton.joints,
+            localTransforms: localTransforms
+        )
+
+        // 3. Solve IK constraints sequentially.
+        for constraint in skeleton.ikConstraints {
+            let weight = max(0.0, min(1.0, constraint.weight))
+            guard weight > 1e-6 else { continue }
+            guard jointByID[constraint.endEffectorJointID] != nil else { continue }
+
+            let targetPos: SIMD3<Double>
+            if let targetObjID = constraint.targetObjectID, let objWorld = objectWorldMatrices[targetObjID] {
+                targetPos = matrixTranslation(objWorld)
+            } else {
+                targetPos = constraint.targetWorldPosition
+            }
+            guard targetPos.isFinite else { continue }
+
+            let chain = buildIKChain(
+                endEffectorID: constraint.endEffectorJointID,
+                chainLength: constraint.chainLength,
+                jointByID: jointByID
+            )
+            guard !chain.isEmpty else { continue }
+
+            if chain.count == 1 {
+                solveSingleRootAimIK(
+                    joint: chain[0],
+                    targetPos: targetPos,
+                    weight: weight,
+                    localTransforms: &localTransforms,
+                    worldByID: worldByID
+                )
+            } else if constraint.chainLength == 2 && chain.count == 3 {
+                solveTwoBoneAnalyticIK(
+                    root: chain[0],
+                    mid: chain[1],
+                    tip: chain[2],
+                    targetPos: targetPos,
+                    poleTargetPos: constraint.poleTargetPosition,
+                    weight: weight,
+                    localTransforms: &localTransforms,
+                    worldByID: worldByID
+                )
+            } else {
+                solveFABRIK(
+                    chain: chain,
+                    targetPos: targetPos,
+                    poleTargetPos: constraint.poleTargetPosition,
+                    weight: weight,
+                    maxIterations: constraint.maxIterations,
+                    localTransforms: &localTransforms,
+                    worldByID: worldByID
+                )
+            }
+
+            // Refresh FK world matrices after solving this constraint.
+            worldByID = computeWorldMatrices(
+                orderedIndices: orderedIndices,
+                joints: skeleton.joints,
+                localTransforms: localTransforms
+            )
+        }
+
+        // 4. Build EvaluatedBoneSegments in authored joint index order & capture inverse bind matrices.
+        let endEffectorIDs = Set(skeleton.ikConstraints.map(\.endEffectorJointID))
+        var firstChildByParent: [JointID: JointID] = [:]
+        for joint in skeleton.joints {
+            if let parentID = joint.parentJointID, firstChildByParent[parentID] == nil {
+                firstChildByParent[parentID] = joint.id
+            }
+        }
+
+        var bones: [EvaluatedBoneSegment] = []
+        bones.reserveCapacity(skeleton.joints.count)
+        var inverseBindMatrices: [JointID: simd_double4x4] = [:]
+        inverseBindMatrices.reserveCapacity(skeleton.joints.count)
+
+        for joint in skeleton.joints {
+            let mat = worldByID[joint.id] ?? matrix_identity_double4x4
+            let head = matrixTranslation(mat)
+            let tail: SIMD3<Double>
+            if let childID = firstChildByParent[joint.id], let childMat = worldByID[childID] {
+                tail = matrixTranslation(childMat)
+            } else {
+                let up = SIMD3<Double>(mat.columns.1.x, mat.columns.1.y, mat.columns.1.z)
+                let dir = up.normalized() ?? SIMD3<Double>(0, 1, 0)
+                tail = head + dir * joint.boneLength
+            }
+            bones.append(EvaluatedBoneSegment(
+                jointID: joint.id,
+                name: joint.name,
+                headWorld: head,
+                tailWorld: tail,
+                isEndEffector: endEffectorIDs.contains(joint.id)
+            ))
+            inverseBindMatrices[joint.id] = joint.inverseBindMatrix
+        }
+
+        return EvaluatedSkeleton(
+            id: skeleton.id,
+            name: skeleton.name,
+            bones: bones,
+            jointWorldMatrices: worldByID,
+            jointInverseBindMatrices: inverseBindMatrices
+        )
+    }
+
+    // MARK: - Shape Key & Skeletal Mesh Deformation (LBS & Dual-Quaternion)
+
+    /// Deforms `baseMesh` in mesh-local space by applying weighted shape-key vertex deltas first,
+    /// then skeletal skinning (LBS or Dual-Quaternion Skinning) when `skinBinding` and `evaluatedSkeleton` are present.
+    public static func deformMesh(
+        baseMesh: MeshHandle,
+        meshWorldMatrix: simd_double4x4,
+        shapeKeys: [ShapeKey],
+        skinBinding: MeshSkinBinding?,
+        evaluatedSkeleton: EvaluatedSkeleton?,
+        pose: EvaluatedPose,
+        skeleton: SkeletonResource? = nil
+    ) -> MeshHandle {
+        let activeShapeKeys: [(key: ShapeKey, weight: Double)] = shapeKeys.compactMap { key in
+            let w = pose.shapeKeyWeights[key.id] ?? key.weight
+            guard w.isFinite && abs(w) > 1e-9 && !key.vertexDeltas.isEmpty else { return nil }
+            return (key, w)
+        }
+
+        let hasSkinning: Bool = {
+            guard let binding = skinBinding,
+                  let evalSkel = evaluatedSkeleton,
+                  !binding.vertexWeights.isEmpty,
+                  !evalSkel.bones.isEmpty else {
+                return false
+            }
+            return true
+        }()
+
+        guard !activeShapeKeys.isEmpty || hasSkinning else {
+            return baseMesh
+        }
+
+        let baseVerts = baseMesh.vertices
+        let vCount = baseVerts.count
+        guard vCount > 0 else { return baseMesh }
+
+        var positions = [SIMD3<Double>](repeating: .zero, count: vCount)
+        var vertexIDToIndex: [UInt64: Int] = [:]
+        vertexIDToIndex.reserveCapacity(vCount)
+        for i in 0..<vCount {
+            let v = baseVerts[i]
+            positions[i] = SIMD3<Double>(pgVec3d: v.position)
+            vertexIDToIndex[v.id] = i
+        }
+
+        // 1. Apply weighted shape-key morph target deltas in local space.
+        for item in activeShapeKeys {
+            for (vid, delta) in item.key.vertexDeltas {
+                guard delta.isFinite, let idx = vertexIDToIndex[vid] else { continue }
+                positions[idx] += delta * item.weight
+            }
+        }
+
+        // 2. Apply skeletal skinning (LBS or DQS) in mesh-local space.
+        if let binding = skinBinding,
+           let evalSkel = evaluatedSkeleton,
+           !binding.vertexWeights.isEmpty {
+            let jointCount = skeleton?.joints.count ?? evalSkel.bones.count
+            if jointCount > 0 {
+                let det = simd_determinant(meshWorldMatrix.upperLeft3x3)
+                let meshWorldInv: simd_double4x4 = (det.isFinite && abs(det) > 1e-18)
+                    ? simd_inverse(meshWorldMatrix)
+                    : matrix_identity_double4x4
+
+                var skinMatrices: [simd_double4x4] = []
+                skinMatrices.reserveCapacity(jointCount)
+                for j in 0..<jointCount {
+                    let jointID: JointID
+                    let invBind: simd_double4x4
+                    if let skel = skeleton, j < skel.joints.count {
+                        jointID = skel.joints[j].id
+                        invBind = skel.joints[j].inverseBindMatrix
+                    } else {
+                        jointID = evalSkel.bones[j].jointID
+                        invBind = evalSkel.jointInverseBindMatrices[jointID] ?? matrix_identity_double4x4
+                    }
+                    let jointWorld = evalSkel.jointWorldMatrices[jointID] ?? matrix_identity_double4x4
+                    let skinM = meshWorldInv * jointWorld * invBind * meshWorldMatrix
+                    skinMatrices.append(skinM.isFinite ? skinM : matrix_identity_double4x4)
+                }
+
+                if binding.useDualQuaternion {
+                    let dualQuats = skinMatrices.map { DualQuatd(matrix: $0) }
+                    for i in 0..<vCount {
+                        let vid = baseVerts[i].id
+                        guard let influence = binding.vertexWeights[vid] else { continue }
+                        positions[i] = applyDQS(
+                            point: positions[i],
+                            influence: influence,
+                            dualQuats: dualQuats
+                        )
+                    }
+                } else {
+                    for i in 0..<vCount {
+                        let vid = baseVerts[i].id
+                        guard let influence = binding.vertexWeights[vid] else { continue }
+                        positions[i] = applyLBS(
+                            point: positions[i],
+                            influence: influence,
+                            skinMatrices: skinMatrices
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Rebuild MeshHandle cleanly preserving topology, UVs, material slots, and smooth flags.
+        return rebuildMesh(from: baseMesh, deformedPositions: positions, vertexIDToIndex: vertexIDToIndex)
+    }
+
+    // MARK: - Skinning Kernels (LBS & Dual-Quaternion)
+
+    private static func applyLBS(
+        point: SIMD3<Double>,
+        influence: VertexSkinInfluence,
+        skinMatrices: [simd_double4x4]
+    ) -> SIMD3<Double> {
+        let p4 = SIMD4<Double>(point.x, point.y, point.z, 1.0)
+        var accum = SIMD3<Double>.zero
+        var totalW = 0.0
+        let count = skinMatrices.count
+
+        for k in 0..<4 {
+            let w = Double(influence.weights[k])
+            guard w > 1e-7 else { continue }
+            let jIdx = Int(influence.jointIndices[k])
+            guard jIdx >= 0 && jIdx < count else { continue }
+            let tp = skinMatrices[jIdx] * p4
+            accum += SIMD3<Double>(tp.x, tp.y, tp.z) * w
+            totalW += w
+        }
+
+        if totalW > 1e-7 {
+            let res = accum / totalW
+            return res.isFinite ? res : point
+        }
+        return point
+    }
+
+    private static func applyDQS(
+        point: SIMD3<Double>,
+        influence: VertexSkinInfluence,
+        dualQuats: [DualQuatd]
+    ) -> SIMD3<Double> {
+        let count = dualQuats.count
+        var pivotReal: Quatd?
+        var bestPivotWeight = -1.0
+
+        // Choose dominant bone quaternion as hemisphere pivot for shortest-arc sign alignment.
+        for k in 0..<4 {
+            let w = Double(influence.weights[k])
+            guard w > 1e-7 else { continue }
+            let jIdx = Int(influence.jointIndices[k])
+            guard jIdx >= 0 && jIdx < count else { continue }
+            if w > bestPivotWeight {
+                bestPivotWeight = w
+                pivotReal = dualQuats[jIdx].real
+            }
+        }
+
+        guard let pivot = pivotReal else { return point }
+
+        var realSum = SIMD4<Double>.zero
+        var dualSum = SIMD4<Double>.zero
+        var totalW = 0.0
+
+        for k in 0..<4 {
+            let w = Double(influence.weights[k])
+            guard w > 1e-7 else { continue }
+            let jIdx = Int(influence.jointIndices[k])
+            guard jIdx >= 0 && jIdx < count else { continue }
+
+            let dq = dualQuats[jIdx]
+            let sign: Double = Quatd.dot(dq.real, pivot) < 0.0 ? -1.0 : 1.0
+            let sw = w * sign
+            realSum += dq.real.xyzw * sw
+            dualSum += dq.dual.xyzw * sw
+            totalW += w
+        }
+
+        guard totalW > 1e-7 else { return point }
+        let realNorm = simd_length(realSum)
+        guard realNorm.isFinite && realNorm > 1e-12 else { return point }
+
+        let invNorm = 1.0 / realNorm
+        let qrVec = realSum * invNorm
+        var qdVec = dualSum * invNorm
+        // Exact Kavan dual-quaternion orthogonality projection: qr · qd == 0.
+        let dotRD = simd_dot(qrVec, qdVec)
+        qdVec -= qrVec * dotRD
+
+        let qr = Quatd(xyzw: qrVec)
+        let qd = Quatd(xyzw: qdVec)
+        let tQuat = qd * qr.conjugate
+        let translation = SIMD3<Double>(2.0 * tQuat.x, 2.0 * tQuat.y, 2.0 * tQuat.z)
+        let res = qr.rotate(point) + translation
+        return res.isFinite ? res : point
+    }
+
+    private struct DualQuatd {
+        let real: Quatd
+        let dual: Quatd
+
+        init(rotation: Quatd, translation: SIMD3<Double>) {
+            let qr = rotation.normalized() ?? .identity
+            self.real = qr
+            // q_d = 0.5 * (t_x, t_y, t_z, 0) * q_r
+            let tPure = Quatd(x: translation.x, y: translation.y, z: translation.z, w: 0.0)
+            let prod = tPure * qr
+            self.dual = Quatd(x: 0.5 * prod.x, y: 0.5 * prod.y, z: 0.5 * prod.z, w: 0.5 * prod.w)
+        }
+
+        init(matrix m: simd_double4x4) {
+            let t = SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            let rot = SkinningEvaluator.extractRotation(m)
+            self.init(rotation: rot, translation: t)
+        }
+    }
+
+    // MARK: - 2-Bone Analytic Law-of-Cosines IK
+
+    private static func solveTwoBoneAnalyticIK(
+        root: JointNode,
+        mid: JointNode,
+        tip: JointNode,
+        targetPos: SIMD3<Double>,
+        poleTargetPos: SIMD3<Double>?,
+        weight: Double,
+        localTransforms: inout [JointID: Transform],
+        worldByID: [JointID: simd_double4x4]
+    ) {
+        guard let worldRoot = worldByID[root.id],
+              let worldMid = worldByID[mid.id],
+              let worldTip = worldByID[tip.id] else {
+            return
+        }
+
+        let a = matrixTranslation(worldRoot)
+        let b = matrixTranslation(worldMid)
+        let c = matrixTranslation(worldTip)
+
+        let upperVec = b - a
+        let lowerVec = c - b
+        let l1 = simd_length(upperVec)
+        let l2 = simd_length(lowerVec)
+        guard l1 > 1e-8 && l2 > 1e-8 else { return }
+
+        let toTarget = targetPos - a
+        let dRaw = simd_length(toTarget)
+        let dir: SIMD3<Double>
+        if dRaw > 1e-8 {
+            dir = toTarget / dRaw
+        } else {
+            dir = (c - a).normalized() ?? (upperVec / l1)
+        }
+
+        // Compute desired elbow & end-effector positions via Law of Cosines.
+        let bDesired: SIMD3<Double>
+        let cDesired: SIMD3<Double>
+
+        let maxReach = l1 + l2
+        let minReach = abs(l1 - l2)
+
+        // Choose bending plane unit vector perpendicular to `dir`.
+        let perp = computeBendPerpendicular(
+            rootPos: a,
+            midPos: b,
+            dir: dir,
+            poleTargetPos: poleTargetPos
+        )
+
+        if dRaw >= maxReach - 1e-12 {
+            // Target beyond reach: extend cleanly straight toward targetPos.
+            bDesired = a + dir * l1
+            cDesired = a + dir * maxReach
+        } else if dRaw <= minReach + 1e-12 {
+            // Target closer than minimum reach: fold back cleanly in bend plane.
+            bDesired = a + dir * l1
+            cDesired = bDesired - dir * l2
+        } else {
+            let cosA = max(-1.0, min(1.0, (l1 * l1 + dRaw * dRaw - l2 * l2) / (2.0 * l1 * dRaw)))
+            let sinA = sqrt(max(0.0, 1.0 - cosA * cosA))
+            bDesired = a + dir * (l1 * cosA) + perp * (l1 * sinA)
+            cDesired = targetPos
+        }
+
+        // Compute exact local rotations for root and mid at full weight = 1.0, then slerp by `weight`.
+        let parentWorld = root.parentJointID.flatMap { worldByID[$0] } ?? matrix_identity_double4x4
+        let qWorldParent = extractRotation(parentWorld)
+
+        let origLocalRoot = localTransforms[root.id] ?? root.restLocalTransform
+        let origLocalMid = localTransforms[mid.id] ?? mid.restLocalTransform
+        let origLocalTip = localTransforms[tip.id] ?? tip.restLocalTransform
+
+        // Root joint rotation: align (b - a) -> (bDesired - a)
+        let uCur = upperVec / l1
+        let uDes = (bDesired - a).normalized() ?? uCur
+        let deltaWorldRoot = quaternionFromTo(uCur, uDes, fallbackAxis: perp)
+        let qWorldRootCur = extractRotation(worldRoot)
+        let qWorldRootIK = (deltaWorldRoot * qWorldRootCur).normalized() ?? qWorldRootCur
+        let qLocalRootIK = (qWorldParent.inverse * qWorldRootIK).normalized() ?? origLocalRoot.rotation
+
+        var ikLocalRoot = origLocalRoot
+        ikLocalRoot.rotation = qLocalRootIK
+
+        // Forward-propagate root IK rotation to find where mid & tip land before mid rotates.
+        let worldRootIK = parentWorld * ikLocalRoot.matrix
+        let worldMidAfterRoot = worldRootIK * origLocalMid.matrix
+        let worldTipAfterRoot = worldMidAfterRoot * origLocalTip.matrix
+
+        let bAfterRoot = matrixTranslation(worldMidAfterRoot)
+        let cAfterRoot = matrixTranslation(worldTipAfterRoot)
+
+        // Mid joint rotation: align (cAfterRoot - bAfterRoot) -> (cDesired - bAfterRoot)
+        let vCur = (cAfterRoot - bAfterRoot).normalized() ?? uDes
+        let vDes = (cDesired - bAfterRoot).normalized() ?? vCur
+        let deltaWorldMid = quaternionFromTo(vCur, vDes, fallbackAxis: perp)
+        let qWorldMidAfterRoot = extractRotation(worldMidAfterRoot)
+        let qWorldMidIK = (deltaWorldMid * qWorldMidAfterRoot).normalized() ?? qWorldMidAfterRoot
+        let qWorldRootIKActual = extractRotation(worldRootIK)
+        let qLocalMidIK = (qWorldRootIKActual.inverse * qWorldMidIK).normalized() ?? origLocalMid.rotation
+
+        // Blend both joints smoothly by constraint weight.
+        var finalRoot = origLocalRoot
+        finalRoot.rotation = Quatd.slerp(origLocalRoot.rotation, qLocalRootIK, t: weight)
+        localTransforms[root.id] = finalRoot
+
+        var finalMid = origLocalMid
+        finalMid.rotation = Quatd.slerp(origLocalMid.rotation, qLocalMidIK, t: weight)
+        localTransforms[mid.id] = finalMid
+    }
+
+    // MARK: - Multi-Bone FABRIK Solver
+
+    private static func solveFABRIK(
+        chain: [JointNode],
+        targetPos: SIMD3<Double>,
+        poleTargetPos: SIMD3<Double>?,
+        weight: Double,
+        maxIterations: Int,
+        localTransforms: inout [JointID: Transform],
+        worldByID: [JointID: simd_double4x4]
+    ) {
+        let n = chain.count
+        guard n >= 2 else { return }
+
+        var p = [SIMD3<Double>](repeating: .zero, count: n)
+        for i in 0..<n {
+            guard let mat = worldByID[chain[i].id] else { return }
+            p[i] = matrixTranslation(mat)
+        }
+
+        var lengths = [Double](repeating: 0.0, count: n - 1)
+        var totalLength = 0.0
+        for i in 0..<(n - 1) {
+            let len = simd_length(p[i + 1] - p[i])
+            guard len > 1e-8 else { return }
+            lengths[i] = len
+            totalLength += len
+        }
+
+        let rootOrigin = p[0]
+        let toTarget = targetPos - rootOrigin
+        let distToTarget = simd_length(toTarget)
+
+        if distToTarget >= totalLength - 1e-9 {
+            // Unreachable target: extend cleanly along ray from root toward target.
+            let dir = toTarget.normalized() ?? (p[n - 1] - rootOrigin).normalized() ?? SIMD3<Double>(0, 1, 0)
+            p[0] = rootOrigin
+            for i in 0..<(n - 1) {
+                p[i + 1] = p[i] + dir * lengths[i]
+            }
+        } else {
+            // Break collinear singularity when starting straight along the target ray.
+            if n >= 3 {
+                let rayDir = toTarget.normalized() ?? (p[n - 1] - rootOrigin).normalized() ?? SIMD3<Double>(0, 1, 0)
+                var maxOffAxis = 0.0
+                for i in 1..<n {
+                    let v = p[i] - rootOrigin
+                    let off = v - rayDir * simd_dot(v, rayDir)
+                    maxOffAxis = max(maxOffAxis, simd_length(off))
+                }
+                if maxOffAxis < 1e-4 {
+                    let bendDir: SIMD3<Double>
+                    if let pole = poleTargetPos {
+                        let pv = (pole - rootOrigin) - rayDir * simd_dot(pole - rootOrigin, rayDir)
+                        bendDir = pv.normalized() ?? arbitraryPerpendicular(to: rayDir)
+                    } else {
+                        bendDir = arbitraryPerpendicular(to: rayDir)
+                    }
+                    for i in 1..<(n - 1) {
+                        let frac = Double(i) / Double(n - 1)
+                        let bulge = sin(frac * .pi) * 0.1 * totalLength
+                        p[i] += bendDir * bulge
+                    }
+                }
+            }
+
+            let tolerance = 1e-5
+            let iters = max(1, maxIterations)
+            for _ in 0..<iters {
+                if simd_length(p[n - 1] - targetPos) < tolerance {
+                    break
+                }
+
+                // Forward reaching (end-effector -> root)
+                p[n - 1] = targetPos
+                for i in stride(from: n - 2, through: 0, by: -1) {
+                    let seg = p[i] - p[i + 1]
+                    let segLen = simd_length(seg)
+                    let dir = segLen > 1e-12 ? (seg / segLen) : SIMD3<Double>(0, -1, 0)
+                    p[i] = p[i + 1] + dir * lengths[i]
+                }
+
+                // Backward reaching (root -> end-effector)
+                p[0] = rootOrigin
+                for i in 0..<(n - 1) {
+                    let seg = p[i + 1] - p[i]
+                    let segLen = simd_length(seg)
+                    let dir = segLen > 1e-12 ? (seg / segLen) : SIMD3<Double>(0, 1, 0)
+                    p[i + 1] = p[i] + dir * lengths[i]
+                }
+            }
+        }
+
+        // Reconstruct exact parent-to-child joint orientations from solved world positions.
+        var ikLocals = localTransforms
+        var curParentWorld = chain[0].parentJointID.flatMap { worldByID[$0] } ?? matrix_identity_double4x4
+
+        for i in 0..<(n - 1) {
+            let joint = chain[i]
+            let nextJoint = chain[i + 1]
+            var locJ = ikLocals[joint.id] ?? joint.restLocalTransform
+            let locNext = ikLocals[nextJoint.id] ?? nextJoint.restLocalTransform
+
+            let worldJBefore = curParentWorld * locJ.matrix
+            let worldNextBefore = worldJBefore * locNext.matrix
+
+            let posJ = matrixTranslation(worldJBefore)
+            let posNextBefore = matrixTranslation(worldNextBefore)
+
+            let curDir = (posNextBefore - posJ).normalized()
+            let desDir = (p[i + 1] - p[i]).normalized()
+            if let curD = curDir, let desD = desDir {
+                let deltaWorld = quaternionFromTo(curD, desD, fallbackAxis: nil)
+                let qWorldJBefore = extractRotation(worldJBefore)
+                let qWorldJIK = (deltaWorld * qWorldJBefore).normalized() ?? qWorldJBefore
+                let qWorldParent = extractRotation(curParentWorld)
+                let qLocalJIK = (qWorldParent.inverse * qWorldJIK).normalized() ?? locJ.rotation
+                locJ.rotation = qLocalJIK
+                ikLocals[joint.id] = locJ
+            }
+
+            curParentWorld = curParentWorld * locJ.matrix
+        }
+
+        // Blend solved rotations by constraint weight.
+        for i in 0..<(n - 1) {
+            let jid = chain[i].id
+            if let orig = localTransforms[jid], let solved = ikLocals[jid] {
+                var blended = orig
+                blended.rotation = Quatd.slerp(orig.rotation, solved.rotation, t: weight)
+                localTransforms[jid] = blended
+            }
+        }
+    }
+
+    private static func solveSingleRootAimIK(
+        joint: JointNode,
+        targetPos: SIMD3<Double>,
+        weight: Double,
+        localTransforms: inout [JointID: Transform],
+        worldByID: [JointID: simd_double4x4]
+    ) {
+        guard let worldMat = worldByID[joint.id] else { return }
+        let head = matrixTranslation(worldMat)
+        guard let desDir = (targetPos - head).normalized() else { return }
+        let curUp = SIMD3<Double>(worldMat.columns.1.x, worldMat.columns.1.y, worldMat.columns.1.z).normalized()
+            ?? SIMD3<Double>(0, 1, 0)
+
+        let deltaWorld = quaternionFromTo(curUp, desDir, fallbackAxis: nil)
+        let qWorldCur = extractRotation(worldMat)
+        let qWorldIK = (deltaWorld * qWorldCur).normalized() ?? qWorldCur
+        let parentWorld = joint.parentJointID.flatMap { worldByID[$0] } ?? matrix_identity_double4x4
+        let qWorldParent = extractRotation(parentWorld)
+        let orig = localTransforms[joint.id] ?? joint.restLocalTransform
+        let qLocalIK = (qWorldParent.inverse * qWorldIK).normalized() ?? orig.rotation
+
+        var updated = orig
+        updated.rotation = Quatd.slerp(orig.rotation, qLocalIK, t: weight)
+        localTransforms[joint.id] = updated
+    }
+
+    // MARK: - Mesh Reconstruction Helper
+
+    private static func rebuildMesh(
+        from baseMesh: MeshHandle,
+        deformedPositions: [SIMD3<Double>],
+        vertexIDToIndex: [UInt64: Int]
+    ) -> MeshHandle {
+        let baseFaces = baseMesh.faces
+        let baseCorners = baseMesh.corners
+        let faceCount = baseFaces.count
+        let cornerCount = baseCorners.count
+
+        var faceCornerCounts = [UInt32]()
+        faceCornerCounts.reserveCapacity(faceCount)
+        var faceVertexIndices = [UInt32]()
+        faceVertexIndices.reserveCapacity(cornerCount)
+        var faceMaterialSlots = [UInt32]()
+        faceMaterialSlots.reserveCapacity(faceCount)
+        var cornerUVs = [SIMD2<Float>]()
+        cornerUVs.reserveCapacity(cornerCount)
+        var hasAnyMappedUV = false
+        var smoothFaceIndices = [Int]()
+
+        for fi in 0..<faceCount {
+            let face = baseFaces[fi]
+            faceCornerCounts.append(face.cornerCount)
+            faceMaterialSlots.append(face.materialSlot)
+            if (face.flags & PG_FACE_SMOOTH.rawValue) != 0 {
+                smoothFaceIndices.append(fi)
+            }
+            let start = Int(face.cornerStart)
+            let end = min(cornerCount, start + Int(face.cornerCount))
+            for ci in start..<end {
+                let corner = baseCorners[ci]
+                let vi = vertexIDToIndex[corner.vertexID] ?? 0
+                faceVertexIndices.append(UInt32(vi))
+                cornerUVs.append(SIMD2<Float>(corner.uv.x, corner.uv.y))
+                if (corner.flags & PG_CORNER_UNMAPPED_UV.rawValue) == 0 {
+                    hasAnyMappedUV = true
+                }
+            }
+        }
+
+        let builtResult = MeshHandle.buildFromRaw(
+            id: baseMesh.meshID,
+            positions: deformedPositions,
+            faceCornerCounts: faceCornerCounts,
+            faceVertexIndices: faceVertexIndices,
+            cornerUVs: hasAnyMappedUV ? cornerUVs : nil,
+            cornerNormals: nil,
+            faceMaterialSlots: faceMaterialSlots,
+            allowReadOnlyFallback: true
+        )
+
+        switch builtResult {
+        case .success(let output):
+            return applySmoothFlags(to: output.mesh, smoothFaceIndices: smoothFaceIndices)
+        case .failure:
+            // Extreme skeletal twist/bend can make a warped quad appear self-crossing when projected onto its
+            // Newell plane. Fan-triangulating preserves manifoldness, UVs, material slots, and exact vertices!
+            var triCounts = [UInt32]()
+            var triIndices = [UInt32]()
+            var triUVs = [SIMD2<Float>]()
+            var triSlots = [UInt32]()
+            var triSmoothIndices = [Int]()
+            var offset = 0
+            for fi in 0..<faceCount {
+                let cnt = Int(faceCornerCounts[fi])
+                guard cnt >= 3, offset + cnt <= faceVertexIndices.count else {
+                    offset += cnt
+                    continue
+                }
+                let isSmooth = (baseFaces[fi].flags & PG_FACE_SMOOTH.rawValue) != 0
+                let slot = faceMaterialSlots[fi]
+                let v0 = faceVertexIndices[offset]
+                let uv0 = cornerUVs[offset]
+                for k in 1..<(cnt - 1) {
+                    if isSmooth {
+                        triSmoothIndices.append(triCounts.count)
+                    }
+                    triCounts.append(3)
+                    triSlots.append(slot)
+                    triIndices.append(v0)
+                    triIndices.append(faceVertexIndices[offset + k])
+                    triIndices.append(faceVertexIndices[offset + k + 1])
+                    triUVs.append(uv0)
+                    triUVs.append(cornerUVs[offset + k])
+                    triUVs.append(cornerUVs[offset + k + 1])
+                }
+                offset += cnt
+            }
+            if case .success(let triOut) = MeshHandle.buildFromRaw(
+                id: baseMesh.meshID,
+                positions: deformedPositions,
+                faceCornerCounts: triCounts,
+                faceVertexIndices: triIndices,
+                cornerUVs: hasAnyMappedUV ? triUVs : nil,
+                cornerNormals: nil,
+                faceMaterialSlots: triSlots,
+                allowReadOnlyFallback: true
+            ) {
+                return applySmoothFlags(to: triOut.mesh, smoothFaceIndices: triSmoothIndices)
+            }
+            return baseMesh
+        }
+    }
+
+    private static func applySmoothFlags(to mesh: MeshHandle, smoothFaceIndices: [Int]) -> MeshHandle {
+        guard !smoothFaceIndices.isEmpty && !mesh.isReadOnlyPreview else { return mesh }
+        let rebuiltFaces = mesh.faces
+        var smoothIDs: [UInt64] = []
+        smoothIDs.reserveCapacity(smoothFaceIndices.count)
+        for fi in smoothFaceIndices where fi < rebuiltFaces.count {
+            smoothIDs.append(rebuiltFaces[fi].id)
+        }
+        if !smoothIDs.isEmpty, case .success(let smoothed) = mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true) {
+            return smoothed.mesh
+        }
+        return mesh
+    }
+
+    // MARK: - Hierarchy & Math Utilities
+
+    private static func topologicalJointOrder(joints: [JointNode]) -> [Int] {
+        var indexByID: [JointID: Int] = [:]
+        indexByID.reserveCapacity(joints.count)
+        for (i, j) in joints.enumerated() {
+            indexByID[j.id] = i
+        }
+
+        var result: [Int] = []
+        result.reserveCapacity(joints.count)
+        var emitted = Set<Int>()
+        emitted.reserveCapacity(joints.count)
+
+        for startIdx in joints.indices {
+            if emitted.contains(startIdx) { continue }
+            var chain: [Int] = []
+            var chainSet = Set<Int>()
+            var current: Int? = startIdx
+            while let idx = current, !emitted.contains(idx), chainSet.insert(idx).inserted {
+                chain.append(idx)
+                if let pid = joints[idx].parentJointID, let pIdx = indexByID[pid] {
+                    current = pIdx
+                } else {
+                    current = nil
+                }
+            }
+            for idx in chain.reversed() {
+                if emitted.insert(idx).inserted {
+                    result.append(idx)
+                }
+            }
+        }
+        return result
+    }
+
+    private static func computeWorldMatrices(
+        orderedIndices: [Int],
+        joints: [JointNode],
+        localTransforms: [JointID: Transform]
+    ) -> [JointID: simd_double4x4] {
+        var worldByID: [JointID: simd_double4x4] = [:]
+        worldByID.reserveCapacity(joints.count)
+        for idx in orderedIndices {
+            let j = joints[idx]
+            let local = localTransforms[j.id] ?? j.restLocalTransform
+            let parentWorld = j.parentJointID.flatMap { worldByID[$0] } ?? matrix_identity_double4x4
+            worldByID[j.id] = parentWorld * local.matrix
+        }
+        return worldByID
+    }
+
+    /// Walks up `chainLength` bone segments from `endEffectorID`, returning `[root, ..., endEffector]`.
+    private static func buildIKChain(
+        endEffectorID: JointID,
+        chainLength: Int,
+        jointByID: [JointID: JointNode]
+    ) -> [JointNode] {
+        var reversedChain: [JointNode] = []
+        var visited = Set<JointID>()
+        var currentID: JointID? = endEffectorID
+        let maxNodes = max(1, chainLength) + 1
+
+        while let cid = currentID,
+              reversedChain.count < maxNodes,
+              visited.insert(cid).inserted,
+              let node = jointByID[cid] {
+            reversedChain.append(node)
+            currentID = node.parentJointID
+        }
+
+        return reversedChain.reversed()
+    }
+
+    private static func computeBendPerpendicular(
+        rootPos: SIMD3<Double>,
+        midPos: SIMD3<Double>,
+        dir: SIMD3<Double>,
+        poleTargetPos: SIMD3<Double>?
+    ) -> SIMD3<Double> {
+        if let pole = poleTargetPos, pole.isFinite {
+            let poleVec = (pole - rootPos) - dir * simd_dot(pole - rootPos, dir)
+            if let unitPole = poleVec.normalized() {
+                return unitPole
+            }
+        }
+
+        let currentBend = (midPos - rootPos) - dir * simd_dot(midPos - rootPos, dir)
+        if let unitBend = currentBend.normalized() {
+            return unitBend
+        }
+
+        return arbitraryPerpendicular(to: dir)
+    }
+
+    private static func arbitraryPerpendicular(to unitDir: SIMD3<Double>) -> SIMD3<Double> {
+        let ref = abs(simd_dot(unitDir, SIMD3<Double>(0, 0, 1))) < 0.95
+            ? SIMD3<Double>(0, 0, 1)
+            : SIMD3<Double>(1, 0, 0)
+        let proj = ref - unitDir * simd_dot(ref, unitDir)
+        return proj.normalized() ?? SIMD3<Double>(1, 0, 0)
+    }
+
+    private static func matrixTranslation(_ m: simd_double4x4) -> SIMD3<Double> {
+        SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+    }
+
+    private static func extractRotation(_ m: simd_double4x4) -> Quatd {
+        let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
+        let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
+        let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)
+        var r0 = c0.normalized() ?? SIMD3<Double>(1, 0, 0)
+        let r1 = c1.normalized() ?? SIMD3<Double>(0, 1, 0)
+        let r2 = c2.normalized() ?? SIMD3<Double>(0, 0, 1)
+        if simd_dot(r0, simd_cross(r1, r2)) < 0.0 {
+            r0 = -r0
+        }
+        return Quatd.fromRotationMatrix(simd_double3x3(columns: (r0, r1, r2)))
+    }
+
+    private static func quaternionFromTo(
+        _ from: SIMD3<Double>,
+        _ to: SIMD3<Double>,
+        fallbackAxis: SIMD3<Double>?
+    ) -> Quatd {
+        guard let u = from.normalized(), let v = to.normalized() else { return .identity }
+        let d = simd_dot(u, v)
+        if d > 0.999999999 {
+            return .identity
+        }
+        if d < -0.999999999 {
+            let axis: SIMD3<Double>
+            if let fb = fallbackAxis, let p = (fb - u * simd_dot(fb, u)).normalized() {
+                axis = p
+            } else {
+                axis = arbitraryPerpendicular(to: u)
+            }
+            return Quatd(axis: axis, angleRadians: .pi)
+        }
+        let c = simd_cross(u, v)
+        let s = sqrt((1.0 + d) * 2.0)
+        let invS = 1.0 / s
+        return Quatd(x: c.x * invS, y: c.y * invS, z: c.z * invS, w: s * 0.5).normalized() ?? .identity
+    }
+}

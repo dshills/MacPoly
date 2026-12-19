@@ -2950,6 +2950,299 @@ public final class DocumentEditorState {
         }
     }
 
+    // MARK: - V1.5 Character Rigging, Skinning, IK & Shape Keys
+
+    public func makeUniqueSkeletonName(_ base: String) -> String {
+        let existing = Set(snapshot.skeletons.values.map(\.name))
+        if !existing.contains(base) { return base }
+        var i = 1
+        while true {
+            let cand = String(format: "%@.%03d", base, i)
+            if !existing.contains(cand) { return cand }
+            i += 1
+        }
+    }
+
+    @discardableResult
+    public func createTwoBoneArmature(
+        origin: SIMD3<Double> = .zero,
+        upperLength: Double = 1.0,
+        lowerLength: Double = 1.0
+    ) -> SkeletonID? {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return nil
+        }
+        let name = makeUniqueSkeletonName("ArmRig")
+        let skel = SkeletonResource.makeTwoBoneRig(
+            name: name,
+            origin: origin,
+            upperLength: upperLength,
+            lowerLength: lowerLength
+        )
+        if commit(.createSkeleton(skeleton: skel)) {
+            statusBannerMessage = "Created 2-bone armature '\(skel.name)'."
+            return skel.id
+        }
+        return nil
+    }
+
+    public func deleteSkeleton(_ skeletonID: SkeletonID) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        if commit(.deleteSkeleton(skeletonID: skeletonID)) {
+            statusBannerMessage = "Deleted armature."
+        }
+    }
+
+    public func bindActiveMeshToSkeleton(_ skeletonID: SkeletonID, useDualQuaternion: Bool = false) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID],
+              let skeleton = snapshot.skeletons[skeletonID] else {
+            reportTransientError("Select a mesh object and choose a valid skeleton to bind.")
+            return
+        }
+        let worldMat = snapshot.worldMatrix(objectID: activeID)
+        let binding = MeshSkinBinding.computeAutomaticWeights(
+            mesh: mesh,
+            meshWorldMatrix: worldMat,
+            skeleton: skeleton,
+            useDualQuaternion: useDualQuaternion
+        )
+        if commit(.bindMeshToSkeleton(objectID: activeID, binding: binding)) {
+            let modeLabel = useDualQuaternion ? "DQS" : "LBS"
+            statusBannerMessage = "Bound '\(obj.name)' to '\(skeleton.name)' (\(binding.vertexWeights.count) verts, \(modeLabel))."
+        }
+    }
+
+    public func setActiveMeshSkinDualQuaternion(_ useDualQuaternion: Bool) {
+        guard !hasActivePreview,
+              let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              var binding = mData.skinBinding else { return }
+        binding.useDualQuaternion = useDualQuaternion
+        _ = commit(.bindMeshToSkeleton(objectID: activeID, binding: binding))
+    }
+
+    public func unbindActiveMeshSkeleton() {
+        guard !hasActivePreview,
+              let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh = obj.kind else { return }
+        if commit(.bindMeshToSkeleton(objectID: activeID, binding: nil)) {
+            statusBannerMessage = "Unbound '\(obj.name)' from armature."
+        }
+    }
+
+    public func poseJointEulerDegrees(
+        skeletonID: SkeletonID,
+        jointID: JointID,
+        eulerDegrees: SIMD3<Double>
+    ) {
+        guard !hasActivePreview,
+              let skeleton = snapshot.skeletons[skeletonID],
+              let joint = skeleton.joints.first(where: { $0.id == jointID }) else { return }
+        var transform = skeleton.poseOverrides[jointID] ?? joint.restLocalTransform
+        transform.rotation = Quatd.fromEulerXYZDegrees(eulerDegrees)
+        _ = commit(.poseJoint(skeletonID: skeletonID, jointID: jointID, transform: transform))
+    }
+
+    public func resetSkeletonPose(skeletonID: SkeletonID) {
+        guard !hasActivePreview,
+              var skeleton = snapshot.skeletons[skeletonID] else { return }
+        skeleton.poseOverrides.removeAll()
+        if commit(.updateSkeleton(skeleton: skeleton)) {
+            statusBannerMessage = "Reset pose for '\(skeleton.name)'."
+        }
+    }
+
+    public func addTwoBoneIKTarget(skeletonID: SkeletonID) {
+        guard !hasActivePreview,
+              let skeleton = snapshot.skeletons[skeletonID],
+              let endJoint = skeleton.joints.last else {
+            reportTransientError("Skeleton has no joints for IK.")
+            return
+        }
+        let restMats = skeleton.restWorldMatrices()
+        let endPos: SIMD3<Double>
+        if let m = restMats[endJoint.id] {
+            endPos = SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+        } else {
+            endPos = SIMD3<Double>(0, 2, 0)
+        }
+        let chainLen = min(2, max(1, skeleton.joints.count - 1))
+        let existing = skeleton.ikConstraints.first(where: { $0.endEffectorJointID == endJoint.id })
+        let constraint = IKConstraint(
+            id: existing?.id ?? UUID(),
+            name: existing?.name ?? "2-Bone IK (\(endJoint.name))",
+            endEffectorJointID: endJoint.id,
+            chainLength: chainLen,
+            targetObjectID: nil,
+            targetWorldPosition: endPos,
+            poleTargetPosition: existing?.poleTargetPosition ?? (endPos + SIMD3<Double>(0, 0, 1.0)),
+            weight: 1.0
+        )
+        if commit(.setIKConstraint(skeletonID: skeletonID, constraint: constraint)) {
+            statusBannerMessage = "Added 2-bone IK target on '\(endJoint.name)'."
+        }
+    }
+
+    public func updateIKConstraint(skeletonID: SkeletonID, constraint: IKConstraint) {
+        guard !hasActivePreview else { return }
+        _ = commit(.setIKConstraint(skeletonID: skeletonID, constraint: constraint))
+    }
+
+    public func removeIKConstraint(skeletonID: SkeletonID, constraintID: UUID) {
+        guard !hasActivePreview else { return }
+        _ = commit(.removeIKConstraint(skeletonID: skeletonID, constraintID: constraintID))
+    }
+
+    private func makeUniqueShapeKeyName(_ base: String, in existing: [ShapeKey]) -> String {
+        let names = Set(existing.map(\.name))
+        if !names.contains(base) { return base }
+        var idx = 2
+        while names.contains("\(base) \(idx)") {
+            idx += 1
+        }
+        return "\(base) \(idx)"
+    }
+
+    public func addInflateShapeKeyToActiveMesh(amount: Double = 0.2) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object to add a shape key.")
+            return
+        }
+
+        let verts = mesh.vertices
+        let corners = mesh.corners
+        var smoothNormals: [UInt64: SIMD3<Double>] = [:]
+        for face in mesh.faces {
+            let n = mesh.faceNormal(faceID: face.id)
+            let start = Int(face.cornerStart)
+            let end = min(start + Int(face.cornerCount), corners.count)
+            guard start >= 0 && start < end else { continue }
+            for ci in start..<end {
+                smoothNormals[corners[ci].vertexID, default: .zero] += n
+            }
+        }
+
+        let center = mesh.bounds.isValid ? mesh.bounds.center : .zero
+        var deltas: [UInt64: SIMD3<Double>] = [:]
+        deltas.reserveCapacity(verts.count)
+        for i in 0..<verts.count {
+            let v = verts[i]
+            let p = SIMD3<Double>(pgVec3d: v.position)
+            let rawN = smoothNormals[v.id] ?? (p - center)
+            let dir = rawN.normalized() ?? SIMD3<Double>(0, 1, 0)
+            deltas[v.id] = dir * amount
+        }
+
+        let keyName = makeUniqueShapeKeyName("Inflate", in: mData.shapeKeys)
+        let shapeKey = ShapeKey(name: keyName, weight: 0.0, vertexDeltas: deltas)
+        if commit(.addShapeKey(objectID: activeID, shapeKey: shapeKey)) {
+            statusBannerMessage = "Added '\(keyName)' morph target to '\(obj.name)'."
+        }
+    }
+
+    public func addTaperShapeKeyToActiveMesh(amount: Double = 0.5) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object to add a shape key.")
+            return
+        }
+
+        let verts = mesh.vertices
+        let bounds = mesh.bounds
+        let center = bounds.isValid ? bounds.center : .zero
+        let minY = bounds.isValid ? bounds.min.y : 0.0
+        let height = bounds.isValid ? max(bounds.max.y - bounds.min.y, 1e-6) : 1.0
+
+        var deltas: [UInt64: SIMD3<Double>] = [:]
+        deltas.reserveCapacity(verts.count)
+        for i in 0..<verts.count {
+            let v = verts[i]
+            let p = SIMD3<Double>(pgVec3d: v.position)
+            let t = max(0.0, min(1.0, (p.y - minY) / height))
+            let factor = -amount * t
+            let d = SIMD3<Double>((p.x - center.x) * factor, 0.0, (p.z - center.z) * factor)
+            if simd_length_squared(d) > 1e-18 {
+                deltas[v.id] = d
+            }
+        }
+
+        let keyName = makeUniqueShapeKeyName("Taper", in: mData.shapeKeys)
+        let shapeKey = ShapeKey(name: keyName, weight: 0.0, vertexDeltas: deltas)
+        if commit(.addShapeKey(objectID: activeID, shapeKey: shapeKey)) {
+            statusBannerMessage = "Added '\(keyName)' morph target to '\(obj.name)'."
+        }
+    }
+
+    public func setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double) {
+        guard !hasActivePreview else { return }
+        _ = commit(.setShapeKeyWeight(objectID: objectID, shapeKeyID: shapeKeyID, weight: max(0.0, min(1.0, weight))))
+    }
+
+    public func removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID) {
+        guard !hasActivePreview else { return }
+        _ = commit(.removeShapeKey(objectID: objectID, shapeKeyID: shapeKeyID))
+    }
+
+    public func insertShapeKeyKeyframe(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        let clip: AnimationClip
+        if let existing = activeClip {
+            clip = existing
+        } else {
+            let newClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+            guard commit(.createClip(clip: newClip)) else { return }
+            clip = newClip
+        }
+        let tick = TimeClock.frameToTicks(frame: currentFrame, fps: clip.fps)
+        let clamped = max(0.0, min(1.0, weight))
+        if commit(.insertKeyframe(
+            clipID: clip.id,
+            target: .shapeKeyWeight(objectID, shapeKeyID),
+            keyframe: Keyframe(tick: tick, value: .scalar(clamped), interpolation: .linear),
+            replaceExisting: true
+        )) {
+            statusBannerMessage = "Keyframed shape key (\(Int((clamped * 100).rounded()))%) at frame \(currentFrame)."
+        }
+    }
+
+    public func hasShapeKeyKeyframeAtCurrentFrame(objectID: ObjectID, shapeKeyID: ShapeKeyID) -> Bool {
+        guard let clip = activeClip else { return false }
+        let tick = TimeClock.frameToTicks(frame: currentFrame, fps: clip.fps)
+        let target: TrackTarget = .shapeKeyWeight(objectID, shapeKeyID)
+        return clip.tracks.contains { track in
+            track.target == target && track.keyframes.contains(where: { $0.tick == tick })
+        }
+    }
+
     // MARK: - Animation Playback & Keyframing (ANIM-02)
 
     public func togglePlayback() {

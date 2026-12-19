@@ -39,15 +39,36 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var meshID: MeshID
     public var materialSlots: [MaterialID?]
     public var modifiers: [ModifierSpec]
+    /// Optional skeletal skin binding (V1.5 / Track A).
+    public var skinBinding: MeshSkinBinding?
+    /// Optional morph targets / shape keys (V1.5 / Track A).
+    public var shapeKeys: [ShapeKey]
 
     public init(
         meshID: MeshID,
         materialSlots: [MaterialID?] = [nil],
-        modifiers: [ModifierSpec] = []
+        modifiers: [ModifierSpec] = [],
+        skinBinding: MeshSkinBinding? = nil,
+        shapeKeys: [ShapeKey] = []
     ) {
         self.meshID = meshID
         self.materialSlots = materialSlots
         self.modifiers = modifiers
+        self.skinBinding = skinBinding
+        self.shapeKeys = shapeKeys
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        meshID = try c.decode(MeshID.self, forKey: .meshID)
+        materialSlots = try c.decode([MaterialID?].self, forKey: .materialSlots)
+        modifiers = try c.decode([ModifierSpec].self, forKey: .modifiers)
+        skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
+        shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
     }
 }
 
@@ -127,6 +148,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var materials: [MaterialID: MaterialResource]
     public var images: [ImageID: ImageResource]
     public var clips: [ClipID: AnimationClip]
+    public var skeletons: [SkeletonID: SkeletonResource]
     public var environment: EnvironmentSettings
     public var renderSettings: RenderSettings
     /// Unknown optional JSON members preserved round-trip per `DOC-02`.
@@ -149,6 +171,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         materials: [MaterialID: MaterialResource] = [:],
         images: [ImageID: ImageResource] = [:],
         clips: [ClipID: AnimationClip] = [:],
+        skeletons: [SkeletonID: SkeletonResource] = [:],
         environment: EnvironmentSettings = EnvironmentSettings(),
         renderSettings: RenderSettings = RenderSettings(),
         unknownOptionalJSON: [String: Data] = [:],
@@ -169,6 +192,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.materials = materials
         self.images = images
         self.clips = clips
+        self.skeletons = skeletons
         self.environment = environment
         self.renderSettings = renderSettings
         self.unknownOptionalJSON = unknownOptionalJSON
@@ -709,6 +733,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .objectScale(let id): feedTag("s"); feedString(id.uuidString)
                 case .lightIntensity(let id): feedTag("li"); feedString(id.uuidString)
                 case .cameraFocalLength(let id): feedTag("cf"); feedString(id.uuidString)
+                case .jointTranslation(let skelID, let jointID): feedTag("jt"); feedString(skelID.uuidString); feedString(jointID.uuidString)
+                case .jointRotation(let skelID, let jointID): feedTag("jr"); feedString(skelID.uuidString); feedString(jointID.uuidString)
+                case .shapeKeyWeight(let objID, let skID): feedTag("sk"); feedString(objID.uuidString); feedString(skID.uuidString)
                 }
                 feedInt64(Int64(track.keyframes.count))
                 for key in track.keyframes {

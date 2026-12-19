@@ -876,12 +876,22 @@ public enum PackageCodec {
 
         for track in clip.tracks {
             let propertyName: String
+            var extraTargetFields: [String: CanonicalJSONValue] = [:]
             switch track.target {
             case .objectTranslation: propertyName = "translation"
             case .objectRotation: propertyName = "rotation"
             case .objectScale: propertyName = "scale"
             case .lightIntensity: propertyName = "lightIntensity"
             case .cameraFocalLength: propertyName = "cameraFocalLength"
+            case .jointTranslation(_, let jointID):
+                propertyName = "jointTranslation"
+                extraTargetFields["targetJointID"] = .string(jointID.uuidString)
+            case .jointRotation(_, let jointID):
+                propertyName = "jointRotation"
+                extraTargetFields["targetJointID"] = .string(jointID.uuidString)
+            case .shapeKeyWeight(_, let shapeKeyID):
+                propertyName = "shapeKeyWeight"
+                extraTargetFields["targetShapeKeyID"] = .string(shapeKeyID.uuidString)
             }
 
             let sortedKeys = track.keyframes.sorted { $0.tick < $1.tick }
@@ -936,12 +946,16 @@ public enum PackageCodec {
                 keyValues.append(.object(kObj))
             }
 
-            channelValues.append(.object([
+            var channelObj: [String: CanonicalJSONValue] = [
                 "id": .string(track.id.uuidString),
                 "targetObjectID": .string(track.target.objectID.uuidString),
                 "property": .string(propertyName),
                 "keys": .array(keyValues)
-            ]))
+            ]
+            for (k, v) in extraTargetFields {
+                channelObj[k] = v
+            }
+            channelValues.append(.object(channelObj))
         }
 
         var obj: [String: CanonicalJSONValue] = [
@@ -1031,6 +1045,24 @@ public enum PackageCodec {
             case "scale": target = .objectScale(targetObjID)
             case "lightIntensity": target = .lightIntensity(targetObjID)
             case "cameraFocalLength": target = .cameraFocalLength(targetObjID)
+            case "jointTranslation":
+                guard let jidStr = cObj["targetJointID"]?.stringValue,
+                      let jointID = JointID(uuidString: jidStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetJointID'.")
+                }
+                target = .jointTranslation(SkeletonID(rawValue: targetObjID.rawValue), jointID)
+            case "jointRotation":
+                guard let jidStr = cObj["targetJointID"]?.stringValue,
+                      let jointID = JointID(uuidString: jidStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetJointID'.")
+                }
+                target = .jointRotation(SkeletonID(rawValue: targetObjID.rawValue), jointID)
+            case "shapeKeyWeight":
+                guard let skidStr = cObj["targetShapeKeyID"]?.stringValue,
+                      let shapeKeyID = ShapeKeyID(uuidString: skidStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetShapeKeyID'.")
+                }
+                target = .shapeKeyWeight(targetObjID, shapeKeyID)
             default:
                 throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported channel property '\(propStr)'.")
             }
@@ -1083,7 +1115,7 @@ public enum PackageCodec {
                 var outTangent: [Double]?
 
                 switch target {
-                case .objectTranslation, .objectScale:
+                case .objectTranslation, .objectScale, .jointTranslation:
                     let v = try rawValue.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].value")
                     value = .vec3(v)
                     if let tIn = kObj["inTangent"], !tIn.isNull {
@@ -1094,7 +1126,7 @@ public enum PackageCodec {
                         let tv = try tOut.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].outTangent")
                         outTangent = [tv.x, tv.y, tv.z]
                     }
-                case .objectRotation:
+                case .objectRotation, .jointRotation:
                     if interp == .cubicHermite {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Rotation tracks do not support cubicHermite interpolation.")
                     }
@@ -1103,7 +1135,7 @@ public enum PackageCodec {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Invalid quaternion keyframe in channel \(trackID.uuidString).")
                     }
                     value = .quat(q)
-                case .lightIntensity, .cameraFocalLength:
+                case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
                     guard let s = rawValue.doubleValue else {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Expected finite scalar value at key \(kIdx).")
                     }
@@ -1171,7 +1203,8 @@ public enum PackageCodec {
     private static let objectKnownKeys: Set<String> = [
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
-        "meshID", "materialSlots", "modifiers", "camera", "light"
+        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
+        "camera", "light"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1270,6 +1303,12 @@ public enum PackageCodec {
                 oObj["meshID"] = .string(m.meshID.uuidString)
                 oObj["materialSlots"] = .array(m.materialSlots.map { $0.map { .string($0.uuidString) } ?? .null })
                 oObj["modifiers"] = .array(try m.modifiers.map { try encodeModifier($0) })
+                if let skinBinding = m.skinBinding {
+                    oObj["skinBinding"] = encodeSkinBinding(skinBinding)
+                }
+                if !m.shapeKeys.isEmpty {
+                    oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
+                }
             case .camera(let cam):
                 oObj["kind"] = .string("camera")
                 var camObj: [String: CanonicalJSONValue] = [
@@ -1366,6 +1405,9 @@ public enum PackageCodec {
         ]
         if !meshNamesObj.isEmpty {
             resourcesObj["meshNames"] = .object(meshNamesObj)
+        }
+        if !snapshot.skeletons.isEmpty {
+            resourcesObj["skeletonIDs"] = .array(snapshot.skeletons.keys.sorted().map { .string($0.uuidString) })
         }
 
         var sceneObj: [String: CanonicalJSONValue] = [
@@ -1617,7 +1659,29 @@ public enum PackageCodec {
                         modifiers.append(try decodeModifier(mVal, member: member))
                     }
                 }
-                kind = .mesh(MeshObjectData(meshID: meshID, materialSlots: slots, modifiers: modifiers))
+                let skinBinding: MeshSkinBinding?
+                if let sbVal = oObj["skinBinding"], !sbVal.isNull {
+                    skinBinding = try decodeSkinBinding(sbVal, member: member)
+                } else {
+                    skinBinding = nil
+                }
+                var shapeKeys: [ShapeKey] = []
+                if let skVal = oObj["shapeKeys"], !skVal.isNull {
+                    guard let skArr = skVal.arrayValue else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Field 'shapeKeys' on object \(oid.uuidString) must be an array.")
+                    }
+                    shapeKeys.reserveCapacity(skArr.count)
+                    for item in skArr {
+                        shapeKeys.append(try decodeShapeKey(item, member: member))
+                    }
+                }
+                kind = .mesh(MeshObjectData(
+                    meshID: meshID,
+                    materialSlots: slots,
+                    modifiers: modifiers,
+                    skinBinding: skinBinding,
+                    shapeKeys: shapeKeys
+                ))
             case "camera":
                 guard let camObj = oObj["camera"]?.objectValue else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Camera object \(oid.uuidString) missing 'camera' properties.")
@@ -2066,6 +2130,400 @@ public enum PackageCodec {
                 current = parent.parentID
             }
         }
+    }
+
+    // MARK: - Skeleton, Skin Binding & Shape Key Codecs (V1.5 / Track A)
+
+    private static let skeletonKnownKeys: Set<String> = [
+        "id", "name", "joints", "poseOverrides", "ikConstraints"
+    ]
+
+    public static func encodeSkeleton(
+        _ skeleton: SkeletonResource,
+        unknownOptionalJSON: [String: Data] = [:],
+        limits: StorageLimits = .default
+    ) throws -> Data {
+        let member = "skeletons/\(skeleton.id.uuidString).json"
+
+        var jointValues: [CanonicalJSONValue] = []
+        jointValues.reserveCapacity(skeleton.joints.count)
+        for j in skeleton.joints {
+            do {
+                try j.restLocalTransform.validate()
+            } catch {
+                throw StorageError.schemaValidationFailed(
+                    member: member,
+                    detail: "Joint '\(j.name)' (\(j.id.uuidString)) has invalid restLocalTransform: \(error.localizedDescription)"
+                )
+            }
+            let m = j.inverseBindMatrix
+            let invBindArr: [CanonicalJSONValue] = [
+                .double(m.columns.0.x), .double(m.columns.0.y), .double(m.columns.0.z), .double(m.columns.0.w),
+                .double(m.columns.1.x), .double(m.columns.1.y), .double(m.columns.1.z), .double(m.columns.1.w),
+                .double(m.columns.2.x), .double(m.columns.2.y), .double(m.columns.2.z), .double(m.columns.2.w),
+                .double(m.columns.3.x), .double(m.columns.3.y), .double(m.columns.3.z), .double(m.columns.3.w)
+            ]
+            jointValues.append(.object([
+                "id": .string(j.id.uuidString),
+                "name": .string(j.name.isEmpty ? "Joint" : j.name),
+                "parentJointID": j.parentJointID.map { .string($0.uuidString) } ?? .null,
+                "restLocalTransform": encodeTransform(j.restLocalTransform),
+                "inverseBindMatrix": .array(invBindArr),
+                "boneLength": .double(j.boneLength)
+            ]))
+        }
+
+        var ikValues: [CanonicalJSONValue] = []
+        ikValues.reserveCapacity(skeleton.ikConstraints.count)
+        for c in skeleton.ikConstraints {
+            ikValues.append(.object([
+                "id": .string(c.id.uuidString.lowercased()),
+                "name": .string(c.name.isEmpty ? "IK" : c.name),
+                "endEffectorJointID": .string(c.endEffectorJointID.uuidString),
+                "chainLength": .int64(Int64(c.chainLength)),
+                "targetObjectID": c.targetObjectID.map { .string($0.uuidString) } ?? .null,
+                "targetWorldPosition": .vec3(c.targetWorldPosition),
+                "poleTargetPosition": c.poleTargetPosition.map { .vec3($0) } ?? .null,
+                "weight": .double(c.weight),
+                "maxIterations": .int64(Int64(c.maxIterations))
+            ]))
+        }
+
+        var obj: [String: CanonicalJSONValue] = [
+            "id": .string(skeleton.id.uuidString),
+            "name": .string(skeleton.name.isEmpty ? "Armature" : skeleton.name),
+            "joints": .array(jointValues),
+            "ikConstraints": .array(ikValues)
+        ]
+
+        if !skeleton.poseOverrides.isEmpty {
+            var overridesObj: [String: CanonicalJSONValue] = [:]
+            for jid in skeleton.poseOverrides.keys.sorted() {
+                if let tf = skeleton.poseOverrides[jid] {
+                    do {
+                        try tf.validate()
+                    } catch {
+                        throw StorageError.schemaValidationFailed(
+                            member: member,
+                            detail: "Pose override for joint \(jid.uuidString) is invalid: \(error.localizedDescription)"
+                        )
+                    }
+                    overridesObj[jid.uuidString] = encodeTransform(tf)
+                }
+            }
+            obj["poseOverrides"] = .object(overridesObj)
+        }
+
+        try mergeUnknownKeys(prefix: "skeleton:\(skeleton.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
+        return try CanonicalJSONEncoder.encode(.object(obj), memberName: member, limits: limits)
+    }
+
+    public static func decodeSkeleton(
+        from dict: [String: CanonicalJSONValue],
+        expectedID: SkeletonID,
+        unknownOptionalJSON: inout [String: Data],
+        limits: StorageLimits = .default
+    ) throws -> (skeleton: SkeletonResource, losslessUnknowns: Bool) {
+        let member = "skeletons/\(expectedID.uuidString).json"
+
+        guard let idStr = dict["id"]?.stringValue, let id = SkeletonID(uuidString: idStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid skeleton UUID 'id'.")
+        }
+        guard id == expectedID else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Skeleton id \(id.uuidString) does not match filename \(expectedID.uuidString).")
+        }
+        guard let name = dict["name"]?.stringValue, !name.isEmpty else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing skeleton 'name'.")
+        }
+        guard let jointsArr = dict["joints"]?.arrayValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing array 'joints'.")
+        }
+
+        var joints: [JointNode] = []
+        joints.reserveCapacity(jointsArr.count)
+        var seenJointIDs = Set<JointID>()
+
+        for (idx, jVal) in jointsArr.enumerated() {
+            guard let jObj = jVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Joint \(idx) must be an object.")
+            }
+            guard let jidStr = jObj["id"]?.stringValue, let jid = JointID(uuidString: jidStr) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Joint \(idx) missing valid UUID 'id'.")
+            }
+            guard seenJointIDs.insert(jid).inserted else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Duplicate joint id \(jid.uuidString).")
+            }
+            guard let jName = jObj["name"]?.stringValue, !jName.isEmpty else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Joint \(jid.uuidString) missing 'name'.")
+            }
+            let parentJointID: JointID? = try decodeNullableEntityID(jObj["parentJointID"], key: "parentJointID", member: member)
+            guard let tfVal = jObj["restLocalTransform"] else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Joint \(jid.uuidString) missing 'restLocalTransform'.")
+            }
+            let restTransform = try decodeTransform(tfVal, member: member, path: "$.joints[\(idx)].restLocalTransform")
+
+            guard let invArr = jObj["inverseBindMatrix"]?.arrayValue, invArr.count == 16 else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Joint \(jid.uuidString) requires 16-element 'inverseBindMatrix'.")
+            }
+            var doubles: [Double] = []
+            doubles.reserveCapacity(16)
+            for item in invArr {
+                guard let d = item.doubleValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Non-finite value in inverseBindMatrix on joint \(jid.uuidString).")
+                }
+                doubles.append(d)
+            }
+            let invBind = simd_double4x4(columns: (
+                SIMD4<Double>(doubles[0], doubles[1], doubles[2], doubles[3]),
+                SIMD4<Double>(doubles[4], doubles[5], doubles[6], doubles[7]),
+                SIMD4<Double>(doubles[8], doubles[9], doubles[10], doubles[11]),
+                SIMD4<Double>(doubles[12], doubles[13], doubles[14], doubles[15])
+            ))
+            let boneLength = jObj["boneLength"]?.doubleValue ?? 0.5
+            guard boneLength.isFinite && boneLength > 0.0 else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'boneLength' on joint \(jid.uuidString).")
+            }
+
+            joints.append(JointNode(
+                id: jid,
+                name: jName,
+                parentJointID: parentJointID,
+                restLocalTransform: restTransform,
+                inverseBindMatrix: invBind,
+                boneLength: boneLength
+            ))
+        }
+
+        var poseOverrides: [JointID: Transform] = [:]
+        if let overridesVal = dict["poseOverrides"], !overridesVal.isNull {
+            guard let overridesObj = overridesVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "'poseOverrides' must be an object.")
+            }
+            for (k, v) in overridesObj {
+                guard let jid = JointID(uuidString: k) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid joint UUID '\(k)' in poseOverrides.")
+                }
+                poseOverrides[jid] = try decodeTransform(v, member: member, path: "$.poseOverrides.\(k)")
+            }
+        }
+
+        var ikConstraints: [IKConstraint] = []
+        if let ikVal = dict["ikConstraints"], !ikVal.isNull {
+            guard let ikArr = ikVal.arrayValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "'ikConstraints' must be an array.")
+            }
+            ikConstraints.reserveCapacity(ikArr.count)
+            for (idx, item) in ikArr.enumerated() {
+                guard let cObj = item.objectValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(idx) must be an object.")
+                }
+                guard let cidStr = cObj["id"]?.stringValue, let cid = UUID(uuidString: cidStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(idx) missing valid UUID 'id'.")
+                }
+                let cName = cObj["name"]?.stringValue ?? "IK"
+                guard let eeStr = cObj["endEffectorJointID"]?.stringValue,
+                      let eeID = JointID(uuidString: eeStr) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(idx) missing valid 'endEffectorJointID'.")
+                }
+                let chainLength = cObj["chainLength"]?.intValue ?? 2
+                let targetObjectID: ObjectID? = try decodeNullableEntityID(cObj["targetObjectID"], key: "targetObjectID", member: member)
+                guard let targetPosVal = cObj["targetWorldPosition"] else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(idx) missing 'targetWorldPosition'.")
+                }
+                let targetWorldPosition = try targetPosVal.asVec3(member: member, path: "$.ikConstraints[\(idx)].targetWorldPosition")
+                let poleTargetPosition: SIMD3<Double>?
+                if let pVal = cObj["poleTargetPosition"], !pVal.isNull {
+                    poleTargetPosition = try pVal.asVec3(member: member, path: "$.ikConstraints[\(idx)].poleTargetPosition")
+                } else {
+                    poleTargetPosition = nil
+                }
+                let weight = cObj["weight"]?.doubleValue ?? 1.0
+                let maxIterations = cObj["maxIterations"]?.intValue ?? 12
+                ikConstraints.append(IKConstraint(
+                    id: cid,
+                    name: cName,
+                    endEffectorJointID: eeID,
+                    chainLength: chainLength,
+                    targetObjectID: targetObjectID,
+                    targetWorldPosition: targetWorldPosition,
+                    poleTargetPosition: poleTargetPosition,
+                    weight: weight,
+                    maxIterations: maxIterations
+                ))
+            }
+        }
+
+        let lossless = captureUnknownKeys(
+            from: dict,
+            knownKeys: skeletonKnownKeys,
+            prefix: "skeleton:\(id.uuidString):",
+            into: &unknownOptionalJSON,
+            limits: limits
+        )
+
+        let skeleton = SkeletonResource(
+            id: id,
+            name: name,
+            joints: joints,
+            poseOverrides: poseOverrides,
+            ikConstraints: ikConstraints
+        )
+        return (skeleton, lossless)
+    }
+
+    private static func encodeTransform(_ tf: Transform) -> CanonicalJSONValue {
+        .object([
+            "translation": .vec3(tf.translation),
+            "rotation": .quat(tf.rotation),
+            "scale": .vec3(tf.scale)
+        ])
+    }
+
+    private static func decodeTransform(
+        _ value: CanonicalJSONValue,
+        member: String,
+        path: String
+    ) throws -> Transform {
+        guard let tfObj = value.objectValue,
+              let tVal = tfObj["translation"],
+              let rVal = tfObj["rotation"],
+              let sVal = tfObj["scale"] else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Missing valid transform at \(path).")
+        }
+        let t = try tVal.asVec3(member: member, path: "\(path).translation")
+        let r = try rVal.asQuat(member: member, path: "\(path).rotation")
+        let s = try sVal.asVec3(member: member, path: "\(path).scale")
+        let tf = Transform(translation: t, rotation: r, scale: s)
+        do {
+            try tf.validate()
+        } catch {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid transform at \(path): \(error.localizedDescription)")
+        }
+        return tf
+    }
+
+    private static func encodeSkinBinding(_ binding: MeshSkinBinding) -> CanonicalJSONValue {
+        var weightsObj: [String: CanonicalJSONValue] = [:]
+        weightsObj.reserveCapacity(binding.vertexWeights.count)
+        for vid in binding.vertexWeights.keys.sorted() {
+            if let inf = binding.vertexWeights[vid] {
+                weightsObj[String(vid)] = .object([
+                    "jointIndices": .array([
+                        .int64(Int64(inf.jointIndices.x)),
+                        .int64(Int64(inf.jointIndices.y)),
+                        .int64(Int64(inf.jointIndices.z)),
+                        .int64(Int64(inf.jointIndices.w))
+                    ]),
+                    "weights": .array([
+                        .double(Double(inf.weights.x)),
+                        .double(Double(inf.weights.y)),
+                        .double(Double(inf.weights.z)),
+                        .double(Double(inf.weights.w))
+                    ])
+                ])
+            }
+        }
+        return .object([
+            "skeletonID": .string(binding.skeletonID.uuidString),
+            "useDualQuaternion": .bool(binding.useDualQuaternion),
+            "vertexWeights": .object(weightsObj)
+        ])
+    }
+
+    private static func decodeSkinBinding(
+        _ value: CanonicalJSONValue,
+        member: String
+    ) throws -> MeshSkinBinding {
+        guard let obj = value.objectValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "'skinBinding' must be an object.")
+        }
+        guard let skelIDStr = obj["skeletonID"]?.stringValue,
+              let skeletonID = SkeletonID(uuidString: skelIDStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "skinBinding missing valid UUID 'skeletonID'.")
+        }
+        let useDualQuaternion = obj["useDualQuaternion"]?.boolValue ?? false
+        var vertexWeights: [UInt64: VertexSkinInfluence] = [:]
+        if let vwVal = obj["vertexWeights"], !vwVal.isNull {
+            guard let vwObj = vwVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "skinBinding 'vertexWeights' must be an object.")
+            }
+            vertexWeights.reserveCapacity(vwObj.count)
+            for (k, v) in vwObj {
+                guard let vid = CanonicalJSONValue.parseUInt64DecimalString(k) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UInt64 vertex key '\(k)' in skinBinding.")
+                }
+                guard let infObj = v.objectValue,
+                      let jArr = infObj["jointIndices"]?.arrayValue, jArr.count == 4,
+                      let wArr = infObj["weights"]?.arrayValue, wArr.count == 4 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid skin influence for vertex \(k).")
+                }
+                guard let j0 = jArr[0].intValue, (0...Int(UInt16.max)).contains(j0),
+                      let j1 = jArr[1].intValue, (0...Int(UInt16.max)).contains(j1),
+                      let j2 = jArr[2].intValue, (0...Int(UInt16.max)).contains(j2),
+                      let j3 = jArr[3].intValue, (0...Int(UInt16.max)).contains(j3),
+                      let w0 = wArr[0].doubleValue,
+                      let w1 = wArr[1].doubleValue,
+                      let w2 = wArr[2].doubleValue,
+                      let w3 = wArr[3].doubleValue else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid joint indices or weights for vertex \(k).")
+                }
+                vertexWeights[vid] = VertexSkinInfluence(
+                    jointIndices: SIMD4<UInt16>(UInt16(j0), UInt16(j1), UInt16(j2), UInt16(j3)),
+                    weights: SIMD4<Float>(Float(w0), Float(w1), Float(w2), Float(w3))
+                )
+            }
+        }
+        return MeshSkinBinding(
+            skeletonID: skeletonID,
+            vertexWeights: vertexWeights,
+            useDualQuaternion: useDualQuaternion
+        )
+    }
+
+    private static func encodeShapeKey(_ key: ShapeKey) -> CanonicalJSONValue {
+        var deltasObj: [String: CanonicalJSONValue] = [:]
+        deltasObj.reserveCapacity(key.vertexDeltas.count)
+        for vid in key.vertexDeltas.keys.sorted() {
+            if let delta = key.vertexDeltas[vid] {
+                deltasObj[String(vid)] = .vec3(delta)
+            }
+        }
+        return .object([
+            "id": .string(key.id.uuidString),
+            "name": .string(key.name.isEmpty ? "ShapeKey" : key.name),
+            "weight": .double(key.weight),
+            "vertexDeltas": .object(deltasObj)
+        ])
+    }
+
+    private static func decodeShapeKey(
+        _ value: CanonicalJSONValue,
+        member: String
+    ) throws -> ShapeKey {
+        guard let obj = value.objectValue else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey entry must be an object.")
+        }
+        guard let idStr = obj["id"]?.stringValue, let id = ShapeKeyID(uuidString: idStr) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey missing valid UUID 'id'.")
+        }
+        let name = obj["name"]?.stringValue ?? "ShapeKey"
+        guard let weight = obj["weight"]?.doubleValue, (0.0...1.0).contains(weight) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey \(id.uuidString) has invalid 'weight'.")
+        }
+        var deltas: [UInt64: SIMD3<Double>] = [:]
+        if let dVal = obj["vertexDeltas"], !dVal.isNull {
+            guard let dObj = dVal.objectValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "ShapeKey \(id.uuidString) 'vertexDeltas' must be an object.")
+            }
+            deltas.reserveCapacity(dObj.count)
+            for (k, v) in dObj {
+                guard let vid = CanonicalJSONValue.parseUInt64DecimalString(k) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UInt64 vertex key '\(k)' in ShapeKey \(id.uuidString).")
+                }
+                deltas[vid] = try v.asVec3(member: member, path: "shapeKey.vertexDeltas.\(k)")
+            }
+        }
+        return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas)
     }
 
     private static func decodeNullableEntityID<ID: EntityID>(

@@ -733,9 +733,18 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
-        // 4. Always-on-top overlays: 3D Gizmos (filled arrowheads/cubes/planes + shafts/rings), Sculpt Brush Ring, Snap Marker
+        // 4. Always-on-top overlays: Skeleton Armature Bones, 3D Gizmos (filled arrowheads/cubes/planes + shafts/rings), Sculpt Brush Ring, Snap Marker
         var topTriangles: [OverlayVertex] = []
         var topLines: [OverlayVertex] = []
+        var topPoints: [OverlayVertex] = []
+        if (opts.showIcons || opts.showOutlines) && !packet.skeletons.isEmpty {
+            Self.appendSkeletonOverlays(
+                lines: &topLines,
+                points: &topPoints,
+                skeletons: packet.skeletons,
+                cameraPos: camPos
+            )
+        }
         if opts.showGizmos, let gizmo = overlayContext.gizmo, gizmo.kind != .none {
             Self.appendGizmo(triangles: &topTriangles, lines: &topLines, gizmo: gizmo, cameraPos: camPos)
         }
@@ -758,6 +767,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topLines, primitive: .line)
+        }
+        if !topPoints.isEmpty {
+            encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topPoints, primitive: .point)
         }
 
         encoder.endEncoding()
@@ -1611,6 +1626,74 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         for (a, b) in edges {
             lines.append(OverlayVertex(position: relPos(pts[a], cameraPos), color: snap.color))
             lines.append(OverlayVertex(position: relPos(pts[b], cameraPos), color: snap.color))
+        }
+    }
+
+    private static func appendSkeletonOverlays(
+        lines: inout [OverlayVertex],
+        points: inout [OverlayVertex],
+        skeletons: [EvaluatedSkeleton],
+        cameraPos: SIMD3<Double>
+    ) {
+        // Normal bone: bright cyan (#38BDF8); End-effector bone: warm gold (#FBBF24)
+        let boneCyan      = SIMD4<Float>(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.96)
+        let boneCyanGlow  = SIMD4<Float>(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.36)
+        let boneCyanCore  = SIMD4<Float>(0.82, 0.96, 1.0, 1.0)
+        let effectorGold  = SIMD4<Float>(251.0 / 255.0, 191.0 / 255.0, 36.0 / 255.0, 1.0)
+        let effectorGlow  = SIMD4<Float>(251.0 / 255.0, 191.0 / 255.0, 36.0 / 255.0, 0.42)
+        let effectorCore  = SIMD4<Float>(1.0, 0.97, 0.80, 1.0)
+
+        for skeleton in skeletons {
+            for bone in skeleton.bones {
+                let lineCol = bone.isEndEffector ? effectorGold : boneCyan
+                let glowCol = bone.isEndEffector ? effectorGlow : boneCyanGlow
+                let coreCol = bone.isEndEffector ? effectorCore : boneCyanCore
+                let glowSize: Float = bone.isEndEffector ? 14.0 : 11.5
+                let coreSize: Float = bone.isEndEffector ? 7.5 : 6.0
+
+                let head = bone.headWorld
+                let tail = bone.tailWorld
+                let headRel = relPos(head, cameraPos)
+                let tailRel = relPos(tail, cameraPos)
+
+                let axisVec = tail - head
+                let length = simd_length(axisVec)
+                if length > 1e-6 {
+                    let dir = axisVec / length
+                    let upHint = abs(dir.y) < 0.9 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+                    let u = simd_cross(dir, upHint).normalized() ?? SIMD3<Double>(1, 0, 0)
+                    let v = simd_cross(dir, u)
+
+                    let midCenter = head + axisVec * 0.20
+                    let radius = min(max(length * 0.10, 0.015), 0.18)
+
+                    let ring: [SIMD3<Float>] = [
+                        relPos(midCenter + u * radius, cameraPos),
+                        relPos(midCenter + v * radius, cameraPos),
+                        relPos(midCenter - u * radius, cameraPos),
+                        relPos(midCenter - v * radius, cameraPos)
+                    ]
+
+                    for i in 0..<4 {
+                        let next = (i + 1) & 3
+                        // Head -> mid-ring
+                        lines.append(OverlayVertex(position: headRel, color: lineCol))
+                        lines.append(OverlayVertex(position: ring[i], color: lineCol))
+                        // Mid-ring perimeter
+                        lines.append(OverlayVertex(position: ring[i], color: lineCol))
+                        lines.append(OverlayVertex(position: ring[next], color: lineCol))
+                        // Mid-ring -> tail
+                        lines.append(OverlayVertex(position: ring[i], color: lineCol))
+                        lines.append(OverlayVertex(position: tailRel, color: lineCol))
+                    }
+                }
+
+                // Glowing joint dots at headWorld and tailWorld
+                points.append(OverlayVertex(position: headRel, color: glowCol, pointSize: glowSize))
+                points.append(OverlayVertex(position: headRel, color: coreCol, pointSize: coreSize))
+                points.append(OverlayVertex(position: tailRel, color: glowCol, pointSize: glowSize * 0.85))
+                points.append(OverlayVertex(position: tailRel, color: coreCol, pointSize: coreSize * 0.85))
+            }
         }
     }
 }

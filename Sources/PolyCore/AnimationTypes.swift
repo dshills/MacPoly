@@ -67,6 +67,9 @@ public enum TrackTarget: Sendable, Hashable, Codable {
     case objectScale(ObjectID)
     case lightIntensity(ObjectID)
     case cameraFocalLength(ObjectID)
+    case jointTranslation(SkeletonID, JointID)
+    case jointRotation(SkeletonID, JointID)
+    case shapeKeyWeight(ObjectID, ShapeKeyID)
 
     public var objectID: ObjectID {
         switch self {
@@ -74,8 +77,12 @@ public enum TrackTarget: Sendable, Hashable, Codable {
              .objectRotation(let id),
              .objectScale(let id),
              .lightIntensity(let id),
-             .cameraFocalLength(let id):
+             .cameraFocalLength(let id),
+             .shapeKeyWeight(let id, _):
             return id
+        case .jointTranslation(let skelID, _),
+             .jointRotation(let skelID, _):
+            return ObjectID(rawValue: skelID.rawValue)
         }
     }
 
@@ -83,16 +90,16 @@ public enum TrackTarget: Sendable, Hashable, Codable {
         switch self {
         case .objectTranslation, .objectRotation, .objectScale:
             return true
-        case .lightIntensity, .cameraFocalLength:
+        case .lightIntensity, .cameraFocalLength, .jointTranslation, .jointRotation, .shapeKeyWeight:
             return false
         }
     }
 
     public var expectedComponentCount: Int {
         switch self {
-        case .objectTranslation, .objectScale: return 3
-        case .objectRotation: return 4
-        case .lightIntensity, .cameraFocalLength: return 1
+        case .objectTranslation, .objectScale, .jointTranslation: return 3
+        case .objectRotation, .jointRotation: return 4
+        case .lightIntensity, .cameraFocalLength, .shapeKeyWeight: return 1
         }
     }
 }
@@ -118,11 +125,11 @@ public enum KeyframeValue: Sendable, Hashable, Codable {
 
     public func matches(target: TrackTarget) -> Bool {
         switch (self, target) {
-        case (.vec3, .objectTranslation), (.vec3, .objectScale):
+        case (.vec3, .objectTranslation), (.vec3, .objectScale), (.vec3, .jointTranslation):
             return true
-        case (.quat, .objectRotation):
+        case (.quat, .objectRotation), (.quat, .jointRotation):
             return true
-        case (.scalar, .lightIntensity), (.scalar, .cameraFocalLength):
+        case (.scalar, .lightIntensity), (.scalar, .cameraFocalLength), (.scalar, .shapeKeyWeight):
             return true
         default:
             return false

@@ -162,6 +162,18 @@ public struct PackageWriter: Sendable {
             members[path] = data
         }
 
+        // 4g. skeletons/<uuid>.json (omit skeletons/ dir if empty)
+        for skelID in snapshot.skeletons.keys.sorted() {
+            let skel = snapshot.skeletons[skelID]!
+            let path = "skeletons/\(skelID.uuidString).json"
+            let data = try PackageCodec.encodeSkeleton(
+                skel,
+                unknownOptionalJSON: snapshot.unknownOptionalJSON,
+                limits: limits
+            )
+            members[path] = data
+        }
+
         // 5. Build and validate inventory
         if members.count > limits.maxInventoryEntries {
             throw StorageError.limitExceeded(

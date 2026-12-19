@@ -213,6 +213,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         state.addDefaultLatheVase()
     }
 
+    @objc public func addTwoBoneArmatureAction(_ sender: Any?) {
+        _ = state.createTwoBoneArmature()
+    }
+
     @objc public func addEmptyAction(_ sender: Any?) {
         let obj = SceneObject(name: state.makeUniqueName("Empty"), collectionID: state.snapshot.rootCollectionID, kind: .empty)
         _ = state.commit(.addObject(object: obj))

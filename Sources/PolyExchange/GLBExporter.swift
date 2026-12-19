@@ -39,6 +39,7 @@ public enum GLBExporter {
     private static let translationBakeTolerance: Double = 0.0001 // 0.1 mm
     private static let rotationBakeToleranceDegrees: Double = 0.1
     private static let scaleBakeTolerance: Double = 0.0001
+    private static let weightBakeTolerance: Double = 0.0001
     private static let maxBakeRecursionDepth: Int = 12
 
     // MARK: - Public Entry Points
@@ -96,16 +97,29 @@ public enum GLBExporter {
         let materialSlots: [MaterialID?]
         let cameraData: CameraData?
         let evaluatedFocalLengthMM: Double?
+        let skinBinding: MeshSkinBinding?
+        let shapeKeys: [ShapeKey]
+    }
+
+    private struct JointKey: Hashable {
+        let skeletonID: SkeletonID
+        let jointID: JointID
+    }
+
+    private enum ExportAnimationTarget: Hashable {
+        case object(ObjectID)
+        case joint(SkeletonID, JointID)
     }
 
     private enum BakedTrackValues {
         case vec3([SIMD3<Float>])
         case quat([SIMD4<Float>])
+        case weights([Float])
     }
 
     private struct BakedTrackPlan {
-        let targetObjectID: ObjectID
-        let path: String // "translation" | "rotation" | "scale"
+        let target: ExportAnimationTarget
+        let path: String // "translation" | "rotation" | "scale" | "weights"
         let interpolation: String // "STEP" | "LINEAR"
         let times: [Float]
         let values: BakedTrackValues
@@ -123,6 +137,7 @@ public enum GLBExporter {
         let orderedNodeIDs: [ObjectID]
         let nodes: [ObjectID: ExportNodePlan]
         let rootNodeIDs: [ObjectID]
+        let referencedSkeletonIDs: [SkeletonID]
         let clips: [BakedClipPlan]
         let report: ExchangeConversionReport
     }
@@ -136,20 +151,35 @@ public enum GLBExporter {
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
 
-        // 1. Evaluate scene at full quality (GEO-03: never use reduced viewport levels for export)
+        // 1. Evaluate scene at full quality (GEO-03: never use reduced viewport levels for export).
+        // When exporting rest geometry + skins/morphs/animations (currentPoseFrame == nil), strip skinBinding/shapeKeys
+        // and activeClipID from the evaluation snapshot so base POSITION attributes are exact undeformed bind-pose geometry.
         let evaluator = options.evaluator ?? SceneEvaluator()
+        let evalSnapshot: DocumentSnapshot
         let evalClipID: ClipID?
         let evalFrame: Int
         if let frame = options.currentPoseFrame {
+            evalSnapshot = snapshot
             evalClipID = options.clipID ?? snapshot.renderSettings.activeClipID
             evalFrame = frame
         } else {
+            var restSnap = snapshot
+            restSnap.renderSettings.activeClipID = nil
+            for (oid, var obj) in restSnap.objects {
+                if case .mesh(var md) = obj.kind, (md.skinBinding != nil || !md.shapeKeys.isEmpty) {
+                    md.skinBinding = nil
+                    md.shapeKeys = []
+                    obj.kind = .mesh(md)
+                    restSnap.objects[oid] = obj
+                }
+            }
+            evalSnapshot = restSnap
             evalClipID = nil
             evalFrame = 0
         }
 
         let packet = evaluator.evaluate(
-            snapshot: snapshot,
+            snapshot: evalSnapshot,
             clipID: evalClipID,
             frame: evalFrame,
             quality: .full
@@ -271,6 +301,8 @@ public enum GLBExporter {
         var checkedMaterialIDs = Set<MaterialID>()
         var unsupportedMaterialEntities: [String] = []
         var checkedMeshPinIDs = Set<String>()
+        var referencedSkeletonIDs: [SkeletonID] = []
+        var seenSkeletonIDs = Set<SkeletonID>()
 
         // Preserve deterministic scene order
         for oid in allOrderedIDs where includedIDs.contains(oid) {
@@ -325,6 +357,8 @@ public enum GLBExporter {
             var materialSlots: [MaterialID?] = []
             var cameraData: CameraData? = nil
             var evaluatedFocalLength: Double? = nil
+            var skinBinding: MeshSkinBinding? = nil
+            var shapeKeys: [ShapeKey] = []
 
             if !isAncestorEmpty {
                 switch obj.kind {
@@ -428,6 +462,32 @@ public enum GLBExporter {
 
                     if evalMesh.displayMesh.indexCount > 0 {
                         meshContentKey = instance.contentKey
+                        if options.currentPoseFrame == nil {
+                            if let sb = meshData.skinBinding,
+                               let skel = snapshot.skeletons[sb.skeletonID],
+                               !skel.joints.isEmpty {
+                                skinBinding = sb
+                                if seenSkeletonIDs.insert(sb.skeletonID).inserted {
+                                    referencedSkeletonIDs.append(sb.skeletonID)
+                                    for joint in skel.joints {
+                                        do {
+                                            try joint.restLocalTransform.validate()
+                                        } catch {
+                                            errors.append(DiagnosticItem(
+                                                code: "GLB_INVALID_JOINT_TRANSFORM",
+                                                severity: .error,
+                                                message: "Joint '\(joint.name)' in skeleton '\(skel.name)' has an invalid rest transform: \(error.localizedDescription)",
+                                                targetEntity: joint.id.uuidString,
+                                                suggestedAction: "Fix non-finite or degenerate scale values on the joint before exporting."
+                                            ))
+                                        }
+                                    }
+                                }
+                            }
+                            if !meshData.shapeKeys.isEmpty {
+                                shapeKeys = meshData.shapeKeys
+                            }
+                        }
                     } else {
                         warnings.append(DiagnosticItem(
                             code: "GLB_EMPTY_MESH_OMITTED",
@@ -527,7 +587,9 @@ public enum GLBExporter {
                 meshContentKey: meshContentKey,
                 materialSlots: materialSlots,
                 cameraData: cameraData,
-                evaluatedFocalLengthMM: evaluatedFocalLength
+                evaluatedFocalLengthMM: evaluatedFocalLength,
+                skinBinding: skinBinding,
+                shapeKeys: shapeKeys
             )
         }
 
@@ -575,44 +637,121 @@ public enum GLBExporter {
                 case .cameraFocalLength(let oid), .lightIntensity(let oid):
                     let entityName = snapshot.objects[oid]?.name ?? oid.uuidString
                     opticsTrackEntities.append("\(clip.name):\(entityName)")
-                case .objectTranslation, .objectRotation, .objectScale:
+                case .objectTranslation, .objectRotation, .objectScale,
+                     .jointTranslation, .jointRotation, .shapeKeyWeight:
                     break
                 }
             }
 
             if options.currentPoseFrame == nil {
-                // Validate clip tracks targeting exported objects
+                // Validate clip tracks targeting exported objects, joints, and morph targets
                 var bakedTracks: [BakedTrackPlan] = []
-                let originTick = clipOriginTick(for: clip, includedIDs: includedIDs)
+                let originTick = clipOriginTick(
+                    for: clip,
+                    includedIDs: includedIDs,
+                    referencedSkeletonIDs: seenSkeletonIDs
+                )
+
+                var shapeKeyTracksByObject: [ObjectID: [ShapeKeyID: AnimationTrack]] = [:]
 
                 for track in clip.tracks where !track.keyframes.isEmpty {
-                    guard track.target.isTransformChannel else { continue }
-                    let oid = track.target.objectID
-                    guard includedIDs.contains(oid) else { continue }
+                    switch track.target {
+                    case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid):
+                        guard includedIDs.contains(oid) else { continue }
 
-                    if case .objectScale = track.target {
-                        let scaleErrors = AnimationEvaluator.validateScaleTrack(track)
-                        if !scaleErrors.isEmpty {
-                            errors.append(contentsOf: scaleErrors)
-                            continue
+                        if case .objectScale = track.target {
+                            let scaleErrors = AnimationEvaluator.validateScaleTrack(track)
+                            if !scaleErrors.isEmpty {
+                                errors.append(contentsOf: scaleErrors)
+                                continue
+                            }
                         }
-                    }
 
-                    if case .objectRotation = track.target {
-                        for key in track.keyframes where key.interpolation == .cubicHermite {
+                        if case .objectRotation = track.target {
+                            for key in track.keyframes where key.interpolation == .cubicHermite {
+                                errors.append(DiagnosticItem(
+                                    code: "GLB_UNSUPPORTED_QUAT_CUBIC",
+                                    severity: .error,
+                                    message: "Clip '\(clip.name)' has unsupported cubic Hermite quaternion rotation on '\(snapshot.objects[oid]?.name ?? oid.uuidString)'.",
+                                    targetEntity: track.id.uuidString,
+                                    suggestedAction: "Switch rotation keys to Linear or Step interpolation."
+                                ))
+                            }
+                        }
+
+                        do {
+                            let baked = try bakeOrExtractTrack(
+                                track: track,
+                                clip: clip,
+                                originTick: originTick,
+                                warnings: &warnings
+                            )
+                            bakedTracks.append(baked)
+                        } catch {
                             errors.append(DiagnosticItem(
-                                code: "GLB_UNSUPPORTED_QUAT_CUBIC",
+                                code: "GLB_ANIM_BAKE_FAILED",
                                 severity: .error,
-                                message: "Clip '\(clip.name)' has unsupported cubic Hermite quaternion rotation on '\(snapshot.objects[oid]?.name ?? oid.uuidString)'.",
+                                message: "Failed to bake animation track in clip '\(clip.name)': \(error.localizedDescription)",
                                 targetEntity: track.id.uuidString,
-                                suggestedAction: "Switch rotation keys to Linear or Step interpolation."
+                                suggestedAction: "Simplify extreme cubic tangent slopes or insert intermediate keyframes."
                             ))
                         }
-                    }
 
+                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID):
+                        guard seenSkeletonIDs.contains(skelID),
+                              let skel = snapshot.skeletons[skelID],
+                              let joint = skel.joints.first(where: { $0.id == jointID }) else { continue }
+
+                        if case .jointRotation = track.target {
+                            for key in track.keyframes where key.interpolation == .cubicHermite {
+                                errors.append(DiagnosticItem(
+                                    code: "GLB_UNSUPPORTED_QUAT_CUBIC",
+                                    severity: .error,
+                                    message: "Clip '\(clip.name)' has unsupported cubic Hermite quaternion rotation on joint '\(joint.name)'.",
+                                    targetEntity: track.id.uuidString,
+                                    suggestedAction: "Switch rotation keys to Linear or Step interpolation."
+                                ))
+                            }
+                        }
+
+                        do {
+                            let baked = try bakeOrExtractTrack(
+                                track: track,
+                                clip: clip,
+                                originTick: originTick,
+                                warnings: &warnings
+                            )
+                            bakedTracks.append(baked)
+                        } catch {
+                            errors.append(DiagnosticItem(
+                                code: "GLB_ANIM_BAKE_FAILED",
+                                severity: .error,
+                                message: "Failed to bake joint animation track in clip '\(clip.name)': \(error.localizedDescription)",
+                                targetEntity: track.id.uuidString,
+                                suggestedAction: "Simplify extreme cubic tangent slopes or insert intermediate keyframes."
+                            ))
+                        }
+
+                    case .shapeKeyWeight(let oid, let shapeKeyID):
+                        guard includedIDs.contains(oid),
+                              let nodePlan = nodes[oid],
+                              nodePlan.shapeKeys.contains(where: { $0.id == shapeKeyID }) else { continue }
+                        shapeKeyTracksByObject[oid, default: [:]][shapeKeyID] = track
+
+                    case .lightIntensity, .cameraFocalLength:
+                        continue
+                    }
+                }
+
+                // Pack morph target weight animations per object in deterministic scene order
+                for oid in orderedExportIDs {
+                    guard let tracksBySK = shapeKeyTracksByObject[oid], !tracksBySK.isEmpty,
+                          let nodePlan = nodes[oid], !nodePlan.shapeKeys.isEmpty else { continue }
                     do {
-                        let baked = try bakeOrExtractTrack(
-                            track: track,
+                        let baked = try bakeOrExtractShapeKeyWeightsTrack(
+                            objectID: oid,
+                            shapeKeys: nodePlan.shapeKeys,
+                            tracksByShapeKeyID: tracksBySK,
                             clip: clip,
                             originTick: originTick,
                             warnings: &warnings
@@ -622,8 +761,8 @@ public enum GLBExporter {
                         errors.append(DiagnosticItem(
                             code: "GLB_ANIM_BAKE_FAILED",
                             severity: .error,
-                            message: "Failed to bake animation track in clip '\(clip.name)': \(error.localizedDescription)",
-                            targetEntity: track.id.uuidString,
+                            message: "Failed to bake shape key weight animation on '\(nodePlan.uniqueName)' in clip '\(clip.name)': \(error.localizedDescription)",
+                            targetEntity: oid.uuidString,
                             suggestedAction: "Simplify extreme cubic tangent slopes or insert intermediate keyframes."
                         ))
                     }
@@ -666,6 +805,7 @@ public enum GLBExporter {
             orderedNodeIDs: orderedExportIDs,
             nodes: nodes,
             rootNodeIDs: rootNodeIDs,
+            referencedSkeletonIDs: referencedSkeletonIDs,
             clips: bakedClips,
             report: report
         )
@@ -673,14 +813,42 @@ public enum GLBExporter {
 
     // MARK: - Animation Extraction & Bounded Linear Baking (IO-01 / ANIM-01)
 
-    private static func clipOriginTick(for clip: AnimationClip, includedIDs: Set<ObjectID>) -> Int64 {
+    private static func clipOriginTick(
+        for clip: AnimationClip,
+        includedIDs: Set<ObjectID>,
+        referencedSkeletonIDs: Set<SkeletonID>
+    ) -> Int64 {
         var origin = clip.startTick
-        for track in clip.tracks where track.target.isTransformChannel && includedIDs.contains(track.target.objectID) {
+        for track in clip.tracks {
+            let relevant: Bool
+            switch track.target {
+            case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid),
+                 .shapeKeyWeight(let oid, _):
+                relevant = includedIDs.contains(oid)
+            case .jointTranslation(let skelID, _), .jointRotation(let skelID, _):
+                relevant = referencedSkeletonIDs.contains(skelID)
+            case .lightIntensity, .cameraFocalLength:
+                relevant = false
+            }
+            guard relevant else { continue }
             if let first = track.keyframes.min(by: { $0.tick < $1.tick }), first.tick < origin {
                 origin = first.tick
             }
         }
         return origin
+    }
+
+    private static func animationTarget(for trackTarget: TrackTarget) throws -> (ExportAnimationTarget, String) {
+        switch trackTarget {
+        case .objectTranslation(let oid): return (.object(oid), "translation")
+        case .objectRotation(let oid): return (.object(oid), "rotation")
+        case .objectScale(let oid): return (.object(oid), "scale")
+        case .jointTranslation(let skelID, let jointID): return (.joint(skelID, jointID), "translation")
+        case .jointRotation(let skelID, let jointID): return (.joint(skelID, jointID), "rotation")
+        case .shapeKeyWeight(let oid, _): return (.object(oid), "weights")
+        case .lightIntensity, .cameraFocalLength:
+            throw ExchangeError.unsupportedFeature("Non-transform track cannot be exported to glTF.")
+        }
     }
 
     private static func bakeOrExtractTrack(
@@ -694,15 +862,7 @@ public enum GLBExporter {
             throw ExchangeError.invalidInput("Track has no keyframes.")
         }
 
-        let oid = track.target.objectID
-        let path: String
-        switch track.target {
-        case .objectTranslation: path = "translation"
-        case .objectRotation: path = "rotation"
-        case .objectScale: path = "scale"
-        case .lightIntensity, .cameraFocalLength:
-            throw ExchangeError.unsupportedFeature("Non-transform track cannot be exported to glTF.")
-        }
+        let (animTarget, path) = try animationTarget(for: track.target)
 
         // Validate keyframe values are finite
         for k in keys {
@@ -729,7 +889,7 @@ public enum GLBExporter {
             }
 
             switch track.target {
-            case .objectTranslation, .objectScale:
+            case .objectTranslation, .objectScale, .jointTranslation:
                 var vals: [SIMD3<Float>] = []
                 vals.reserveCapacity(keys.count)
                 for k in keys {
@@ -739,14 +899,14 @@ public enum GLBExporter {
                     vals.append(SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)))
                 }
                 return BakedTrackPlan(
-                    targetObjectID: oid,
+                    target: animTarget,
                     path: path,
                     interpolation: mode,
                     times: times,
                     values: .vec3(vals)
                 )
 
-            case .objectRotation:
+            case .objectRotation, .jointRotation:
                 var vals: [SIMD4<Float>] = []
                 vals.reserveCapacity(keys.count)
                 var prevQuat: Quatd? = nil
@@ -761,7 +921,7 @@ public enum GLBExporter {
                     vals.append(normalizedFloatQuat(q))
                 }
                 return BakedTrackPlan(
-                    targetObjectID: oid,
+                    target: animTarget,
                     path: path,
                     interpolation: mode,
                     times: times,
@@ -776,6 +936,7 @@ public enum GLBExporter {
         // Mixed or cubicHermite track: bounded linear baking per IO-01!
         return try bakeBoundedLinearTrack(
             track: track,
+            animTarget: animTarget,
             sortedKeys: keys,
             clip: clip,
             originTick: originTick,
@@ -786,6 +947,7 @@ public enum GLBExporter {
 
     private static func bakeBoundedLinearTrack(
         track: AnimationTrack,
+        animTarget: ExportAnimationTarget,
         sortedKeys: [Keyframe],
         clip: AnimationClip,
         originTick: Int64,
@@ -845,7 +1007,7 @@ public enum GLBExporter {
         }
 
         switch track.target {
-        case .objectTranslation, .objectScale:
+        case .objectTranslation, .objectScale, .jointTranslation:
             let isTranslation = (path == "translation")
             let tolerance = isTranslation ? translationBakeTolerance : scaleBakeTolerance
 
@@ -944,14 +1106,14 @@ public enum GLBExporter {
                 vals.append(SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)))
             }
             return BakedTrackPlan(
-                targetObjectID: track.target.objectID,
+                target: animTarget,
                 path: path,
                 interpolation: "LINEAR",
                 times: times,
                 values: .vec3(vals)
             )
 
-        case .objectRotation:
+        case .objectRotation, .jointRotation:
             func evalQuatAt(_ t: Double) -> Quatd {
                 evaluateQuatTrack(sortedKeys: sortedKeys, keyTimes: keyTimes, at: t)
             }
@@ -1036,7 +1198,7 @@ public enum GLBExporter {
                 vals.append(normalizedFloatQuat(q))
             }
             return BakedTrackPlan(
-                targetObjectID: track.target.objectID,
+                target: animTarget,
                 path: path,
                 interpolation: "LINEAR",
                 times: times,
@@ -1045,6 +1207,268 @@ public enum GLBExporter {
 
         default:
             throw ExchangeError.unsupportedFeature("Unsupported track target for baking.")
+        }
+    }
+
+    private static func bakeOrExtractShapeKeyWeightsTrack(
+        objectID: ObjectID,
+        shapeKeys: [ShapeKey],
+        tracksByShapeKeyID: [ShapeKeyID: AnimationTrack],
+        clip: AnimationClip,
+        originTick: Int64,
+        warnings: inout [DiagnosticItem]
+    ) throws -> BakedTrackPlan {
+        let targetCount = shapeKeys.count
+        var sortedTracks: [(index: Int, keys: [Keyframe], keyTimes: [Double])] = []
+        var allTicksSet = Set<Int64>()
+        var allStep = true
+        var allLinear = true
+        var anyStepJump = false
+        var minTick = Int64.max
+        var maxTick = Int64.min
+
+        for (idx, sk) in shapeKeys.enumerated() {
+            guard let track = tracksByShapeKeyID[sk.id], !track.keyframes.isEmpty else { continue }
+            let keys = track.keyframes.sorted { $0.tick < $1.tick }
+            for k in keys {
+                guard k.value.isFinite else {
+                    throw ExchangeError.invalidInput("Non-finite shape key weight at tick \(k.tick).")
+                }
+                guard case .scalar = k.value else {
+                    throw ExchangeError.invalidInput("Mismatched keyframe value type for shape key weight track.")
+                }
+                allTicksSet.insert(k.tick)
+                if k.tick < minTick { minTick = k.tick }
+                if k.tick > maxTick { maxTick = k.tick }
+            }
+            let segKeys = keys.count > 1 ? Array(keys.dropLast()) : keys
+            if !segKeys.allSatisfy({ $0.interpolation == .step }) { allStep = false }
+            if !segKeys.allSatisfy({ $0.interpolation == .linear }) { allLinear = false }
+            if keys.count > 1 {
+                for i in 0..<(keys.count - 1) {
+                    if keys[i].interpolation == .step && keys[i].value != keys[i + 1].value {
+                        anyStepJump = true
+                    }
+                }
+            }
+            let kTimes = keys.map { max(0.0, TimeClock.ticksToSeconds($0.tick - originTick)) }
+            sortedTracks.append((index: idx, keys: keys, keyTimes: kTimes))
+        }
+
+        guard !sortedTracks.isEmpty else {
+            throw ExchangeError.invalidInput("No keyframes found for shape key weight tracks.")
+        }
+
+        let trackByIndex = Dictionary(uniqueKeysWithValues: sortedTracks.map { ($0.index, ($0.keys, $0.keyTimes)) })
+
+        func evalWeightsAt(_ t: Double, preferLeftAtStep: Bool = false) -> [Double] {
+            var out = [Double](repeating: 0.0, count: targetCount)
+            for idx in 0..<targetCount {
+                if let (keys, kTimes) = trackByIndex[idx] {
+                    out[idx] = clamp01(evaluateScalarTrack(
+                        sortedKeys: keys,
+                        keyTimes: kTimes,
+                        at: t,
+                        preferLeftAtStep: preferLeftAtStep
+                    ))
+                } else {
+                    out[idx] = clamp01(shapeKeys[idx].weight)
+                }
+            }
+            return out
+        }
+
+        let sortedTicks = allTicksSet.sorted()
+        if sortedTicks.count == 1 || allStep || allLinear {
+            let mode = (sortedTicks.count == 1) ? "LINEAR" : (allStep ? "STEP" : "LINEAR")
+            var times: [Float] = []
+            var packed: [Float] = []
+            times.reserveCapacity(sortedTicks.count)
+            packed.reserveCapacity(sortedTicks.count * targetCount)
+            for tick in sortedTicks {
+                let tSec = max(0.0, TimeClock.ticksToSeconds(tick - originTick))
+                let tf = Float(tSec)
+                if let prev = times.last, tf <= prev {
+                    throw ExchangeError.invalidInput("Non-increasing timestamps in shape key weight tracks.")
+                }
+                times.append(tf)
+                let w = evalWeightsAt(tSec)
+                for val in w { packed.append(Float(val)) }
+            }
+            return BakedTrackPlan(
+                target: .object(objectID),
+                path: "weights",
+                interpolation: mode,
+                times: times,
+                values: .weights(packed)
+            )
+        }
+
+        // Mixed or cubicHermite shape key tracks: bounded linear baking
+        if anyStepJump {
+            warnings.append(DiagnosticItem(
+                code: "GLB_STEP_DISCONTINUITY_BAKED",
+                severity: .warning,
+                message: "Mixed morph weight tracks in clip '\(clip.name)' contain step discontinuities that were approximated during linear baking.",
+                targetEntity: objectID.uuidString,
+                suggestedAction: "Use uniform STEP or LINEAR interpolation for exact step discontinuities."
+            ))
+        }
+
+        var seedTimes: [Double] = sortedTicks.map { max(0.0, TimeClock.ticksToSeconds($0 - originTick)) }
+        let endFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
+        if endFrame >= clip.startFrame {
+            for f in clip.startFrame...endFrame {
+                let ft = TimeClock.frameToTicks(frame: f, fps: clip.fps)
+                if ft >= minTick && ft <= maxTick {
+                    seedTimes.append(max(0.0, TimeClock.ticksToSeconds(ft - originTick)))
+                }
+            }
+        }
+        seedTimes.sort()
+        var uniqueSeeds: [Double] = []
+        for t in seedTimes {
+            if let last = uniqueSeeds.last, abs(t - last) < 1e-12 { continue }
+            uniqueSeeds.append(t)
+        }
+
+        func maxWeightDiff(_ a: [Double], _ b: [Double]) -> Double {
+            var m = 0.0
+            for i in 0..<a.count {
+                let d = abs(a[i] - b[i])
+                if d > m { m = d }
+            }
+            return m
+        }
+
+        func lerpWeights(_ a: [Double], _ b: [Double], u: Double) -> [Double] {
+            var out = [Double](repeating: 0.0, count: a.count)
+            for i in 0..<a.count {
+                out[i] = a[i] + (b[i] - a[i]) * u
+            }
+            return out
+        }
+
+        func subdivideWeights(
+            t0: Double, v0: [Double],
+            t1: Double, v1: [Double],
+            depth: Int,
+            outSamples: inout [(Double, [Double])]
+        ) throws {
+            let dt = t1 - t0
+            if dt <= 1e-12 { return }
+            let t25 = t0 + 0.25 * dt
+            let t50 = t0 + 0.50 * dt
+            let t75 = t0 + 0.75 * dt
+
+            let e25 = evalWeightsAt(t25)
+            let e50 = evalWeightsAt(t50)
+            let e75 = evalWeightsAt(t75)
+
+            let ok = maxWeightDiff(e25, lerpWeights(v0, v1, u: 0.25)) <= weightBakeTolerance
+                && maxWeightDiff(e50, lerpWeights(v0, v1, u: 0.50)) <= weightBakeTolerance
+                && maxWeightDiff(e75, lerpWeights(v0, v1, u: 0.75)) <= weightBakeTolerance
+
+            if ok {
+                outSamples.append((t1, v1))
+                return
+            }
+            if depth >= maxBakeRecursionDepth {
+                throw ExchangeError.invalidInput(
+                    "Bounded linear baking exceeded maximum recursion depth (\(maxBakeRecursionDepth)) on weights interval [\(t0), \(t1)]."
+                )
+            }
+            try subdivideWeights(t0: t0, v0: v0, t1: t50, v1: e50, depth: depth + 1, outSamples: &outSamples)
+            try subdivideWeights(t0: t50, v0: e50, t1: t1, v1: v1, depth: depth + 1, outSamples: &outSamples)
+        }
+
+        var baked: [(Double, [Double])] = [(uniqueSeeds[0], evalWeightsAt(uniqueSeeds[0]))]
+        for i in 0..<(uniqueSeeds.count - 1) {
+            let t0 = uniqueSeeds[i]
+            let t1 = uniqueSeeds[i + 1]
+            let mid = 0.5 * (t0 + t1)
+            let hasStepSeg = sortedTracks.contains { entry in
+                guard entry.keys.count > 1 else { return false }
+                let segIdx = findSegment(keyTimes: entry.keyTimes, at: mid)
+                return entry.keys[segIdx].interpolation == .step
+            }
+            let v0 = evalWeightsAt(t0)
+            let v1 = evalWeightsAt(t1)
+            if hasStepSeg {
+                let leftAtEnd = evalWeightsAt(t1, preferLeftAtStep: true)
+                if maxWeightDiff(leftAtEnd, v1) > 1e-9 {
+                    let t1Float = Float(t1)
+                    let preJumpFloat = t1Float.nextDown
+                    if preJumpFloat > Float(t0) {
+                        baked.append((Double(preJumpFloat), leftAtEnd))
+                    }
+                }
+                baked.append((t1, v1))
+            } else {
+                try subdivideWeights(t0: t0, v0: v0, t1: t1, v1: v1, depth: 0, outSamples: &baked)
+            }
+        }
+
+        var times: [Float] = []
+        var packed: [Float] = []
+        times.reserveCapacity(baked.count)
+        packed.reserveCapacity(baked.count * targetCount)
+        for (t, w) in baked {
+            let tf = Float(t)
+            if let prev = times.last, tf <= prev { continue }
+            times.append(tf)
+            for val in w { packed.append(Float(val)) }
+        }
+        return BakedTrackPlan(
+            target: .object(objectID),
+            path: "weights",
+            interpolation: "LINEAR",
+            times: times,
+            values: .weights(packed)
+        )
+    }
+
+    private static func evaluateScalarTrack(
+        sortedKeys: [Keyframe],
+        keyTimes: [Double],
+        at t: Double,
+        preferLeftAtStep: Bool
+    ) -> Double {
+        if t <= keyTimes.first! {
+            if case .scalar(let v) = sortedKeys.first!.value { return v }
+            return 0.0
+        }
+        if t >= keyTimes.last! {
+            if case .scalar(let v) = sortedKeys.last!.value { return v }
+            return 0.0
+        }
+        let idx = findSegment(keyTimes: keyTimes, at: t)
+        let k0 = sortedKeys[idx]
+        let k1 = sortedKeys[idx + 1]
+        guard case .scalar(let v0) = k0.value, case .scalar(let v1) = k1.value else {
+            return 0.0
+        }
+        let t0 = keyTimes[idx]
+        let t1 = keyTimes[idx + 1]
+        let dt = t1 - t0
+        if dt <= 1e-15 || t <= t0 { return v0 }
+        if t >= t1 { return preferLeftAtStep && k0.interpolation == .step ? v0 : v1 }
+        let u = (t - t0) / dt
+        switch k0.interpolation {
+        case .step:
+            return v0
+        case .linear:
+            return v0 + (v1 - v0) * u
+        case .cubicHermite:
+            let u2 = u * u
+            let u3 = u2 * u
+            let h00 = 2.0 * u3 - 3.0 * u2 + 1.0
+            let h10 = (u3 - 2.0 * u2 + u) * dt
+            let h01 = -2.0 * u3 + 3.0 * u2
+            let h11 = (u3 - u2) * dt
+            let m0 = k0.outTangent?.first ?? 0.0
+            let m1 = k1.inTangent?.first ?? 0.0
+            return h00 * v0 + h10 * m0 + h01 * v1 + h11 * m1
         }
     }
 
@@ -1285,6 +1709,51 @@ public enum GLBExporter {
             return idx
         }
 
+        mutating func appendVec4UInt16Accessor(_ values: [SIMD4<UInt16>], target: Int?) -> Int {
+            var bytes = Data(capacity: values.count * 8)
+            for v in values {
+                for comp in [v.x, v.y, v.z, v.w] {
+                    var le = comp.littleEndian
+                    withUnsafeBytes(of: &le) { bytes.append(contentsOf: $0) }
+                }
+            }
+            let bvIdx = appendBufferView(bytes: bytes, target: target)
+            let acc: [String: Any] = [
+                "bufferView": bvIdx,
+                "byteOffset": 0,
+                "componentType": 5123, // UNSIGNED_SHORT
+                "count": values.count,
+                "type": "VEC4"
+            ]
+            let idx = accessors.count
+            accessors.append(acc)
+            return idx
+        }
+
+        mutating func appendMat4Accessor(_ matrices: [simd_double4x4]) -> Int {
+            var bytes = Data(capacity: matrices.count * 64)
+            for m in matrices {
+                let cols = [m.columns.0, m.columns.1, m.columns.2, m.columns.3]
+                for c in cols {
+                    appendFloatLE(Float(c.x), to: &bytes)
+                    appendFloatLE(Float(c.y), to: &bytes)
+                    appendFloatLE(Float(c.z), to: &bytes)
+                    appendFloatLE(Float(c.w), to: &bytes)
+                }
+            }
+            let bvIdx = appendBufferView(bytes: bytes, target: nil)
+            let acc: [String: Any] = [
+                "bufferView": bvIdx,
+                "byteOffset": 0,
+                "componentType": 5126, // FLOAT
+                "count": matrices.count,
+                "type": "MAT4"
+            ]
+            let idx = accessors.count
+            accessors.append(acc)
+            return idx
+        }
+
         mutating func appendIndexAccessor(_ indices: [UInt32], vertexCount: Int) -> Int {
             // Use UNSIGNED_SHORT when vertexCount <= 65534 (avoiding 65535 restart sentinel per glTF 2.0 spec)
             let useUInt16 = vertexCount <= 65534
@@ -1335,6 +1804,7 @@ public enum GLBExporter {
     private struct MeshShareKey: Hashable {
         let contentKey: String
         let materialIndices: [Int?]
+        let uniqueOwnerObjectID: ObjectID?
     }
 
     private static func encodeGLB(plan: ExportPlan) throws -> Data {
@@ -1521,6 +1991,11 @@ public enum GLBExporter {
         var camerasJSON: [[String: Any]] = []
         var cameraNameAllocator = UniqueNameAllocator()
 
+        // Skins & joint node tracking (V1.5: emitted only when referenced skeletons exist)
+        let skinIndexBySkeletonID: [SkeletonID: Int] = Dictionary(
+            uniqueKeysWithValues: plan.referencedSkeletonIDs.enumerated().map { ($0.element, $0.offset) }
+        )
+
         // Nodes
         let nodeIndexByObjectID: [ObjectID: Int] = Dictionary(
             uniqueKeysWithValues: plan.orderedNodeIDs.enumerated().map { ($0.element, $0.offset) }
@@ -1560,7 +2035,15 @@ public enum GLBExporter {
             if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
                 let resolvedSlotMaterials: [Int?] = nodePlan.materialSlots.map { ensureMaterial($0) }
-                let shareKey = MeshShareKey(contentKey: contentKey, materialIndices: resolvedSlotMaterials)
+                let hasSkinOrMorph = (nodePlan.skinBinding != nil) || !nodePlan.shapeKeys.isEmpty
+                let shareKey = MeshShareKey(
+                    contentKey: contentKey,
+                    materialIndices: resolvedSlotMaterials,
+                    uniqueOwnerObjectID: hasSkinOrMorph ? oid : nil
+                )
+
+                let boundSkeleton = nodePlan.skinBinding.flatMap { plan.snapshot.skeletons[$0.skeletonID] }
+                let jointCount = boundSkeleton?.joints.count ?? 0
 
                 let gltfMeshIdx: Int
                 if let existing = meshIndexByShareKey[shareKey] {
@@ -1569,6 +2052,9 @@ public enum GLBExporter {
                     let primitives = buildPrimitives(
                         displayMesh: evalMesh.displayMesh,
                         resolvedMaterials: resolvedSlotMaterials,
+                        skinBinding: nodePlan.skinBinding,
+                        jointCount: jointCount,
+                        shapeKeys: nodePlan.shapeKeys,
                         builder: &builder
                     )
                     if primitives.isEmpty {
@@ -1583,10 +2069,14 @@ public enum GLBExporter {
                             return nodePlan.uniqueName
                         }()
                         let meshName = meshNameAllocator.allocate(baseMeshName, fallback: "Mesh")
-                        let meshObj: [String: Any] = [
+                        var meshObj: [String: Any] = [
                             "name": meshName,
                             "primitives": primitives
                         ]
+                        if !nodePlan.shapeKeys.isEmpty {
+                            meshObj["weights"] = nodePlan.shapeKeys.map { clamp01($0.weight) }
+                            meshObj["extras"] = ["targetNames": nodePlan.shapeKeys.map(\.name)]
+                        }
                         gltfMeshIdx = meshesJSON.count
                         meshesJSON.append(meshObj)
                         meshIndexByShareKey[shareKey] = gltfMeshIdx
@@ -1595,6 +2085,9 @@ public enum GLBExporter {
 
                 if gltfMeshIdx >= 0 {
                     nodeObj["mesh"] = gltfMeshIdx
+                    if let sb = nodePlan.skinBinding, let skinIdx = skinIndexBySkeletonID[sb.skeletonID] {
+                        nodeObj["skin"] = skinIdx
+                    }
                 }
             }
 
@@ -1636,6 +2129,79 @@ public enum GLBExporter {
             nodesJSON.append(nodeObj)
         }
 
+        // Emit skeleton joint nodes & skins (V1.5: zero emitted when no referenced skeletons exist)
+        var skinsJSON: [[String: Any]] = []
+        var jointNodeIndexByKey: [JointKey: Int] = [:]
+        var extraRootJointNodes: [Int] = []
+
+        for skelID in plan.referencedSkeletonIDs {
+            guard let skel = plan.snapshot.skeletons[skelID], !skel.joints.isEmpty else { continue }
+            let baseNodeIdx = nodesJSON.count
+            var jointNodeIndices: [Int] = []
+            jointNodeIndices.reserveCapacity(skel.joints.count)
+            var localJointIdxByID: [JointID: Int] = [:]
+
+            for (jOffset, joint) in skel.joints.enumerated() {
+                let nodeIdx = baseNodeIdx + jOffset
+                jointNodeIndices.append(nodeIdx)
+                localJointIdxByID[joint.id] = nodeIdx
+                jointNodeIndexByKey[JointKey(skeletonID: skelID, jointID: joint.id)] = nodeIdx
+            }
+
+            var childJointNodesByParent: [JointID: [Int]] = [:]
+            var skeletonRoots: [Int] = []
+            for (jOffset, joint) in skel.joints.enumerated() {
+                let nodeIdx = baseNodeIdx + jOffset
+                if let pid = joint.parentJointID, localJointIdxByID[pid] != nil {
+                    childJointNodesByParent[pid, default: []].append(nodeIdx)
+                } else {
+                    skeletonRoots.append(nodeIdx)
+                }
+            }
+
+            for (jOffset, joint) in skel.joints.enumerated() {
+                let jointName = joint.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "Joint_\(jOffset)"
+                    : joint.name
+                var jNodeObj: [String: Any] = [
+                    "name": jointName
+                ]
+                if let kids = childJointNodesByParent[joint.id], !kids.isEmpty {
+                    jNodeObj["children"] = kids
+                }
+
+                let jt = joint.restLocalTransform.translation
+                let jq = joint.restLocalTransform.rotation.normalized() ?? .identity
+                let js = joint.restLocalTransform.scale
+
+                if abs(jt.x) > 1e-12 || abs(jt.y) > 1e-12 || abs(jt.z) > 1e-12 {
+                    jNodeObj["translation"] = [cleanZero(jt.x), cleanZero(jt.y), cleanZero(jt.z)]
+                }
+                if abs(jq.x) > 1e-12 || abs(jq.y) > 1e-12 || abs(jq.z) > 1e-12 || abs(jq.w - 1.0) > 1e-12 {
+                    let fq = normalizedFloatQuat(jq)
+                    jNodeObj["rotation"] = [Double(fq.x), Double(fq.y), Double(fq.z), Double(fq.w)]
+                }
+                if abs(js.x - 1.0) > 1e-12 || abs(js.y - 1.0) > 1e-12 || abs(js.z - 1.0) > 1e-12 {
+                    jNodeObj["scale"] = [cleanZero(js.x), cleanZero(js.y), cleanZero(js.z)]
+                }
+
+                nodesJSON.append(jNodeObj)
+            }
+
+            extraRootJointNodes.append(contentsOf: skeletonRoots)
+
+            let ibmAccIdx = builder.appendMat4Accessor(skel.joints.map(\.inverseBindMatrix))
+            var skinObj: [String: Any] = [
+                "name": skel.name.isEmpty ? "Skeleton" : skel.name,
+                "joints": jointNodeIndices,
+                "inverseBindMatrices": ibmAccIdx
+            ]
+            if let rootJointIdx = skeletonRoots.first {
+                skinObj["skeleton"] = rootJointIdx
+            }
+            skinsJSON.append(skinObj)
+        }
+
         // Animations
         var animationsJSON: [[String: Any]] = []
         for clipPlan in plan.clips {
@@ -1643,7 +2209,15 @@ public enum GLBExporter {
             var samplersAnimJSON: [[String: Any]] = []
 
             for track in clipPlan.tracks {
-                guard let nodeIdx = nodeIndexByObjectID[track.targetObjectID] else { continue }
+                let nodeIdx: Int
+                switch track.target {
+                case .object(let oid):
+                    guard let idx = nodeIndexByObjectID[oid] else { continue }
+                    nodeIdx = idx
+                case .joint(let skelID, let jointID):
+                    guard let idx = jointNodeIndexByKey[JointKey(skeletonID: skelID, jointID: jointID)] else { continue }
+                    nodeIdx = idx
+                }
                 guard !track.times.isEmpty else { continue }
 
                 let inputAccIdx = builder.appendFloatScalarAccessor(track.times, includeMinMax: true)
@@ -1653,6 +2227,8 @@ public enum GLBExporter {
                     outputAccIdx = builder.appendVec3Accessor(vecs, target: nil, includeMinMax: false)
                 case .quat(let quats):
                     outputAccIdx = builder.appendVec4Accessor(quats, target: nil)
+                case .weights(let scalars):
+                    outputAccIdx = builder.appendFloatScalarAccessor(scalars, includeMinMax: false)
                 }
 
                 let samplerIdx = samplersAnimJSON.count
@@ -1684,7 +2260,10 @@ public enum GLBExporter {
         builder.padTo4()
 
         // Assemble glTF 2.0 root JSON
-        let rootNodes = plan.rootNodeIDs.compactMap { nodeIndexByObjectID[$0] }
+        var rootNodes = plan.rootNodeIDs.compactMap { nodeIndexByObjectID[$0] }
+        if !extraRootJointNodes.isEmpty {
+            rootNodes.append(contentsOf: extraRootJointNodes)
+        }
         var gltfRoot: [String: Any] = [
             "asset": [
                 "version": "2.0",
@@ -1702,6 +2281,7 @@ public enum GLBExporter {
         if !extensionsUsed.isEmpty { gltfRoot["extensionsUsed"] = extensionsUsed.sorted() }
         if !nodesJSON.isEmpty { gltfRoot["nodes"] = nodesJSON }
         if !meshesJSON.isEmpty { gltfRoot["meshes"] = meshesJSON }
+        if !skinsJSON.isEmpty { gltfRoot["skins"] = skinsJSON }
         if !camerasJSON.isEmpty { gltfRoot["cameras"] = camerasJSON }
         if !materialsJSON.isEmpty { gltfRoot["materials"] = materialsJSON }
         if !texturesJSON.isEmpty { gltfRoot["textures"] = texturesJSON }
@@ -1756,6 +2336,9 @@ public enum GLBExporter {
     private static func buildPrimitives(
         displayMesh: DisplayMeshHandle,
         resolvedMaterials: [Int?],
+        skinBinding: MeshSkinBinding?,
+        jointCount: Int,
+        shapeKeys: [ShapeKey],
         builder: inout BufferBuilder
     ) -> [[String: Any]] {
         let vertices = displayMesh.vertices
@@ -1763,6 +2346,9 @@ public enum GLBExporter {
         let submeshes = displayMesh.submeshes
 
         guard !vertices.isEmpty && !indices.isEmpty else { return [] }
+
+        let emitSkin = (skinBinding != nil && jointCount > 0)
+        let emitMorphs = !shapeKeys.isEmpty
 
         var submeshSpecs: [(materialSlot: Int, offset: Int, count: Int)] = []
         if submeshes.isEmpty {
@@ -1790,6 +2376,11 @@ public enum GLBExporter {
             var primNormals: [SIMD3<Float>] = []
             var primTangents: [SIMD4<Float>] = []
             var primUVs: [SIMD2<Float>] = []
+            var primJoints: [SIMD4<UInt16>] = []
+            var primWeights: [SIMD4<Float>] = []
+            var primTargetDeltas: [[SIMD3<Float>]] = emitMorphs
+                ? Array(repeating: [], count: shapeKeys.count)
+                : []
             var primIndices: [UInt32] = []
             primIndices.reserveCapacity(triCount * 3)
 
@@ -1823,6 +2414,27 @@ public enum GLBExporter {
                     primNormals.append(norm)
                     primTangents.append(tan)
                     primUVs.append(uv)
+
+                    if emitSkin, let sb = skinBinding {
+                        let (jIdx, jW) = sanitizeSkinInfluence(
+                            sb.vertexWeights[v.vertexID],
+                            jointCount: jointCount
+                        )
+                        primJoints.append(jIdx)
+                        primWeights.append(jW)
+                    }
+
+                    if emitMorphs {
+                        for skIdx in 0..<shapeKeys.count {
+                            let d = shapeKeys[skIdx].vertexDeltas[v.vertexID] ?? .zero
+                            let df = SIMD3<Float>(
+                                d.x.isFinite ? Float(d.x) : 0,
+                                d.y.isFinite ? Float(d.y) : 0,
+                                d.z.isFinite ? Float(d.z) : 0
+                            )
+                            primTargetDeltas[skIdx].append(df)
+                        }
+                    }
                 }
                 primIndices.append(dstIdx)
             }
@@ -1833,16 +2445,32 @@ public enum GLBExporter {
             let uvAcc = builder.appendVec2Accessor(primUVs, target: 34962)
             let idxAcc = builder.appendIndexAccessor(primIndices, vertexCount: primPositions.count)
 
+            var attributes: [String: Int] = [
+                "POSITION": posAcc,
+                "NORMAL": normAcc,
+                "TANGENT": tanAcc,
+                "TEXCOORD_0": uvAcc
+            ]
+            if emitSkin {
+                attributes["JOINTS_0"] = builder.appendVec4UInt16Accessor(primJoints, target: 34962)
+                attributes["WEIGHTS_0"] = builder.appendVec4Accessor(primWeights, target: 34962)
+            }
+
             var prim: [String: Any] = [
                 "mode": 4, // TRIANGLES
-                "attributes": [
-                    "POSITION": posAcc,
-                    "NORMAL": normAcc,
-                    "TANGENT": tanAcc,
-                    "TEXCOORD_0": uvAcc
-                ],
+                "attributes": attributes,
                 "indices": idxAcc
             ]
+
+            if emitMorphs {
+                var targetsJSON: [[String: Int]] = []
+                targetsJSON.reserveCapacity(shapeKeys.count)
+                for skIdx in 0..<shapeKeys.count {
+                    let deltaAcc = builder.appendVec3Accessor(primTargetDeltas[skIdx], target: 34962, includeMinMax: true)
+                    targetsJSON.append(["POSITION": deltaAcc])
+                }
+                prim["targets"] = targetsJSON
+            }
 
             if spec.materialSlot >= 0 && spec.materialSlot < resolvedMaterials.count,
                let matIdx = resolvedMaterials[spec.materialSlot] {
@@ -1853,6 +2481,32 @@ public enum GLBExporter {
         }
 
         return primitivesJSON
+    }
+
+    private static func sanitizeSkinInfluence(
+        _ influence: VertexSkinInfluence?,
+        jointCount: Int
+    ) -> (SIMD4<UInt16>, SIMD4<Float>) {
+        guard let inf = influence, jointCount > 0 else {
+            return (SIMD4<UInt16>(0, 0, 0, 0), SIMD4<Float>(1, 0, 0, 0))
+        }
+        let maxJoint = UInt16(min(jointCount - 1, Int(UInt16.max)))
+        var j = inf.jointIndices
+        var w = inf.weights
+        for c in 0..<4 {
+            if !w[c].isFinite || w[c] <= 0.0 || j[c] > maxJoint {
+                w[c] = 0.0
+                j[c] = 0
+            }
+        }
+        let sum = w.x + w.y + w.z + w.w
+        if sum > 1e-6 && sum.isFinite {
+            w /= sum
+        } else {
+            j = SIMD4<UInt16>(0, 0, 0, 0)
+            w = SIMD4<Float>(1, 0, 0, 0)
+        }
+        return (j, w)
     }
 
     // MARK: - Math & Format Helpers

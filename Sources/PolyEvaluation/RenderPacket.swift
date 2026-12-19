@@ -322,6 +322,88 @@ public struct RenderInstance: Sendable {
     }
 }
 
+// MARK: - Evaluated Skeletons & Bone Segments (V1.5 / Track A)
+
+public struct EvaluatedBoneSegment: Sendable, Hashable {
+    public let jointID: JointID
+    public let name: String
+    public let headWorld: SIMD3<Double>
+    public let tailWorld: SIMD3<Double>
+    public let isEndEffector: Bool
+
+    public init(
+        jointID: JointID,
+        name: String,
+        headWorld: SIMD3<Double>,
+        tailWorld: SIMD3<Double>,
+        isEndEffector: Bool
+    ) {
+        self.jointID = jointID
+        self.name = name
+        self.headWorld = headWorld
+        self.tailWorld = tailWorld
+        self.isEndEffector = isEndEffector
+    }
+}
+
+public struct EvaluatedSkeleton: Sendable, Hashable {
+    public let id: SkeletonID
+    public let name: String
+    public let bones: [EvaluatedBoneSegment]
+    public let jointWorldMatrices: [JointID: simd_double4x4]
+    internal let jointInverseBindMatrices: [JointID: simd_double4x4]
+
+    public init(
+        id: SkeletonID,
+        name: String,
+        bones: [EvaluatedBoneSegment],
+        jointWorldMatrices: [JointID: simd_double4x4]
+    ) {
+        self.id = id
+        self.name = name
+        self.bones = bones
+        self.jointWorldMatrices = jointWorldMatrices
+        self.jointInverseBindMatrices = [:]
+    }
+
+    internal init(
+        id: SkeletonID,
+        name: String,
+        bones: [EvaluatedBoneSegment],
+        jointWorldMatrices: [JointID: simd_double4x4],
+        jointInverseBindMatrices: [JointID: simd_double4x4]
+    ) {
+        self.id = id
+        self.name = name
+        self.bones = bones
+        self.jointWorldMatrices = jointWorldMatrices
+        self.jointInverseBindMatrices = jointInverseBindMatrices
+    }
+
+    public static func == (lhs: EvaluatedSkeleton, rhs: EvaluatedSkeleton) -> Bool {
+        lhs.id == rhs.id &&
+        lhs.name == rhs.name &&
+        lhs.bones == rhs.bones &&
+        lhs.jointWorldMatrices == rhs.jointWorldMatrices
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+        hasher.combine(name)
+        hasher.combine(bones)
+        hasher.combine(jointWorldMatrices.count)
+        for jid in jointWorldMatrices.keys.sorted() {
+            hasher.combine(jid)
+            if let m = jointWorldMatrices[jid] {
+                hasher.combine(m.columns.0)
+                hasher.combine(m.columns.1)
+                hasher.combine(m.columns.2)
+                hasher.combine(m.columns.3)
+            }
+        }
+    }
+}
+
 // MARK: - Immutable Render Packet (ARCH-02 / REND-01 / IO-01)
 
 /// Immutable, thread-safe scene evaluation snapshot consumed identically by `PolyMetal` and `PolyExchange`.
@@ -346,6 +428,7 @@ public struct RenderPacket: Sendable {
     public let diagnostics: [DiagnosticItem]
     public let stats: EvaluationStats
     public let evaluatedPose: EvaluatedPose
+    public let skeletons: [EvaluatedSkeleton]
 
     public init(
         documentID: DocumentID,
@@ -367,7 +450,8 @@ public struct RenderPacket: Sendable {
         hasBlockingErrors: Bool,
         diagnostics: [DiagnosticItem],
         stats: EvaluationStats,
-        evaluatedPose: EvaluatedPose
+        evaluatedPose: EvaluatedPose,
+        skeletons: [EvaluatedSkeleton] = []
     ) {
         self.documentID = documentID
         self.documentRevision = documentRevision
@@ -389,6 +473,7 @@ public struct RenderPacket: Sendable {
         self.diagnostics = diagnostics
         self.stats = stats
         self.evaluatedPose = evaluatedPose
+        self.skeletons = skeletons
     }
 
     public func objectID(forPickID pickID: UInt32) -> ObjectID? {

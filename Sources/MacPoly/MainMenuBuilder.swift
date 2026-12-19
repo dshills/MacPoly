@@ -155,6 +155,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Curve Pipe / Handle", action: #selector(StudioWindowController.addCurveSweepAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Lathe Vase", action: #selector(StudioWindowController.addLatheVaseAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Armature (2-Bone Rig)", action: #selector(StudioWindowController.addTwoBoneArmatureAction(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Empty", action: #selector(StudioWindowController.addEmptyAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Camera (From View)", action: #selector(StudioWindowController.addCameraAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())

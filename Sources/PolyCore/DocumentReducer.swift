@@ -154,6 +154,18 @@ public enum DocumentCommand: Sendable {
         outTangent: [Double]?? = nil
     )
 
+    // Character Rigging, Skinning, IK & Shape Keys (V1.5 / Track A)
+    case createSkeleton(skeleton: SkeletonResource)
+    case updateSkeleton(skeleton: SkeletonResource)
+    case deleteSkeleton(skeletonID: SkeletonID)
+    case bindMeshToSkeleton(objectID: ObjectID, binding: MeshSkinBinding?)
+    case poseJoint(skeletonID: SkeletonID, jointID: JointID, transform: Transform)
+    case setIKConstraint(skeletonID: SkeletonID, constraint: IKConstraint)
+    case removeIKConstraint(skeletonID: SkeletonID, constraintID: UUID)
+    case addShapeKey(objectID: ObjectID, shapeKey: ShapeKey)
+    case setShapeKeyWeight(objectID: ObjectID, shapeKeyID: ShapeKeyID, weight: Double)
+    case removeShapeKey(objectID: ObjectID, shapeKeyID: ShapeKeyID)
+
     public var undoLabel: String {
         switch self {
         case .addObject(let obj, _, _): return "Add \(obj.name)"
@@ -204,6 +216,16 @@ public enum DocumentCommand: Sendable {
         case .moveKeyframes: return "Move Keyframes"
         case .scaleKeyframes: return "Scale Keyframes"
         case .updateKeyframeTangents: return "Edit Keyframe Tangents"
+        case .createSkeleton(let skel): return "Create Armature \(skel.name)"
+        case .updateSkeleton: return "Update Armature"
+        case .deleteSkeleton: return "Delete Armature"
+        case .bindMeshToSkeleton: return "Bind Mesh to Armature"
+        case .poseJoint: return "Pose Joint"
+        case .setIKConstraint: return "Set IK Constraint"
+        case .removeIKConstraint: return "Remove IK Constraint"
+        case .addShapeKey(_, let key): return "Add Shape Key \(key.name)"
+        case .setShapeKeyWeight: return "Adjust Shape Key"
+        case .removeShapeKey: return "Remove Shape Key"
         }
     }
 }
@@ -1157,8 +1179,15 @@ public enum DocumentReducer {
 
             case .insertKeyframe(let clipID, let target, let rawKey, let replaceExisting):
                 guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
-                guard next.objects[target.objectID] != nil else { throw PolyCoreError.objectNotFound(target.objectID) }
-                try ensureUnlocked(target.objectID, in: next)
+                switch target {
+                case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID):
+                    guard let skel = next.skeletons[skelID], skel.joints.contains(where: { $0.id == jointID }) else {
+                        throw PolyCoreError.invalidOperation("Target skeleton/joint not found.")
+                    }
+                default:
+                    guard next.objects[target.objectID] != nil else { throw PolyCoreError.objectNotFound(target.objectID) }
+                    try ensureUnlocked(target.objectID, in: next)
+                }
                 var key = try validateAndNormalizeKeyframe(rawKey, for: target)
 
                 let trackIndex: Int
@@ -1350,6 +1379,108 @@ public enum DocumentReducer {
                 }
                 guard found else { throw PolyCoreError.keyframeNotFound(keyID) }
                 next.clips[clipID] = clip
+
+            case .createSkeleton(let skeleton):
+                var normalized = skeleton
+                normalized.recomputeInverseBindMatrices()
+                next.skeletons[normalized.id] = normalized
+
+            case .updateSkeleton(let skeleton):
+                guard next.skeletons[skeleton.id] != nil else {
+                    throw PolyCoreError.invalidOperation("Skeleton not found: \(skeleton.id.uuidString)")
+                }
+                next.skeletons[skeleton.id] = skeleton
+
+            case .deleteSkeleton(let skeletonID):
+                guard next.skeletons[skeletonID] != nil else {
+                    throw PolyCoreError.invalidOperation("Skeleton not found: \(skeletonID.uuidString)")
+                }
+                for (oid, obj) in next.objects {
+                    if case .mesh(var mData) = obj.kind, mData.skinBinding?.skeletonID == skeletonID {
+                        mData.skinBinding = nil
+                        var updated = obj
+                        updated.kind = .mesh(mData)
+                        next.objects[oid] = updated
+                    }
+                }
+                next.skeletons.removeValue(forKey: skeletonID)
+
+            case .bindMeshToSkeleton(let objectID, let binding):
+                try ensureUnlocked(objectID, in: next)
+                guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.objectNotFound(objectID)
+                }
+                if let binding, next.skeletons[binding.skeletonID] == nil {
+                    throw PolyCoreError.invalidOperation("Skeleton not found: \(binding.skeletonID.uuidString)")
+                }
+                mData.skinBinding = binding
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .poseJoint(let skeletonID, let jointID, let transform):
+                guard var skel = next.skeletons[skeletonID] else {
+                    throw PolyCoreError.invalidOperation("Skeleton not found: \(skeletonID.uuidString)")
+                }
+                guard skel.joints.contains(where: { $0.id == jointID }) else {
+                    throw PolyCoreError.invalidOperation("Joint not found: \(jointID.uuidString)")
+                }
+                skel.poseOverrides[jointID] = try validateTransform(transform)
+                next.skeletons[skeletonID] = skel
+
+            case .setIKConstraint(let skeletonID, let constraint):
+                guard var skel = next.skeletons[skeletonID] else {
+                    throw PolyCoreError.invalidOperation("Skeleton not found: \(skeletonID.uuidString)")
+                }
+                guard skel.joints.contains(where: { $0.id == constraint.endEffectorJointID }) else {
+                    throw PolyCoreError.invalidOperation("End effector joint not found.")
+                }
+                if let idx = skel.ikConstraints.firstIndex(where: { $0.id == constraint.id }) {
+                    skel.ikConstraints[idx] = constraint
+                } else {
+                    skel.ikConstraints.append(constraint)
+                }
+                next.skeletons[skeletonID] = skel
+
+            case .removeIKConstraint(let skeletonID, let constraintID):
+                guard var skel = next.skeletons[skeletonID] else {
+                    throw PolyCoreError.invalidOperation("Skeleton not found.")
+                }
+                skel.ikConstraints.removeAll { $0.id == constraintID }
+                next.skeletons[skeletonID] = skel
+
+            case .addShapeKey(let objectID, let shapeKey):
+                try ensureUnlocked(objectID, in: next)
+                guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.objectNotFound(objectID)
+                }
+                mData.shapeKeys.append(shapeKey)
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .setShapeKeyWeight(let objectID, let shapeKeyID, let weight):
+                try ensureUnlocked(objectID, in: next)
+                guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.objectNotFound(objectID)
+                }
+                guard let idx = mData.shapeKeys.firstIndex(where: { $0.id == shapeKeyID }) else {
+                    throw PolyCoreError.invalidOperation("Shape key not found.")
+                }
+                mData.shapeKeys[idx].weight = max(0.0, min(1.0, weight))
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+
+            case .removeShapeKey(let objectID, let shapeKeyID):
+                try ensureUnlocked(objectID, in: next)
+                guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.objectNotFound(objectID)
+                }
+                mData.shapeKeys.removeAll { $0.id == shapeKeyID }
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
             }
 
             next.revision = nextRevision ?? (snapshot.revision + 1)
@@ -1505,7 +1636,7 @@ public enum DocumentReducer {
             if abs(s.x) < Transform.minScaleMagnitude || abs(s.y) < Transform.minScaleMagnitude || abs(s.z) < Transform.minScaleMagnitude {
                 throw PolyCoreError.invalidTransform(.degenerateScale(axis: "XYZ", magnitude: min(abs(s.x), min(abs(s.y), abs(s.z))), minimum: Transform.minScaleMagnitude))
             }
-        case (.objectRotation, .quat(let q)):
+        case (.objectRotation, .quat(let q)), (.jointRotation, .quat(let q)):
             guard let norm = q.normalized() else {
                 throw PolyCoreError.invalidTransform(.invalidRotation)
             }
@@ -1513,6 +1644,10 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidAnimationParameter("Quaternion rotation tracks support Step and Linear interpolation only.")
             }
             out.value = .quat(norm)
+        case (.shapeKeyWeight, .scalar(let w)):
+            guard w.isFinite && (0.0...1.0).contains(w) else {
+                throw PolyCoreError.invalidAnimationParameter("Shape key weight must be in [0, 1].")
+            }
         case (.cameraFocalLength, .scalar(let fl)):
             guard fl > 0.1 else {
                 throw PolyCoreError.invalidAnimationParameter("Camera focal length key must be > 0.1 mm.")

@@ -9,6 +9,9 @@ public struct EvaluatedPose: Sendable, Equatable {
     public var objectTransforms: [ObjectID: Transform]
     public var lightIntensities: [ObjectID: Double]
     public var cameraFocalLengths: [ObjectID: Double]
+    public var jointTranslations: [JointID: SIMD3<Double>]
+    public var jointRotations: [JointID: Quatd]
+    public var shapeKeyWeights: [ShapeKeyID: Double]
     public var evaluatedTick: Int64
     public var clipID: ClipID?
 
@@ -16,12 +19,18 @@ public struct EvaluatedPose: Sendable, Equatable {
         objectTransforms: [ObjectID: Transform] = [:],
         lightIntensities: [ObjectID: Double] = [:],
         cameraFocalLengths: [ObjectID: Double] = [:],
+        jointTranslations: [JointID: SIMD3<Double>] = [:],
+        jointRotations: [JointID: Quatd] = [:],
+        shapeKeyWeights: [ShapeKeyID: Double] = [:],
         evaluatedTick: Int64 = 0,
         clipID: ClipID? = nil
     ) {
         self.objectTransforms = objectTransforms
         self.lightIntensities = lightIntensities
         self.cameraFocalLengths = cameraFocalLengths
+        self.jointTranslations = jointTranslations
+        self.jointRotations = jointRotations
+        self.shapeKeyWeights = shapeKeyWeights
         self.evaluatedTick = evaluatedTick
         self.clipID = clipID
     }
@@ -190,17 +199,18 @@ public struct AnimationEvaluator: Sendable {
         }
 
         var diagnostics: [DiagnosticItem] = []
+        var jointTranslations: [JointID: SIMD3<Double>] = [:]
+        var jointRotations: [JointID: Quatd] = [:]
+        var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
         // 2. Apply keyed tracks deterministically.
         for track in clip.tracks {
             guard !track.keyframes.isEmpty else { continue }
-            let oid = track.target.objectID
-            guard let object = snapshot.objects[oid] else { continue }
-
             let sortedKeys = ensureSortedKeyframes(track.keyframes)
 
             switch track.target {
-            case .objectTranslation:
+            case .objectTranslation(let oid):
+                guard let object = snapshot.objects[oid] else { continue }
                 let rest = objectTransforms[oid]?.translation ?? object.transform.translation
                 let sampled = sampleVec3(
                     keyframes: sortedKeys,
@@ -213,7 +223,8 @@ public struct AnimationEvaluator: Sendable {
                     objectTransforms[oid]?.translation = sampled
                 }
 
-            case .objectRotation:
+            case .objectRotation(let oid):
+                guard let object = snapshot.objects[oid] else { continue }
                 let rest = objectTransforms[oid]?.rotation ?? object.transform.rotation
                 let sampled = sampleQuaternion(
                     keyframes: sortedKeys,
@@ -224,7 +235,8 @@ public struct AnimationEvaluator: Sendable {
                 )
                 objectTransforms[oid]?.rotation = sampled
 
-            case .objectScale:
+            case .objectScale(let oid):
+                guard let object = snapshot.objects[oid] else { continue }
                 let rest = objectTransforms[oid]?.scale ?? object.transform.scale
                 let scaleIssues = validateScaleTrack(track)
                 if !scaleIssues.isEmpty {
@@ -258,8 +270,9 @@ public struct AnimationEvaluator: Sendable {
                     objectTransforms[oid]?.scale = sampled
                 }
 
-            case .lightIntensity:
-                guard case .light(let lightData) = object.kind else { continue }
+            case .lightIntensity(let oid):
+                guard let object = snapshot.objects[oid],
+                      case .light(let lightData) = object.kind else { continue }
                 let rest = lightIntensities[oid] ?? lightData.intensity
                 let sampled = sampleScalar(
                     keyframes: sortedKeys,
@@ -289,8 +302,9 @@ public struct AnimationEvaluator: Sendable {
                     lightIntensities[oid] = sampled
                 }
 
-            case .cameraFocalLength:
-                guard case .camera(let cameraData) = object.kind,
+            case .cameraFocalLength(let oid):
+                guard let object = snapshot.objects[oid],
+                      case .camera(let cameraData) = object.kind,
                       case .perspective(let restFL) = cameraData.projection else { continue }
                 let rest = cameraFocalLengths[oid] ?? restFL
                 let sampled = sampleScalar(
@@ -312,6 +326,57 @@ public struct AnimationEvaluator: Sendable {
                 } else {
                     cameraFocalLengths[oid] = sampled
                 }
+
+            case .jointTranslation(let skeletonID, let jointID):
+                guard let skeleton = snapshot.skeletons[skeletonID],
+                      let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                let rest = skeleton.poseOverrides[jointID]?.translation ?? joint.restLocalTransform.translation
+                let sampled = sampleVec3(
+                    keyframes: sortedKeys,
+                    at: tick,
+                    defaultValue: rest,
+                    trackID: track.id,
+                    diagnostics: &diagnostics
+                )
+                if sampled.isFinite {
+                    jointTranslations[jointID] = sampled
+                }
+
+            case .jointRotation(let skeletonID, let jointID):
+                guard let skeleton = snapshot.skeletons[skeletonID],
+                      let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                let rest = skeleton.poseOverrides[jointID]?.rotation ?? joint.restLocalTransform.rotation
+                let sampled = sampleQuaternion(
+                    keyframes: sortedKeys,
+                    at: tick,
+                    defaultValue: rest,
+                    trackID: track.id,
+                    diagnostics: &diagnostics
+                )
+                jointRotations[jointID] = sampled
+
+            case .shapeKeyWeight(let oid, let shapeKeyID):
+                guard let object = snapshot.objects[oid],
+                      case .mesh(let meshData) = object.kind else { continue }
+                let rest = meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
+                let sampled = sampleScalar(
+                    keyframes: sortedKeys,
+                    at: tick,
+                    defaultValue: rest,
+                    trackID: track.id,
+                    diagnostics: &diagnostics
+                )
+                if !sampled.isFinite {
+                    diagnostics.append(DiagnosticItem(
+                        code: "ANIM_NONFINITE_VALUE",
+                        severity: .error,
+                        message: "Shape key weight track on '\(object.name)' evaluated to a non-finite value.",
+                        targetEntity: track.id.uuidString,
+                        suggestedAction: "Fix invalid keyframe values or tangents on the shape key weight track."
+                    ))
+                } else {
+                    shapeKeyWeights[shapeKeyID] = max(0.0, min(1.0, sampled))
+                }
             }
         }
 
@@ -319,6 +384,9 @@ public struct AnimationEvaluator: Sendable {
             objectTransforms: objectTransforms,
             lightIntensities: lightIntensities,
             cameraFocalLengths: cameraFocalLengths,
+            jointTranslations: jointTranslations,
+            jointRotations: jointRotations,
+            shapeKeyWeights: shapeKeyWeights,
             evaluatedTick: tick,
             clipID: clipID
         )
@@ -448,7 +516,7 @@ public struct AnimationEvaluator: Sendable {
             switch track.target {
             case .objectScale:
                 diagnostics.append(contentsOf: validateScaleTrack(track))
-            case .objectRotation:
+            case .objectRotation, .jointRotation:
                 for key in track.keyframes where key.interpolation == .cubicHermite {
                     diagnostics.append(DiagnosticItem(
                         code: "ANIM_UNSUPPORTED_QUAT_CUBIC",
@@ -458,7 +526,7 @@ public struct AnimationEvaluator: Sendable {
                         suggestedAction: "Switch rotation keyframes to Linear or Step interpolation."
                     ))
                 }
-            case .objectTranslation, .lightIntensity, .cameraFocalLength:
+            case .objectTranslation, .lightIntensity, .cameraFocalLength, .jointTranslation, .shapeKeyWeight:
                 break
             }
         }

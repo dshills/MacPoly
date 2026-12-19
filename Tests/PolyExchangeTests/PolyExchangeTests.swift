@@ -833,18 +833,21 @@ final class PolyExchangeTests: XCTestCase {
         extImgJSON["images"] = [["uri": "file:///etc/passwd"]]
         XCTAssertThrowsError(try GLBImporter.importGLB(data: try assembleGLB(jsonObj: extImgJSON, bin: triBin)))
 
-        // 7. Skins rejected strictly, allowed as read-only partial preview when requested
+        // 7. Skins rejected strictly when allowSkinsAndMorphs == false, allowed as read-only partial preview when requested
         var skinsJSON = baseJSON
         skinsJSON["skins"] = [["joints": [0]]]
-        XCTAssertThrowsError(try GLBImporter.importGLB(data: try assembleGLB(jsonObj: skinsJSON, bin: triBin)))
+        XCTAssertThrowsError(try GLBImporter.importGLB(
+            data: try assembleGLB(jsonObj: skinsJSON, bin: triBin),
+            options: GLBImportOptions(allowSkinsAndMorphs: false)
+        ))
         let partialSkin = try GLBImporter.importGLB(
             data: try assembleGLB(jsonObj: skinsJSON, bin: triBin),
-            options: GLBImportOptions(allowPartialPreview: true)
+            options: GLBImportOptions(allowPartialPreview: true, allowSkinsAndMorphs: false)
         )
         XCTAssertTrue(partialSkin.isPartialPreview)
         XCTAssertTrue(partialSkin.snapshot.isReadOnly)
 
-        // 8. Morph targets rejected strictly
+        // 8. Morph targets rejected strictly when allowSkinsAndMorphs == false
         var morphJSON = baseJSON
         morphJSON["meshes"] = [[
             "name": "MorphMesh",
@@ -855,7 +858,10 @@ final class PolyExchangeTests: XCTestCase {
                 "targets": [["POSITION": 0]]
             ]]
         ]]
-        XCTAssertThrowsError(try GLBImporter.importGLB(data: try assembleGLB(jsonObj: morphJSON, bin: triBin)))
+        XCTAssertThrowsError(try GLBImporter.importGLB(
+            data: try assembleGLB(jsonObj: morphJSON, bin: triBin),
+            options: GLBImportOptions(allowSkinsAndMorphs: false)
+        ))
 
         // 9. Unsupported primitive mode (LINES = 1) rejected strictly
         var linesJSON = baseJSON

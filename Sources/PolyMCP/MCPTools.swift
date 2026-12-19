@@ -8,7 +8,7 @@ import PolyJobs
 import PolyMetal
 import PolyStorage
 
-// MARK: - MCP Tool Registry & Executor (51 Tools)
+// MARK: - MCP Tool Registry & Executor (57 Tools)
 
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
@@ -728,6 +728,108 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["lowPolyObject", "highPolyObject", "mapType"]
             )
+        ),
+
+        // 52-57: V1.5 Character Rigging, Skinning, IK & Shape Keys
+        MCPToolSchema(
+            name: "rig_create_skeleton",
+            description: "Create a skeletal armature with either a 2-bone arm/leg preset ('twoBone') or an explicit parent-before-child joint chain, returning the skeleton UUID and joint UUIDs.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional armature name (default 'ArmRig' for twoBone or 'Armature')."),
+                    "preset": MCPSchemaBuilder.string("Skeleton preset ('twoBone' when joints omitted, or 'custom').", enumValues: ["twoBone", "custom"]),
+                    "origin": MCPSchemaBuilder.vec3("Root joint world origin [x,y,z] in meters (default [0,0,0])."),
+                    "upperLength": MCPSchemaBuilder.number("Upper bone length in meters for 'twoBone' preset (default 1.0)."),
+                    "lowerLength": MCPSchemaBuilder.number("Lower bone length in meters for 'twoBone' preset (default 1.0)."),
+                    "joints": MCPSchemaBuilder.array(
+                        items: MCPSchemaBuilder.object(
+                            properties: [
+                                "name": MCPSchemaBuilder.string("Unique joint name within the skeleton."),
+                                "parentName": MCPSchemaBuilder.string("Optional parent joint name (must appear earlier in joints)."),
+                                "translation": MCPSchemaBuilder.vec3("Local rest translation [x,y,z] relative to parent (or world if root)."),
+                                "rotationDegrees": MCPSchemaBuilder.vec3("Optional local rest Euler XYZ rotation [rx,ry,rz] in degrees."),
+                                "boneLength": MCPSchemaBuilder.number("Visual bone length in meters (default 0.5).")
+                            ],
+                            required: ["name"]
+                        ),
+                        description: "Explicit ordered joint chain (parent before child)."
+                    )
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "rig_bind_automatic_weights",
+            description: "Bind a mesh object to a skeleton with automatic smooth distance-envelope skin weights (Linear Blend Skinning or Dual-Quaternion Skinning).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "skeleton": MCPSchemaBuilder.string("Target skeleton name or UUID."),
+                    "useDualQuaternion": MCPSchemaBuilder.boolean("Use volume-preserving Dual-Quaternion Skinning (DQS) instead of Linear Blend Skinning (LBS) (default false).")
+                ],
+                required: ["object", "skeleton"]
+            )
+        ),
+        MCPToolSchema(
+            name: "rig_pose_joint",
+            description: "Set local pose translation, Euler XYZ rotationDegrees, and/or scale on a named joint in a skeleton.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "skeleton": MCPSchemaBuilder.string("Skeleton name or UUID."),
+                    "joint": MCPSchemaBuilder.string("Joint name or UUID."),
+                    "translation": MCPSchemaBuilder.vec3("Local joint translation [x,y,z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Local joint Euler XYZ rotation [rx,ry,rz] in degrees."),
+                    "scale": .object(["description": .string("Optional local joint scale [sx,sy,sz] or uniform scalar.")]),
+                    "resetToRest": MCPSchemaBuilder.boolean("Reset unspecified transform components to rest pose before applying overrides (default false).")
+                ],
+                required: ["skeleton", "joint"]
+            )
+        ),
+        MCPToolSchema(
+            name: "rig_add_ik",
+            description: "Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "skeleton": MCPSchemaBuilder.string("Skeleton name or UUID."),
+                    "endEffectorJoint": MCPSchemaBuilder.string("End-effector joint name or UUID."),
+                    "name": MCPSchemaBuilder.string("Optional IK constraint name."),
+                    "chainLength": MCPSchemaBuilder.integer("Number of bones in the IK chain (2 = analytic 2-bone IK, >= 3 = FABRIK; default 2)."),
+                    "targetPosition": MCPSchemaBuilder.vec3("World-space IK target position [x,y,z]."),
+                    "targetObject": MCPSchemaBuilder.string("Optional scene object name or UUID to follow as IK target."),
+                    "polePosition": MCPSchemaBuilder.vec3("Optional pole vector target position [x,y,z] controlling elbow/knee bend plane."),
+                    "weight": MCPSchemaBuilder.number("IK blend weight in [0, 1] (default 1.0)."),
+                    "maxIterations": MCPSchemaBuilder.integer("Maximum FABRIK iterations for chains >= 3 (default 12).")
+                ],
+                required: ["skeleton", "endEffectorJoint"]
+            )
+        ),
+        MCPToolSchema(
+            name: "shape_key_add",
+            description: "Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "name": MCPSchemaBuilder.string("Shape key name (e.g. 'Smile', 'Inflate', 'Taper')."),
+                    "weight": MCPSchemaBuilder.number("Initial blend weight in [0, 1] (default 0.0)."),
+                    "vertexDeltas": .object(["description": .string("Optional explicit per-vertex deltas: map {\"<vertexID>\": [dx,dy,dz]} or array [{\"vertexID\": 1, \"delta\": [dx,dy,dz]}].")]),
+                    "scaleDelta": .object(["description": .string("Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3]).")]),
+                    "offsetDelta": MCPSchemaBuilder.vec3("Optional ergonomic uniform translation delta [dx,dy,dz] in meters."),
+                    "inflateAmount": MCPSchemaBuilder.number("Optional ergonomic smooth-normal outward inflation distance in meters."),
+                    "taperAmount": MCPSchemaBuilder.number("Optional ergonomic vertical Y-taper factor narrowing top X/Z (e.g. 0.5 narrows top by 50%).")
+                ],
+                required: ["object", "name"]
+            )
+        ),
+        MCPToolSchema(
+            name: "shape_key_set_weight",
+            description: "Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "shapeKey": MCPSchemaBuilder.string("Shape key name or UUID."),
+                    "weight": MCPSchemaBuilder.number("Target blend weight in [0, 1].")
+                ],
+                required: ["object", "shapeKey", "weight"]
+            )
         )
     ]
 
@@ -802,6 +904,14 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
             case "bake_maps": return try await handleBakeMaps(arguments)
+
+            // V1.5 Character Rigging, Skinning, IK & Shape Keys
+            case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
+            case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
+            case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
+            case "rig_add_ik": return try await handleRigAddIK(arguments)
+            case "shape_key_add": return try await handleShapeKeyAdd(arguments)
+            case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
 
             default:
                 return .error(
@@ -1004,6 +1114,24 @@ internal struct MCPToolRegistry: Sendable {
                         "kind": .string(mod.kind.defaultName.lowercased())
                     ])
                 })
+                if let binding = m.skinBinding {
+                    dict["skinBinding"] = .object([
+                        "skeletonID": .string(binding.skeletonID.uuidString),
+                        "skeletonName": .string(snapshot.skeletons[binding.skeletonID]?.name ?? "Missing"),
+                        "useDualQuaternion": .bool(binding.useDualQuaternion),
+                        "weightedVertexCount": .int(Int64(binding.vertexWeights.count))
+                    ])
+                }
+                if !m.shapeKeys.isEmpty {
+                    dict["shapeKeys"] = .array(m.shapeKeys.map { sk in
+                        .object([
+                            "id": .string(sk.id.uuidString),
+                            "name": .string(sk.name),
+                            "weight": .double(sk.weight),
+                            "deltaCount": .int(Int64(sk.vertexDeltas.count))
+                        ])
+                    })
+                }
             case .camera(let cam):
                 dict["kind"] = .string("camera")
                 switch cam.projection {
@@ -1089,6 +1217,24 @@ internal struct MCPToolRegistry: Sendable {
             ])
         }
 
+        let skeletonsJSON: [JSONValue] = snapshot.skeletons.keys.sorted().compactMap { sid in
+            guard let skel = snapshot.skeletons[sid] else { return nil }
+            return .object([
+                "id": .string(skel.id.uuidString),
+                "name": .string(skel.name),
+                "jointCount": .int(Int64(skel.joints.count)),
+                "joints": .array(skel.joints.map { j in
+                    .object([
+                        "id": .string(j.id.uuidString),
+                        "name": .string(j.name),
+                        "parentJointID": j.parentJointID.map { .string($0.uuidString) } ?? .null,
+                        "boneLength": .double(j.boneLength)
+                    ])
+                }),
+                "ikConstraintCount": .int(Int64(skel.ikConstraints.count))
+            ])
+        }
+
         return .object([
             "name": .string(snapshot.name),
             "documentID": .string(snapshot.documentID.uuidString),
@@ -1103,6 +1249,7 @@ internal struct MCPToolRegistry: Sendable {
                 "materials": .int(Int64(snapshot.materials.count)),
                 "images": .int(Int64(snapshot.images.count)),
                 "clips": .int(Int64(snapshot.clips.count)),
+                "skeletons": .int(Int64(snapshot.skeletons.count)),
                 "collections": .int(Int64(snapshot.collections.count)),
                 "visibleTriangles": .int(Int64(packet.stats.visibleTriangleCount))
             ]),
@@ -1110,6 +1257,7 @@ internal struct MCPToolRegistry: Sendable {
             "objects": .array(objectsJSON),
             "materials": .array(materialsJSON),
             "clips": .array(clipsJSON),
+            "skeletons": .array(skeletonsJSON),
             "cameras": .array(camerasJSON),
             "lights": .array(lightsJSON),
             "environment": .object([
@@ -3155,6 +3303,524 @@ internal struct MCPToolRegistry: Sendable {
             extra.append(.image(base64Data: pngData.base64EncodedString(), mimeType: "image/png"))
         }
         return .json(.object(meta), extraContent: extra)
+    }
+
+    // MARK: - 52-57: V1.5 Character Rigging, Skinning, IK & Shape Key Handlers
+
+    private func handleRigCreateSkeleton(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let origin = args["origin"]?.vec3Value ?? .zero
+        guard origin.isFinite else {
+            throw MCPToolError(code: "INVALID_ORIGIN", message: "Skeleton origin must contain finite coordinates.")
+        }
+
+        let skeleton: SkeletonResource
+        if let jointArray = args["joints"]?.arrayValue, !jointArray.isEmpty {
+            let baseName = args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let skelName = (baseName?.isEmpty == false) ? baseName! : makeUniqueSkeletonName(base: "Armature", in: snapshot)
+
+            var builtJoints: [JointNode] = []
+            builtJoints.reserveCapacity(jointArray.count)
+            var nameToID: [String: JointID] = [:]
+            var lowerNameToID: [String: JointID] = [:]
+
+            for (idx, item) in jointArray.enumerated() {
+                guard let obj = item.objectValue else {
+                    throw MCPToolError(code: "INVALID_JOINT", message: "Joint entry at index \(idx) must be an object.")
+                }
+                guard let rawName = obj["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawName.isEmpty else {
+                    throw MCPToolError(code: "INVALID_JOINT_NAME", message: "Joint at index \(idx) requires a non-empty 'name'.")
+                }
+                var parentID: JointID? = nil
+                if let parentName = obj["parentName"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !parentName.isEmpty {
+                    if let exact = nameToID[parentName] {
+                        parentID = exact
+                    } else if let lower = lowerNameToID[parentName.lowercased()] {
+                        parentID = lower
+                    } else {
+                        throw MCPToolError(
+                            code: "PARENT_JOINT_NOT_FOUND",
+                            message: "Parent joint '\(parentName)' for joint '\(rawName)' was not defined earlier in the joints array.",
+                            suggestedAction: "Order joints parent-before-child so parentName references a preceding joint."
+                        )
+                    }
+                }
+                let translation: SIMD3<Double>
+                if let explicitT = obj["translation"]?.vec3Value {
+                    translation = explicitT
+                } else if parentID == nil && idx == 0 {
+                    translation = origin
+                } else {
+                    translation = .zero
+                }
+                guard translation.isFinite else {
+                    throw MCPToolError(code: "INVALID_TRANSLATION", message: "Joint '\(rawName)' translation must be finite.")
+                }
+                let rotation: Quatd
+                if let rotDeg = obj["rotationDegrees"]?.vec3Value {
+                    guard rotDeg.isFinite else {
+                        throw MCPToolError(code: "INVALID_ROTATION", message: "Joint '\(rawName)' rotationDegrees must be finite.")
+                    }
+                    rotation = Quatd.fromEulerXYZDegrees(rotDeg)
+                } else {
+                    rotation = .identity
+                }
+                let boneLength = obj["boneLength"]?.doubleValue ?? 0.5
+                guard boneLength.isFinite && boneLength > 0.0 else {
+                    throw MCPToolError(code: "INVALID_BONE_LENGTH", message: "Joint '\(rawName)' boneLength must be finite and > 0.")
+                }
+                let joint = JointNode(
+                    name: rawName,
+                    parentJointID: parentID,
+                    restLocalTransform: Transform(translation: translation, rotation: rotation, scale: .one),
+                    boneLength: boneLength
+                )
+                builtJoints.append(joint)
+                nameToID[rawName] = joint.id
+                lowerNameToID[rawName.lowercased()] = joint.id
+            }
+
+            var custom = SkeletonResource(name: skelName, joints: builtJoints)
+            custom.recomputeInverseBindMatrices()
+            skeleton = custom
+        } else {
+            let preset = (args["preset"]?.stringValue ?? "twoBone").lowercased()
+            guard preset == "twobone" || preset == "two_bone" || preset == "custom" else {
+                throw MCPToolError(
+                    code: "INVALID_PRESET",
+                    message: "Unknown skeleton preset '\(preset)'.",
+                    suggestedAction: "Use preset 'twoBone' or provide an explicit 'joints' array."
+                )
+            }
+            let upperLength = args["upperLength"]?.doubleValue ?? 1.0
+            let lowerLength = args["lowerLength"]?.doubleValue ?? 1.0
+            guard upperLength.isFinite && upperLength > 0.0 && lowerLength.isFinite && lowerLength > 0.0 else {
+                throw MCPToolError(code: "INVALID_BONE_LENGTH", message: "upperLength and lowerLength must be finite and > 0.")
+            }
+            let baseName = args["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let skelName = (baseName?.isEmpty == false) ? baseName! : makeUniqueSkeletonName(base: "ArmRig", in: snapshot)
+            skeleton = SkeletonResource.makeTwoBoneRig(
+                name: skelName,
+                origin: origin,
+                upperLength: upperLength,
+                lowerLength: lowerLength
+            )
+        }
+
+        _ = try await host.applyCommand(.createSkeleton(skeleton: skeleton), label: "Create Armature \(skeleton.name)")
+
+        var jointIDMap: [String: JSONValue] = [:]
+        let jointsJSON: [JSONValue] = skeleton.joints.map { j in
+            jointIDMap[j.name] = .string(j.id.uuidString)
+            return .object([
+                "id": .string(j.id.uuidString),
+                "name": .string(j.name),
+                "parentJointID": j.parentJointID.map { .string($0.uuidString) } ?? .null,
+                "boneLength": .double(j.boneLength)
+            ])
+        }
+
+        return .json(.object([
+            "skeletonID": .string(skeleton.id.uuidString),
+            "name": .string(skeleton.name),
+            "jointCount": .int(Int64(skeleton.joints.count)),
+            "jointIDs": .object(jointIDMap),
+            "joints": .array(jointsJSON)
+        ]))
+    }
+
+    private func handleRigBindAutomaticWeights(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objIdent = try requireString("object", in: args)
+        let skelIdent = try requireString("skeleton", in: args)
+        let useDQS = args["useDualQuaternion"]?.boolValue ?? false
+
+        let (obj, _, mesh) = try resolveMeshObject(objIdent, in: snapshot)
+        let skeleton = try resolveSkeleton(skelIdent, in: snapshot)
+
+        let meshWorld = snapshot.worldMatrix(objectID: obj.id)
+        let binding = MeshSkinBinding.computeAutomaticWeights(
+            mesh: mesh,
+            meshWorldMatrix: meshWorld,
+            skeleton: skeleton,
+            useDualQuaternion: useDQS
+        )
+
+        _ = try await host.applyCommand(
+            .bindMeshToSkeleton(objectID: obj.id, binding: binding),
+            label: "Bind \(obj.name) to \(skeleton.name)"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "skeletonID": .string(skeleton.id.uuidString),
+            "skeletonName": .string(skeleton.name),
+            "useDualQuaternion": .bool(binding.useDualQuaternion),
+            "weightedVertexCount": .int(Int64(binding.vertexWeights.count)),
+            "jointCount": .int(Int64(skeleton.joints.count))
+        ]))
+    }
+
+    private func handleRigPoseJoint(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let skelIdent = try requireString("skeleton", in: args)
+        let jointIdent = try requireString("joint", in: args)
+        let resetToRest = args["resetToRest"]?.boolValue ?? false
+
+        let skeleton = try resolveSkeleton(skelIdent, in: snapshot)
+        let joint = try resolveJoint(jointIdent, in: skeleton)
+
+        var transform = resetToRest
+            ? joint.restLocalTransform
+            : (skeleton.poseOverrides[joint.id] ?? joint.restLocalTransform)
+
+        if let t = args["translation"]?.vec3Value {
+            guard t.isFinite else {
+                throw MCPToolError(code: "INVALID_TRANSLATION", message: "Joint translation must be finite.")
+            }
+            transform.translation = t
+        }
+        if let rotDeg = args["rotationDegrees"]?.vec3Value {
+            guard rotDeg.isFinite else {
+                throw MCPToolError(code: "INVALID_ROTATION", message: "Joint rotationDegrees must be finite.")
+            }
+            transform.rotation = Quatd.fromEulerXYZDegrees(rotDeg)
+        }
+        if let sVal = args["scale"] {
+            transform.scale = try parseScaleVec3(sVal)
+        }
+
+        _ = try await host.applyCommand(
+            .poseJoint(skeletonID: skeleton.id, jointID: joint.id, transform: transform),
+            label: "Pose Joint \(joint.name)"
+        )
+
+        return .json(.object([
+            "skeletonID": .string(skeleton.id.uuidString),
+            "skeletonName": .string(skeleton.name),
+            "jointID": .string(joint.id.uuidString),
+            "jointName": .string(joint.name),
+            "translation": .from(transform.translation),
+            "rotationDegrees": .from(transform.rotation.toEulerXYZDegrees()),
+            "scale": .from(transform.scale)
+        ]))
+    }
+
+    private func handleRigAddIK(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let skelIdent = try requireString("skeleton", in: args)
+        let eeIdent = try requireString("endEffectorJoint", in: args)
+
+        let skeleton = try resolveSkeleton(skelIdent, in: snapshot)
+        let eeJoint = try resolveJoint(eeIdent, in: skeleton)
+
+        let chainLength = args["chainLength"]?.intValue ?? 2
+        guard (1...32).contains(chainLength) else {
+            throw MCPToolError(code: "INVALID_CHAIN_LENGTH", message: "chainLength must be between 1 and 32.")
+        }
+        let weight = args["weight"]?.doubleValue ?? 1.0
+        guard weight.isFinite else {
+            throw MCPToolError(code: "INVALID_WEIGHT", message: "IK weight must be finite.")
+        }
+        let maxIterations = args["maxIterations"]?.intValue ?? 12
+
+        var targetObjectID: ObjectID? = nil
+        if let targetObjIdent = args["targetObject"]?.stringValue, !targetObjIdent.isEmpty {
+            targetObjectID = try resolveObject(targetObjIdent, in: snapshot).id
+        }
+
+        let targetWorldPos: SIMD3<Double>
+        if let explicitPos = args["targetPosition"]?.vec3Value {
+            guard explicitPos.isFinite else {
+                throw MCPToolError(code: "INVALID_TARGET_POSITION", message: "targetPosition must contain finite numbers.")
+            }
+            targetWorldPos = explicitPos
+        } else if let tid = targetObjectID {
+            targetWorldPos = snapshot.worldMatrix(objectID: tid).transformPoint(.zero)
+        } else {
+            let restMats = skeleton.restWorldMatrices()
+            if let m = restMats[eeJoint.id] {
+                targetWorldPos = SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+            } else {
+                targetWorldPos = .zero
+            }
+        }
+
+        var polePos: SIMD3<Double>? = nil
+        if let p = args["polePosition"]?.vec3Value {
+            guard p.isFinite else {
+                throw MCPToolError(code: "INVALID_POLE_POSITION", message: "polePosition must contain finite numbers.")
+            }
+            polePos = p
+        }
+
+        let existing = skeleton.ikConstraints.first(where: { $0.endEffectorJointID == eeJoint.id })
+        let constraintID = existing?.id ?? UUID()
+        let constraintName = args["name"]?.stringValue ?? existing?.name ?? "IK_\(eeJoint.name)"
+
+        let constraint = IKConstraint(
+            id: constraintID,
+            name: constraintName,
+            endEffectorJointID: eeJoint.id,
+            chainLength: chainLength,
+            targetObjectID: targetObjectID,
+            targetWorldPosition: targetWorldPos,
+            poleTargetPosition: polePos ?? existing?.poleTargetPosition,
+            weight: max(0.0, min(1.0, weight)),
+            maxIterations: maxIterations
+        )
+
+        _ = try await host.applyCommand(
+            .setIKConstraint(skeletonID: skeleton.id, constraint: constraint),
+            label: "Set IK Constraint \(constraint.name)"
+        )
+
+        return .json(.object([
+            "constraintID": .string(constraint.id.uuidString.lowercased()),
+            "name": .string(constraint.name),
+            "skeletonID": .string(skeleton.id.uuidString),
+            "endEffectorJointID": .string(eeJoint.id.uuidString),
+            "endEffectorJointName": .string(eeJoint.name),
+            "chainLength": .int(Int64(constraint.chainLength)),
+            "targetWorldPosition": .from(constraint.targetWorldPosition),
+            "targetObjectID": constraint.targetObjectID.map { .string($0.uuidString) } ?? .null,
+            "poleTargetPosition": constraint.poleTargetPosition.map { .from($0) } ?? .null,
+            "weight": .double(constraint.weight),
+            "updatedExisting": .bool(existing != nil)
+        ]))
+    }
+
+    private func handleShapeKeyAdd(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objIdent = try requireString("object", in: args)
+        let name = try requireString("name", in: args).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw MCPToolError(code: "INVALID_NAME", message: "Shape key name cannot be empty.")
+        }
+        let weight = args["weight"]?.doubleValue ?? 0.0
+        guard weight.isFinite else {
+            throw MCPToolError(code: "INVALID_WEIGHT", message: "Shape key weight must be finite.")
+        }
+
+        let (obj, _, mesh) = try resolveMeshObject(objIdent, in: snapshot)
+
+        var deltas: [UInt64: SIMD3<Double>] = [:]
+        let verts = mesh.vertices
+        let bounds = mesh.bounds
+        let center = bounds.isValid ? bounds.center : .zero
+
+        // Ergonomic procedural morphs: scaleDelta, offsetDelta, inflateAmount, taperAmount
+        let scaleVec: SIMD3<Double>?
+        if let sVal = args["scaleDelta"] {
+            scaleVec = try parseScaleVec3(sVal)
+        } else {
+            scaleVec = nil
+        }
+
+        let offsetVec = args["offsetDelta"]?.vec3Value
+        if let off = offsetVec, !off.isFinite {
+            throw MCPToolError(code: "INVALID_OFFSET_DELTA", message: "offsetDelta must contain finite coordinates.")
+        }
+
+        let inflateAmount = args["inflateAmount"]?.doubleValue
+        if let inf = inflateAmount, !inf.isFinite {
+            throw MCPToolError(code: "INVALID_INFLATE_AMOUNT", message: "inflateAmount must be finite.")
+        }
+
+        let taperAmount = args["taperAmount"]?.doubleValue
+        if let tap = taperAmount, !tap.isFinite {
+            throw MCPToolError(code: "INVALID_TAPER_AMOUNT", message: "taperAmount must be finite.")
+        }
+
+        var smoothNormals: [UInt64: SIMD3<Double>] = [:]
+        if inflateAmount != nil {
+            let corners = mesh.corners
+            for face in mesh.faces {
+                let n = mesh.faceNormal(faceID: face.id)
+                let start = Int(face.cornerStart)
+                let end = min(start + Int(face.cornerCount), corners.count)
+                guard start >= 0 && start < end else { continue }
+                for ci in start..<end {
+                    let vid = corners[ci].vertexID
+                    smoothNormals[vid, default: .zero] += n
+                }
+            }
+        }
+
+        if scaleVec != nil || offsetVec != nil || inflateAmount != nil || taperAmount != nil {
+            let minY = bounds.isValid ? bounds.min.y : 0.0
+            let height = bounds.isValid ? max(bounds.max.y - bounds.min.y, 1e-6) : 1.0
+            for i in 0..<verts.count {
+                let v = verts[i]
+                let p = SIMD3<Double>(pgVec3d: v.position)
+                var d = SIMD3<Double>.zero
+                if let s = scaleVec {
+                    d += (p - center) * (s - SIMD3<Double>(1, 1, 1))
+                }
+                if let off = offsetVec {
+                    d += off
+                }
+                if let inf = inflateAmount {
+                    let rawN = smoothNormals[v.id] ?? (p - center)
+                    let dir = rawN.normalized() ?? SIMD3<Double>(0, 1, 0)
+                    d += dir * inf
+                }
+                if let tap = taperAmount {
+                    let t = max(0.0, min(1.0, (p.y - minY) / height))
+                    let factor = -tap * t
+                    d += SIMD3<Double>((p.x - center.x) * factor, 0.0, (p.z - center.z) * factor)
+                }
+                if simd_length_squared(d) > 1e-18 {
+                    deltas[v.id] = d
+                }
+            }
+        }
+
+        // Explicit vertexDeltas (map {"<vid>": [dx,dy,dz]} or array [{"vertexID": 1, "delta": [dx,dy,dz]}])
+        if let rawDeltas = args["vertexDeltas"] {
+            if let objMap = rawDeltas.objectValue {
+                for (k, val) in objMap {
+                    guard let vid = UInt64(k), let vec = val.vec3Value, vec.isFinite else {
+                        throw MCPToolError(code: "INVALID_VERTEX_DELTAS", message: "Invalid vertexDeltas entry for key '\(k)'.")
+                    }
+                    deltas[vid, default: .zero] += vec
+                }
+            } else if let arr = rawDeltas.arrayValue {
+                for (idx, item) in arr.enumerated() {
+                    guard let entry = item.objectValue,
+                          let vid = entry["vertexID"]?.uint64Value,
+                          let vec = entry["delta"]?.vec3Value,
+                          vec.isFinite else {
+                        throw MCPToolError(code: "INVALID_VERTEX_DELTAS", message: "Invalid vertexDeltas array item at index \(idx); expected {vertexID, delta: [dx,dy,dz]}.")
+                    }
+                    deltas[vid, default: .zero] += vec
+                }
+            } else if !rawDeltas.isNull {
+                throw MCPToolError(code: "INVALID_VERTEX_DELTAS", message: "vertexDeltas must be an object map or array of {vertexID, delta}.")
+            }
+        }
+
+        let shapeKey = ShapeKey(
+            name: name,
+            weight: max(0.0, min(1.0, weight)),
+            vertexDeltas: deltas
+        )
+        _ = try await host.applyCommand(
+            .addShapeKey(objectID: obj.id, shapeKey: shapeKey),
+            label: "Add Shape Key \(shapeKey.name)"
+        )
+
+        return .json(.object([
+            "shapeKeyID": .string(shapeKey.id.uuidString),
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "name": .string(shapeKey.name),
+            "weight": .double(shapeKey.weight),
+            "affectedVertexCount": .int(Int64(shapeKey.vertexDeltas.count))
+        ]))
+    }
+
+    private func handleShapeKeySetWeight(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let objIdent = try requireString("object", in: args)
+        let keyIdent = try requireString("shapeKey", in: args)
+        let weight = try requireDouble("weight", in: args)
+        guard weight.isFinite else {
+            throw MCPToolError(code: "INVALID_WEIGHT", message: "Shape key weight must be finite.")
+        }
+
+        let (obj, _, _) = try resolveMeshObject(objIdent, in: snapshot)
+        guard case .mesh(let mData) = obj.kind else {
+            throw MCPToolError(code: "NOT_A_MESH", message: "Object '\(obj.name)' is not a mesh.")
+        }
+
+        let matched: ShapeKey
+        if let skid = ShapeKeyID(uuidString: keyIdent),
+           let found = mData.shapeKeys.first(where: { $0.id == skid }) {
+            matched = found
+        } else if let exact = mData.shapeKeys.first(where: { $0.name == keyIdent }) {
+            matched = exact
+        } else if let lower = mData.shapeKeys.first(where: { $0.name.lowercased() == keyIdent.lowercased() }) {
+            matched = lower
+        } else {
+            let available = mData.shapeKeys.map(\.name).joined(separator: ", ")
+            throw MCPToolError(
+                code: "SHAPE_KEY_NOT_FOUND",
+                message: "Shape key '\(keyIdent)' was not found on '\(obj.name)'.",
+                suggestedAction: available.isEmpty ? "Add one first with shape_key_add." : "Available shape keys: \(available)."
+            )
+        }
+
+        let clamped = max(0.0, min(1.0, weight))
+        _ = try await host.applyCommand(
+            .setShapeKeyWeight(objectID: obj.id, shapeKeyID: matched.id, weight: clamped),
+            label: "Adjust Shape Key \(matched.name)"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "shapeKeyID": .string(matched.id.uuidString),
+            "shapeKeyName": .string(matched.name),
+            "weight": .double(clamped)
+        ]))
+    }
+
+    private func resolveSkeleton(_ identifier: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
+        if let sid = SkeletonID(uuidString: identifier), let skel = snapshot.skeletons[sid] {
+            return skel
+        }
+        for sid in snapshot.skeletons.keys.sorted() {
+            if let skel = snapshot.skeletons[sid], skel.name == identifier {
+                return skel
+            }
+        }
+        let lowered = identifier.lowercased()
+        for sid in snapshot.skeletons.keys.sorted() {
+            if let skel = snapshot.skeletons[sid], skel.name.lowercased() == lowered {
+                return skel
+            }
+        }
+        let available = snapshot.skeletons.values.map(\.name).sorted().joined(separator: ", ")
+        throw MCPToolError(
+            code: "SKELETON_NOT_FOUND",
+            message: "Skeleton '\(identifier)' was not found.",
+            suggestedAction: available.isEmpty ? "Create one first with rig_create_skeleton." : "Available skeletons: \(available)."
+        )
+    }
+
+    private func resolveJoint(_ identifier: String, in skeleton: SkeletonResource) throws -> JointNode {
+        if let jid = JointID(uuidString: identifier),
+           let joint = skeleton.joints.first(where: { $0.id == jid }) {
+            return joint
+        }
+        if let exact = skeleton.joints.first(where: { $0.name == identifier }) {
+            return exact
+        }
+        let lowered = identifier.lowercased()
+        if let lower = skeleton.joints.first(where: { $0.name.lowercased() == lowered }) {
+            return lower
+        }
+        let available = skeleton.joints.map(\.name).joined(separator: ", ")
+        throw MCPToolError(
+            code: "JOINT_NOT_FOUND",
+            message: "Joint '\(identifier)' was not found in skeleton '\(skeleton.name)'.",
+            suggestedAction: "Available joints: \(available)."
+        )
+    }
+
+    private func makeUniqueSkeletonName(base: String, in snapshot: DocumentSnapshot) -> String {
+        let existing = Set(snapshot.skeletons.values.map(\.name))
+        if !existing.contains(base) { return base }
+        var idx = 1
+        while true {
+            let candidate = String(format: "%@.%03d", base, idx)
+            if !existing.contains(candidate) { return candidate }
+            idx += 1
+        }
     }
 
     // MARK: - Resolution & Parsing Helpers

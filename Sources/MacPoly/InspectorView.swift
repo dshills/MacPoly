@@ -47,6 +47,12 @@ public struct InspectorView: View {
     @State private var bakeMapType: BakeMapType = .tangentNormal
     @State private var bakeResolution: Int = 1024
 
+    // V1.5 Rigging & Shape Keys Card state
+    @State private var isRiggingExpanded: Bool = false
+    @State private var selectedSkeletonID: SkeletonID? = nil
+    @State private var bindUseDualQuaternion: Bool = false
+    @State private var isShapeKeysExpanded: Bool = false
+
     public init(editorState: DocumentEditorState) {
         self.editorState = editorState
     }
@@ -69,6 +75,7 @@ public struct InspectorView: View {
                         sharedMeshSection(obj: obj, meshData: mData)
                         modifierStackSection(obj: obj, meshData: mData)
                         advancedModelingSection(obj: obj)
+                        shapeKeysSection(obj: obj, meshData: mData)
                         materialSlotsSection(obj: obj, meshData: mData)
                     case .camera(let cam):
                         cameraSection(obj: obj, camera: cam)
@@ -83,6 +90,8 @@ public struct InspectorView: View {
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 4)
                 }
+
+                riggingAndSkinningSection(activeObject: editorState.activeObject)
 
                 Divider()
                 primitiveCreatorSection
@@ -838,6 +847,474 @@ public struct InspectorView: View {
             .font(.subheadline.weight(.semibold))
         }
         .accessibilityIdentifier("macpoly.inspector.advancedModeling")
+    }
+
+    // MARK: - V1.5 Rigging & Skinning Card
+
+    private func riggingAndSkinningSection(activeObject: SceneObject?) -> some View {
+        let allSkeletons: [SkeletonResource] = Array(editorState.snapshot.skeletons.values)
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let activeMeshData = activeObject?.kind.meshData
+        let boundSkeletonID = activeMeshData?.skinBinding?.skeletonID
+
+        let effectiveSelectedID: SkeletonID? = {
+            if let sel = selectedSkeletonID, editorState.snapshot.skeletons[sel] != nil {
+                return sel
+            }
+            if let bound = boundSkeletonID, editorState.snapshot.skeletons[bound] != nil {
+                return bound
+            }
+            return allSkeletons.first?.id
+        }()
+        let activeSkeleton: SkeletonResource? = effectiveSelectedID.flatMap { editorState.snapshot.skeletons[$0] }
+
+        return GroupBox {
+            DisclosureGroup("Rigging & Skinning (\(allSkeletons.count))", isExpanded: $isRiggingExpanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    // 1. Document Skeletons List & Creation
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Armatures")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Create 2-Bone Armature") {
+                                if let newID = editorState.createTwoBoneArmature() {
+                                    selectedSkeletonID = newID
+                                }
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("macpoly.inspector.rigging.createTwoBone")
+                        }
+
+                        if allSkeletons.isEmpty {
+                            Text("No armatures in scene. Create a 2-Bone Armature to rig and pose meshes.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(allSkeletons, id: \.id) { skel in
+                                let isSelected = (skel.id == effectiveSelectedID)
+                                HStack(spacing: 6) {
+                                    Image(systemName: "figure.stand")
+                                        .font(.caption)
+                                        .foregroundStyle(isSelected ? Color.accentColor : .secondary)
+                                    Text(skel.name)
+                                        .font(.caption.weight(isSelected ? .semibold : .regular))
+                                    Text("(\(skel.joints.count) joints)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    if boundSkeletonID == skel.id {
+                                        Text("Bound")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1)
+                                            .background(Capsule().fill(Color.accentColor.opacity(0.2)))
+                                    }
+                                    Button {
+                                        if selectedSkeletonID == skel.id {
+                                            selectedSkeletonID = nil
+                                        }
+                                        editorState.deleteSkeleton(skel.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.caption2)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Delete Armature")
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .fill(isSelected ? Color.accentColor.opacity(0.14) : Color(nsColor: .textBackgroundColor).opacity(0.45))
+                                )
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    selectedSkeletonID = skel.id
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Active Mesh Skinning Controls
+                    if let obj = activeObject, let mData = activeMeshData {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Mesh Skinning (\(obj.name))")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+
+                            Picker("Skeleton", selection: Binding<SkeletonID?>(
+                                get: { effectiveSelectedID },
+                                set: { selectedSkeletonID = $0 }
+                            )) {
+                                if allSkeletons.isEmpty {
+                                    Text("No armature").tag(SkeletonID?.none)
+                                }
+                                ForEach(allSkeletons, id: \.id) { skel in
+                                    Text(skel.name).tag(SkeletonID?.some(skel.id))
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(allSkeletons.isEmpty)
+                            .accessibilityIdentifier("macpoly.inspector.rigging.skeletonPicker")
+
+                            let isBound = (mData.skinBinding != nil)
+                            let dqsEnabled = mData.skinBinding?.useDualQuaternion ?? bindUseDualQuaternion
+
+                            HStack {
+                                Toggle("Dual-Quaternion Skinning", isOn: Binding<Bool>(
+                                    get: { dqsEnabled },
+                                    set: { newValue in
+                                        bindUseDualQuaternion = newValue
+                                        if isBound {
+                                            editorState.setActiveMeshSkinDualQuaternion(newValue)
+                                        }
+                                    }
+                                ))
+                                .font(.caption)
+                                .accessibilityIdentifier("macpoly.inspector.rigging.dqsToggle")
+                                Spacer()
+                                Text(dqsEnabled ? "DQS" : "LBS")
+                                    .font(.caption2.monospaced().weight(.semibold))
+                                    .foregroundStyle(dqsEnabled ? Color.accentColor : .secondary)
+                            }
+
+                            HStack(spacing: 6) {
+                                Button("Bind Automatic Weights") {
+                                    if let targetID = effectiveSelectedID {
+                                        editorState.bindActiveMeshToSkeleton(targetID, useDualQuaternion: dqsEnabled)
+                                    }
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(effectiveSelectedID == nil)
+                                .accessibilityIdentifier("macpoly.inspector.rigging.bindAutoWeights")
+
+                                Button("Unbind") {
+                                    editorState.unbindActiveMeshSkeleton()
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.bordered)
+                                .disabled(!isBound)
+                                .accessibilityIdentifier("macpoly.inspector.rigging.unbind")
+                            }
+                        }
+                    }
+
+                    // 3. Joint Pose & Inverse Kinematics for Active / Bound Skeleton
+                    if let skel = activeSkeleton {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Joint Pose — \(skel.name)")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Reset Pose") {
+                                    editorState.resetSkeletonPose(skeletonID: skel.id)
+                                }
+                                .controlSize(.mini)
+                                .disabled(skel.poseOverrides.isEmpty)
+                            }
+
+                            ForEach(skel.joints, id: \.id) { joint in
+                                jointPoseCard(skeleton: skel, joint: joint)
+                            }
+                        }
+
+                        Divider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Inverse Kinematics (\(skel.ikConstraints.count))")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Add 2-Bone IK Target") {
+                                    editorState.addTwoBoneIKTarget(skeletonID: skel.id)
+                                }
+                                .controlSize(.small)
+                                .buttonStyle(.bordered)
+                                .disabled(skel.joints.count < 2)
+                                .accessibilityIdentifier("macpoly.inspector.rigging.addIK")
+                            }
+
+                            if skel.ikConstraints.isEmpty {
+                                Text("No IK constraints. Add a 2-Bone IK Target to drive the chain.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(skel.ikConstraints, id: \.id) { ik in
+                                    ikConstraintCard(skeleton: skel, constraint: ik)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .accessibilityIdentifier("macpoly.inspector.rigging")
+    }
+
+    private func jointPoseCard(skeleton: SkeletonResource, joint: JointNode) -> some View {
+        let currentTransform = skeleton.poseOverrides[joint.id] ?? joint.restLocalTransform
+        let euler = currentTransform.rotation.toEulerXYZDegrees()
+
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(joint.parentJointID == nil ? joint.name : "↳ \(joint.name)")
+                    .font(.caption.weight(.medium))
+                Spacer()
+                Text(String(format: "%.0f°, %.0f°, %.0f°", euler.x, euler.y, euler.z))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            jointEulerSliderRow(axis: "X", color: .red, value: euler.x) { nx in
+                editorState.poseJointEulerDegrees(
+                    skeletonID: skeleton.id,
+                    jointID: joint.id,
+                    eulerDegrees: SIMD3<Double>(nx, euler.y, euler.z)
+                )
+            }
+            jointEulerSliderRow(axis: "Y", color: .green, value: euler.y) { ny in
+                editorState.poseJointEulerDegrees(
+                    skeletonID: skeleton.id,
+                    jointID: joint.id,
+                    eulerDegrees: SIMD3<Double>(euler.x, ny, euler.z)
+                )
+            }
+            jointEulerSliderRow(axis: "Z", color: .blue, value: euler.z) { nz in
+                editorState.poseJointEulerDegrees(
+                    skeletonID: skeleton.id,
+                    jointID: joint.id,
+                    eulerDegrees: SIMD3<Double>(euler.x, euler.y, nz)
+                )
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .textBackgroundColor).opacity(0.45))
+        )
+    }
+
+    private func jointEulerSliderRow(
+        axis: String,
+        color: Color,
+        value: Double,
+        onChange: @escaping (Double) -> Void
+    ) -> some View {
+        HStack(spacing: 4) {
+            Text(axis)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(color)
+                .frame(width: 12)
+            Slider(
+                value: Binding(
+                    get: { max(-180.0, min(180.0, value)) },
+                    set: { onChange($0) }
+                ),
+                in: -180.0...180.0
+            )
+            .controlSize(.mini)
+            Text(String(format: "%+.0f°", value))
+                .font(.caption2.monospacedDigit())
+                .frame(width: 36, alignment: .trailing)
+        }
+    }
+
+    private func ikConstraintCard(skeleton: SkeletonResource, constraint: IKConstraint) -> some View {
+        let target = constraint.targetWorldPosition
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(constraint.name)
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Button {
+                    editorState.removeIKConstraint(skeletonID: skeleton.id, constraintID: constraint.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.caption2)
+                }
+                .buttonStyle(.borderless)
+                .help("Remove IK Constraint")
+            }
+
+            ikAxisSliderRow(axis: "X", color: .red, value: target.x) { nx in
+                var copy = constraint
+                copy.targetWorldPosition = SIMD3<Double>(nx, target.y, target.z)
+                editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
+            }
+            ikAxisSliderRow(axis: "Y", color: .green, value: target.y) { ny in
+                var copy = constraint
+                copy.targetWorldPosition = SIMD3<Double>(target.x, ny, target.z)
+                editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
+            }
+            ikAxisSliderRow(axis: "Z", color: .blue, value: target.z) { nz in
+                var copy = constraint
+                copy.targetWorldPosition = SIMD3<Double>(target.x, target.y, nz)
+                editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
+            }
+
+            HStack(spacing: 4) {
+                Text("Wt")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, alignment: .leading)
+                Slider(
+                    value: Binding(
+                        get: { constraint.weight },
+                        set: { w in
+                            var copy = constraint
+                            copy.weight = w
+                            editorState.updateIKConstraint(skeletonID: skeleton.id, constraint: copy)
+                        }
+                    ),
+                    in: 0.0...1.0
+                )
+                .controlSize(.mini)
+                Text(String(format: "%.0f%%", constraint.weight * 100.0))
+                    .font(.caption2.monospacedDigit())
+                    .frame(width: 34, alignment: .trailing)
+            }
+        }
+        .padding(6)
+        .background(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Color(nsColor: .textBackgroundColor).opacity(0.5))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.secondary.opacity(0.22), lineWidth: 0.75)
+        )
+    }
+
+    private func ikAxisSliderRow(
+        axis: String,
+        color: Color,
+        value: Double,
+        onChange: @escaping (Double) -> Void
+    ) -> some View {
+        HStack(spacing: 4) {
+            Text(axis)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(color)
+                .frame(width: 12)
+            Slider(
+                value: Binding(
+                    get: { max(-5.0, min(5.0, value)) },
+                    set: { onChange($0) }
+                ),
+                in: -5.0...5.0
+            )
+            .controlSize(.mini)
+            Text(String(format: "%.2f", value))
+                .font(.caption2.monospacedDigit())
+                .frame(width: 36, alignment: .trailing)
+        }
+    }
+
+    // MARK: - V1.5 Shape Keys (Morph Targets) Card
+
+    private func shapeKeysSection(obj: SceneObject, meshData: MeshObjectData) -> some View {
+        return GroupBox {
+            DisclosureGroup("Shape Keys (Morph Targets) (\(meshData.shapeKeys.count))", isExpanded: $isShapeKeysExpanded) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Button("+ Add Inflate Morph") {
+                            editorState.addInflateShapeKeyToActiveMesh()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("macpoly.inspector.shapeKeys.addInflate")
+
+                        Button("+ Add Taper Morph") {
+                            editorState.addTaperShapeKeyToActiveMesh()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("macpoly.inspector.shapeKeys.addTaper")
+                    }
+
+                    if meshData.shapeKeys.isEmpty {
+                        Text("No shape keys. Add an Inflate or Taper morph target to blend vertex deformations.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(meshData.shapeKeys, id: \.id) { key in
+                            let isKeyed = editorState.hasShapeKeyKeyframeAtCurrentFrame(objectID: obj.id, shapeKeyID: key.id)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Text(key.name)
+                                        .font(.caption.weight(.semibold))
+                                    Spacer()
+                                    Text(String(format: "%.0f%%", key.weight * 100.0))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+
+                                    Button {
+                                        editorState.insertShapeKeyKeyframe(
+                                            objectID: obj.id,
+                                            shapeKeyID: key.id,
+                                            weight: key.weight
+                                        )
+                                    } label: {
+                                        Image(systemName: isKeyed ? "diamond.fill" : "diamond")
+                                            .font(.caption)
+                                            .foregroundStyle(isKeyed ? Color.orange : Color.secondary)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Insert Shape Key Weight Keyframe at Frame \(editorState.currentFrame)")
+                                    .accessibilityIdentifier("macpoly.inspector.shapeKeys.keyframe.\(key.name)")
+
+                                    Button {
+                                        editorState.removeShapeKey(objectID: obj.id, shapeKeyID: key.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.caption2)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Remove Shape Key")
+                                    .accessibilityIdentifier("macpoly.inspector.shapeKeys.remove.\(key.name)")
+                                }
+
+                                Slider(
+                                    value: Binding(
+                                        get: { key.weight },
+                                        set: { w in
+                                            editorState.setShapeKeyWeight(
+                                                objectID: obj.id,
+                                                shapeKeyID: key.id,
+                                                weight: w
+                                            )
+                                        }
+                                    ),
+                                    in: 0.0...1.0
+                                )
+                                .controlSize(.small)
+                                .accessibilityIdentifier("macpoly.inspector.shapeKeys.slider.\(key.name)")
+                            }
+                            .padding(6)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(Color(nsColor: .textBackgroundColor).opacity(0.5))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(Color.secondary.opacity(0.22), lineWidth: 0.75)
+                            )
+                        }
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .accessibilityIdentifier("macpoly.inspector.shapeKeys")
     }
 
     // MARK: - Material Slots (SURF-02)

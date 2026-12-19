@@ -404,6 +404,23 @@ public struct PackageReader: Sendable {
             clips[clipID] = clip
         }
 
+        // 12b. Decode skeletons/*.json
+        var skeletons: [SkeletonID: SkeletonResource] = [:]
+        for path in migrationResult.jsonMembers.keys.sorted() where path.hasPrefix("skeletons/") && path.hasSuffix(".json") {
+            guard let idStr = parseUUIDFromMemberPath(path, prefix: "skeletons/", suffix: ".json"),
+                  let skelID = SkeletonID(uuidString: idStr) else {
+                throw StorageError.invalidPath(path: path, reason: "Invalid skeleton UUID filename.")
+            }
+            let (skel, skelLossless) = try PackageCodec.decodeSkeleton(
+                from: migrationResult.jsonMembers[path]!,
+                expectedID: skelID,
+                unknownOptionalJSON: &unknownOptionalJSON,
+                limits: limits
+            )
+            allUnknownsLossless = allUnknownsLossless && skelLossless
+            skeletons[skelID] = skel
+        }
+
         // 13. Assemble ImageResources and detect missing/corrupt images for explicit repair mode (DOC-02)
         var allDescriptors = descriptorsByID
         for (id, desc) in discoveredImages where allDescriptors[id] == nil {
@@ -507,6 +524,7 @@ public struct PackageReader: Sendable {
             materials: materials,
             images: images,
             clips: clips,
+            skeletons: skeletons,
             environment: decodedScene.environment,
             renderSettings: renderSettings,
             unknownOptionalJSON: unknownOptionalJSON,

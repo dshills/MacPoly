@@ -125,13 +125,16 @@ public struct GLBExportOptions: Sendable {
 public struct GLBImportOptions: Sendable, Hashable, Codable {
     public var defaultFPS: Int
     public var allowPartialPreview: Bool
+    public var allowSkinsAndMorphs: Bool
 
     public init(
         defaultFPS: Int = 24,
-        allowPartialPreview: Bool = false
+        allowPartialPreview: Bool = false,
+        allowSkinsAndMorphs: Bool = true
     ) {
         self.defaultFPS = min(max(defaultFPS, TimeClock.minFPS), TimeClock.maxFPS)
         self.allowPartialPreview = allowPartialPreview
+        self.allowSkinsAndMorphs = allowSkinsAndMorphs
     }
 }
 
