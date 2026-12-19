@@ -223,6 +223,49 @@ def build_articulated_robot():
     run_mcp_session("ArticulatedRobot", calls)
 
 
+def build_cinematic_watch_macro():
+    macpoly_path = os.path.join(EXAMPLES, "CinematicWatchMacro.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CinematicWatchMacro.usdz")
+    png_path = os.path.join(EXAMPLES, "CinematicWatchMacro.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CinematicWatchMacro"}),
+        ("material_create", {"name": "WatchTitanium", "baseColor": [0.74, 0.77, 0.82, 1.0], "metallic": 0.95, "roughness": 0.20}),
+        ("material_create", {"name": "RoseGold", "baseColor": [0.94, 0.66, 0.50, 1.0], "metallic": 0.96, "roughness": 0.16}),
+        ("material_create", {"name": "DialObsidian", "baseColor": [0.04, 0.05, 0.08, 1.0], "metallic": 0.2, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.04}),
+        ("material_create", {"name": "RubyJewel", "baseColor": [0.82, 0.04, 0.14, 1.0], "metallic": 0.0, "roughness": 0.05, "clearcoat": 1.0, "emissive": [0.22, 0.02, 0.05]}),
+        ("material_create", {"name": "LumeCyan", "baseColor": [0.4, 0.95, 1.0, 1.0], "metallic": 0.0, "roughness": 0.12, "emissive": [0.35, 0.88, 1.0]}),
+        ("material_create", {"name": "LeatherStrap", "baseColor": [0.16, 0.09, 0.06, 1.0], "metallic": 0.0, "roughness": 0.62}),
+        # Sculpted horology case & obsidian skeleton dial plate
+        ("object_add_primitive", {"kind": "torus", "name": "TitaniumBezel", "majorRadius": 1.05, "minorRadius": 0.15, "majorSegments": 48, "minorSegments": 20, "translation": [0.0, 0.24, 0.0], "material": "WatchTitanium"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "CaseBack", "radius": 1.08, "height": 0.22, "segments": 48, "translation": [0.0, 0.11, 0.0], "material": "DialObsidian"}),
+        # Upper & lower lugs / leather strap tails
+        ("object_add_rounded_box", {"name": "StrapTop", "width": 0.92, "height": 0.14, "depth": 1.4, "bevelRadius": 0.05, "segments": 3, "translation": [0.0, 0.09, -1.62], "material": "LeatherStrap"}),
+        ("object_add_rounded_box", {"name": "StrapBot", "width": 0.92, "height": 0.14, "depth": 1.4, "bevelRadius": 0.05, "segments": 3, "translation": [0.0, 0.09, 1.62], "material": "LeatherStrap"}),
+        # Crown winding gear on +X
+        ("object_add_gear", {"name": "WindingCrown", "teeth": 14, "outerRadius": 0.19, "innerRadius": 0.15, "thickness": 0.14, "boreRadius": 0.0, "translation": [1.22, 0.20, 0.0], "rotationDegrees": [0.0, 0.0, 90.0], "material": "RoseGold"}),
+        # Dual meshing skeleton tourbillon gears inside the dial
+        ("object_add_gear", {"name": "MainWheel", "teeth": 22, "outerRadius": 0.54, "innerRadius": 0.44, "thickness": 0.07, "boreRadius": 0.16, "translation": [-0.22, 0.24, -0.06], "material": "RoseGold"}),
+        ("object_add_gear", {"name": "EscapePinion", "teeth": 14, "outerRadius": 0.34, "innerRadius": 0.26, "thickness": 0.07, "boreRadius": 0.09, "translation": [0.40, 0.25, 0.18], "material": "WatchTitanium"}),
+        # Ruby jewel bearing & balance hairspring coil
+        ("object_add_primitive", {"kind": "uvSphere", "name": "RubyBearing", "radius": 0.09, "translation": [-0.22, 0.29, -0.06], "material": "RubyJewel"}),
+        ("object_add_helix", {"name": "BalanceSpring", "radius": 0.16, "pitch": 0.045, "turns": 3.0, "wireRadius": 0.015, "translation": [0.40, 0.25, 0.18], "material": "RubyJewel"}),
+        # Luminous watch hands
+        ("object_add_rounded_box", {"name": "MinuteHand", "width": 0.065, "height": 0.025, "depth": 0.78, "bevelRadius": 0.008, "segments": 2, "translation": [0.16, 0.33, -0.18], "rotationDegrees": [0.0, -40.0, 0.0], "material": "LumeCyan"}),
+        ("object_add_rounded_box", {"name": "HourHand", "width": 0.08, "height": 0.025, "depth": 0.52, "bevelRadius": 0.008, "segments": 2, "translation": [-0.14, 0.31, 0.10], "rotationDegrees": [0.0, 55.0, 0.0], "material": "RoseGold"}),
+        # Glowing background bokeh accents behind the watch to showcase 7-blade cinema aperture bokeh!
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehOrb1", "radius": 0.12, "translation": [-1.8, 1.15, -2.8], "material": "LumeCyan"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehOrb2", "radius": 0.10, "translation": [1.5, 1.35, -3.1], "material": "RubyJewel"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehOrb3", "radius": 0.11, "translation": [0.2, 1.65, -3.6], "material": "LumeCyan"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("camera_frame_subject", {"name": "MacroBokehCam", "objects": ["TitaniumBezel", "MainWheel", "EscapePinion"], "azimuthDegrees": 26.0, "elevationDegrees": 34.0, "focalLengthMM": 85.0, "distanceScale": 2.3}),
+        ("animation_create_turntable", {"mode": "spinObject", "object": "MainWheel", "frameCount": 72, "fps": 24, "clipName": "TourbillonDrive"}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "MacroBokehCam", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "apertureFStop": 2.2, "focusDistance": 4.9, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CinematicWatchMacro", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     build_mechanical_showcase()
@@ -231,4 +274,5 @@ if __name__ == "__main__":
     build_modern_pavilion()
     build_alpine_landscape()
     build_articulated_robot()
-    print("All 6 MacPoly V2.6 showcase examples generated successfully!")
+    build_cinematic_watch_macro()
+    print("All 7 MacPoly V2.7 showcase examples generated successfully!")

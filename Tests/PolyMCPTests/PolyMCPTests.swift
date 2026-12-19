@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 83 tools)
+        // tools/list (>= 85 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 83)
+        XCTAssertGreaterThanOrEqual(tools.count, 85)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1056,5 +1056,38 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(botRes.isError, "rig_add_articulated_character failed: \(botRes.parsedText ?? .null)")
         XCTAssertEqual(botRes.parsedText?["jointCount"]?.intValue, 15)
         XCTAssertEqual(botRes.parsedText?["ikConstraintCount"]?.intValue, 1)
+
+        // V2.7 Precision Layout (scene_align_and_distribute) & Cinema Camera Framing (camera_frame_subject)
+        let alignRes = try await callTool(server: server, name: "scene_align_and_distribute", arguments: [
+            "objects": .array([.string("DoricColumn"), .string("AtriumStairs"), .string("HeroBot")]),
+            "operation": .string("distributeX"),
+            "spacing": .double(0.8)
+        ])
+        XCTAssertFalse(alignRes.isError, "scene_align_and_distribute failed: \(alignRes.parsedText ?? .null)")
+        XCTAssertEqual(alignRes.parsedText?["affectedObjectCount"]?.intValue, 3)
+
+        let frameRes = try await callTool(server: server, name: "camera_frame_subject", arguments: [
+            "name": .string("MacroHeroCam"),
+            "objects": .array([.string("HeroBot")]),
+            "azimuthDegrees": .double(25.0),
+            "elevationDegrees": .double(15.0),
+            "focalLengthMM": .double(85.0),
+            "distanceScale": .double(2.4)
+        ])
+        XCTAssertFalse(frameRes.isError, "camera_frame_subject failed: \(frameRes.parsedText ?? .null)")
+        let focusDist = try XCTUnwrap(frameRes.parsedText?["focusDistance"]?.doubleValue)
+        XCTAssertGreaterThan(focusDist, 1.0)
+
+        // Verify 7-blade cinema bokeh Path Tracer renders cleanly with shallow DoF
+        let bokehRender = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8),
+            "apertureFStop": .double(2.0),
+            "focusDistance": .double(focusDist)
+        ])
+        XCTAssertFalse(bokehRender.isError, "7-blade cinema bokeh render failed: \(bokehRender.parsedText ?? .null)")
     }
 }

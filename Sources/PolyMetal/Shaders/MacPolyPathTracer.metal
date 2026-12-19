@@ -158,6 +158,20 @@ inline float2 stratifiedSubpixelJitter(uint2 gid, uint sampleIndex, uint seed) {
     return fract(shift + float2(n * a1, n * a2));
 }
 
+// Uniformly samples a 7-blade cinema diaphragm iris (radius <= 1) for authentic cinema optical bokeh.
+inline float2 sampleCinemaAperture7Blade(float u1, float u2, float u3) {
+    constexpr int kBlades = 7;
+    int sector = min(kBlades - 1, int(u3 * float(kBlades)));
+    float twoPi = 2.0f * kPTPi;
+    float a0 = (float(sector) / float(kBlades)) * twoPi;
+    float a1 = (float(sector + 1) / float(kBlades)) * twoPi;
+    float2 v0 = float2(cos(a0), sin(a0));
+    float2 v1 = float2(cos(a1), sin(a1));
+    float s = sqrt(clamp(u1, 0.0f, 1.0f));
+    float t = clamp(u2, 0.0f, 1.0f);
+    return (v0 * (1.0f - t) + v1 * t) * s;
+}
+
 // Shirley-Chiu concentric unit disk sampling for thin-lens DoF
 inline float2 sampleConcentricDisk(float u1, float u2) {
     float sx = 2.0f * u1 - 1.0f;
@@ -450,7 +464,7 @@ kernel void pathtrace_kernel(
         float focusDist = params.camUpAndFocusDistance.w;
         float cosView = max(dot(rayDir, camForward), 1e-4f);
         float3 focusPoint = rayOrigin + rayDir * (focusDist / cosView);
-        float2 disk = sampleConcentricDisk(rngNextFloat(rng), rngNextFloat(rng)) * lensRadius;
+        float2 disk = sampleCinemaAperture7Blade(rngNextFloat(rng), rngNextFloat(rng), rngNextFloat(rng)) * lensRadius;
         rayOrigin += camRight * disk.x + camUp * disk.y;
         rayDir = ptSafeNormalize(focusPoint - rayOrigin, rayDir);
     }

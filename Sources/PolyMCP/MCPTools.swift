@@ -1248,6 +1248,35 @@ internal struct MCPToolRegistry: Sendable {
                     "visorMaterial": MCPSchemaBuilder.string("Optional emissive visor material name or UUID (slot 2).")
                 ]
             )
+        ),
+        // V2.7 Precision Layout & Cinema Camera Framing Tools
+        MCPToolSchema(
+            name: "scene_align_and_distribute",
+            description: "Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Ordered array of object names or UUIDs to align or distribute."),
+                    "operation": MCPSchemaBuilder.string("Layout operation.", enumValues: ["groundOnY0", "alignCenterX", "alignCenterZ", "distributeX", "distributeZ", "stackY"]),
+                    "spacing": MCPSchemaBuilder.number("Gap spacing in meters between adjacent bounding boxes for distribute/stack operations (default 0.25).")
+                ],
+                required: ["objects", "operation"]
+            )
+        ),
+        MCPToolSchema(
+            name: "camera_frame_subject",
+            description: "Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "camera": MCPSchemaBuilder.string("Optional existing camera name or UUID to update (creates a new camera if omitted)."),
+                    "name": MCPSchemaBuilder.string("Camera name when creating a new camera (default 'HeroCamera')."),
+                    "objects": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Optional object names/UUIDs to frame (defaults to all visible non-cyclorama meshes)."),
+                    "azimuthDegrees": MCPSchemaBuilder.number("Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32)."),
+                    "elevationDegrees": MCPSchemaBuilder.number("Vertical elevation angle in degrees (-60..85, default 24)."),
+                    "focalLengthMM": MCPSchemaBuilder.number("Perspective focal length in mm (default 50)."),
+                    "distanceScale": MCPSchemaBuilder.number("Framing tightness multiplier (smaller = tighter macro close-up, default 3.1)."),
+                    "setActive": MCPSchemaBuilder.boolean("Set as the active render camera (default true).")
+                ]
+            )
         )
     ]
 
@@ -1374,6 +1403,10 @@ internal struct MCPToolRegistry: Sendable {
             // V2.6 Procedural Terrain & Articulated IK Character Rig
             case "object_add_terrain": return try await handleObjectAddTerrain(arguments)
             case "rig_add_articulated_character": return try await handleRigAddArticulatedCharacter(arguments)
+
+            // V2.7 Precision Layout & Cinema Camera Framing
+            case "scene_align_and_distribute": return try await handleSceneAlignAndDistribute(arguments)
+            case "camera_frame_subject": return try await handleCameraFrameSubject(arguments)
 
             default:
                 return .error(
@@ -6274,6 +6307,212 @@ internal struct MCPToolRegistry: Sendable {
             "ikConstraintCount": .int(Int64(plan.skeleton.ikConstraints.count)),
             "pose": .string(pose.rawValue),
             "clipID": plan.clip.map { .string($0.id.uuidString) } ?? .null,
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V2.7 Precision Layout & Cinema Camera Framing
+
+    private func computeWorldBounds(of oid: ObjectID, in snapshot: DocumentSnapshot) -> BoundingBox3d {
+        guard let obj = snapshot.objects[oid] else { return .empty }
+        let wm = snapshot.worldMatrix(objectID: oid)
+        if case .mesh(let mData) = obj.kind, let mesh = snapshot.meshes[mData.meshID], mesh.bounds.isValid {
+            var lo = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
+            var hi = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
+            let bLo = mesh.bounds.min, bHi = mesh.bounds.max
+            for cx in [bLo.x, bHi.x] {
+                for cy in [bLo.y, bHi.y] {
+                    for cz in [bLo.z, bHi.z] {
+                        let wp4 = wm * SIMD4<Double>(cx, cy, cz, 1.0)
+                        let wp = SIMD3<Double>(wp4.x, wp4.y, wp4.z)
+                        lo = simd_min(lo, wp)
+                        hi = simd_max(hi, wp)
+                    }
+                }
+            }
+            return BoundingBox3d(min: lo, max: hi)
+        }
+        let p = SIMD3<Double>(wm.columns.3.x, wm.columns.3.y, wm.columns.3.z)
+        return BoundingBox3d(min: p, max: p)
+    }
+
+    private func handleSceneAlignAndDistribute(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        guard let rawObjs = args["objects"]?.arrayValue, !rawObjs.isEmpty else {
+            throw MCPToolError(code: "MISSING_OBJECTS", message: "'objects' array must contain at least one object.")
+        }
+        let op = try requireString("operation", in: args)
+        let spacing = args["spacing"]?.doubleValue ?? 0.25
+
+        var resolved: [(obj: SceneObject, bounds: BoundingBox3d)] = []
+        for item in rawObjs {
+            guard let idStr = item.stringValue else { continue }
+            let obj = try resolveObject(idStr, in: snapshot)
+            resolved.append((obj, computeWorldBounds(of: obj.id, in: snapshot)))
+        }
+        guard !resolved.isEmpty else {
+            throw MCPToolError(code: "NO_VALID_OBJECTS", message: "No valid objects resolved for alignment.")
+        }
+
+        var updatedTransforms: [ObjectID: Transform] = [:]
+        switch op {
+        case "groundOnY0":
+            for entry in resolved where entry.bounds.isValid {
+                var xf = entry.obj.transform
+                xf.translation.y -= entry.bounds.min.y
+                updatedTransforms[entry.obj.id] = xf
+            }
+        case "alignCenterX":
+            let avgX = resolved.map { ($0.bounds.min.x + $0.bounds.max.x) * 0.5 }.reduce(0.0, +) / Double(resolved.count)
+            for entry in resolved where entry.bounds.isValid {
+                let cx = (entry.bounds.min.x + entry.bounds.max.x) * 0.5
+                var xf = entry.obj.transform
+                xf.translation.x += (avgX - cx)
+                updatedTransforms[entry.obj.id] = xf
+            }
+        case "alignCenterZ":
+            let avgZ = resolved.map { ($0.bounds.min.z + $0.bounds.max.z) * 0.5 }.reduce(0.0, +) / Double(resolved.count)
+            for entry in resolved where entry.bounds.isValid {
+                let cz = (entry.bounds.min.z + entry.bounds.max.z) * 0.5
+                var xf = entry.obj.transform
+                xf.translation.z += (avgZ - cz)
+                updatedTransforms[entry.obj.id] = xf
+            }
+        case "distributeX":
+            let widths = resolved.map { max(0.01, $0.bounds.max.x - $0.bounds.min.x) }
+            let totalW = widths.reduce(0.0, +) + spacing * Double(max(0, resolved.count - 1))
+            var cursor = -totalW * 0.5
+            for (i, entry) in resolved.enumerated() {
+                let targetMinX = cursor
+                var xf = entry.obj.transform
+                xf.translation.x += (targetMinX - entry.bounds.min.x)
+                updatedTransforms[entry.obj.id] = xf
+                cursor += widths[i] + spacing
+            }
+        case "distributeZ":
+            let depths = resolved.map { max(0.01, $0.bounds.max.z - $0.bounds.min.z) }
+            let totalD = depths.reduce(0.0, +) + spacing * Double(max(0, resolved.count - 1))
+            var cursor = -totalD * 0.5
+            for (i, entry) in resolved.enumerated() {
+                let targetMinZ = cursor
+                var xf = entry.obj.transform
+                xf.translation.z += (targetMinZ - entry.bounds.min.z)
+                updatedTransforms[entry.obj.id] = xf
+                cursor += depths[i] + spacing
+            }
+        case "stackY":
+            var cursorY = resolved.first?.bounds.min.y ?? 0.0
+            for entry in resolved {
+                let h = max(0.001, entry.bounds.max.y - entry.bounds.min.y)
+                var xf = entry.obj.transform
+                xf.translation.y += (cursorY - entry.bounds.min.y)
+                updatedTransforms[entry.obj.id] = xf
+                cursorY += h + spacing
+            }
+        default:
+            throw MCPToolError(code: "INVALID_ALIGN_OP", message: "Unknown alignment operation '\(op)'.", suggestedAction: "Use groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, or stackY.")
+        }
+
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .transformObjects(transforms: updatedTransforms, label: "Align/Distribute (\(op))"),
+            label: "Align/Distribute (\(op))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "operation": .string(op),
+            "affectedObjectCount": .int(Int64(updatedTransforms.count)),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleCameraFrameSubject(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let azimuthDeg = args["azimuthDegrees"]?.doubleValue ?? 32.0
+        let elevationDeg = max(-60.0, min(85.0, args["elevationDegrees"]?.doubleValue ?? 24.0))
+        let focalMM = max(12.0, min(300.0, args["focalLengthMM"]?.doubleValue ?? 50.0))
+        let distScale = max(0.8, min(15.0, args["distanceScale"]?.doubleValue ?? 3.1))
+        let setActive = args["setActive"]?.boolValue ?? true
+
+        let targetIDs: [ObjectID]
+        if let raw = args["objects"]?.arrayValue, !raw.isEmpty {
+            targetIDs = try raw.compactMap { v in
+                guard let s = v.stringValue else { return nil }
+                return try resolveObject(s, in: snapshot).id
+            }
+        } else {
+            targetIDs = snapshot.objectOrder.filter { oid in
+                guard let o = snapshot.objects[oid], o.viewportVisible,
+                      !o.name.hasPrefix(StudioStageBuilder.objectNamePrefix) else { return false }
+                return o.kind.meshData != nil
+            }
+        }
+
+        var bMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
+        var bMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
+        var found = false
+        for oid in targetIDs {
+            let b = computeWorldBounds(of: oid, in: snapshot)
+            if b.isValid {
+                bMin = simd_min(bMin, b.min)
+                bMax = simd_max(bMax, b.max)
+                found = true
+            }
+        }
+        if !found {
+            bMin = SIMD3<Double>(-1, 0, -1)
+            bMax = SIMD3<Double>(1, 2, 1)
+        }
+
+        let center = (bMin + bMax) * 0.5
+        let radius = max(0.15, simd_length(bMax - bMin) * 0.5)
+        let dist = radius * distScale * (focalMM / 50.0)
+        let az = azimuthDeg * .pi / 180.0
+        let el = elevationDeg * .pi / 180.0
+        let eye = center + SIMD3<Double>(sin(az) * cos(el) * dist, sin(el) * dist, cos(az) * cos(el) * dist)
+        let focusDist = simd_length(center - eye)
+        let camXf = CameraMath.cameraWorldTransform(eye: eye, target: center)
+        let camData = CameraData(
+            projection: .perspective(focalLengthMM: focalMM),
+            nearClip: max(0.01, radius * 0.01),
+            farClip: max(200.0, dist * 40.0)
+        )
+
+        var cmds: [DocumentCommand] = []
+        let camID: ObjectID
+        let camName: String
+        if let camStr = args["camera"]?.stringValue {
+            let existing = try resolveObject(camStr, in: snapshot)
+            guard case .camera = existing.kind else {
+                throw MCPToolError(code: "NOT_A_CAMERA", message: "Object '\(existing.name)' is not a camera.")
+            }
+            camID = existing.id
+            camName = existing.name
+            cmds.append(.setTransform(objectID: camID, transform: camXf))
+            cmds.append(.updateCamera(objectID: camID, camera: camData))
+        } else {
+            camID = ObjectID()
+            camName = makeUniqueName(base: args["name"]?.stringValue ?? "HeroCamera", in: snapshot)
+            let newCam = SceneObject(id: camID, name: camName, collectionID: snapshot.rootCollectionID, transform: camXf, kind: .camera(camData))
+            cmds.append(.addObject(object: newCam, mesh: nil, meshName: nil))
+        }
+        if setActive {
+            cmds.append(.setActiveCamera(camID))
+        }
+
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .batch(commands: cmds, label: "Frame Subject Camera"),
+            label: "Frame Subject Camera"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "cameraID": .string(camID.uuidString),
+            "cameraName": .string(camName),
+            "eye": .from(eye),
+            "target": .from(center),
+            "focusDistance": .double(focusDist),
+            "focalLengthMM": .double(focalMM),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))

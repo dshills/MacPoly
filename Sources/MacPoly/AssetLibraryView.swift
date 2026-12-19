@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import simd
 import PolyCore
 import PolyEvaluation
@@ -12,9 +13,10 @@ public struct AssetLibraryView: View {
     @State private var selectedTab: LibraryTab = .props
 
     public enum LibraryTab: String, CaseIterable, Identifiable {
-        case props = "Starter Props"
-        case materials = "Materials & Shaders"
-        case studios = "Look-Dev Studios"
+        case props = "Props"
+        case materials = "Materials"
+        case studios = "Studios"
+        case examples = "Examples"
         public var id: String { rawValue }
     }
 
@@ -52,6 +54,8 @@ public struct AssetLibraryView: View {
                     materialsGrid
                 case .studios:
                     studiosGrid
+                case .examples:
+                    examplesGalleryGrid
                 }
             }
             .padding(14)
@@ -215,6 +219,107 @@ public struct AssetLibraryView: View {
                 studioCard(title: "Golden Sunset", subtitle: "Warm low horizon glow", preset: .sunset, bg: SIMD3<Double>(0.32, 0.16, 0.12), showSky: true, tint: .orange)
                 studioCard(title: "Architectural Courtyard", subtitle: "Stone bounce + open zenith", preset: .courtyard, bg: SIMD3<Double>(0.24, 0.26, 0.30), showSky: true, tint: .yellow)
                 studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
+            }
+        }
+    }
+
+    // MARK: - V2.7 Curated Showcase Example Gallery
+
+    private struct ExampleGalleryEntry: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let packageURL: URL
+        let previewURL: URL?
+    }
+
+    private func discoverExamples() -> [ExampleGalleryEntry] {
+        let descriptions: [String: (title: String, subtitle: String)] = [
+            "MechanicalShowcase": ("Mechanical Showcase", "Titanium enclosure, Gold gear, Crimson coil & Twisted crystal"),
+            "CinematicWatchMacro": ("Cinematic Watch Macro", "Skeleton tourbillon horology + 7-blade optical DoF bokeh"),
+            "ModernPavilion": ("Modern Pavilion", "Fluted travertine columns, brass spiral stairs & courtyard tree"),
+            "AlpineLandscape": ("Alpine Landscape", "3-biome eroded mountain peaks, glacial lake & pine trees"),
+            "ArticulatedRobot": ("Articulated IK Robot", "15-joint DQ-skinned figure posed with 2-Bone Analytic IK"),
+            "SculptedVaseStudio": ("Sculpted Vase Studio", "Lathe vessel + Marble shader nodes + 3D Bronze typography"),
+            "PhysicsDominoDrop": ("Physics & Silk Drape", "Baked rigid-body drop + smooth Emerald Silk XPBD cloth"),
+            "Windmill": ("Animated Windmill", "Complete 48-frame animated rotor, textured sails & scene"),
+            "StarterProp": ("Starter Crate Prop", "Beveled & mirrored starter prop with LSCM UVs")
+        ]
+        let fm = FileManager.default
+        var candidateDirs: [URL] = []
+        if let resURL = Bundle.main.resourceURL {
+            candidateDirs.append(resURL.appendingPathComponent("Examples", isDirectory: true))
+        }
+        candidateDirs.append(URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("Examples", isDirectory: true))
+
+        var seen = Set<String>()
+        var results: [ExampleGalleryEntry] = []
+        for dir in candidateDirs where fm.fileExists(atPath: dir.path) {
+            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { continue }
+            for url in items where url.pathExtension == "macpoly" {
+                let stem = url.deletingPathExtension().lastPathComponent
+                guard seen.insert(stem).inserted else { continue }
+                let pngURL = dir.appendingPathComponent("\(stem).png")
+                let preview = fm.fileExists(atPath: pngURL.path) ? pngURL : nil
+                let meta = descriptions[stem] ?? (stem, "MacPoly Studio example project")
+                results.append(ExampleGalleryEntry(id: stem, title: meta.title, subtitle: meta.subtitle, packageURL: url, previewURL: preview))
+            }
+        }
+        let preferredOrder = [
+            "CinematicWatchMacro", "MechanicalShowcase", "ModernPavilion",
+            "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
+            "PhysicsDominoDrop", "Windmill", "StarterProp"
+        ]
+        return results.sorted { a, b in
+            let ia = preferredOrder.firstIndex(of: a.id) ?? 999
+            let ib = preferredOrder.firstIndex(of: b.id) ?? 999
+            return ia != ib ? ia < ib : a.title < b.title
+        }
+    }
+
+    private var examplesGalleryGrid: some View {
+        let entries = discoverExamples()
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Curated Studio Examples (Click any scene to open in MacPoly)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            if entries.isEmpty {
+                Text("No bundled .macpoly example scenes found.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 20)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
+                    ForEach(entries) { entry in
+                        Button {
+                            NSDocumentController.shared.openDocument(withContentsOf: entry.packageURL, display: true) { _, _, _ in }
+                            isPresented = false
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let pURL = entry.previewURL, let nsImg = NSImage(contentsOf: pURL) {
+                                    Image(nsImage: nsImg)
+                                        .resizable()
+                                        .aspectRatio(16.0 / 10.0, contentMode: .fill)
+                                        .frame(height: 96)
+                                        .clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                                } else {
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .fill(Color.accentColor.opacity(0.14))
+                                        .frame(height: 96)
+                                        .overlay(Image(systemName: "cube.transparent").font(.title).foregroundStyle(.secondary))
+                                }
+                                Text(entry.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                                Text(entry.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .padding(8)
+                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
-# MacPoly 2.6 Release Verification Report
+# MacPoly 2.7 Release Verification Report
 
 **Date:** 19 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V2.6  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V2.7  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
@@ -19,9 +19,9 @@ All nine native targets defined in `SPEC.md` §9 (`ARCH-01`) plus `PolyMCP` (V1.
 | `PolyEvaluation` | Swift 6 strict concurrency | Stateless animation pose evaluator, 2-Bone & FABRIK IK, LBS/DQS skinning, shape key morphing, procedural geometry node evaluator, **Deterministic Rigid-Body & XPBD Cloth Physics Simulator**, modifier stack evaluator (including **Non-Destructive SimpleDeform Twist/Bend/Taper & 3D fBM Noise Displace**), LRU `SceneEvaluator`, `RenderPacket` |
 | `PolyStorage` | Swift 6 strict concurrency | Canonical UTF-8 JSON & `.macpoly` v1.0 package codecs (strictly backward-compatible), `DOC-02` limits, `0.9 -> 1.0` migration, repair mode, `FaultInjectingFileSystem`, coordinated safe replacement, `RecoveryManager` |
 | `PolyExchange` | Swift 6 strict concurrency | Khronos glTF 2.0 `.glb` (with V1.5 skins & morph targets), Wavefront `.obj`, and V1.7/V2.0 Pixar USD (`.usda`) & 64-byte-aligned Apple Quick Look / RealityKit `.usdz` **round-trip Exporter & Importer** |
-| `PolyMetal` | Swift 6 + Metal Shading Language (MSL 3.1) | GGX PBR 2.0, physical Rect Area Lights, Radiance `.hdr` + 5 procedural HDRI IBL domes, 16-tap Vogel-disk PCF shadows, **Real-Time Compute Post-Processing (SSAO, Separable Linear HDR Bloom, Vignette, FXAA 3.11)**, **Hardware Metal Ray-Traced Path Tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Light soft shadows, camera shutter motion blur, DoF, 5-pass À-Trous Wavelet Denoiser, 32-bit Linear HDR TIFF / AOVs)**, live Shader Graph MSL compiler, Vertex Weight Heatmap overlay, `AVAssetWriter` MP4/HEVC/ProRes export |
+| `PolyMetal` | Swift 6 + Metal Shading Language (MSL 3.1) | GGX PBR 2.0, physical Rect Area Lights, Radiance `.hdr` + 5 procedural HDRI IBL domes, 16-tap Vogel-disk PCF shadows, **Real-Time Compute Post-Processing (SSAO, Separable Linear HDR Bloom, Vignette, FXAA 3.11)**, **Hardware Metal Ray-Traced Path Tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Light soft shadows, camera shutter motion blur, 7-Blade Cinema Optical Aperture DoF Bokeh, 5-pass À-Trous Wavelet Denoiser, 32-bit Linear HDR TIFF / AOVs)**, live Shader Graph MSL compiler, Vertex Weight Heatmap overlay, `AVAssetWriter` MP4/HEVC/ProRes export |
 | `PolyJobs` | Swift 6 strict concurrency | Frozen-snapshot `RenderJobQueue` (Raster + Path Tracer + Movie export), atomic staging, canonical `manifest.render.json`, verified `--resume`, immediate cancellation & `.tmp.` cleanup |
-| `PolyMCP` | Swift 6 strict concurrency | Native MCP 2025-03-26 JSON-RPC 2.0 server with **83 tools** (including Multi-Biome Terrain, 1-Click Articulated IK Character Rig, Architectural & Organic Generators, Parametric Hard-Surface Generators, Auto Studio Stage, 360° Turntable, Smart UV Unwrap & Equalize, SimpleDeform/Displace modifiers, Physics, Auto-Repair, Weight Paint, Area Lights, Post-FX, USDZ Round-Trip & One-Click Deliver Asset Package), inline base64 PNG & 2×2 multiview visual feedback, and `0600` Unix-domain socket live GUI bridge |
+| `PolyMCP` | Swift 6 strict concurrency | Native MCP 2025-03-26 JSON-RPC 2.0 server with **85 tools** (including Precision Align/Distribute, Cinema Subject Framing, Multi-Biome Terrain, 1-Click Articulated IK Character Rig, Architectural & Organic Generators, Parametric Hard-Surface Generators, Auto Studio Stage, 360° Turntable, Smart UV Unwrap & Equalize, SimpleDeform/Displace modifiers, Physics, Auto-Repair, Weight Paint, Area Lights, Post-FX, USDZ Round-Trip & One-Click Deliver Asset Package), inline base64 PNG & 2×2 multiview visual feedback, and `0600` Unix-domain socket live GUI bridge |
 | `MacPoly` | Native AppKit `NSDocument` + SwiftUI + `MTKView` | 5-workspace studio, draggable 3D gizmos, Quick Radial Pie Menu (`Q`), `FX` Post-FX popover, Asset Library popover, interactive Geometry/Shader Node Graph editor, 3D bone & weight heatmap overlays, 9-brush Sculpt Pro shelf, 3D Texture Paint, Auto-Repair & Physics Inspector, File → Deliver Asset Package, Command Palette (`⇧⌘P`), MCP live status pill |
 | `macpoly` (`MacPolyCLI`) | Swift 6 headless executable | Bundled CLI (`validate`, `inspect`, `export`, `render`, `benchmark`, `mcp`) at `MacPoly.app/Contents/Helpers/macpoly` with strict JSON output and exact exit codes |
 
@@ -75,7 +75,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 | Render cancellation acknowledgement & temp cleanup | Ack ≤ 250 ms, Cleanup ≤ 5000 ms | 9.99 ms | **29.05 ms** | **PASS** |
 
 - **AddressSanitizer (`./Scripts/check.sh sanitizer`)**: `[PASS] MacPoly-Sanitizer (90.94s)` — 0 memory errors, 0 leaks across C++20 `PolyGeometry` (shared topology, `PGFlatIDMap`, hardware `CC_SHA256`, local quad-split) and Swift 6 suites.
-- **Release `arm64` Disk Image**: `.build/dist/MacPoly-1.0.0-arm64.dmg` — SHA-256 `626867c3be976d91649b8f4dd2c8ee37652281ee1992e0cba739f1191aee2900`.
+- **Release `arm64` Disk Image**: `.build/dist/MacPoly-1.0.0-arm64.dmg` — SHA-256 `b6ace394deaf84a6f1edf9bf2fc0bf88ab3df0edec2c2acbb484bca743961382`.
 
 ---
 
@@ -89,6 +89,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - `Examples/ModernPavilion.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — Architectural pavilion with 4 classical Fluted Travertine Columns, Brushed Brass Spiral Staircase with handrail, Reflecting Pool, Procedural Branching Courtyard Tree, `Auto Studio Stage`, and 360° Orbital Turntable clip.
 - `Examples/AlpineLandscape.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — Multi-biome eroded Alpine Mountain diorama (Meadow Valley, Granite Cliffs, Glacier Snow Peaks), Reflecting Glacial Lake, and branching Alpine Pine cluster.
 - `Examples/ArticulatedRobot.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — 15-joint Dual-Quaternion-skinned Studio Robot posed with 2-Bone Analytic IK wave, glowing cyan visor & chest core, and idle head-turn clip on a beveled obsidian pedestal.
+- `Examples/CinematicWatchMacro.macpoly` (+ `.usdz` + 64-spp Shallow-DoF Path-Traced `.png`) — Luxury skeleton tourbillon horology macro showcase (Titanium Bezel, meshing Rose Gold & Titanium Gears, Ruby Jewel & Balance Hairspring, Luminous Cyan Minute Hand, Winding Crown, and 7-blade f/2.2 cinema optical bokeh).
 - `Examples/Windmill.glb` — SHA-256 `ea67549d5bb87006a9625d41d0fd8f40d93113a055f3ff11826bf175561495cb` (9/9 Windmill animation oracle frames `0.0 m` / `0.0°` error, terminal key at `t = 2.0 s`).
 - `Examples/Windmill.usdz` — SHA-256 `f1d0f38f316e819c26fe45e0e0ea45a2856e7d35e12fab479aad3c360e9abb69` (64-byte-aligned uncompressed Quick Look / RealityKit USDZ archive with `UsdPreviewSurface`, embedded PNG texture, and animated rotor `timeSamples`).
 - `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).

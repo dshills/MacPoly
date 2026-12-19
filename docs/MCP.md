@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v2.6.0 (83 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v2.7.0 (85 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -90,7 +90,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Scene Graph, Primitives & Transforms
 - **Primitives, hard-surface, architectural, organic & terrain generators (V2.2–V2.6):** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), manifold filleted enclosures (`object_add_rounded_box`), involute-style mechanical spur gears (`object_add_gear`), 3D helical coil springs (`object_add_helix`), classical fluted columns (`object_add_fluted_column`), helical spiral staircases (`object_add_spiral_staircase`), deterministic branching courtyard trees (`object_add_procedural_tree`), multi-biome eroded 3D landscapes (`object_add_terrain`: `alpinePeaks`, `canyonMesa`, `rollingHills`, `volcanicCrater`), empties, collections, and linked/unlinked duplicates.
-- **Hierarchy & transforms:** Reparent objects, organize collections, toggle viewport/render visibility or locks, rename objects, set local/world translation, Euler/quaternion rotation, scale, and apply transforms.
+- **Hierarchy, transforms & precision layout (V2.7):** Reparent objects, organize collections, toggle viewport/render visibility or locks, rename objects, set local/world translation, Euler/quaternion rotation, scale, apply transforms, and run atomic multi-object alignment/distribution (**`scene_align_and_distribute`**: `groundOnY0`, `alignCenterX/Z`, `distributeX/Z`, `stackY`).
 
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers
 - **Half-edge mesh operations:** Inspect mesh topology statistics and bounds, run deterministic `PolyGeometry` modeling operations (extrude, inset, bevel, loop cut, merge/weld, triangulate, recalculate/flip normals, join/separate).
@@ -107,7 +107,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Materials, UVs, Cameras, Lighting & Animation
 - **PBR 2.0 materials & Smart UVs (V2.4):** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, run UV projection/unwrap/packing, or run one-click **Smart UV Auto-Seam, LSCM Unwrap & Texel Density Equalizer (`uv_smart_unwrap`)**.
-- **Cameras, Auto Studio Stage & cinema post-FX (V2.2):** Create/position perspective and orthographic cameras, configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
+- **Cameras, Auto Studio Stage & cinema post-FX (V2.2–V2.7):** Create/position perspective and orthographic cameras, auto-frame any subject at exact azimuth/elevation/focal length with calibrated DoF `focusDistance` (**`camera_frame_subject`**), configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
 - **Animation & 360° Turntables (V2.3):** Inspect/create animation clips, set/delete keyframes on transform tracks, evaluate posed frames deterministically, or generate a seamless looping 360° orbital camera or object spin clip in one step (**`animation_create_turntable`**).
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
