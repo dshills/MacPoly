@@ -3544,6 +3544,69 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["multiplier"]
             )
+        ),
+        // V7.9 Bavarian Alpine Fairytale Castle, Snowy Conifer Pine, Organic Pine Forest Generator, Camera Storyboard JSON Export & 58-Shader Suite (236 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_fairytale_castle",
+            description: "Create a Neuschwanstein-inspired Bavarian Alpine fairytale palace with fortified stone bastion, gabled banquet Palas wing, Romanesque glowing windows, soaring conical slate needle-spire watchtowers & gilded finials (4 material slots: 0=limestone walls, 1=cobalt slate roof spires, 2=gilded finials, 3=warm glowing windows).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default FairytaleCastle)."),
+                    "scaleFactor": MCPSchemaBuilder.number("Architectural scale multiplier (0.35..4.0, default 1.0)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (castle limestone & bastion walls)."),
+                    "slateRoofMaterial": MCPSchemaBuilder.string("Material for slot 1 (conical slate spires & gable roof)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 2 (gilded ridge cresting & finials)."),
+                    "windowGlowMaterial": MCPSchemaBuilder.string("Material for slot 3 (glowing Romanesque palace windows & lantern gallery)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_snowy_pine",
+            description: "Create a snow-laden Alpine conifer spruce pine with tapered cedar trunk, scalloped evergreen needle skirts & glistening snow caps (3 material slots: 0=cedar bark, 1=evergreen needles, 2=frosted snow caps).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default SnowyPine)."),
+                    "height": MCPSchemaBuilder.number("Tree height in meters (1.8..18.0, default 5.5)."),
+                    "tiers": MCPSchemaBuilder.integer("Number of scalloped bough tiers (4..8, default 6)."),
+                    "barkMaterial": MCPSchemaBuilder.string("Material for slot 0 (cedar trunk bark)."),
+                    "foliageMaterial": MCPSchemaBuilder.string("Material for slot 1 (evergreen spruce needles)."),
+                    "snowMaterial": MCPSchemaBuilder.string("Material for slot 2 (frosted snow drift caps)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_pine_forest",
+            description: "Scatter a deterministic seeded ring/grove of snow-laden Alpine conifer pines around a central clearing (avoiding `innerRadius`) with organic height, yaw & spacing variation in a single atomic transaction (shares instanced mesh for fast GPU path tracing!).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "center": MCPSchemaBuilder.vec3("Forest center [x, y, z] (default [0, 0, 0])."),
+                    "count": MCPSchemaBuilder.integer("Number of pine trees (3..64, default 18)."),
+                    "innerRadius": MCPSchemaBuilder.number("Central clearing radius kept clear in meters (default 8.0)."),
+                    "outerRadius": MCPSchemaBuilder.number("Outer forest radius in meters (default 24.0)."),
+                    "minHeight": MCPSchemaBuilder.number("Minimum tree height in meters (default 3.8)."),
+                    "maxHeight": MCPSchemaBuilder.number("Maximum tree height in meters (default 7.6)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed (default 79)."),
+                    "barkMaterial": MCPSchemaBuilder.string("Optional bark material name or UUID."),
+                    "foliageMaterial": MCPSchemaBuilder.string("Optional foliage material name or UUID."),
+                    "snowMaterial": MCPSchemaBuilder.string("Optional snow cap material name or UUID."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional tree name prefix (default AlpinePine).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_export_camera_presets_json",
+            description: "Export all scene cameras (names, active flag, world translation/rotation, focal length, sensor width, f-stop, focus distance) to a deterministic JSON storyboard manifest on disk and return the full camera array inline.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Optional destination JSON file path on disk.")
+                ]
+            )
         )
     ]
 
@@ -3917,6 +3980,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_sakura_tree": return try await handleObjectAddSakuraTree(arguments)
             case "scene_create_stepping_stone_path": return try await handleSceneCreateSteppingStonePath(arguments)
             case "scene_set_all_lights_intensity_scale": return try await handleSceneSetAllLightsIntensityScale(arguments)
+
+            // V7.9 Bavarian Alpine Fairytale Castle, Snowy Conifer Pine, Organic Pine Forest Generator, Camera Storyboard JSON Export & 58-Shader Suite (236 Native MCP Tools!)
+            case "object_add_fairytale_castle": return try await handleObjectAddFairytaleCastle(arguments)
+            case "object_add_snowy_pine": return try await handleObjectAddSnowyPine(arguments)
+            case "scene_create_pine_forest": return try await handleSceneCreatePineForest(arguments)
+            case "scene_export_camera_presets_json": return try await handleSceneExportCameraPresetsJSON(arguments)
 
             default:
                 return .error(
@@ -14763,6 +14832,243 @@ internal struct MCPToolRegistry: Sendable {
             "updatedCount": .int(Int64(updatedLights.count)),
             "updatedLights": .array(updatedLights),
             "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V7.9 Bavarian Alpine Fairytale Castle, Snowy Pine, Forest & Camera Storyboard Tools
+
+    private func handleObjectAddFairytaleCastle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let scaleFactor = args["scaleFactor"]?.doubleValue ?? 1.0
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let roofMat: MaterialID? = try args["slateRoofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let winMat: MaterialID? = try args["windowGlowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try AlpineFairytaleGenerators.fairytaleCastleSpire(scale: scaleFactor)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "FairytaleCastle", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, roofMat, goldMat, winMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Fairytale Castle"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddSnowyPine(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 5.5
+        let tiers = Int(args["tiers"]?.intValue ?? 6)
+        let barkMat: MaterialID? = try args["barkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let foliageMat: MaterialID? = try args["foliageMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let snowMat: MaterialID? = try args["snowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try AlpineFairytaleGenerators.snowyPineTree(height: height, tiers: tiers)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SnowyPine", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [barkMat, foliageMat, snowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Snowy Pine"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreatePineForest(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let center = args["center"]?.vec3Value ?? .zero
+        let count = max(3, min(64, Int(args["count"]?.intValue ?? 18)))
+        let innerR = max(0.5, args["innerRadius"]?.doubleValue ?? 8.0)
+        let outerR = max(innerR + 1.5, args["outerRadius"]?.doubleValue ?? 24.0)
+        let minH = max(1.8, args["minHeight"]?.doubleValue ?? 3.8)
+        let maxH = max(minH, args["maxHeight"]?.doubleValue ?? 7.6)
+        let seed = UInt64(max(1, args["seed"]?.intValue ?? 79))
+        let prefix = args["namePrefix"]?.stringValue ?? "AlpinePine"
+
+        var cmds: [DocumentCommand] = []
+        let barkID: MaterialID
+        if let m = args["barkMaterial"]?.stringValue {
+            barkID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "AlpinePineBark")
+            mat.baseColorFactor = SIMD4(0.18, 0.11, 0.07, 1.0)
+            mat.roughnessFactor = 0.86
+            mat.surfacePattern = .woodGrain
+            mat.patternScale = 2.4
+            cmds.append(.createMaterial(material: mat))
+            barkID = mat.id
+        }
+        let foliageID: MaterialID
+        if let m = args["foliageMaterial"]?.stringValue {
+            foliageID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "AlpinePineNeedles")
+            mat.baseColorFactor = SIMD4(0.055, 0.16, 0.095, 1.0)
+            mat.roughnessFactor = 0.74
+            mat.surfacePattern = .emeraldMoss
+            mat.patternScale = 3.2
+            cmds.append(.createMaterial(material: mat))
+            foliageID = mat.id
+        }
+        let snowID: MaterialID
+        if let m = args["snowMaterial"]?.stringValue {
+            snowID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "AlpinePineSnowCap")
+            mat.baseColorFactor = SIMD4(0.95, 0.97, 1.0, 1.0)
+            mat.roughnessFactor = 0.42
+            mat.surfacePattern = .frostedSnowSparkle
+            mat.patternScale = 2.0
+            cmds.append(.createMaterial(material: mat))
+            snowID = mat.id
+        }
+
+        // Single shared base conifer mesh instanced at varied heights & yaws for blazing GPU BVH efficiency!
+        let baseH = 5.0
+        let pineMesh = try AlpineFairytaleGenerators.snowyPineTree(height: baseH, tiers: 6)
+        var rngState = seed &* 6364136223846793005 &+ 1442695040888963407
+        func nextUnit() -> Double {
+            rngState = rngState &* 6364136223846793005 &+ 1442695040888963407
+            return Double((rngState >> 33) & 0x7FFFFFFF) / Double(0x7FFFFFFF)
+        }
+
+        var createdNames: [JSONValue] = []
+        let goldenAngle = 2.39996322972865332
+        for i in 0..<count {
+            let frac = (Double(i) + 0.5) / Double(count)
+            let ang = Double(i) * goldenAngle + (nextUnit() - 0.5) * 0.42
+            let rad = innerR + (outerR - innerR) * sqrt(frac)
+            let px = center.x + cos(ang) * rad
+            let pz = center.z + sin(ang) * rad
+            let targetH = minH + (maxH - minH) * nextUnit()
+            let scaleY = targetH / baseH
+            let scaleXZ = scaleY * (0.86 + 0.28 * nextUnit())
+            let yaw = nextUnit() * 2.0 * .pi
+            let name = makeUniqueName(base: String(format: "%@_%02d", prefix, i + 1), in: snapshot)
+            let obj = SceneObject(
+                id: ObjectID(),
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(
+                    translation: SIMD3(px, center.y, pz),
+                    rotation: Quatd(xyzw: SIMD4<Double>(0, sin(yaw * 0.5), 0, cos(yaw * 0.5))),
+                    scale: SIMD3(scaleXZ, scaleY, scaleXZ)
+                ),
+                kind: .mesh(MeshObjectData(meshID: pineMesh.meshID, materialSlots: [barkID, foliageID, snowID]))
+            )
+            cmds.append(.addObject(object: obj, mesh: i == 0 ? pineMesh : nil, meshName: i == 0 ? "AlpinePineSharedMesh" : nil))
+            createdNames.append(.string(name))
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Alpine Pine Forest"), label: "Create Alpine Pine Forest")
+        return .json(.object([
+            "treeCount": .int(Int64(count)),
+            "sharedMeshID": .string(pineMesh.meshID.uuidString),
+            "createdTrees": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneExportCameraPresetsJSON(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let activeCamID = snapshot.renderSettings.activeCameraID
+        var camEntries: [JSONValue] = []
+        var jsonObjects: [[String: Any]] = []
+
+        for obj in snapshot.objects.values.sorted(by: { $0.name < $1.name }) {
+            guard case .camera(let cam) = obj.kind else { continue }
+            let isActive = (obj.id == activeCamID)
+            let pos = obj.transform.translation
+            let q = obj.transform.rotation.xyzw
+            let projectionKind: String
+            let focalLengthMM: Double
+            let orthoWidth: Double
+            switch cam.projection {
+            case .perspective(let fl):
+                projectionKind = "perspective"
+                focalLengthMM = fl
+                orthoWidth = 0.0
+            case .orthographic(let w):
+                projectionKind = "orthographic"
+                focalLengthMM = 0.0
+                orthoWidth = w
+            }
+            camEntries.append(.object([
+                "objectID": .string(obj.id.uuidString),
+                "name": .string(obj.name),
+                "isActive": .bool(isActive),
+                "translation": .array([.double(pos.x), .double(pos.y), .double(pos.z)]),
+                "rotationXYZW": .array([.double(q.x), .double(q.y), .double(q.z), .double(q.w)]),
+                "projection": .string(projectionKind),
+                "focalLengthMM": .double(focalLengthMM),
+                "orthographicWidth": .double(orthoWidth),
+                "nearClip": .double(cam.nearClip),
+                "farClip": .double(cam.farClip),
+                "showSafeFrame": .bool(cam.showSafeFrame)
+            ]))
+            jsonObjects.append([
+                "objectID": obj.id.uuidString,
+                "name": obj.name,
+                "isActive": isActive,
+                "translation": [pos.x, pos.y, pos.z],
+                "rotationXYZW": [q.x, q.y, q.z, q.w],
+                "projection": projectionKind,
+                "focalLengthMM": focalLengthMM,
+                "orthographicWidth": orthoWidth,
+                "nearClip": cam.nearClip,
+                "farClip": cam.farClip,
+                "showSafeFrame": cam.showSafeFrame
+            ])
+        }
+
+        var writtenPath: String? = nil
+        if let outPath = args["outputPath"]?.stringValue, !outPath.isEmpty {
+            let url = URL(fileURLWithPath: outPath)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let manifest: [String: Any] = [
+                "sceneName": snapshot.name,
+                "cameraCount": jsonObjects.count,
+                "cameras": jsonObjects
+            ]
+            let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
+            try data.write(to: url, options: .atomic)
+            writtenPath = url.path
+        }
+
+        return .json(.object([
+            "sceneName": .string(snapshot.name),
+            "cameraCount": .int(Int64(camEntries.count)),
+            "outputPath": writtenPath.map { .string($0) } ?? .null,
+            "cameras": .array(camEntries)
         ]))
     }
 

@@ -3425,4 +3425,75 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.shojiPaperLattice.shaderCode, 56)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 232, "Expected 232+ native MCP tools in MacPoly V7.8!")
     }
+
+    func testV79FairytaleCastleSnowyPineForestCameraManifestAnd58Shaders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matSnow = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("AlpinePowderSnow"),
+            "baseColor": .array([.double(0.95), .double(0.97), .double(1.0), .double(1.0)]),
+            "surfacePattern": .string("frostedSnowSparkle"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(matSnow.isError)
+
+        let matTudor = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("BavarianTudorWall"),
+            "baseColor": .array([.double(0.91), .double(0.86), .double(0.76), .double(1.0)]),
+            "surfacePattern": .string("stainedTudorTimber"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(matTudor.isError)
+
+        let castleRes = try await callTool(server: server, name: "object_add_fairytale_castle", arguments: [
+            "name": .string("NeuschwansteinHero"),
+            "stoneMaterial": .string("BavarianTudorWall"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-12.0)])
+        ])
+        XCTAssertFalse(castleRes.isError, "object_add_fairytale_castle failed: \(castleRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(castleRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let pineRes = try await callTool(server: server, name: "object_add_snowy_pine", arguments: [
+            "name": .string("HeroSnowyPine"),
+            "height": .double(6.2),
+            "tiers": .int(6),
+            "snowMaterial": .string("AlpinePowderSnow"),
+            "translation": .array([.double(-5.5), .double(0.0), .double(-4.0)])
+        ])
+        XCTAssertFalse(pineRes.isError, "object_add_snowy_pine failed: \(pineRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(pineRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let forestRes = try await callTool(server: server, name: "scene_create_pine_forest", arguments: [
+            "count": .int(8),
+            "innerRadius": .double(7.0),
+            "outerRadius": .double(16.0),
+            "seed": .int(79),
+            "snowMaterial": .string("AlpinePowderSnow")
+        ])
+        XCTAssertFalse(forestRes.isError, "scene_create_pine_forest failed: \(forestRes.parsedText ?? .null)")
+        XCTAssertEqual(forestRes.parsedText?["treeCount"]?.intValue, 8)
+
+        let tmpManifest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macpoly_v79_cameras_\(UUID().uuidString).json").path
+        defer { try? FileManager.default.removeItem(atPath: tmpManifest) }
+
+        let camExportRes = try await callTool(server: server, name: "scene_export_camera_presets_json", arguments: [
+            "outputPath": .string(tmpManifest)
+        ])
+        XCTAssertFalse(camExportRes.isError, "scene_export_camera_presets_json failed: \(camExportRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(camExportRes.parsedText?["cameraCount"]?.intValue ?? 0, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpManifest))
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.9 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.frostedSnowSparkle.shaderCode, 57)
+        XCTAssertEqual(ProceduralSurfacePattern.stainedTudorTimber.shaderCode, 58)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 236, "Expected 236+ native MCP tools in MacPoly V7.9!")
+    }
 }

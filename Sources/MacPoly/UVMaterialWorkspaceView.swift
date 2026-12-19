@@ -931,6 +931,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case saharaSandRipples = "Sahara Sand Ripples"
     case kyotoSakuraBlossoms = "Kyoto Sakura Petals"
     case backlitShojiLattice = "Backlit Shoji Screen"
+    case alpineFrostedSnow = "Alpine Frosted Snow"
+    case bavarianTudorTimber = "Bavarian Tudor Timber"
 
     public var id: String { rawValue }
 
@@ -1001,6 +1003,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .saharaSandRipples: return Color(red: 0.88, green: 0.62, blue: 0.34)
         case .kyotoSakuraBlossoms: return Color(red: 0.98, green: 0.72, blue: 0.82)
         case .backlitShojiLattice: return Color(red: 0.98, green: 0.80, blue: 0.44)
+        case .alpineFrostedSnow: return Color(red: 0.90, green: 0.95, blue: 1.0)
+        case .bavarianTudorTimber: return Color(red: 0.42, green: 0.30, blue: 0.20)
         }
     }
 
@@ -2011,6 +2015,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .shojiPaperLattice
             copy.patternScale = 1.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .alpineFrostedSnow:
+            copy.baseColorFactor = SIMD4<Double>(0.95, 0.97, 1.0, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.42
+            copy.clearcoatFactor = 0.22
+            copy.clearcoatRoughness = 0.14
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.31
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .frostedSnowSparkle
+            copy.patternScale = 1.6
+            copy.sheenColor = SIMD3<Double>(0.85, 0.92, 1.0)
+            copy.sheenRoughness = 0.35
+            copy.doubleSided = false
+        case .bavarianTudorTimber:
+            copy.baseColorFactor = SIMD4<Double>(0.91, 0.86, 0.76, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.80
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.3
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .stainedTudorTimber
+            copy.patternScale = 1.15
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

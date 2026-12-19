@@ -604,6 +604,26 @@ public struct StudioRootView: View {
                 .help("Snaps every mesh object cleanly onto Y = 0 using its evaluated world bounding box")
             }
 
+            HStack(spacing: 6) {
+                Button {
+                    scaleAllSceneLights(multiplier: 0.75)
+                } label: {
+                    Label("Lights ×0.75", systemImage: "lightbulb.min")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Reduces intensity of every scene light by 25% in one atomic undoable step")
+
+                Button {
+                    scaleAllSceneLights(multiplier: 1.25)
+                } label: {
+                    Label("Lights ×1.25", systemImage: "lightbulb.max.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Boosts intensity of every scene light by 25% in one atomic undoable step")
+            }
+
             Divider()
 
             let snap = editorState.snapshot
@@ -966,6 +986,19 @@ public struct StudioRootView: View {
         }
         if !cmds.isEmpty {
             _ = editorState.commit(.batch(commands: cmds, label: "Drop Meshes to Ground (Y=0)"))
+        }
+    }
+
+    private func scaleAllSceneLights(multiplier: Double) {
+        var cmds: [DocumentCommand] = []
+        for obj in editorState.snapshot.objects.values {
+            if case .light(var ld) = obj.kind {
+                ld.intensity = max(0.01, ld.intensity * multiplier)
+                cmds.append(.updateLight(objectID: obj.id, light: ld))
+            }
+        }
+        if !cmds.isEmpty {
+            _ = editorState.commit(.batch(commands: cmds, label: String(format: "Scale All Lights ×%.2f", multiplier)))
         }
     }
 

@@ -1580,6 +1580,35 @@ static inline float3 ptApplyProceduralSurfacePattern(
         baseColor = saturate(mix(darkCedar, warmWashi, paperMask));
         roughness = clamp(mix(0.62f, 0.46f, paperMask), 0.28f, 0.85f);
         return float3(1.0f, 0.76f, 0.34f) * (paperMask * lanternGrad * 2.6f);
+    } else if (patternCode == 57u) {
+        // V7.9 57th Built-In 3D Shader: Alpine Fresh Powder Snow with Glacial Blue Shadows & Crystalline Glint Sparkles!
+        float drift = ptProcFBM3(p * 1.15f);
+        float windWave = 0.5f + 0.5f * sin(p.x * 2.8f + p.z * 1.9f + drift * 3.0f);
+        float powder = ptProcNoise3(p * 11.5f);
+        float sparkleA = smoothstep(0.84f, 0.96f, ptProcNoise3(p * 34.0f));
+        float sparkleB = step(0.935f, ptProcHash3(floor(p * 42.0f)));
+        float glint = saturate(sparkleA * 0.75f + sparkleB * 0.90f);
+        float3 glacierShade = mix(baseColor * float3(0.76f, 0.87f, 0.99f), float3(0.74f, 0.86f, 0.99f), 0.35f);
+        float3 sunSnow = saturate(mix(baseColor, float3(0.99f, 0.995f, 1.0f), 0.65f) * (0.95f + 0.08f * powder));
+        baseColor = saturate(mix(glacierShade, sunSnow, smoothstep(0.18f, 0.82f, windWave * 0.65f + drift * 0.35f)) + float3(0.96f, 0.98f, 1.0f) * glint * 0.28f);
+        roughness = clamp(mix(0.56f, 0.34f, powder) - glint * 0.30f, 0.06f, 0.84f);
+    } else if (patternCode == 58u) {
+        // V7.9 58th Built-In 3D Shader: Bavarian Medieval Fachwerk Half-Timbered Oak & Hand-Troweled Lime Plaster!
+        float2 uvT = float2((p.x + p.z) * 1.35f, p.y * 1.15f);
+        float2 cell = floor(uvT);
+        float2 f = fract(uvT);
+        float beamH = 1.0f - smoothstep(0.065f, 0.095f, min(f.y, 1.0f - f.y));
+        float beamV = 1.0f - smoothstep(0.058f, 0.088f, min(f.x, 1.0f - f.x));
+        float diagSign = (fmod(abs(cell.x + cell.y), 2.0f) < 1.0f) ? 1.0f : -1.0f;
+        float dDiag = abs((f.x - 0.5f) + diagSign * (f.y - 0.5f)) * 0.70710678f;
+        float beamDiag = (1.0f - smoothstep(0.042f, 0.068f, dDiag)) * step(0.18f, ptProcHash3(float3(cell.x, cell.y, 19.3f)));
+        float timber = saturate(max(max(beamH, beamV), beamDiag));
+        float woodGrain = 0.82f + 0.28f * ptProcNoise3(p * float3(16.0f, 3.5f, 16.0f));
+        float trowel = 0.90f + 0.16f * ptProcFBM3(p * 4.2f);
+        float3 darkOak = float3(0.16f, 0.095f, 0.055f) * woodGrain;
+        float3 limePlaster = saturate(baseColor * trowel);
+        baseColor = mix(limePlaster, darkOak, timber);
+        roughness = clamp(mix(0.84f, 0.64f, timber), 0.42f, 0.95f);
     }
     return float3(0.0f);
 }
@@ -1992,6 +2021,20 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float2 f = fract(float2((p.x + p.z) * 3.0f, p.y * 2.4f));
         float pane = smoothstep(0.045f, 0.085f, min(f.x, 1.0f - f.x)) * smoothstep(0.055f, 0.095f, min(f.y, 1.0f - f.y));
         return (1.0f - pane) * 0.85f + ptProcNoise3(p * 14.0f) * 0.15f;
+    } else if (patternCode == 57u) {
+        float drift = ptProcNoise3(p * 1.15f);
+        return 0.52f * sin(p.x * 2.8f + p.z * 1.9f + drift * 3.0f) + 0.30f * drift + 0.18f * ptProcNoise3(p * 14.0f);
+    } else if (patternCode == 58u) {
+        float2 uvT = float2((p.x + p.z) * 1.35f, p.y * 1.15f);
+        float2 cell = floor(uvT);
+        float2 f = fract(uvT);
+        float beamH = 1.0f - smoothstep(0.065f, 0.095f, min(f.y, 1.0f - f.y));
+        float beamV = 1.0f - smoothstep(0.058f, 0.088f, min(f.x, 1.0f - f.x));
+        float diagSign = (fmod(abs(cell.x + cell.y), 2.0f) < 1.0f) ? 1.0f : -1.0f;
+        float dDiag = abs((f.x - 0.5f) + diagSign * (f.y - 0.5f)) * 0.70710678f;
+        float beamDiag = (1.0f - smoothstep(0.042f, 0.068f, dDiag)) * step(0.18f, ptProcHash3(float3(cell.x, cell.y, 19.3f)));
+        float timber = saturate(max(max(beamH, beamV), beamDiag));
+        return timber * 0.84f + ptProcNoise3(p * 6.5f) * 0.16f;
     }
     return 0.0f;
 }
@@ -2072,6 +2115,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 54u) ? 0.024f :
                 (patternCode == 55u) ? 0.014f :
                 (patternCode == 56u) ? 0.018f :
+                (patternCode == 57u) ? 0.016f :
+                (patternCode == 58u) ? 0.022f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

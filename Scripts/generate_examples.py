@@ -4057,6 +4057,128 @@ def build_kyoto_sakura_teahouse_koi_bridge():
     run_mcp_session("KyotoSakuraTeahouseKoiBridge", calls)
 
 
+def build_neuschwanstein_winter_fairytale():
+    """59th Flagship Showcase (MacPoly V7.9 — 236 Native MCP Tools · 58 Built-In 3D Metal Shaders · 1-Click Master Light Scaler!):
+    Neuschwanstein Bavarian winter fairytale palace perched atop a snow-dusted Alpine crag beneath the northern Aurora Borealis (`auroraNight`),
+    featuring V7.9 `#57 frostedSnowSparkle` glistening crystalline snowbanks & pine caps, `#58 stainedTudorTimber` Bavarian half-timbered lodge,
+    an arched stone mountain bridge over a mirror alpine tarn, and a seeded `scene_create_pine_forest` of snow-laden conifers!"""
+    macpoly_path = os.path.join(EXAMPLES, "NeuschwansteinWinterFairytale.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "NeuschwansteinWinterFairytale.usdz")
+    png_path = os.path.join(EXAMPLES, "NeuschwansteinWinterFairytale.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "NeuschwansteinWinterFairytale"}),
+
+        # V7.9 Shaders #57 Frosted Snow Sparkle & #58 Bavarian Tudor Timber + Castle Palette
+        ("material_create", {"name": "AlpinePowderSnow", "baseColor": [0.95, 0.97, 1.0, 1.0], "metallic": 0.0, "roughness": 0.40, "clearcoat": 0.25, "clearcoatRoughness": 0.12, "surfacePattern": "frostedSnowSparkle", "patternScale": 1.35}),
+        ("material_create", {"name": "BavarianTudorPlaster", "baseColor": [0.92, 0.87, 0.78, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "stainedTudorTimber", "patternScale": 1.15}),
+        ("material_create", {"name": "BavarianLimestone", "baseColor": [0.76, 0.74, 0.70, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "brick", "patternScale": 1.35}),
+        ("material_create", {"name": "RoyalCobaltSlate", "baseColor": [0.09, 0.17, 0.34, 1.0], "metallic": 0.16, "roughness": 0.36, "clearcoat": 0.40, "surfacePattern": "scales", "patternScale": 2.6}),
+        ("material_create", {"name": "PalaceFinialGold", "baseColor": [0.98, 0.78, 0.30, 1.0], "metallic": 0.96, "roughness": 0.18}),
+        ("material_create", {"name": "BanquetWindowGlow", "baseColor": [1.0, 0.80, 0.34, 1.0], "metallic": 0.0, "roughness": 0.14, "emissive": [1.0, 0.64, 0.18], "emissiveIntensity": 4.8}),
+        ("material_create", {"name": "GlacierTarnWater", "baseColor": [0.03, 0.07, 0.14, 1.0], "metallic": 0.08, "roughness": 0.022, "clearcoat": 0.96, "surfacePattern": "waterRipples", "patternScale": 1.05}),
+        ("material_create", {"name": "AlpineGraniteCrag", "baseColor": [0.24, 0.27, 0.32, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "incaPolygonalStone", "patternScale": 1.15}),
+        ("material_create", {"name": "SpruceCedarBark", "baseColor": [0.15, 0.09, 0.055, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "SpruceEvergreen", "baseColor": [0.024, 0.095, 0.058, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "emeraldMoss", "patternScale": 2.8}),
+        ("material_create", {"name": "WroughtLanternIron", "baseColor": [0.08, 0.09, 0.11, 1.0], "metallic": 0.88, "roughness": 0.34}),
+
+        # Shimmering midnight Alpine glacier tarn reflecting the glowing palace spires & Aurora!
+        ("object_add_primitive", {"name": "GlacierMirrorTarn", "kind": "plane", "size": 80.0, "translation": [0.0, 0.0, -10.0], "material": "GlacierTarnWater"}),
+
+        # Sweeping left & right foreground snowbanks sparkling with V7.9 #57 frostedSnowSparkle!
+        ("object_add_terrain", {"name": "LeftSnowbank", "style": "rollingHills", "size": 16.0, "heightScale": 1.25, "resolution": 40, "seed": 791, "translation": [-9.6, -0.35, 2.2], "material": "AlpinePowderSnow"}),
+        ("object_add_terrain", {"name": "RightSnowbank", "style": "rollingHills", "size": 16.0, "heightScale": 1.35, "resolution": 40, "seed": 792, "translation": [9.8, -0.35, 2.0], "material": "AlpinePowderSnow"}),
+
+        # Dramatic Bavarian Alpine granite crag pedestal + soaring snow-clad mountain backdrop!
+        ("object_add_terrain", {"name": "CastleRockyCrag", "style": "alpinePeaks", "size": 21.0, "heightScale": 5.2, "resolution": 48, "seed": 793, "translation": [0.6, -0.25, -14.8], "material": "AlpineGraniteCrag"}),
+        ("object_add_terrain", {"name": "AlpineBackdropLeft", "style": "alpinePeaks", "size": 36.0, "heightScale": 18.5, "resolution": 48, "seed": 794, "translation": [-16.5, -0.6, -31.0], "material": "AlpinePowderSnow"}),
+        ("object_add_terrain", {"name": "AlpineBackdropRight", "style": "alpinePeaks", "size": 38.0, "heightScale": 20.0, "resolution": 48, "seed": 795, "translation": [17.5, -0.6, -32.0], "material": "AlpinePowderSnow"}),
+
+        # HERO: V7.9 Neuschwanstein Fairytale Palace seated solidly into the granite crag!
+        ("object_add_fairytale_castle", {
+            "name": "NeuschwansteinPalace",
+            "scaleFactor": 1.08,
+            "stoneMaterial": "BavarianLimestone",
+            "slateRoofMaterial": "RoyalCobaltSlate",
+            "goldMaterial": "PalaceFinialGold",
+            "windowGlowMaterial": "BanquetWindowGlow",
+            "translation": [0.5, 1.85, -14.5],
+            "rotationDegrees": [0.0, -10.0, 0.0]
+        }),
+
+        # Left Foreground Hero: Bavarian Half-Timbered Gatehouse Lodge clad in V7.9 #58 stainedTudorTimber!
+        ("object_add_swiss_chalet", {
+            "name": "BavarianTudorGatehouse",
+            "width": 4.8,
+            "depth": 4.2,
+            "height": 4.1,
+            "timberMaterial": "BavarianTudorPlaster",
+            "roofStoneMaterial": "AlpinePowderSnow",
+            "windowMaterial": "BanquetWindowGlow",
+            "translation": [-7.4, 0.12, -1.6],
+            "rotationDegrees": [0.0, 28.0, 0.0]
+        }),
+
+        # Arched Stone Alpine Bridge spanning the glacier tarn toward the castle approach!
+        ("object_add_arched_bridge", {
+            "name": "MarienAlpineBridge",
+            "span": 8.4,
+            "width": 1.85,
+            "archRise": 1.60,
+            "material": "BavarianLimestone",
+            "translation": [0.2, 0.02, -5.8],
+            "rotationDegrees": [0.0, 6.0, 0.0]
+        }),
+        ("object_add_lantern_post", {"name": "BridgeLanternLeft", "ironMaterial": "WroughtLanternIron", "glassMaterial": "BanquetWindowGlow", "translation": [-3.0, 0.42, -4.6]}),
+        ("object_add_lantern_post", {"name": "BridgeLanternRight", "ironMaterial": "WroughtLanternIron", "glassMaterial": "BanquetWindowGlow", "translation": [3.4, 0.42, -5.4]}),
+
+        # Hero Flanking Snow-Laden Conifers + Seeded Organic Alpine Pine Forest (`scene_create_pine_forest`)!
+        ("object_add_snowy_pine", {"name": "HeroPineRightFront", "height": 6.8, "tiers": 7, "barkMaterial": "SpruceCedarBark", "foliageMaterial": "SpruceEvergreen", "snowMaterial": "AlpinePowderSnow", "translation": [6.8, 0.15, -1.0]}),
+        ("object_add_snowy_pine", {"name": "HeroPineRightMid", "height": 5.6, "tiers": 6, "barkMaterial": "SpruceCedarBark", "foliageMaterial": "SpruceEvergreen", "snowMaterial": "AlpinePowderSnow", "translation": [8.6, 0.25, -6.2]}),
+        ("object_add_snowy_pine", {"name": "HeroPineLeftFar", "height": 6.4, "tiers": 6, "barkMaterial": "SpruceCedarBark", "foliageMaterial": "SpruceEvergreen", "snowMaterial": "AlpinePowderSnow", "translation": [-10.2, 0.25, -8.5]}),
+        ("scene_create_pine_forest", {
+            "center": [0.5, 0.1, -18.5],
+            "count": 14,
+            "innerRadius": 9.8,
+            "outerRadius": 18.5,
+            "minHeight": 4.4,
+            "maxHeight": 7.8,
+            "seed": 79,
+            "barkMaterial": "SpruceCedarBark",
+            "foliageMaterial": "SpruceEvergreen",
+            "snowMaterial": "AlpinePowderSnow"
+        }),
+
+        # Magical Arctic Aurora Borealis Winter Night Sky + Balanced Moonlight & Warm Castle Glow!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.02, 0.05, 0.11],
+            "exposureStops": -0.44,
+            "ambientIntensity": 0.20,
+            "hdriRotationDegrees": 22.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AlpineMoonKey", "kind": "directional", "position": [-18.0, 16.0, 14.0], "target": [0.5, 4.5, -14.0], "color": [0.72, 0.86, 1.0], "intensity": 3.4, "castsShadows": True}),
+        ("object_add_light", {"name": "CastleWarmUplight", "kind": "point", "position": [0.6, 3.8, -9.2], "color": [1.0, 0.70, 0.30], "intensity": 20.0, "castsShadows": False}),
+        ("object_add_light", {"name": "TudorLodgeGlow", "kind": "point", "position": [-5.0, 1.8, 0.4], "color": [1.0, 0.74, 0.36], "intensity": 12.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.40, "chromaticAberration": 0.07, "vignetteIntensity": 0.24}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.0075,
+            "fogColor": [0.10, 0.18, 0.32],
+            "fogHeightFalloff": 0.085,
+            "fogBaseHeight": 2.4,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.46
+        }),
+        ("object_add_camera", {"name": "FairytaleCastleCam", "position": [0.2, 2.55, 11.4], "target": [0.2, 5.1, -14.5], "focalLengthMM": 23.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "FairytaleCastleCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 16.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("NeuschwansteinWinterFairytale", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -4118,6 +4240,7 @@ if __name__ == "__main__":
         ("MachuPicchuAndeanCondorTemple", build_machu_picchu_andean_condor_temple),
         ("PetraRoseCityTreasuryCanyon", build_petra_rose_city_treasury_canyon),
         ("KyotoSakuraTeahouseKoiBridge", build_kyoto_sakura_teahouse_koi_bridge),
+        ("NeuschwansteinWinterFairytale", build_neuschwanstein_winter_fairytale),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -4125,4 +4248,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.8 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.9 showcase example(s) successfully!")
