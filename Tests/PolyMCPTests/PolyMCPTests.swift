@@ -1961,4 +1961,67 @@ final class PolyMCPTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 150, "Expected 150+ native MCP tools in V5.7 Milestone!")
     }
+
+    func testV58_152ToolsAirshipGalleonFiligreeAndCrackedIce() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let filRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("BaroqueFiligree"),
+            "baseColor": .array([.double(0.32), .double(0.06), .double(0.09), .double(1.0)]),
+            "metallic": .double(0.60),
+            "roughness": .double(0.24),
+            "surfacePattern": .string("goldFiligree"),
+            "patternScale": .double(1.8)
+        ])
+        XCTAssertFalse(filRes.isError, "goldFiligree material creation failed: \(filRes.parsedText ?? .null)")
+
+        let iceRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("GlacialCrackedIce"),
+            "baseColor": .array([.double(0.45), .double(0.82), .double(0.96), .double(1.0)]),
+            "roughness": .double(0.14),
+            "subsurface": .double(0.42),
+            "surfacePattern": .string("crackedIce"),
+            "patternScale": .double(1.5)
+        ])
+        XCTAssertFalse(iceRes.isError, "crackedIce material creation failed: \(iceRes.parsedText ?? .null)")
+
+        let airRes = try await callTool(server: server, name: "object_add_airship", arguments: [
+            "name": .string("JulesVerneDirigible"),
+            "envelopeMaterial": .string("BaroqueFiligree"),
+            "translation": .array([.double(-2.5), .double(4.5), .double(-3.0)])
+        ])
+        XCTAssertFalse(airRes.isError, "object_add_airship failed: \(airRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(airRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let galRes = try await callTool(server: server, name: "object_add_galleon", arguments: [
+            "name": .string("ArcticGalleon"),
+            "hullMaterial": .string("GlacialCrackedIce"),
+            "translation": .array([.double(2.5), .double(0.0), .double(-2.0)])
+        ])
+        XCTAssertFalse(galRes.isError, "object_add_galleon failed: \(galRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(galRes.parsedText?["faceCount"]?.intValue ?? 0, 600)
+
+        _ = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("auroraNight"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("ArcticCam"),
+            "position": .array([.double(0.0), .double(3.5), .double(14.0)]),
+            "target": .array([.double(0.0), .double(3.5), .double(-2.5)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("ArcticCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V5.8 Path Tracer render with shaders #16/#17 failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.goldFiligree.shaderCode, 16)
+        XCTAssertEqual(ProceduralSurfacePattern.crackedIce.shaderCode, 17)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 152, "Expected 152+ native MCP tools in V5.8!")
+    }
 }

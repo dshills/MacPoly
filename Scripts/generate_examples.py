@@ -2222,6 +2222,65 @@ def build_celestial_harp_observatory():
     run_mcp_session("CelestialHarpObservatory", calls)
 
 
+def build_arctic_airship_galleon():
+    macpoly_path = os.path.join(EXAMPLES, "ArcticAirshipGalleon.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "ArcticAirshipGalleon.usdz")
+    png_path = os.path.join(EXAMPLES, "ArcticAirshipGalleon.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "ArcticAirshipGalleon"}),
+        # V5.8 38th Flagship Showcase! 1024x512 Crisp Aurora Borealis + 8-Bit 3D Metal Shaders #16 (goldFiligree) & #17 (crackedIce) + Steampunk Airship & Renaissance Treasure Galleon!
+        ("material_create", {"name": "ArcticRippledSea", "baseColor": [0.008, 0.018, 0.032, 1.0], "metallic": 0.14, "roughness": 0.022, "clearcoat": 1.0, "clearcoatRoughness": 0.012, "surfacePattern": "waterRipples", "patternScale": 0.42}),
+        ("material_create", {"name": "GlacialCrackedIce", "baseColor": [0.36, 0.78, 0.96, 1.0], "metallic": 0.0, "roughness": 0.12, "clearcoat": 1.0, "clearcoatRoughness": 0.04, "iridescence": 0.22, "subsurface": 0.44, "subsurfaceColor": [0.14, 0.76, 0.98], "surfacePattern": "crackedIce", "patternScale": 0.58}),
+        ("material_create", {"name": "CrimsonGoldFiligree", "baseColor": [0.46, 0.04, 0.07, 1.0], "metallic": 0.56, "roughness": 0.22, "clearcoat": 0.90, "clearcoatRoughness": 0.05, "surfacePattern": "goldFiligree", "patternScale": 0.42}),
+        ("material_create", {"name": "BurnishedAirshipBrass", "baseColor": [0.95, 0.72, 0.26, 1.0], "metallic": 0.98, "roughness": 0.15, "surfacePattern": "hammeredMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "EdisonCabinGlow", "baseColor": [1.0, 0.88, 0.52, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [16.0, 10.5, 3.2]}),
+        ("material_create", {"name": "GalleonDarkOak", "baseColor": [0.22, 0.11, 0.05, 1.0], "metallic": 0.0, "roughness": 0.34, "clearcoat": 0.35, "surfacePattern": "woodGrain", "patternScale": 1.3}),
+        ("material_create", {"name": "BacklitCanvasSails", "baseColor": [0.94, 0.88, 0.74, 1.0], "metallic": 0.0, "roughness": 0.64, "subsurface": 0.38, "subsurfaceColor": [1.0, 0.80, 0.48]}),
+        ("material_create", {"name": "GalleonGiltGold", "baseColor": [1.0, 0.78, 0.28, 1.0], "metallic": 0.98, "roughness": 0.14, "emissive": [0.45, 0.26, 0.05]}),
+        # Mirror-Rippled Polar Sea reflecting Aurora Borealis & Golden Airship/Galleon Lanterns!
+        ("object_add_primitive", {"kind": "plane", "name": "ArcticFjordSea", "size": 240.0, "translation": [0.0, 0.0, -25.0], "material": "ArcticRippledSea"}),
+        # Sculpted Fractured Glacial Icebergs showcasing V5.8 #17 `crackedIce` 3D Voronoi Shader + Cyan SSS!
+        ("object_add_cliff_island", {"name": "GlacierBerg_L", "radius": 6.2, "height": 4.8, "plateauRadius": 0.25, "seed": 809, "segments": 32, "translation": [-9.6, -0.35, -8.5], "material": "GlacialCrackedIce"}),
+        ("object_add_cliff_island", {"name": "GlacierBerg_R", "radius": 7.2, "height": 5.6, "plateauRadius": 0.28, "seed": 911, "segments": 32, "translation": [11.8, -0.35, -14.2], "material": "GlacialCrackedIce"}),
+        ("object_add_cliff_island", {"name": "GlacierFloe_FG", "radius": 3.0, "height": 0.85, "plateauRadius": 1.2, "seed": 317, "segments": 24, "translation": [-5.4, -0.22, 2.4], "material": "GlacialCrackedIce"}),
+        # V5.8 HERO 1: Baroque `goldFiligree` Victorian Steampunk Dirigible Airship hovering across the Aurora sky!
+        ("object_add_airship", {"name": "RoyalAetherAirship", "length": 10.8, "radius": 2.05, "translation": [-3.8, 6.4, -6.8], "rotationDegrees": [-4.0, 56.0, -4.0], "envelopeMaterial": "CrimsonGoldFiligree", "brassMaterial": "BurnishedAirshipBrass", "glowMaterial": "EdisonCabinGlow"}),
+        # V5.8 HERO 2: 3-Masted Renaissance Treasure Galleon sailing through the glacial passage!
+        ("object_add_galleon", {"name": "PolarTreasureGalleon", "length": 10.6, "width": 3.1, "height": 8.4, "translation": [2.7, -0.08, -3.4], "rotationDegrees": [0.0, -58.0, 0.0], "hullMaterial": "GalleonDarkOak", "sailMaterial": "BacklitCanvasSails", "goldMaterial": "GalleonGiltGold"}),
+        # V5.8 Upgraded 1024x512 Ultra-Crisp Aurora Borealis & Gaussian Pinpoint Starfield Sky Dome!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.004, 0.010, 0.024],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.16,
+            "hdriRotationDegrees": 155.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        # Crisp Emerald Aurora Rim + Warm Golden Cabin Key + Iceberg Cyan Uplight!
+        ("object_add_light", {"name": "AuroraEmeraldKey", "kind": "directional", "position": [-12.0, 14.0, -18.0], "target": [0.5, 4.0, -4.5], "color": [0.22, 0.96, 0.68], "intensity": 2.2, "castsShadows": True}),
+        ("object_add_light", {"name": "WarmMoonFrontFill", "kind": "directional", "position": [14.0, 10.0, 16.0], "target": [0.0, 4.5, -5.0], "color": [0.95, 0.86, 0.72], "intensity": 1.65, "castsShadows": True}),
+        ("object_add_light", {"name": "AirshipCabinGlowLight", "kind": "point", "position": [-2.6, 5.9, -4.5], "color": [1.0, 0.72, 0.28], "intensity": 38.0, "range": 14.0, "castsShadows": False}),
+        ("object_add_light", {"name": "GalleonLanternGlow", "kind": "point", "position": [5.4, 3.2, -1.6], "color": [1.0, 0.74, 0.30], "intensity": 34.0, "range": 12.0, "castsShadows": False}),
+        ("object_add_light", {"name": "GlacierSubsurfaceGlow", "kind": "point", "position": [-6.5, 1.5, -4.5], "color": [0.18, 0.76, 1.0], "intensity": 22.0, "range": 14.0, "castsShadows": False}),
+        # AgX Cinema + Kodak 2383 + Silky Anamorphic Flares + Crisp Arctic Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.52, "chromaticAberration": 0.12, "vignetteIntensity": 0.24}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.008,
+            "fogColor": [0.06, 0.16, 0.24],
+            "fogHeightFalloff": 0.12,
+            "fogBaseHeight": 1.2,
+            "fogStartDistance": 12.0,
+            "fogMaxOpacity": 0.55
+        }),
+        ("object_add_camera", {"name": "ArcticFleetCam", "position": [-0.6, 3.2, 11.4], "target": [0.1, 4.4, -5.0], "focalLengthMM": 24.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ArcticFleetCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 15.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("ArcticAirshipGalleon", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2262,6 +2321,7 @@ if __name__ == "__main__":
         ("VictorianClocktowerFog", build_victorian_clocktower_fog),
         ("CosmicBiplaneOdyssey", build_cosmic_biplane_odyssey),
         ("CelestialHarpObservatory", build_celestial_harp_observatory),
+        ("ArcticAirshipGalleon", build_arctic_airship_galleon),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2269,4 +2329,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.7 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.8 showcase example(s) successfully!")

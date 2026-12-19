@@ -1057,7 +1057,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if anyMissing {
             flags |= MaterialUniforms.flagHasMissingTexture
         }
-        flags |= ((material.surfacePattern.shaderCode & 0xF) << 8)
+        flags |= ((material.surfacePattern.shaderCode & 0xFF) << 8)
 
         return MaterialUniforms(
             baseColorFactor: SIMD4<Float>(

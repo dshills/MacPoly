@@ -226,6 +226,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case circuitTrace
     case scales
     case herringbone
+    case goldFiligree
+    case crackedIce
 
     public var shaderCode: UInt32 {
         switch self {
@@ -245,6 +247,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .circuitTrace: return 13
         case .scales: return 14
         case .herringbone: return 15
+        case .goldFiligree: return 16
+        case .crackedIce: return 17
         }
     }
 
@@ -266,6 +270,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .circuitTrace: return "Cyber Circuit Traces"
         case .scales: return "Scalloped Scales / Shingles"
         case .herringbone: return "Oak Herringbone Parquet"
+        case .goldFiligree: return "Baroque Gold Filigree"
+        case .crackedIce: return "Fractured Glacial Ice"
         }
     }
 }

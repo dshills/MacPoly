@@ -877,6 +877,52 @@ static inline void applyProceduralSurfacePattern(
         float3 woodCol = saturate(baseColor * (0.76f + 0.44f * plankRand) * grain);
         baseColor = mix(woodCol, baseColor * 0.22f, seam * 0.85f);
         roughness = clamp(mix(roughness + (plankRand - 0.5f) * 0.08f, 0.78f, seam), 0.06f, 0.92f);
+    } else if (patternCode == 16u) {
+        // V5.8 Baroque / Victorian Embossed Gold Filigree Scrollwork Arabesque
+        float2 uvF = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 2.4f;
+        float2 tile = abs(fract(uvF) - 0.5f) * 2.0f;
+        float r = length(tile - float2(0.5f, 0.5f));
+        float ang = atan2(tile.y - 0.5f, tile.x - 0.5f);
+        float scroll1 = 1.0f - smoothstep(0.055f, 0.125f, abs(r - (0.34f + 0.14f * sin(ang * 4.0f + sin(tile.x * 6.28318f) * 0.8f))));
+        float scroll2 = 1.0f - smoothstep(0.045f, 0.105f, abs(length(tile) - (0.36f + 0.09f * cos(ang * 6.0f))));
+        float rosette = 1.0f - smoothstep(0.06f, 0.14f, abs(r - 0.13f));
+        float borderLine = 1.0f - smoothstep(0.035f, 0.075f, min(tile.x, tile.y));
+        float filigree = saturate(max(max(scroll1, scroll2), max(rosette, borderLine * 0.85f)));
+        float3 antiqueGold = float3(0.98f, 0.78f, 0.30f) * (0.88f + 0.18f * procNoise3(p * 6.5f));
+        float3 groundVelvet = baseColor * (0.42f + 0.12f * procNoise3(p * 4.2f));
+        baseColor = mix(groundVelvet, antiqueGold, filigree);
+        roughness = clamp(mix(max(roughness, 0.52f), 0.14f, filigree), 0.05f, 0.92f);
+    } else if (patternCode == 17u) {
+        // V5.8 Fractured Glacial Ice (3D Voronoi crystalline facets + frosty crack seams)
+        float3 q = p * 2.2f;
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        float3 bestID = cellBase;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(3.1f, 7.3f, 2.7f)),
+                        procHash3(id + float3(8.9f, 1.3f, 5.1f)),
+                        procHash3(id + float3(4.7f, 6.1f, 9.3f))
+                    );
+                    float d = length(nb + 0.18f + 0.64f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; bestID = id; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        float crack = 1.0f - smoothstep(0.015f, 0.095f, d2 - d1);
+        float cellTone = procHash3(bestID + float3(11.7f, 23.1f, 5.9f));
+        float frostNoise = procFBM3(p * 4.8f);
+        float3 deepIce = saturate(baseColor * (0.76f + 0.36f * cellTone) + float3(0.04f, 0.12f, 0.18f) * (1.0f - d1));
+        float3 frostCrack = float3(0.90f, 0.97f, 1.0f);
+        float frostMask = saturate(crack * 0.92f + smoothstep(0.62f, 0.88f, frostNoise) * 0.28f);
+        baseColor = mix(deepIce, frostCrack, frostMask);
+        roughness = clamp(mix(roughness * 0.72f + cellTone * 0.06f, 0.56f, frostMask), 0.04f, 0.88f);
     }
 }
 
@@ -1020,6 +1066,38 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float2 plankUV = (parity < 0.5f) ? float2(f.x * 3.0f, f.y) : float2(f.y * 3.0f, f.x);
         float2 pf = fract(plankUV);
         return smoothstep(0.02f, 0.06f, min(min(pf.x, 1.0f - pf.x), min(pf.y, 1.0f - pf.y)));
+    } else if (patternCode == 16u) {
+        float2 uvF = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 2.4f;
+        float2 tile = abs(fract(uvF) - 0.5f) * 2.0f;
+        float r = length(tile - float2(0.5f, 0.5f));
+        float ang = atan2(tile.y - 0.5f, tile.x - 0.5f);
+        float scroll1 = 1.0f - smoothstep(0.055f, 0.125f, abs(r - (0.34f + 0.14f * sin(ang * 4.0f + sin(tile.x * 6.28318f) * 0.8f))));
+        float scroll2 = 1.0f - smoothstep(0.045f, 0.105f, abs(length(tile) - (0.36f + 0.09f * cos(ang * 6.0f))));
+        float rosette = 1.0f - smoothstep(0.06f, 0.14f, abs(r - 0.13f));
+        float borderLine = 1.0f - smoothstep(0.035f, 0.075f, min(tile.x, tile.y));
+        return saturate(max(max(scroll1, scroll2), max(rosette, borderLine * 0.85f)));
+    } else if (patternCode == 17u) {
+        float3 q = p * 2.2f;
+        float3 cellBase = floor(q);
+        float3 f = fract(q);
+        float d1 = 8.0f;
+        float d2 = 8.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(3.1f, 7.3f, 2.7f)),
+                        procHash3(id + float3(8.9f, 1.3f, 5.1f)),
+                        procHash3(id + float3(4.7f, 6.1f, 9.3f))
+                    );
+                    float d = length(nb + 0.18f + 0.64f * rnd - f);
+                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+                }
+            }
+        }
+        return smoothstep(0.015f, 0.11f, d2 - d1) * (0.72f + 0.28f * procNoise3(p * 4.5f));
     }
     return 0.0f;
 }
@@ -1058,6 +1136,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 13u) ? 0.014f :
                 (patternCode == 14u) ? 0.020f :
                 (patternCode == 15u) ? 0.014f :
+                (patternCode == 16u) ? 0.018f :
+                (patternCode == 17u) ? 0.022f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
@@ -1199,7 +1279,7 @@ fragment float4 pbr_fragment(
     float roughness = saturate(mat.pbrParams.y * mrSample.g);
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
-    uint procPatternCode = (mat.flags >> 8u) & 15u;
+    uint procPatternCode = (mat.flags >> 8u) & 0xFFu;
     if (procPatternCode != 0u) {
         float3 procAlbedo = baseColor.rgb;
         applyProceduralSurfacePattern(procPatternCode, mat.patternScale, in.localPos, procAlbedo, roughness);

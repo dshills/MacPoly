@@ -1,11 +1,14 @@
 import AppKit
+import CryptoKit
 import simd
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
 import PolyEvaluation
+import PolyExchange
 import PolyJobs
 import PolyMetal
+import PolyStorage
 
 // MARK: - Main Studio Root View (5 Workspaces, UI-01 / UI-03 / UI-04 / ARCH-03)
 
@@ -632,6 +635,17 @@ public struct StudioRootView: View {
             .disabled(beautySnapBusy)
             .help("Hardware ray-traces a smooth 48-frame 360° orbit H.264 MP4 movie around the scene")
 
+            Button {
+                triggerShowcaseBundleExport()
+            } label: {
+                Label("Export Showcase Bundle…", systemImage: "shippingbox.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(beautySnapBusy)
+            .help("Writes client-ready .macpoly + .usdz + .glb + Path-Traced Beauty PNG + SHA-256 manifest into one folder")
+
             if let status = beautySnapStatus {
                 Text(status)
                     .font(.caption2)
@@ -751,6 +765,101 @@ public struct StudioRootView: View {
                 await MainActor.run {
                     beautySnapBusy = false
                     beautySnapStatus = "Turntable MP4 failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func triggerShowcaseBundleExport() {
+        guard editorState.currentPacket != nil else {
+            beautySnapStatus = "No evaluated scene ready yet."
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Export Bundle Here"
+        panel.message = "Choose a destination folder for the MacPoly client delivery bundle (.macpoly + .usdz + .glb + Beauty PNG + SHA-256 manifest)."
+        guard panel.runModal() == .OK, let parentDir = panel.url else { return }
+
+        let snapshot = editorState.snapshot
+        let rawName = snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stem = rawName.isEmpty ? "MacPolyShowcase" : rawName
+        let bundleDir = parentDir.appendingPathComponent("\(stem)_ShowcaseBundle", isDirectory: true)
+        let spp = beautySnapSamples
+
+        beautySnapBusy = true
+        beautySnapStatus = "Packaging Showcase Bundle (\(stem))…"
+        Task {
+            do {
+                let elapsed = try await Task.detached(priority: .userInitiated) {
+                    let start = CFAbsoluteTimeGetCurrent()
+                    try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
+                    let evaluator = SceneEvaluator()
+                    let allLosses = Set(ExchangeLossCode.allCases)
+
+                    let macpolyURL = bundleDir.appendingPathComponent("\(stem).macpoly")
+                    _ = try PackageWriter().write(snapshot: snapshot, to: macpolyURL)
+
+                    let (usdzData, _) = try USDExporter.exportUSDZ(
+                        snapshot: snapshot,
+                        options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: evaluator)
+                    )
+                    let usdzURL = bundleDir.appendingPathComponent("\(stem).usdz")
+                    try usdzData.write(to: usdzURL, options: .atomic)
+
+                    let glbURL = bundleDir.appendingPathComponent("\(stem).glb")
+                    _ = try GLBExporter.exportGLB(
+                        snapshot: snapshot,
+                        to: glbURL,
+                        options: GLBExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+                    )
+                    let glbData = try Data(contentsOf: glbURL)
+
+                    let width = 1200, height = 750
+                    let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
+                    let tracer = try MetalPathTracer()
+                    let ptOut = try tracer.renderFrame(
+                        packet: pkt,
+                        width: width,
+                        height: height,
+                        settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
+                    )
+                    let pngURL = bundleDir.appendingPathComponent("\(stem)_Beauty.png")
+                    try ptOut.pngData.write(to: pngURL, options: .atomic)
+
+                    func sha256Hex(_ data: Data) -> String {
+                        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                    }
+                    let manifestObj: [String: Any] = [
+                        "bundleName": stem,
+                        "macpoly": macpolyURL.lastPathComponent,
+                        "usdz": usdzURL.lastPathComponent,
+                        "usdzSHA256": sha256Hex(usdzData),
+                        "glb": glbURL.lastPathComponent,
+                        "glbSHA256": sha256Hex(glbData),
+                        "beautyPNG": pngURL.lastPathComponent,
+                        "beautyPNGSHA256": sha256Hex(ptOut.pngData),
+                        "width": width,
+                        "height": height,
+                        "spp": spp,
+                        "renderTimeMs": ptOut.renderTimeMilliseconds
+                    ]
+                    let manifestData = try JSONSerialization.data(withJSONObject: manifestObj, options: [.prettyPrinted, .sortedKeys])
+                    try manifestData.write(to: bundleDir.appendingPathComponent("bundle-manifest.json"), options: .atomic)
+                    return CFAbsoluteTimeGetCurrent() - start
+                }.value
+
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = String(format: "Exported %@ (%.1f s)!", bundleDir.lastPathComponent, elapsed)
+                    NSWorkspace.shared.activateFileViewerSelecting([bundleDir])
+                }
+            } catch {
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = "Bundle export failed: \(error.localizedDescription)"
                 }
             }
         }

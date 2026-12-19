@@ -763,26 +763,36 @@ public enum HDRILoader {
                 col += SIMD3<Float>(0.16, 0.24, 0.40) * pow(cosMoon, 10.0) * 0.45
                 col += SIMD3<Float>(4.5, 5.0, 6.0) * smoothstep(0.9965, 0.9992, cosMoon)
 
-                // Deterministic Multi-Magnitude Pinpoint Starfield (quantized spherical cells)
+                // V5.8 Crisp Multi-Layer Gaussian Pinpoint Starfield (1024x512 anti-aliased stars, no square texels!)
                 let elev = asin(min(max(y, 0.0), 1.0))
-                let gridAz = floor((az + Float.pi) * 86.0)
-                let gridEl = floor(elev * 86.0)
-                let cellHash = sin(gridAz * 127.1 + gridEl * 311.7) * 43758.5453
-                let starSeed = cellHash - floor(cellHash)
-                if starSeed > 0.960 && y > 0.025 {
-                    let fAz = ((az + Float.pi) * 86.0) - gridAz - 0.5
-                    let fEl = (elev * 86.0) - gridEl - 0.5
+                let gridAz1 = floor((az + Float.pi) * 140.0)
+                let gridEl1 = floor(elev * 140.0)
+                let cellHash1 = sin(gridAz1 * 127.1 + gridEl1 * 311.7) * 43758.5453
+                let starSeed1 = cellHash1 - floor(cellHash1)
+                if starSeed1 > 0.968 && y > 0.020 {
+                    let fAz = ((az + Float.pi) * 140.0) - gridAz1 - 0.5
+                    let fEl = (elev * 140.0) - gridEl1 - 0.5
                     let dist2 = fAz * fAz + fEl * fEl
-                    let pinpoint = max(0.0, 1.0 - dist2 * 18.0)
-                    let mag = pow((starSeed - 0.960) / 0.040, 1.6)
-                    let tintHash = sin(gridAz * 269.5 + gridEl * 183.3) * 19531.17
+                    let pinpoint = exp(-dist2 * 56.0)
+                    let mag = pow((starSeed1 - 0.968) / 0.032, 1.8)
+                    let tintHash = sin(gridAz1 * 269.5 + gridEl1 * 183.3) * 19531.17
                     let tint = tintHash - floor(tintHash)
                     let starColor = simd_mix(
                         SIMD3<Float>(0.72, 0.86, 1.0),
                         SIMD3<Float>(1.0, 0.92, 0.74),
                         SIMD3<Float>(repeating: tint)
                     )
-                    col += starColor * (pinpoint * (1.2 + mag * 6.5))
+                    col += starColor * (pinpoint * (0.95 + mag * 4.8))
+                }
+                let gridAz2 = floor((az + Float.pi) * 235.0)
+                let gridEl2 = floor(elev * 235.0)
+                let cellHash2 = sin(gridAz2 * 211.3 + gridEl2 * 419.9) * 31947.271
+                let starSeed2 = cellHash2 - floor(cellHash2)
+                if starSeed2 > 0.980 && y > 0.030 {
+                    let fAz2 = ((az + Float.pi) * 235.0) - gridAz2 - 0.5
+                    let fEl2 = (elev * 235.0) - gridEl2 - 0.5
+                    let pinpoint2 = exp(-(fAz2 * fAz2 + fEl2 * fEl2) * 64.0)
+                    col += SIMD3<Float>(0.80, 0.88, 1.0) * (pinpoint2 * 0.75)
                 }
                 return col
             } else {
@@ -794,7 +804,7 @@ public enum HDRILoader {
             }
 
         case .cosmicNebula:
-            // V5.6 Deep-Space Hubble Cosmic Nebula & Milky Way Starfield HDRI Dome (512x256 FP16)
+            // V5.8 Ultra-Crisp Deep-Space Hubble Cosmic Nebula & Milky Way Starfield HDRI Dome (1024x512 FP16)
             let az = atan2(dir.z, dir.x)
             let galDist = abs(dir.y * 0.82 - dir.x * 0.42 + dir.z * 0.38)
             let galBand = exp(-galDist * galDist * 7.5)
@@ -802,21 +812,22 @@ public enum HDRILoader {
             let n2 = 0.5 + 0.5 * cos(dir.x * 9.4 - dir.y * 7.6 + dir.z * 6.8 + cos(dir.x * 11.2 - dir.z * 9.5) * 1.1)
             let n3 = 0.5 + 0.5 * sin((dir.x + dir.z) * 14.5 - dir.y * 12.0)
             let cloud = pow(max(0.0, n1 * 0.55 + n2 * 0.30 + n3 * 0.15), 1.65)
-            var col = SIMD3<Float>(0.004, 0.005, 0.014)
-            let magentaCloud = SIMD3<Float>(1.45, 0.16, 0.62) * (galBand * cloud * 1.85)
-            let amberCore    = SIMD3<Float>(1.85, 0.92, 0.24) * (exp(-galDist * galDist * 22.0) * pow(n2, 2.0) * 1.65)
-            let sapphireHalo = SIMD3<Float>(0.12, 0.52, 1.65) * (exp(-galDist * galDist * 3.8) * (1.0 - n1 * 0.45) * 0.95)
+            let dustLane = 1.0 - 0.58 * exp(-galDist * galDist * 42.0) * smoothstep(0.35, 0.75, n3)
+            var col = SIMD3<Float>(0.003, 0.004, 0.012)
+            let magentaCloud = SIMD3<Float>(1.45, 0.16, 0.62) * (galBand * cloud * 1.75 * dustLane)
+            let amberCore    = SIMD3<Float>(1.85, 0.92, 0.24) * (exp(-galDist * galDist * 22.0) * pow(n2, 2.0) * 1.55 * dustLane)
+            let sapphireHalo = SIMD3<Float>(0.12, 0.52, 1.65) * (exp(-galDist * galDist * 3.8) * (1.0 - n1 * 0.45) * 0.90)
             col += magentaCloud + amberCore + sapphireHalo
             let elev = asin(min(max(dir.y, -1.0), 1.0))
-            let gridAz = floor((az + Float.pi) * 92.0)
-            let gridEl = floor((elev + Float.pi * 0.5) * 92.0)
+            let gridAz = floor((az + Float.pi) * 150.0)
+            let gridEl = floor((elev + Float.pi * 0.5) * 150.0)
             let cellHash = sin(gridAz * 127.1 + gridEl * 311.7) * 43758.5453
             let starSeed = cellHash - floor(cellHash)
-            if starSeed > 0.955 {
-                let fAz = ((az + Float.pi) * 92.0) - gridAz - 0.5
-                let fEl = ((elev + Float.pi * 0.5) * 92.0) - gridEl - 0.5
-                let pinpoint = max(0.0, 1.0 - (fAz * fAz + fEl * fEl) * 18.0)
-                let mag = pow((starSeed - 0.955) / 0.045, 1.5)
+            if starSeed > 0.966 {
+                let fAz = ((az + Float.pi) * 150.0) - gridAz - 0.5
+                let fEl = ((elev + Float.pi * 0.5) * 150.0) - gridEl - 0.5
+                let pinpoint = exp(-(fAz * fAz + fEl * fEl) * 58.0)
+                let mag = pow((starSeed - 0.966) / 0.034, 1.7)
                 let tintHash = sin(gridAz * 269.5 + gridEl * 183.3) * 19531.17
                 let tint = tintHash - floor(tintHash)
                 let starCol = simd_mix(
@@ -824,7 +835,17 @@ public enum HDRILoader {
                     SIMD3<Float>(1.0, 0.88, 0.65),
                     SIMD3<Float>(repeating: tint)
                 )
-                col += starCol * (pinpoint * (1.1 + mag * 7.5))
+                col += starCol * (pinpoint * (0.95 + mag * 5.2))
+            }
+            let gridAz2 = floor((az + Float.pi) * 255.0)
+            let gridEl2 = floor((elev + Float.pi * 0.5) * 255.0)
+            let cellHash2 = sin(gridAz2 * 193.7 + gridEl2 * 389.1) * 29413.81
+            let starSeed2 = cellHash2 - floor(cellHash2)
+            if starSeed2 > 0.978 {
+                let fAz2 = ((az + Float.pi) * 255.0) - gridAz2 - 0.5
+                let fEl2 = ((elev + Float.pi * 0.5) * 255.0) - gridEl2 - 0.5
+                let pinpoint2 = exp(-(fAz2 * fAz2 + fEl2 * fEl2) * 66.0)
+                col += SIMD3<Float>(0.78, 0.86, 1.0) * (pinpoint2 * (0.55 + galBand * 0.85))
             }
             return col
         }

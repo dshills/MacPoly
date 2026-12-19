@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2349,6 +2349,39 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputDirectory"]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_airship",
+            description: "Add a watertight 3-slot Victorian Steampunk Dirigible Airship resting with gondola keel on Y = 0, nose facing +Z (slot 0 = fluted rigid envelope hull, 4 tail stabilizer fins & passenger gondola; slot 1 = brass nose cone, girth bands, cupola, diagonal suspension struts & twin rear engine nacelles with 4-blade brass propellers; slot 2 = glowing cabin portholes, bow searchlight & stern beacon).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Total envelope length in meters (4..32, default 10.5)."),
+                    "radius": MCPSchemaBuilder.number("Maximum envelope radius in meters (0.8..8, default 2.05)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "envelopeMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (ribbed airship envelope, fins & gondola hull)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (brass nose cone, rings, struts & propellers)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing cabin portholes & searchlight).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_galleon",
+            description: "Add a watertight 3-slot 3-Masted Renaissance Treasure Galleon resting on Y = 0, bow facing +Z (slot 0 = flared timber hull, tiered stern castle, bowsprit, 3 tapered masts, crow's nests & yardarms; slot 1 = 6 billowing curved square-rigged canvas sails & spritsail; slot 2 = gilded bow figurehead, stern gallery trim, captain's lantern & masthead pennants).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Hull length in meters (5..32, default 11.0)."),
+                    "width": MCPSchemaBuilder.number("Hull beam width in meters (1.6..10, default 3.2)."),
+                    "height": MCPSchemaBuilder.number("Mainmast total height in meters (4.5..26, default 9.5)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (flared timber hull, masts & yardarms)."),
+                    "sailMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (billowing curved canvas sails)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (gilded bow figurehead, stern gallery & captain's lantern).")
+                ]
+            )
         )
     ]
 
@@ -2598,6 +2631,10 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_observatory_dome": return try await handleObjectAddObservatoryDome(arguments)
             case "camera_create_orbit_ring": return try await handleCameraCreateOrbitRing(arguments)
             case "scene_export_showcase_bundle": return try await handleSceneExportShowcaseBundle(arguments)
+
+            // V5.8 Maritime Fantasy & Steampunk Fleet Generators (152 Native MCP Tools!)
+            case "object_add_airship": return try await handleObjectAddAirship(arguments)
+            case "object_add_galleon": return try await handleObjectAddGalleon(arguments)
 
             default:
                 return .error(
@@ -3990,7 +4027,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -10252,6 +10289,79 @@ internal struct MCPToolRegistry: Sendable {
         try manifestData.write(to: manifestURL, options: .atomic)
 
         return .json(manifest)
+    }
+
+    private func handleObjectAddAirship(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MaritimeFantasyGenerators.steampunkAirship(
+            length: args["length"]?.doubleValue ?? 10.5,
+            radius: args["radius"]?.doubleValue ?? 2.05
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SteampunkAirship", in: snapshot)
+        let envSlot: MaterialID? = try args["envelopeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [envSlot, brassSlot, glowSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Steampunk Airship (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddGalleon(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MaritimeFantasyGenerators.medievalGalleon(
+            length: args["length"]?.doubleValue ?? 11.0,
+            width: args["width"]?.doubleValue ?? 3.2,
+            height: args["height"]?.doubleValue ?? 9.5
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TreasureGalleon", in: snapshot)
+        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let sailSlot: MaterialID? = try args["sailMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, sailSlot, goldSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Treasure Galleon (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {
