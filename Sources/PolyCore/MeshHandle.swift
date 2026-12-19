@@ -2115,4 +2115,133 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         )
         return .success((MeshHandle(takingOwnership: ref), report))
     }
+
+    // MARK: - V2.4 One-Click Smart UV Auto-Seam, LSCM Unwrap, Texel Equalizer & Island Pack
+
+    public struct SmartUVUnwrapReport: Sendable, Hashable {
+        public let autoSeamEdgeCount: Int
+        public let islandCount: Int
+        public let uvCoverageFraction: Double
+        public let overlappingFaceCount: Int
+        public let flippedFaceCount: Int
+        public let targetTexelsPerMeter: Double
+    }
+
+    /// One-click Smart UV Auto-Seam + LSCM Unwrap + Texel Density Normalization + Gutter Pack.
+    public func uvSmartUnwrap(
+        angleThresholdDegrees: Double = 45.0,
+        textureSize: UInt32 = 2048,
+        paddingPixels: UInt32 = 4,
+        equalizeTexelDensity: Bool = true,
+        targetTexelsPerMeter: Double = 512.0,
+        clearExistingSeams: Bool = false
+    ) -> Result<(mesh: MeshHandle, report: SmartUVUnwrapReport), PolyCoreError> {
+        let clampedAngle = max(5.0, min(175.0, angleThresholdDegrees))
+        let cosThresh = cos(clampedAngle * .pi / 180.0)
+        let seamFlag = UInt32(PG_EDGE_SEAM.rawValue)
+
+        var working = self
+        if clearExistingSeams {
+            let existingSeams = working.edges.filter { ($0.flags & seamFlag) != 0 }.map(\.id)
+            if !existingSeams.isEmpty {
+                if case .success(let cleared) = working.setEdgeFlags(edgeIDs: existingSeams, setFlags: 0, clearFlags: seamFlag) {
+                    working = cleared.mesh
+                }
+            }
+        }
+
+        // Fast O(F + E) dihedral angle seam detection using local vertex/face arrays
+        let verts = working.vertices
+        let faces = working.faces
+        let corners = working.corners
+        var vIdxByID: [UInt64: Int] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { vIdxByID[v.id] = i }
+
+        var faceNormals = [SIMD3<Double>](repeating: SIMD3<Double>(0, 1, 0), count: faces.count)
+        var edgeFaces: [UInt64: [Int]] = [:]
+        edgeFaces.reserveCapacity(working.edgeCount)
+
+        for (fi, f) in faces.enumerated() {
+            let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            var n = SIMD3<Double>.zero
+            for k in 0..<cnt {
+                let c0 = corners[start + k]
+                let c1 = corners[start + ((k + 1) % cnt)]
+                edgeFaces[c0.edgeID, default: []].append(fi)
+                if let i0 = vIdxByID[c0.vertexID], let i1 = vIdxByID[c1.vertexID] {
+                    let p0 = SIMD3<Double>(verts[i0].position.x, verts[i0].position.y, verts[i0].position.z)
+                    let p1 = SIMD3<Double>(verts[i1].position.x, verts[i1].position.y, verts[i1].position.z)
+                    n.x += (p0.y - p1.y) * (p0.z + p1.z)
+                    n.y += (p0.z - p1.z) * (p0.x + p1.x)
+                    n.z += (p0.x - p1.x) * (p0.y + p1.y)
+                }
+            }
+            let len = simd_length(n)
+            faceNormals[fi] = len > 1e-12 ? (n / len) : SIMD3<Double>(0, 1, 0)
+        }
+
+        var seamEdgeIDs: [UInt64] = []
+        for (eid, fis) in edgeFaces where fis.count == 2 {
+            if simd_dot(faceNormals[fis[0]], faceNormals[fis[1]]) < cosThresh {
+                seamEdgeIDs.append(eid)
+            }
+        }
+        // Smooth organic mesh fallback: cut a clean back-meridian seam along -Z
+        if seamEdgeIDs.isEmpty {
+            let b = working.bounds
+            let center = (b.min + b.max) * 0.5
+            let band = max(0.05, (b.max.x - b.min.x) * 0.14)
+            for e in working.edges {
+                guard let i0 = vIdxByID[e.v0], let i1 = vIdxByID[e.v1] else { continue }
+                let midX = (verts[i0].position.x + verts[i1].position.x) * 0.5 - center.x
+                let midZ = (verts[i0].position.z + verts[i1].position.z) * 0.5 - center.z
+                if midZ <= 0.0 && abs(midX) <= band {
+                    seamEdgeIDs.append(e.id)
+                }
+            }
+        }
+        seamEdgeIDs.sort()
+
+        if !seamEdgeIDs.isEmpty {
+            switch working.setEdgeFlags(edgeIDs: seamEdgeIDs, setFlags: seamFlag, clearFlags: 0) {
+            case .success(let marked): working = marked.mesh
+            case .failure(let err): return .failure(err)
+            }
+        }
+
+        switch working.uvUnwrapLSCM(faceIDs: nil) {
+        case .success(let unwrapped): working = unwrapped.mesh
+        case .failure:
+            // Graceful box-projection fallback if LSCM cannot flatten a degenerate island
+            switch working.uvProjectBox(faceIDs: nil, scale: 1.0) {
+            case .success(let boxed): working = boxed.mesh
+            case .failure(let err): return .failure(err)
+            }
+        }
+
+        let safeTexels = max(16.0, min(8192.0, targetTexelsPerMeter))
+        if equalizeTexelDensity {
+            if case .success(let eq) = working.uvEqualizeTexelDensity(targetTexelsPerMeter: safeTexels, textureSize: textureSize) {
+                working = eq.mesh
+            }
+        }
+
+        if case .success(let packed) = working.uvPackIslands(textureSize: textureSize, paddingPixels: paddingPixels) {
+            working = packed.mesh
+        }
+
+        let islands = (try? working.uvGetIslands().get()) ?? []
+        let analysis = try? working.uvAnalyze().get()
+        let report = SmartUVUnwrapReport(
+            autoSeamEdgeCount: seamEdgeIDs.count,
+            islandCount: max(1, analysis?.islandCount ?? islands.count),
+            uvCoverageFraction: analysis?.coverage ?? 0.0,
+            overlappingFaceCount: analysis?.overlappingFaces.count ?? 0,
+            flippedFaceCount: analysis?.flippedFaces.count ?? 0,
+            targetTexelsPerMeter: safeTexels
+        )
+        return .success((working, report))
+    }
 }

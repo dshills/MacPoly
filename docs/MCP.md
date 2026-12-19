@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v2.0.0 (72 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v2.4.0 (78 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -89,13 +89,13 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Selection:** Query and update object or component (`vertex`, `edge`, `face`) selection state without dirtying the document.
 
 ### Scene Graph, Primitives & Transforms
-- **Primitives & objects:** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), empties, collections, and linked/unlinked duplicates.
+- **Primitives & parametric hard-surface generators (V2.2):** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), manifold filleted enclosures (`object_add_rounded_box`), involute-style mechanical spur gears (`object_add_gear`), 3D helical coil springs (`object_add_helix`), empties, collections, and linked/unlinked duplicates.
 - **Hierarchy & transforms:** Reparent objects, organize collections, toggle viewport/render visibility or locks, rename objects, set local/world translation, Euler/quaternion rotation, scale, and apply transforms.
 
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers
 - **Half-edge mesh operations:** Inspect mesh topology statistics and bounds, run deterministic `PolyGeometry` modeling operations (extrude, inset, bevel, loop cut, merge/weld, triangulate, recalculate/flip normals, join/separate).
 - **Advanced V1.3–V1.9 modeling, sculpting & repair:** Exact CSG Booleans (`mesh_boolean`), plane bisect (`mesh_bisect`), curve sweep & lathe (`object_add_curve_sweep`, `object_add_lathe`), 3D extruded beveled text (`object_add_3d_text`), SDF voxel remesh (`mesh_voxel_remesh`), QEM decimation (`mesh_decimate`), **One-Click Mesh Auto-Repair (`mesh_auto_repair`)**, **9 Pro Sculpt brushes (`mesh_sculpt_stroke`: draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten)**, and BVH high-to-low map baking (`bake_maps`).
-- **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array) with deterministic evaluation diagnostics.
+- **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array, **SimpleDeform Twist/Bend/Taper**, **3D fBM Noise Displace**) with deterministic evaluation diagnostics.
 
 ### Character Rigging, Weight Painting, IK, Shape Keys & Physics (V1.5–V2.0)
 - **Skeletons, skinning & weight paint:** Create hierarchical skeletons (`rig_create_skeleton`), bind meshes with automatic weights (`rig_bind_automatic_weights`), **3D spherical vertex weight painting (`rig_paint_weights`)**, pose joints (`rig_pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`rig_add_ik`), and author/animate Shape Keys (`shape_key_add`, `shape_key_set_weight`).
@@ -106,9 +106,9 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Shader nodes:** Create procedural shader graphs (`create_shader_node_graph`), author noise/voronoi/gradient/ramp/PBR nodes with live Metal MSL compilation, and bake procedural PBR textures (`bake_shader_graph`).
 
 ### Materials, UVs, Cameras, Lighting & Animation
-- **PBR 2.0 materials & UVs:** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, and run UV projection/unwrap/packing.
-- **Cameras, lighting & cinema post-FX:** Create/position perspective and orthographic cameras, configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, select HDRI IBL environments, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
-- **Animation:** Inspect/create animation clips, set/delete keyframes on transform tracks, and evaluate posed frames deterministically.
+- **PBR 2.0 materials & Smart UVs (V2.4):** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, run UV projection/unwrap/packing, or run one-click **Smart UV Auto-Seam, LSCM Unwrap & Texel Density Equalizer (`uv_smart_unwrap`)**.
+- **Cameras, Auto Studio Stage & cinema post-FX (V2.2):** Create/position perspective and orthographic cameras, configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
+- **Animation & 360° Turntables (V2.3):** Inspect/create animation clips, set/delete keyframes on transform tracks, evaluate posed frames deterministically, or generate a seamless looping 360° orbital camera or object spin clip in one step (**`animation_create_turntable`**).
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
 - **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with À-Trous wavelet denoising, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`), sampling, and optional straight-alpha transparency. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.

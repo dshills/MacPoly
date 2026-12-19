@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 77 tools)
+        // tools/list (>= 78 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 77)
+        XCTAssertGreaterThanOrEqual(tools.count, 78)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1000,5 +1000,16 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ttRes.parsedText?["clipName"]?.stringValue, "ProductSpin360")
         XCTAssertEqual(ttRes.parsedText?["trackCount"]?.intValue, 2)
         XCTAssertNotNil(ttRes.parsedText?["cameraObjectID"]?.stringValue)
+
+        // V2.4 One-Click Smart UV Auto-Seam, LSCM Unwrap & Texel Equalizer
+        let uvRes = try await callTool(server: server, name: "uv_smart_unwrap", arguments: [
+            "object": .string("Cube"),
+            "angleThresholdDegrees": .double(45.0),
+            "textureSize": .int(2048),
+            "equalizeTexelDensity": .bool(true)
+        ])
+        XCTAssertFalse(uvRes.isError, "uv_smart_unwrap failed: \(uvRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(uvRes.parsedText?["autoSeamEdgeCount"]?.intValue ?? 0, 0)
+        XCTAssertGreaterThan(uvRes.parsedText?["uvCoverageFraction"]?.doubleValue ?? 0.0, 0.05)
     }
 }

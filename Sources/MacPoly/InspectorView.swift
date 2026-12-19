@@ -1043,6 +1043,27 @@ public struct InspectorView: View {
 
                     Divider()
 
+                    // V2.4 One-Click Smart UV Auto-Seam, LSCM Unwrap & Texel Equalizer
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Smart UV Auto-Seam & Equalize")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Text("Automatically marks sharp-angle seams (45°), runs LSCM unwrap, equalizes texel density, and packs UV islands cleanly.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            editorState.smartUnwrapActiveMesh()
+                        } label: {
+                            Label("Smart UV Unwrap & Pack", systemImage: "square.grid.3x3.topleft.filled")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("macpoly.inspector.smartUVUnwrap")
+                    }
+
+                    Divider()
+
                     // V2.0 Deterministic Physics Simulation (Rigid Body & Cloth)
                     VStack(alignment: .leading, spacing: 5) {
                         Text("Physics Simulation")

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Generates MacPoly's curated showcase examples via `macpoly mcp`:
+1. Examples/MechanicalShowcase.macpoly (+ .usdz + 64-spp Path-Traced .png)
+2. Examples/SculptedVaseStudio.macpoly (+ .usdz + 64-spp Path-Traced .png)
+3. Examples/PhysicsDominoDrop.macpoly  (+ .usdz + 64-spp Path-Traced .png)
+"""
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+EXAMPLES = os.path.join(ROOT, "Examples")
+MACPOLY = os.environ.get(
+    "MACPOLY_BIN",
+    os.path.join(ROOT, ".build/DerivedData/Build/Products/Release/macpoly"),
+)
+
+
+def run_mcp_session(title: str, calls: list[tuple[str, dict]]):
+    reqs = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "clientInfo": {"name": "MacPolyExamplesGenerator", "version": "2.4"},
+            },
+        }
+    ]
+    for idx, (tool_name, args) in enumerate(calls, start=2):
+        reqs.append(
+            {
+                "jsonrpc": "2.0",
+                "id": idx,
+                "method": "tools/call",
+                "params": {"name": tool_name, "arguments": args},
+            }
+        )
+    payload = "\n".join(json.dumps(r) for r in reqs) + "\n"
+    proc = subprocess.run([MACPOLY, "mcp"], input=payload, text=True, capture_output=True)
+    if proc.returncode != 0:
+        print(f"[{title}] Process failed ({proc.returncode}): {proc.stderr}", file=sys.stderr)
+        sys.exit(1)
+    for line in proc.stdout.strip().splitlines():
+        msg = json.loads(line)
+        rid = msg.get("id")
+        if "error" in msg:
+            print(f"[{title}] JSON-RPC error id={rid}: {msg['error']}", file=sys.stderr)
+            sys.exit(1)
+        res = msg.get("result", {})
+        if res.get("isError"):
+            print(f"[{title}] Tool error id={rid}: {res}", file=sys.stderr)
+            sys.exit(1)
+        if rid and rid == len(reqs):
+            print(f"[{title}] OK -> {res['content'][0]['text']}")
+
+
+def build_mechanical_showcase():
+    macpoly_path = os.path.join(EXAMPLES, "MechanicalShowcase.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "MechanicalShowcase.usdz")
+    png_path = os.path.join(EXAMPLES, "MechanicalShowcase.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "MechanicalShowcase"}),
+        ("material_create", {"name": "AnodizedTitanium", "baseColor": [0.58, 0.62, 0.68, 1.0], "metallic": 0.92, "roughness": 0.28}),
+        ("material_create", {"name": "MachinedGold", "baseColor": [0.95, 0.72, 0.24, 1.0], "metallic": 0.96, "roughness": 0.18}),
+        ("material_create", {"name": "ClearcoatCrimson", "baseColor": [0.68, 0.04, 0.06, 1.0], "metallic": 0.12, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.05}),
+        ("material_create", {"name": "SapphireGlass", "baseColor": [0.22, 0.64, 0.98, 1.0], "metallic": 0.0, "roughness": 0.06, "transmission": 0.88, "ior": 1.52}),
+        ("object_add_rounded_box", {"name": "ChassisBase", "width": 2.4, "height": 0.42, "depth": 1.6, "bevelRadius": 0.14, "segments": 4, "translation": [0.0, 0.21, 0.0], "material": "AnodizedTitanium"}),
+        ("object_add_gear", {"name": "PrecisionGear", "teeth": 18, "outerRadius": 0.62, "innerRadius": 0.48, "thickness": 0.22, "boreRadius": 0.18, "translation": [-0.46, 0.53, 0.08], "material": "MachinedGold"}),
+        ("object_add_helix", {"name": "CoilSpring", "radius": 0.24, "pitch": 0.22, "turns": 4.0, "wireRadius": 0.042, "translation": [0.62, 0.42, 0.22], "material": "ClearcoatCrimson"}),
+        ("object_add_primitive", {"kind": "cube", "name": "TwistedCrystal", "size": [0.46, 1.15, 0.46], "translation": [0.18, 0.99, -0.26], "material": "SapphireGlass"}),
+        ("modifier_add", {"object": "TwistedCrystal", "kind": "subdivide", "levels": 2}),
+        ("modifier_add", {"object": "TwistedCrystal", "kind": "simpleDeform", "deformMode": "twist", "axis": "y", "angleDegrees": 150.0}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("animation_create_turntable", {"mode": "spinObject", "object": "PrecisionGear", "frameCount": 72, "fps": 24, "clipName": "GearDrive360"}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("MechanicalShowcase", calls)
+
+
+def build_sculpted_vase_studio():
+    macpoly_path = os.path.join(EXAMPLES, "SculptedVaseStudio.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "SculptedVaseStudio.usdz")
+    png_path = os.path.join(EXAMPLES, "SculptedVaseStudio.png")
+    vase_profile = [
+        [0.0, 0.0],
+        [0.36, 0.0],
+        [0.42, 0.14],
+        [0.52, 0.32],
+        [0.58, 0.52],
+        [0.54, 0.76],
+        [0.40, 0.98],
+        [0.27, 1.16],
+        [0.24, 1.32],
+        [0.33, 1.48],
+        [0.29, 1.52],
+        [0.20, 1.32],
+        [0.22, 1.10],
+    ]
+    calls = [
+        ("scene_new", {"template": "empty", "name": "SculptedVaseStudio"}),
+        ("material_create", {"name": "BurnishedBronze", "baseColor": [0.76, 0.50, 0.24, 1.0], "metallic": 0.92, "roughness": 0.22}),
+        ("material_create", {"name": "WalnutPlinth", "baseColor": [0.22, 0.12, 0.07, 1.0], "metallic": 0.0, "roughness": 0.38, "clearcoat": 0.55, "clearcoatRoughness": 0.16}),
+        ("object_add_rounded_box", {"name": "GalleryPlinth", "width": 2.4, "height": 0.28, "depth": 1.8, "bevelRadius": 0.07, "segments": 3, "translation": [0.0, 0.14, 0.0], "material": "WalnutPlinth"}),
+        ("object_add_lathe", {"name": "ArtisanVase", "profile": vase_profile, "radialSegments": 48, "capEnds": True, "translation": [0.0, 0.28, -0.22]}),
+        ("uv_smart_unwrap", {"object": "ArtisanVase", "angleThresholdDegrees": 55.0, "textureSize": 1024}),
+        ("shader_nodes_create_preset", {"preset": "marble", "name": "CarraraMarble", "resolution": 512, "object": "ArtisanVase"}),
+        ("modifier_add", {"object": "ArtisanVase", "kind": "subdivide", "levels": 1}),
+        ("modifier_add", {"object": "ArtisanVase", "kind": "displace", "strength": 0.014, "noiseScale": 5.5, "octaves": 3, "seed": 77}),
+        ("object_add_3d_text", {"name": "StudioPlaque", "text": "MACPOLY", "heightMeters": 0.22, "depth": 0.07, "bevelSize": 0.008, "translation": [-0.08, 0.28, 0.56], "rotationDegrees": [0.0, 0.0, 0.0], "material": "BurnishedBronze"}),
+        ("studio_stage_scene", {"style": "warmGallery", "includeCyclorama": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("SculptedVaseStudio", calls)
+
+
+def build_physics_domino_drop():
+    macpoly_path = os.path.join(EXAMPLES, "PhysicsDominoDrop.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "PhysicsDominoDrop.usdz")
+    png_path = os.path.join(EXAMPLES, "PhysicsDominoDrop.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "PhysicsDominoDrop"}),
+        ("material_create", {"name": "CobaltCeramic", "baseColor": [0.06, 0.24, 0.76, 1.0], "metallic": 0.1, "roughness": 0.15, "clearcoat": 1.0, "clearcoatRoughness": 0.06}),
+        ("material_create", {"name": "AmberGloss", "baseColor": [0.92, 0.44, 0.05, 1.0], "metallic": 0.15, "roughness": 0.16, "clearcoat": 0.9, "clearcoatRoughness": 0.06}),
+        ("material_create", {"name": "ChromeSphere", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.08}),
+        ("material_create", {"name": "EmeraldSilk", "baseColor": [0.04, 0.46, 0.32, 1.0], "metallic": 0.0, "roughness": 0.55, "sheenColor": [0.35, 0.85, 0.65], "sheenRoughness": 0.35}),
+        ("object_add_rounded_box", {"name": "DropBlockA", "width": 0.68, "height": 0.68, "depth": 0.68, "bevelRadius": 0.09, "segments": 4, "translation": [-0.62, 1.65, 0.25], "rotationDegrees": [18.0, 22.0, -12.0], "material": "CobaltCeramic"}),
+        ("object_add_rounded_box", {"name": "DropBlockB", "width": 0.62, "height": 0.62, "depth": 0.62, "bevelRadius": 0.09, "segments": 4, "translation": [0.58, 1.95, 0.12], "rotationDegrees": [-15.0, 35.0, 20.0], "material": "AmberGloss"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "ObstaclePedestal", "radius": 0.48, "translation": [0.0, 0.48, -0.35], "material": "ChromeSphere"}),
+        ("object_add_primitive", {"kind": "plane", "name": "SilkDrape", "width": 2.0, "depth": 2.0, "segX": 18, "segZ": 18, "translation": [0.0, 1.15, -0.35], "material": "EmeraldSilk"}),
+        ("physics_simulate_cloth", {"object": "SilkDrape", "wind": [0.8, 0.0, 1.2], "steps": 95, "stiffness": 0.90, "groundY": 0.02, "pinTopFraction": 0.0}),
+        ("physics_simulate_rigid_bodies", {"objects": ["DropBlockA", "DropBlockB"], "staticObjects": ["ObstaclePedestal"], "groundY": 0.0, "frameCount": 72, "fps": 24, "restitution": 0.45, "friction": 0.5, "clipName": "RigidDropBake"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "frame": 16, "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("PhysicsDominoDrop", calls)
+
+
+if __name__ == "__main__":
+    os.makedirs(EXAMPLES, exist_ok=True)
+    build_mechanical_showcase()
+    build_sculpted_vase_studio()
+    build_physics_domino_drop()
+    print("All 3 MacPoly V2.4 showcase examples generated successfully!")

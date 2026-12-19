@@ -1140,6 +1140,23 @@ internal struct MCPToolRegistry: Sendable {
                     "clipName": MCPSchemaBuilder.string("Animation clip name (default 'Turntable360').")
                 ]
             )
+        ),
+        // V2.4 Smart UV Auto-Seam & Texel Density Equalizer
+        MCPToolSchema(
+            name: "uv_smart_unwrap",
+            description: "One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID to unwrap."),
+                    "angleThresholdDegrees": MCPSchemaBuilder.number("Dihedral angle threshold in degrees for automatic seam marking (default 45)."),
+                    "textureSize": MCPSchemaBuilder.integer("Target texture resolution in pixels (default 2048)."),
+                    "paddingPixels": MCPSchemaBuilder.integer("Island gutter padding in pixels (default 4)."),
+                    "equalizeTexelDensity": MCPSchemaBuilder.boolean("Normalize uniform texel density across all islands before packing (default true)."),
+                    "targetTexelsPerMeter": MCPSchemaBuilder.number("Target texel density in px/m (default 512)."),
+                    "clearExistingSeams": MCPSchemaBuilder.boolean("Replace any existing seam flags before auto-seam detection (default true).")
+                ],
+                required: ["object"]
+            )
         )
     ]
 
@@ -1254,6 +1271,9 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.3 360° Turntable Generator
             case "animation_create_turntable": return try await handleAnimationCreateTurntable(arguments)
+
+            // V2.4 Smart UV Auto-Seam & Texel Equalizer
+            case "uv_smart_unwrap": return try await handleUVSmartUnwrap(arguments)
 
             default:
                 return .error(
@@ -5892,6 +5912,45 @@ internal struct MCPToolRegistry: Sendable {
             "cameraObjectID": plan.cameraObject.map { .string($0.id.uuidString) } ?? .null,
             "subjectCenter": .from(plan.subjectCenter),
             "orbitRadius": .double(plan.orbitRadius),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V2.4 Smart UV Auto-Seam & Texel Density Equalizer
+
+    private func handleUVSmartUnwrap(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let angleDeg = args["angleThresholdDegrees"]?.doubleValue ?? 45.0
+        let texSize = UInt32(max(64, min(8192, args["textureSize"]?.intValue ?? 2048)))
+        let padPx = UInt32(max(0, min(64, args["paddingPixels"]?.intValue ?? 4)))
+        let equalize = args["equalizeTexelDensity"]?.boolValue ?? true
+        let texelsPerM = args["targetTexelsPerMeter"]?.doubleValue ?? 512.0
+        let clearSeams = args["clearExistingSeams"]?.boolValue ?? true
+
+        let result = try baseMesh.uvSmartUnwrap(
+            angleThresholdDegrees: angleDeg,
+            textureSize: texSize,
+            paddingPixels: padPx,
+            equalizeTexelDensity: equalize,
+            targetTexelsPerMeter: texelsPerM,
+            clearExistingSeams: clearSeams
+        ).get()
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: result.mesh, label: "Smart UV Unwrap & Equalize"),
+            label: "Smart UV Unwrap & Equalize"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "autoSeamEdgeCount": .int(Int64(result.report.autoSeamEdgeCount)),
+            "islandCount": .int(Int64(result.report.islandCount)),
+            "uvCoverageFraction": .double(result.report.uvCoverageFraction),
+            "overlappingFaceCount": .int(Int64(result.report.overlappingFaceCount)),
+            "flippedFaceCount": .int(Int64(result.report.flippedFaceCount)),
+            "targetTexelsPerMeter": .double(result.report.targetTexelsPerMeter),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))

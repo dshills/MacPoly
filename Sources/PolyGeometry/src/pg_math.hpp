@@ -8,6 +8,9 @@
 #include <array>
 #include <limits>
 #include <vector>
+#ifdef __APPLE__
+#include <CommonCrypto/CommonDigest.h>
+#endif
 
 namespace pg {
 
@@ -440,9 +443,85 @@ inline bool trianglesIntersect3D(
 }
 
 // ============================================================================
-// Self-contained SHA-256 (FIPS 180-4)
+// Hardware-Accelerated SHA-256 (FIPS 180-4, ARMv8 CommonCrypto on Apple Silicon)
 // ============================================================================
 
+#ifdef __APPLE__
+class SHA256 {
+public:
+    SHA256() { reset(); }
+
+    void reset() {
+        CC_SHA256_Init(&ctx_);
+        bufLen_ = 0;
+    }
+
+    inline void flush() {
+        if (bufLen_ > 0) {
+            CC_SHA256_Update(&ctx_, buf_, static_cast<CC_LONG>(bufLen_));
+            bufLen_ = 0;
+        }
+    }
+
+    inline void update(const void* data, size_t len) {
+        if (len == 0) return;
+        if (bufLen_ + len <= sizeof(buf_)) {
+            std::memcpy(buf_ + bufLen_, data, len);
+            bufLen_ += len;
+            return;
+        }
+        flush();
+        if (len >= sizeof(buf_)) {
+            const auto* p = static_cast<const uint8_t*>(data);
+            while (len > 0) {
+                size_t chunk = (len > 0x40000000ULL) ? 0x40000000ULL : len;
+                CC_SHA256_Update(&ctx_, p, static_cast<CC_LONG>(chunk));
+                p += chunk;
+                len -= chunk;
+            }
+        } else {
+            std::memcpy(buf_, data, len);
+            bufLen_ = len;
+        }
+    }
+
+    inline void updateU32(uint32_t v) {
+        if (bufLen_ + 4 > sizeof(buf_)) flush();
+        std::memcpy(buf_ + bufLen_, &v, 4);
+        bufLen_ += 4;
+    }
+
+    inline void updateU64(uint64_t v) {
+        if (bufLen_ + 8 > sizeof(buf_)) flush();
+        std::memcpy(buf_ + bufLen_, &v, 8);
+        bufLen_ += 8;
+    }
+
+    inline void updateF32(float v) {
+        if (v == 0.0f) v = 0.0f; // normalize -0.0
+        if (bufLen_ + 4 > sizeof(buf_)) flush();
+        std::memcpy(buf_ + bufLen_, &v, 4);
+        bufLen_ += 4;
+    }
+
+    inline void updateF64(double v) {
+        if (v == 0.0) v = 0.0; // normalize -0.0
+        if (bufLen_ + 8 > sizeof(buf_)) flush();
+        std::memcpy(buf_ + bufLen_, &v, 8);
+        bufLen_ += 8;
+    }
+
+    void finish(uint8_t out[32]) {
+        flush();
+        CC_SHA256_Final(out, &ctx_);
+    }
+
+private:
+    CC_SHA256_CTX ctx_{};
+    uint8_t buf_[16384];
+    size_t bufLen_{0};
+};
+#else
 class SHA256 {
 public:
     SHA256() { reset(); }
@@ -566,5 +645,6 @@ private:
     uint8_t buf_[64]{};
     size_t bufLen_{0};
 };
+#endif
 
 } // namespace pg

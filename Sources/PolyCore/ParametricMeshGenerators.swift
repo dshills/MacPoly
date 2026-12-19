@@ -126,7 +126,9 @@ public enum ParametricMeshGenerators {
             cornerUVs: cornerUVs,
             allowReadOnlyFallback: false
         ).get()
-        return (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
+        let oriented = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
+        let allFaces = oriented.faces.map(\.id)
+        return (try? oriented.setFaceAttributes(faceIDs: allFaces, smooth: true).get().mesh) ?? oriented
     }
 
     /// Generates a watertight, manifold parametric mechanical involute-style spur gear centered on the origin (axis along +Y).
@@ -245,7 +247,9 @@ public enum ParametricMeshGenerators {
             cornerUVs: cornerUVs,
             allowReadOnlyFallback: false
         ).get()
-        return (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
+        let oriented = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
+        let allFaces = oriented.faces.map(\.id)
+        return (try? oriented.setFaceAttributes(faceIDs: allFaces, smooth: true).get().mesh) ?? oriented
     }
 
     /// Generates a parametric 3D helical spring / coil mesh using MacPoly's parallel-transport curve sweep engine.
@@ -273,7 +277,7 @@ public enum ParametricMeshGenerators {
             let y = frac * totalHeight
             path.append(SIMD3<Double>(cos(theta) * r, y, sin(theta) * r))
         }
-        return MeshHandle.curveSweep(
+        let swept = MeshHandle.curveSweep(
             id: id,
             pathPoints: path,
             closedPath: false,
@@ -282,6 +286,8 @@ public enum ParametricMeshGenerators {
             defaultProfileSegments: UInt32(max(6, min(32, profileSegments))),
             capEnds: true
         )
+        let allFaces = swept.faces.map(\.id)
+        return (try? swept.setFaceAttributes(faceIDs: allFaces, smooth: true).get().mesh) ?? swept
     }
 
     /// Generates a seamless curved photography-studio cyclorama ("cyc wall") infinity backdrop.
@@ -356,6 +362,7 @@ public enum ParametricMeshGenerators {
             cornerUVs: cornerUVs,
             allowReadOnlyFallback: true
         ).get()
-        return built.mesh
+        let allFaces = built.mesh.faces.map(\.id)
+        return (try? built.mesh.setFaceAttributes(faceIDs: allFaces, smooth: true).get().mesh) ?? built.mesh
     }
 }

@@ -1366,46 +1366,76 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
     sha.updateU64(mesh->nextID);
     sha.updateU32(mesh->readOnlyPreview ? 1u : 0u);
 
-    // Canonical sorted vertices by ID
-    std::vector<uint32_t> vOrder(mesh->vertices.size());
-    std::iota(vOrder.begin(), vOrder.end(), 0u);
-    std::sort(vOrder.begin(), vOrder.end(), [&](uint32_t a, uint32_t b) {
-        return mesh->vertices[a].id < mesh->vertices[b].id;
-    });
-    sha.updateU64(vOrder.size());
-    for (uint32_t idx : vOrder) {
-        const auto& v = mesh->vertices[idx];
-        sha.updateU64(v.id);
-        sha.updateF64(v.position.x);
-        sha.updateF64(v.position.y);
-        sha.updateF64(v.position.z);
-        sha.updateF32(v.mask);
+    // Canonical sorted vertices by ID (O(N) fast-path when already sorted!)
+    const size_t vCount = mesh->vertices.size();
+    bool vSorted = true;
+    for (size_t i = 1; i < vCount; ++i) {
+        if (mesh->vertices[i - 1].id > mesh->vertices[i].id) { vSorted = false; break; }
+    }
+    sha.updateU64(vCount);
+    if (vSorted) {
+        for (size_t i = 0; i < vCount; ++i) {
+            const auto& v = mesh->vertices[i];
+            sha.updateU64(v.id);
+            sha.updateF64(v.position.x);
+            sha.updateF64(v.position.y);
+            sha.updateF64(v.position.z);
+            sha.updateF32(v.mask);
+        }
+    } else {
+        std::vector<uint32_t> vOrder(vCount);
+        std::iota(vOrder.begin(), vOrder.end(), 0u);
+        std::sort(vOrder.begin(), vOrder.end(), [&](uint32_t a, uint32_t b) {
+            return mesh->vertices[a].id < mesh->vertices[b].id;
+        });
+        for (uint32_t idx : vOrder) {
+            const auto& v = mesh->vertices[idx];
+            sha.updateU64(v.id);
+            sha.updateF64(v.position.x);
+            sha.updateF64(v.position.y);
+            sha.updateF64(v.position.z);
+            sha.updateF32(v.mask);
+        }
     }
 
-    // Canonical sorted edges by ID
-    std::vector<uint32_t> eOrder(mesh->edges.size());
-    std::iota(eOrder.begin(), eOrder.end(), 0u);
-    std::sort(eOrder.begin(), eOrder.end(), [&](uint32_t a, uint32_t b) {
-        return mesh->edges[a].id < mesh->edges[b].id;
-    });
-    sha.updateU64(eOrder.size());
-    for (uint32_t idx : eOrder) {
-        const auto& e = mesh->edges[idx];
-        sha.updateU64(e.id);
-        sha.updateU64(e.v0);
-        sha.updateU64(e.v1);
-        sha.updateU32(e.flags);
+    // Canonical sorted edges by ID (O(E) fast-path when already sorted!)
+    const size_t eCount = mesh->edges.size();
+    bool eSorted = true;
+    for (size_t i = 1; i < eCount; ++i) {
+        if (mesh->edges[i - 1].id > mesh->edges[i].id) { eSorted = false; break; }
+    }
+    sha.updateU64(eCount);
+    if (eSorted) {
+        for (size_t i = 0; i < eCount; ++i) {
+            const auto& e = mesh->edges[i];
+            sha.updateU64(e.id);
+            sha.updateU64(e.v0);
+            sha.updateU64(e.v1);
+            sha.updateU32(e.flags);
+        }
+    } else {
+        std::vector<uint32_t> eOrder(eCount);
+        std::iota(eOrder.begin(), eOrder.end(), 0u);
+        std::sort(eOrder.begin(), eOrder.end(), [&](uint32_t a, uint32_t b) {
+            return mesh->edges[a].id < mesh->edges[b].id;
+        });
+        for (uint32_t idx : eOrder) {
+            const auto& e = mesh->edges[idx];
+            sha.updateU64(e.id);
+            sha.updateU64(e.v0);
+            sha.updateU64(e.v1);
+            sha.updateU32(e.flags);
+        }
     }
 
-    // Canonical sorted faces by ID (with their ordered corners)
-    std::vector<uint32_t> fOrder(mesh->faces.size());
-    std::iota(fOrder.begin(), fOrder.end(), 0u);
-    std::sort(fOrder.begin(), fOrder.end(), [&](uint32_t a, uint32_t b) {
-        return mesh->faces[a].id < mesh->faces[b].id;
-    });
-    sha.updateU64(fOrder.size());
-    for (uint32_t idx : fOrder) {
-        const auto& f = mesh->faces[idx];
+    // Canonical sorted faces by ID (O(F) fast-path when already sorted!)
+    const size_t fCount = mesh->faces.size();
+    bool fSorted = true;
+    for (size_t i = 1; i < fCount; ++i) {
+        if (mesh->faces[i - 1].id > mesh->faces[i].id) { fSorted = false; break; }
+    }
+    sha.updateU64(fCount);
+    auto hashFace = [&](const PGFaceRecord& f) {
         sha.updateU64(f.id);
         sha.updateU32(f.cornerCount);
         sha.updateU32(f.materialSlot);
@@ -1424,6 +1454,16 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
                 sha.updateU32(c.flags);
             }
         }
+    };
+    if (fSorted) {
+        for (size_t i = 0; i < fCount; ++i) hashFace(mesh->faces[i]);
+    } else {
+        std::vector<uint32_t> fOrder(fCount);
+        std::iota(fOrder.begin(), fOrder.end(), 0u);
+        std::sort(fOrder.begin(), fOrder.end(), [&](uint32_t a, uint32_t b) {
+            return mesh->faces[a].id < mesh->faces[b].id;
+        });
+        for (uint32_t idx : fOrder) hashFace(mesh->faces[idx]);
     }
     sha.finish(outSHA256);
 }
@@ -1701,6 +1741,33 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                     bucket.push_back({c0, c0 + 1, c0 + 2});
                 }
                 continue;
+            }
+            if (f.cornerCount == 4) {
+                uint32_t c0 = f.cornerStart;
+                uint32_t v0 = cVertData[c0], v1 = cVertData[c0 + 1], v2 = cVertData[c0 + 2], v3 = cVertData[c0 + 3];
+                if (v0 != kInvalidIdx && v1 != kInvalidIdx && v2 != kInvalidIdx && v3 != kInvalidIdx) {
+                    const PGVec3d& p0 = vertsData[v0].position;
+                    const PGVec3d& p1 = vertsData[v1].position;
+                    const PGVec3d& p2 = vertsData[v2].position;
+                    const PGVec3d& p3 = vertsData[v3].position;
+                    const PGVec3d& fn = faceNormals[fi];
+                    // Fast convexity check for diagonal (0, 2)
+                    double d012 = dot(cross(sub(p1, p0), sub(p2, p0)), fn);
+                    double d023 = dot(cross(sub(p2, p0), sub(p3, p0)), fn);
+                    if (d012 > 0.0 && d023 > 0.0) {
+                        bucket.push_back({c0, c0 + 1, c0 + 2});
+                        bucket.push_back({c0, c0 + 2, c0 + 3});
+                        continue;
+                    }
+                    // Alternate diagonal (1, 3) for concave-at-0/2 quad
+                    double d123 = dot(cross(sub(p2, p1), sub(p3, p1)), fn);
+                    double d130 = dot(cross(sub(p3, p1), sub(p0, p1)), fn);
+                    if (d123 > 0.0 && d130 > 0.0) {
+                        bucket.push_back({c0 + 1, c0 + 2, c0 + 3});
+                        bucket.push_back({c0 + 1, c0 + 3, c0});
+                        continue;
+                    }
+                }
             }
             fPts.resize(f.cornerCount);
             bool ok = true;

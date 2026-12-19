@@ -3929,4 +3929,34 @@ public final class DocumentEditorState {
             reportTransientError("Turntable creation failed: \(error.localizedDescription)")
         }
     }
+
+    public func smartUnwrapActiveMesh(angleThresholdDegrees: Double = 45.0, textureSize: UInt32 = 2048) {
+        guard let oid = selection.activeObjectID,
+              let obj = snapshot.objects[oid],
+              case .mesh(let mData) = obj.kind,
+              let baseMesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object to run Smart UV Auto-Seam & Unwrap.")
+            return
+        }
+        switch baseMesh.uvSmartUnwrap(
+            angleThresholdDegrees: angleThresholdDegrees,
+            textureSize: textureSize,
+            paddingPixels: 4,
+            equalizeTexelDensity: true,
+            targetTexelsPerMeter: 512.0,
+            clearExistingSeams: true
+        ) {
+        case .success(let out):
+            if commit(.replaceMesh(meshID: mData.meshID, newMesh: out.mesh, label: "Smart UV Unwrap & Equalize")) {
+                statusBannerMessage = String(
+                    format: "Smart UV Unwrap: %d seams, %d islands, %.0f%% UV coverage",
+                    out.report.autoSeamEdgeCount,
+                    out.report.islandCount,
+                    out.report.uvCoverageFraction * 100.0
+                )
+            }
+        case .failure(let err):
+            reportTransientError("Smart UV Unwrap failed: \(err.localizedDescription)")
+        }
+    }
 }

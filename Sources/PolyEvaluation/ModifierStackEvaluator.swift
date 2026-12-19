@@ -864,14 +864,17 @@ public struct ModifierStackEvaluator: Sendable {
         cornerUVs.reserveCapacity(corners.count)
         faceSlots.reserveCapacity(faces.count)
 
+        var smoothTriIndices: [Int] = []
         // Emit triangles for faces that are quads/ngons so twisting/bending never fails planarity
         for f in faces {
             let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
             guard cnt >= 3, start + cnt <= corners.count else { continue }
+            let isSmooth = (f.flags & PG_FACE_SMOOTH.rawValue) != 0
             for k in 1..<(cnt - 1) {
                 let c0 = corners[start]
                 let c1 = corners[start + k]
                 let c2 = corners[start + k + 1]
+                if isSmooth { smoothTriIndices.append(faceCounts.count) }
                 faceCounts.append(3)
                 faceSlots.append(f.materialSlot)
                 faceIndices.append(UInt32(idToIdx[c0.vertexID] ?? 0))
@@ -894,6 +897,13 @@ public struct ModifierStackEvaluator: Sendable {
             allowReadOnlyFallback: true
         ) {
         case .success(let built):
+            if !smoothTriIndices.isEmpty, !built.mesh.isReadOnlyPreview {
+                let rebuiltFaces = built.mesh.faces
+                let smoothIDs = smoothTriIndices.compactMap { $0 < rebuiltFaces.count ? rebuiltFaces[$0].id : nil }
+                if !smoothIDs.isEmpty, case .success(let smoothed) = built.mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true) {
+                    return .success(mesh: smoothed.mesh, diagnostics: built.diagnostics)
+                }
+            }
             return .success(mesh: built.mesh, diagnostics: built.diagnostics)
         case .failure(let err):
             return .failure(makeErrorDiagnostic(modifier: modifier, error: err))

@@ -89,35 +89,35 @@ public enum StudioStageBuilder {
 
         switch style {
         case .brightProduct:
-            cycColor = SIMD4<Double>(0.84, 0.85, 0.87, 1.0)
-            bgColor = SIMD3<Double>(0.82, 0.84, 0.87)
+            cycColor = SIMD4<Double>(0.78, 0.80, 0.83, 1.0)
+            bgColor = SIMD3<Double>(0.76, 0.78, 0.82)
             keyColor = SIMD3<Double>(1.0, 0.98, 0.95)
             fillColor = SIMD3<Double>(0.86, 0.92, 1.0)
             rimColor = SIMD3<Double>(1.0, 0.99, 0.97)
             keyScale = 1.0
-            fillScale = 0.52
-            rimScale = 0.65
-            ambient = 0.42
+            fillScale = 0.42
+            rimScale = 0.58
+            ambient = 0.28
         case .darkDramatic:
-            cycColor = SIMD4<Double>(0.06, 0.065, 0.08, 1.0)
-            bgColor = SIMD3<Double>(0.03, 0.035, 0.045)
-            keyColor = SIMD3<Double>(1.0, 0.88, 0.72)
-            fillColor = SIMD3<Double>(0.35, 0.65, 1.0)
-            rimColor = SIMD3<Double>(0.85, 0.95, 1.0)
-            keyScale = 1.25
-            fillScale = 0.35
-            rimScale = 1.1
-            ambient = 0.14
+            cycColor = SIMD4<Double>(0.025, 0.028, 0.036, 1.0)
+            bgColor = SIMD3<Double>(0.012, 0.015, 0.022)
+            keyColor = SIMD3<Double>(1.0, 0.90, 0.76)
+            fillColor = SIMD3<Double>(0.32, 0.62, 1.0)
+            rimColor = SIMD3<Double>(0.82, 0.94, 1.0)
+            keyScale = 0.95
+            fillScale = 0.22
+            rimScale = 0.85
+            ambient = 0.07
         case .warmGallery:
-            cycColor = SIMD4<Double>(0.76, 0.72, 0.66, 1.0)
-            bgColor = SIMD3<Double>(0.68, 0.64, 0.58)
+            cycColor = SIMD4<Double>(0.68, 0.64, 0.58, 1.0)
+            bgColor = SIMD3<Double>(0.58, 0.54, 0.48)
             keyColor = SIMD3<Double>(1.0, 0.92, 0.80)
             fillColor = SIMD3<Double>(0.90, 0.94, 1.0)
             rimColor = SIMD3<Double>(1.0, 0.95, 0.86)
-            keyScale = 1.1
-            fillScale = 0.45
-            rimScale = 0.7
-            ambient = 0.34
+            keyScale = 1.0
+            fillScale = 0.36
+            rimScale = 0.62
+            ambient = 0.22
         }
 
         // 3. Cyclorama backdrop scaled generously to the subject
@@ -146,9 +146,9 @@ public enum StudioStageBuilder {
             kind: .mesh(MeshObjectData(meshID: cycMeshID, materialSlots: [cycMat.id]))
         )
 
-        // 4. Calibrated 3-Point Physical Rect Area Softbox Rig (scaled by subject radius²)
+        // 4. Calibrated 3-Point Physical Rect Area Softbox Rig (physically balanced for ACES Filmic exposure)
         let distKey = radius * 3.1
-        let baseIntensity = max(14.0, distKey * distKey * 2.4)
+        let baseIntensity = max(3.5, distKey * distKey * 0.42)
         let softW = radius * 1.9
         let softH = radius * 1.35
 

@@ -532,8 +532,15 @@ public enum PhysicsSimulator {
             faceMaterialSlots: faceMaterialSlots,
             allowReadOnlyFallback: true
         ).get()
+        let smoothCloth: MeshHandle
+        if !built.mesh.isReadOnlyPreview {
+            let allIDs = built.mesh.faces.map(\.id)
+            smoothCloth = (try? built.mesh.setFaceAttributes(faceIDs: allIDs, smooth: true).get().mesh) ?? built.mesh
+        } else {
+            smoothCloth = built.mesh
+        }
         return ClothSimulationResult(
-            drapedMesh: built.mesh,
+            drapedMesh: smoothCloth,
             pinnedVertexCount: pinnedCount,
             maxDisplacementMeters: maxDisp,
             meanDisplacementMeters: sumDisp / Double(max(rawVerts.count, 1))
