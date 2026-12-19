@@ -2675,6 +2675,76 @@ def build_red_planet_colony_outpost():
     run_mcp_session("RedPlanetColonyOutpost", calls)
 
 
+def build_emerald_forest_viking_fjord():
+    macpoly_path = os.path.join(EXAMPLES, "EmeraldForestVikingFjord.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "EmeraldForestVikingFjord.usdz")
+    png_path = os.path.join(EXAMPLES, "EmeraldForestVikingFjord.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "EmeraldForestVikingFjord"}),
+        # V6.5 45th Flagship Showcase (30 Built-In 3D Metal Shaders · 176 Native MCP Tools · 10 Procedural HDRI Sky Domes!)
+        # Sunlit Studio-Ghibli / Norse Fjord beneath MacPoly's 1024x512 `emeraldForest` dappled canopy HDRI!
+        ("material_create", {"name": "EmeraldFjordWater", "baseColor": [0.02, 0.14, 0.16, 1.0], "metallic": 0.12, "roughness": 0.035, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        ("material_create", {"name": "MossyFjordStone", "baseColor": [0.28, 0.36, 0.24, 1.0], "metallic": 0.0, "roughness": 0.86, "sheenColor": [0.36, 0.72, 0.18], "sheenRoughness": 0.70, "surfacePattern": "emeraldMoss", "patternScale": 0.45}),
+        ("material_create", {"name": "NorseTarredOak", "baseColor": [0.22, 0.12, 0.06, 1.0], "metallic": 0.0, "roughness": 0.46, "clearcoat": 0.30, "surfacePattern": "woodGrain", "patternScale": 1.8}),
+        ("material_create", {"name": "CelticGildedBronze", "baseColor": [0.84, 0.58, 0.20, 1.0], "metallic": 0.88, "roughness": 0.20, "clearcoat": 0.60, "surfacePattern": "celticKnot", "patternScale": 2.4}),
+        ("material_create", {"name": "VikingCrimsonSail", "baseColor": [0.76, 0.10, 0.08, 1.0], "metallic": 0.0, "roughness": 0.76, "subsurface": 0.42, "subsurfaceColor": [0.98, 0.32, 0.18], "sheenColor": [0.95, 0.52, 0.44], "sheenRoughness": 0.65, "surfacePattern": "knittedFabric", "patternScale": 2.6}),
+        ("material_create", {"name": "StaveShingleRoof", "baseColor": [0.12, 0.16, 0.14, 1.0], "metallic": 0.12, "roughness": 0.50, "surfacePattern": "scales", "patternScale": 1.45}),
+        ("material_create", {"name": "HearthFireGlow", "baseColor": [1.0, 0.68, 0.22, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [5.5, 2.5, 0.45]}),
+        ("material_create", {"name": "WovenCargoRattan", "baseColor": [0.68, 0.48, 0.24, 1.0], "metallic": 0.0, "roughness": 0.58, "surfacePattern": "wovenRattan", "patternScale": 2.4}),
+        ("material_create", {"name": "NacreRunestonePearl", "baseColor": [0.92, 0.90, 0.96, 1.0], "metallic": 0.18, "roughness": 0.08, "clearcoat": 1.0, "iridescence": 0.92, "iridescenceThicknessNM": 490.0, "surfacePattern": "motherOfPearl", "patternScale": 1.6}),
+        ("material_create", {"name": "PineBark", "baseColor": [0.22, 0.13, 0.07, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "woodGrain", "patternScale": 2.2}),
+        ("material_create", {"name": "EmeraldPineNeedles", "baseColor": [0.06, 0.26, 0.09, 1.0], "metallic": 0.0, "roughness": 0.72, "subsurface": 0.28, "subsurfaceColor": [0.24, 0.68, 0.16]}),
+        # Mirror-Rippled Emerald Fjord Cove!
+        ("object_add_primitive", {"kind": "plane", "name": "EmeraldFjordCove", "size": 150.0, "translation": [0.0, 0.0, -20.0], "material": "EmeraldFjordWater"}),
+        # Mossy Headland Shoreline & Distant Forested Fjord Crags (`emeraldMoss` #28!)
+        ("object_add_primitive", {"kind": "cylinder", "name": "HeadlandRockyPeninsula", "radius": 10.5, "height": 0.44, "segments": 32, "translation": [-5.2, 0.22, -10.5], "material": "MossyFjordStone"}),
+        ("object_add_terrain", {"name": "FjordMossCliffs_L", "style": "alpinePeaks", "width": 32.0, "depth": 22.0, "maxHeight": 12.0, "resolution": 52, "seed": 651, "translation": [-20.0, -0.4, -26.0], "valleyMaterial": "MossyFjordStone", "rockMaterial": "MossyFjordStone", "snowMaterial": "MossyFjordStone"}),
+        ("object_add_terrain", {"name": "FjordMossCliffs_R", "style": "alpinePeaks", "width": 34.0, "depth": 24.0, "maxHeight": 13.5, "resolution": 52, "seed": 659, "translation": [18.5, -0.4, -28.0], "valleyMaterial": "MossyFjordStone", "rockMaterial": "MossyFjordStone", "snowMaterial": "MossyFjordStone"}),
+        # V6.5 HERO 1: Dragon-Prow Viking Longship (Drakkar) gliding through the sunlit fjord cove!
+        ("object_add_viking_longship", {"name": "DrakkarDragonShip", "length": 8.0, "beam": 1.92, "translation": [2.25, 0.0, -1.2], "rotationDegrees": [0.0, -54.0, 0.0], "timberMaterial": "NorseTarredOak", "bronzeMaterial": "CelticGildedBronze", "sailMaterial": "VikingCrimsonSail"}),
+        # V6.5 HERO 2: Multi-Tier Norse Stave-Church Viking Great Mead Hall atop the mossy headland!
+        ("object_add_nordic_hall", {"name": "ValhallaStaveHall", "width": 6.4, "depth": 9.4, "height": 7.6, "translation": [-4.8, 0.43, -10.4], "rotationDegrees": [0.0, 26.0, 0.0], "woodMaterial": "NorseTarredOak", "roofMaterial": "StaveShingleRoof", "windowMaterial": "HearthFireGlow"}),
+        # Timber Dock Pier extending from the mossy headland toward the longship + Woven Rattan (#27) supply baskets + Mother-of-Pearl (#30) Runestone Shrine Orb!
+        ("object_add_harbor_pier", {"name": "FjordTimberDock", "length": 4.8, "width": 1.65, "translation": [-1.8, -0.35, -4.4], "rotationDegrees": [0.0, 32.0, 0.0], "woodMaterial": "NorseTarredOak", "metalMaterial": "CelticGildedBronze", "lanternMaterial": "HearthFireGlow"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RattanProvisionBasket_1", "radius": 0.34, "height": 0.56, "segments": 16, "translation": [-2.35, 0.72, -4.15], "material": "WovenCargoRattan"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RattanProvisionBasket_2", "radius": 0.28, "height": 0.44, "segments": 16, "translation": [-1.75, 0.66, -4.55], "material": "WovenCargoRattan"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "MotherOfPearlRunestone", "radius": 0.54, "translation": [-4.2, 1.15, -4.2], "material": "NacreRunestonePearl"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RunestoneCelticPlinth", "radius": 0.68, "height": 0.52, "segments": 12, "translation": [-4.2, 0.62, -4.2], "material": "CelticGildedBronze"}),
+        # Forested Headland Pines framing the Stave Hall
+        ("object_add_procedural_tree", {"name": "FjordPine_1", "height": 6.4, "trunkRadius": 0.22, "branchDepth": 2, "seed": 652, "translation": [-10.4, 0.40, -8.5], "barkMaterial": "PineBark", "foliageMaterial": "EmeraldPineNeedles"}),
+        ("object_add_procedural_tree", {"name": "FjordPine_2", "height": 5.6, "trunkRadius": 0.19, "branchDepth": 2, "seed": 657, "translation": [-0.8, 0.40, -13.5], "barkMaterial": "PineBark", "foliageMaterial": "EmeraldPineNeedles"}),
+        ("object_add_procedural_tree", {"name": "FjordPine_3", "height": 6.8, "trunkRadius": 0.24, "branchDepth": 2, "seed": 661, "translation": [-9.2, 0.40, -14.8], "barkMaterial": "PineBark", "foliageMaterial": "EmeraldPineNeedles"}),
+        # V6.4/V6.5 1024x512 Sunlit Emerald Canopy HDRI Dome + Golden Sunbeam Key + Warm Mead Hall Hearth Bounce!
+        ("environment_set", {
+            "preset": "emeraldForest",
+            "backgroundColor": [0.16, 0.34, 0.42],
+            "exposureStops": -0.32,
+            "ambientIntensity": 0.36,
+            "hdriRotationDegrees": 24.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "FjordGoldenSunbeam", "kind": "directional", "position": [16.0, 11.5, -9.0], "target": [0.0, 2.0, -4.0], "color": [1.0, 0.88, 0.64], "intensity": 6.2, "castsShadows": True}),
+        ("object_add_light", {"name": "MeadHallHearthSpill", "kind": "point", "position": [-3.0, 2.0, -5.8], "color": [1.0, 0.68, 0.24], "intensity": 28.0, "range": 14.0, "castsShadows": False}),
+        ("object_add_light", {"name": "FjordFrontSkyFill", "kind": "area", "position": [6.5, 6.2, 10.5], "target": [-0.5, 2.0, -4.0], "color": [0.74, 0.90, 0.96], "intensity": 16.0, "areaWidth": 5.0, "areaHeight": 3.5, "castsShadows": False}),
+        # V6.0 `fujiVelvia` Lush Emerald Film Grade + AgX + Golden Forest Mist + 6-Point Starburst!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "fujiVelvia", "filmGrain": 0.10, "anamorphicGlare": 0.36, "chromaticAberration": 0.08, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.009,
+            "fogColor": [0.34, 0.46, 0.44],
+            "fogHeightFalloff": 0.09,
+            "fogBaseHeight": 2.2,
+            "fogStartDistance": 12.0,
+            "fogMaxOpacity": 0.48
+        }),
+        ("object_add_camera", {"name": "VikingFjordHeroCam", "position": [2.2, 2.85, 9.6], "target": [-0.8, 2.65, -4.8], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "VikingFjordHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 10.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("EmeraldForestVikingFjord", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2722,6 +2792,7 @@ if __name__ == "__main__":
         ("GatsbyJazzLounge", build_gatsby_jazz_lounge),
         ("NeoTokyoCyberAlley", build_neo_tokyo_cyber_alley),
         ("RedPlanetColonyOutpost", build_red_planet_colony_outpost),
+        ("EmeraldForestVikingFjord", build_emerald_forest_viking_fjord),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2729,4 +2800,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.4 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.5 showcase example(s) successfully!")

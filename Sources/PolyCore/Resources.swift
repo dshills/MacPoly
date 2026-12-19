@@ -238,6 +238,9 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case holographicPrism
     case crackedEarth
     case wovenRattan
+    case emeraldMoss
+    case celticKnot
+    case motherOfPearl
 
     public var shaderCode: UInt32 {
         switch self {
@@ -269,6 +272,9 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .holographicPrism: return 25
         case .crackedEarth: return 26
         case .wovenRattan: return 27
+        case .emeraldMoss: return 28
+        case .celticKnot: return 29
+        case .motherOfPearl: return 30
         }
     }
 
@@ -302,6 +308,9 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .holographicPrism: return "Holographic Prism Foil"
         case .crackedEarth: return "Cracked Desert Earth"
         case .wovenRattan: return "Woven Natural Rattan"
+        case .emeraldMoss: return "Velvet Emerald Moss"
+        case .celticKnot: return "Celtic Interlace Knot"
+        case .motherOfPearl: return "Lustrous Mother of Pearl"
         }
     }
 }

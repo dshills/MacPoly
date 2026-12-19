@@ -2439,4 +2439,70 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.wovenRattan.shaderCode, 27)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 172, "Expected 172+ native MCP tools in V6.4!")
     }
+
+    func testV65_176Tools30ShadersNordicLongshipHallScatterAndPushIn() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("NordicTest")])
+
+        for (mName, pat) in [("MossStone", "emeraldMoss"), ("CelticBronze", "celticKnot"), ("NacreOrb", "motherOfPearl")] {
+            let r = try await callTool(server: server, name: "material_create", arguments: [
+                "name": .string(mName),
+                "baseColor": .array([.double(0.45), .double(0.55), .double(0.40), .double(1.0)]),
+                "surfacePattern": .string(pat),
+                "patternScale": .double(1.5)
+            ])
+            XCTAssertFalse(r.isError, "\(pat) failed: \(r.parsedText ?? .null)")
+        }
+
+        let shipRes = try await callTool(server: server, name: "object_add_viking_longship", arguments: [
+            "name": .string("Drakkar"),
+            "bronzeMaterial": .string("CelticBronze")
+        ])
+        XCTAssertFalse(shipRes.isError, "object_add_viking_longship failed: \(shipRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(shipRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let hallRes = try await callTool(server: server, name: "object_add_nordic_hall", arguments: [
+            "name": .string("ValhallaHall"),
+            "translation": .array([.double(-5.0), .double(0.0), .double(-9.0)]),
+            "roofMaterial": .string("MossStone")
+        ])
+        XCTAssertFalse(hallRes.isError, "object_add_nordic_hall failed: \(hallRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(hallRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("uvSphere"),
+            "name": .string("Runestone"),
+            "radius": .double(0.45),
+            "material": .string("NacreOrb")
+        ])
+        let scatterRes = try await callTool(server: server, name: "scene_scatter_circle", arguments: [
+            "object": .string("Runestone"),
+            "count": .int(6),
+            "innerRadius": .double(3.5),
+            "outerRadius": .double(7.0)
+        ])
+        XCTAssertFalse(scatterRes.isError, "scene_scatter_circle failed: \(scatterRes.parsedText ?? .null)")
+        XCTAssertEqual(scatterRes.parsedText?["count"]?.intValue, 6)
+
+        let pushRes = try await callTool(server: server, name: "camera_create_dolly_zoom_clip", arguments: [
+            "targetObject": .string("Drakkar"),
+            "frameCount": .int(48),
+            "fps": .int(24)
+        ])
+        XCTAssertFalse(pushRes.isError, "camera_create_dolly_zoom_clip failed: \(pushRes.parsedText ?? .null)")
+
+        _ = try await callTool(server: server, name: "environment_set", arguments: ["preset": .string("emeraldForest"), "hdriVisibleInBackground": .bool(true)])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.5 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.emeraldMoss.shaderCode, 28)
+        XCTAssertEqual(ProceduralSurfacePattern.celticKnot.shaderCode, 29)
+        XCTAssertEqual(ProceduralSurfacePattern.motherOfPearl.shaderCode, 30)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 176, "Expected 176+ native MCP tools in V6.5!")
+    }
 }

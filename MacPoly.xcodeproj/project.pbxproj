@@ -223,6 +223,7 @@
 		C5F250D68188C7574335CA59 /* PackageSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 475BBEEBDA20261A4CFAA617 /* PackageSchema.swift */; };
 		C6599DE7A07E67F34F109F52 /* MetalPathTracer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ADB86051E6037E3E180D7D7 /* MetalPathTracer.swift */; };
 		C790884448F01FDC88834CD2 /* StringInstrumentGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF81A65B2D4EC324DE341D55 /* StringInstrumentGenerators.swift */; };
+		C7E0883CE2AA39285F13CD93 /* NordicFantasyGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7918ED962CC549971BAC8828 /* NordicFantasyGenerators.swift */; };
 		C919F1D0D624ACE670A56E9A /* AppKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 88A12F177B6098CD067F6EA5 /* AppKit.framework */; };
 		C9A81FC8468A48A070290DE6 /* pg_modifiers.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9A9300FB374F7B5F0AF6EDEB /* pg_modifiers.cpp */; };
 		CBCDCC49AAB5CA2783ACE29B /* MCPTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D8180E472C10AF409F1149 /* MCPTools.swift */; };
@@ -1005,6 +1006,7 @@
 		76F11FF7843D8E0599FC8E2E /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		788F17C21A2FDA3BC38BA534 /* pg_remesh_decimate.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_remesh_decimate.cpp; sourceTree = "<group>"; };
 		78A4D3A9D55737D3DD909AB0 /* AncientCivilizationsGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AncientCivilizationsGenerators.swift; sourceTree = "<group>"; };
+		7918ED962CC549971BAC8828 /* NordicFantasyGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NordicFantasyGenerators.swift; sourceTree = "<group>"; };
 		79B6DC0CB1C93C62843F9961 /* PalaceAtelierGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PalaceAtelierGenerators.swift; sourceTree = "<group>"; };
 		79E81A252ADC52ADE1DB1C0D /* ArchitecturalBridgeGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchitecturalBridgeGenerator.swift; sourceTree = "<group>"; };
 		7A0490441FA94D6F5EF0ACBB /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
@@ -1622,6 +1624,7 @@
 				D09F2193B32391A6951F5AB7 /* MedievalArchitectureGenerators.swift */,
 				2B867F015D5447C6D3D3F745 /* MeshHandle.swift */,
 				A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */,
+				7918ED962CC549971BAC8828 /* NordicFantasyGenerators.swift */,
 				2D6CFBA33FD31A342FDADF15 /* OpticalEquipmentGenerators.swift */,
 				A1F73A64E94089ECEBFF9E12 /* OrbitalAerospaceGenerators.swift */,
 				79B6DC0CB1C93C62843F9961 /* PalaceAtelierGenerators.swift */,
@@ -2541,6 +2544,7 @@
 				DB2AE0BE008A2F9EDE222CB9 /* MedievalArchitectureGenerators.swift in Sources */,
 				5569663C177CA5D7A77E00C5 /* MeshHandle.swift in Sources */,
 				84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */,
+				C7E0883CE2AA39285F13CD93 /* NordicFantasyGenerators.swift in Sources */,
 				8D7153617B7695F6FCAD8694 /* OpticalEquipmentGenerators.swift in Sources */,
 				F1C215BB27B67EBE354A3480 /* OrbitalAerospaceGenerators.swift in Sources */,
 				396F38B4EB7C9197A73C849B /* PalaceAtelierGenerators.swift in Sources */,

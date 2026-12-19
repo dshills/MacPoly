@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2673,6 +2673,70 @@ internal struct MCPToolRegistry: Sendable {
                     "intensityScale": MCPSchemaBuilder.number("Overall intensity multiplier (0.1..10.0, default 1.0).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_viking_longship",
+            description: "Add a watertight 3-slot Norse Clinker-Built Dragon-Prow Viking Longship (Drakkar) resting at waterline Y = 0, facing +Z (slot 0 = tarred oak clinker hull, oars & mast; slot 1 = gilded bronze dragon crest, shield bosses & sail accent stripes; slot 2 = billowing striped square Viking sail & painted round shields).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Hull length in meters (3.5..20.0, default 7.8)."),
+                    "beam": MCPSchemaBuilder.number("Midship beam width in meters (0.9..6.0, default 1.85)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "timberMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (oak clinker hull, deck, oars & mast)."),
+                    "bronzeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded dragon head, gunwale trim, shield bosses & stripe)."),
+                    "sailMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (billowing square sail & round shields).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_nordic_hall",
+            description: "Add a watertight 3-slot multi-tiered Norse Stave-Church / Viking Great Mead Hall resting on Y = 0, facing +Z (slot 0 = carved timber walls, stave columns & crossed dragon ridge finials; slot 1 = steep scalloped shingled roofs & stone foundation plinth; slot 2 = warm glowing hearth windows & portal doorway).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Hall width in meters (3.2..16.0, default 6.2)."),
+                    "depth": MCPSchemaBuilder.number("Hall depth in meters (4.5..24.0, default 9.2)."),
+                    "height": MCPSchemaBuilder.number("Roof ridge height in meters (4.0..18.0, default 7.4)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved Norse timber & dragon finials)."),
+                    "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (steep shingled roofs & plinth)."),
+                    "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing hearth windows).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_scatter_circle",
+            description: "Atomically scatter N deterministic mesh-sharing instances of an existing object organically within an annular ring [innerRadius..outerRadius] around a world center with random yaw & scale variation.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Source object name or UUID."),
+                    "count": MCPSchemaBuilder.integer("Number of scattered instances (1..128, default 12)."),
+                    "center": MCPSchemaBuilder.vec3("Ring center [x, y, z] (default [0, 0, 0])."),
+                    "innerRadius": MCPSchemaBuilder.number("Inner exclusion radius in meters (default 3.0)."),
+                    "outerRadius": MCPSchemaBuilder.number("Outer scatter radius in meters (default 10.0)."),
+                    "minScale": MCPSchemaBuilder.number("Minimum uniform scale multiplier (default 0.75)."),
+                    "maxScale": MCPSchemaBuilder.number("Maximum uniform scale multiplier (default 1.35)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic RNG seed (default 650).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "camera_create_dolly_zoom_clip",
+            description: "Atomically create a smooth cinematic Cinema Push-In / Crane-In animation clip targeting a named hero object (or scene bounds) with cubic Hermite motion easing.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "targetObject": MCPSchemaBuilder.string("Optional hero object name or UUID (defaults to visible scene bounds)."),
+                    "clipName": MCPSchemaBuilder.string("Animation clip name (default 'CinemaPushIn')."),
+                    "frameCount": MCPSchemaBuilder.integer("Total clip frames (12..480, default 72)."),
+                    "fps": MCPSchemaBuilder.integer("Frame rate (24/30/60, default 24)."),
+                    "startDistanceScale": MCPSchemaBuilder.number("Starting distance multiplier (default 3.6)."),
+                    "endDistanceScale": MCPSchemaBuilder.number("Ending distance multiplier (default 1.9).")
+                ]
+            )
         )
     ]
 
@@ -2958,6 +3022,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_mech_walker": return try await handleObjectAddMechWalker(arguments)
             case "scene_align_to_grid": return try await handleSceneAlignToGrid(arguments)
             case "scene_create_rim_backdrop_lights": return try await handleSceneCreateRimBackdropLights(arguments)
+
+            // V6.5 30 Built-In 3D Shaders Milestone & Nordic Forest Fantasy (176 Native MCP Tools!)
+            case "object_add_viking_longship": return try await handleObjectAddVikingLongship(arguments)
+            case "object_add_nordic_hall": return try await handleObjectAddNordicHall(arguments)
+            case "scene_scatter_circle": return try await handleSceneScatterCircle(arguments)
+            case "camera_create_dolly_zoom_clip": return try await handleCameraCreateDollyZoomClip(arguments)
 
             default:
                 return .error(
@@ -4350,7 +4420,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -11556,6 +11626,186 @@ internal struct MCPToolRegistry: Sendable {
             "targetCenter": .from(center),
             "targetRadius": .double(radius),
             "createdLights": .array(names.map { .string($0) }),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V6.5 Nordic Maritime, Forest Fantasy & 30-Shader Milestone (176 Native MCP Tools!)
+
+    private func handleObjectAddVikingLongship(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let length = args["length"]?.doubleValue ?? 7.8
+        let beam = args["beam"]?.doubleValue ?? 1.85
+        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let bronzeMat: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let sailMat: MaterialID? = try args["sailMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try NordicFantasyGenerators.vikingLongship(length: length, beam: beam)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VikingLongship", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timberMat, bronzeMat, sailMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Viking Longship"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddNordicHall(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 6.2
+        let depth = args["depth"]?.doubleValue ?? 9.2
+        let height = args["height"]?.doubleValue ?? 7.4
+        let woodMat: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let roofMat: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try NordicFantasyGenerators.nordicMeadHall(width: width, depth: depth, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "NordicMeadHall", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodMat, roofMat, winMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Nordic Mead Hall"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneScatterCircle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let srcRef = try requireString("object", in: args)
+        let srcObj = try resolveObject(srcRef, in: snapshot)
+        let count = max(1, min(128, args["count"]?.intValue ?? 12))
+        let center = args["center"]?.vec3Value ?? .zero
+        let rIn = max(0.0, args["innerRadius"]?.doubleValue ?? 3.0)
+        let rOut = max(rIn + 0.1, args["outerRadius"]?.doubleValue ?? 10.0)
+        let minS = max(0.1, args["minScale"]?.doubleValue ?? 0.75)
+        let maxS = max(minS, args["maxScale"]?.doubleValue ?? 1.35)
+        var state: UInt64 = UInt64(max(1, args["seed"]?.intValue ?? 650)) &* 6364136223846793005 &+ 1442695040888963407
+        func nextRand() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double((state >> 33) & 0x7FFF_FFFF) / Double(0x7FFF_FFFF)
+        }
+        var cmds: [DocumentCommand] = []
+        var names: [String] = []
+        for i in 0..<count {
+            let ang = nextRand() * 2.0 * .pi
+            let rr = sqrt(rIn * rIn + nextRand() * (rOut * rOut - rIn * rIn))
+            let pos = center + SIMD3(cos(ang) * rr, 0.0, sin(ang) * rr)
+            let yaw = nextRand() * 2.0 * .pi
+            let s = minS + nextRand() * (maxS - minS)
+            let rotQ = Quatd(xyzw: SIMD4<Double>(0.0, sin(yaw * 0.5), 0.0, cos(yaw * 0.5))) * srcObj.transform.rotation
+            let cname = makeUniqueName(base: "\(srcObj.name)_Grove_\(i + 1)", in: snapshot)
+            let copy = SceneObject(
+                id: ObjectID(),
+                name: cname,
+                collectionID: srcObj.collectionID,
+                parentID: srcObj.parentID,
+                transform: Transform(translation: pos, rotation: rotQ, scale: srcObj.transform.scale * s),
+                kind: srcObj.kind
+            )
+            cmds.append(.addObject(object: copy, mesh: nil, meshName: nil))
+            names.append(cname)
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Scatter Circle (\(count)× \(srcObj.name))"), label: "Scatter Circle")
+        return .json(.object([
+            "sourceObject": .string(srcObj.name),
+            "count": .int(Int64(names.count)),
+            "createdObjects": .array(names.map { .string($0) }),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleCameraCreateDollyZoomClip(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let clipName = args["clipName"]?.stringValue ?? "CinemaPushIn"
+        let frameCount = max(12, min(480, args["frameCount"]?.intValue ?? 72))
+        let fps = max(12, min(60, args["fps"]?.intValue ?? 24))
+        let startScale = max(1.2, min(12.0, args["startDistanceScale"]?.doubleValue ?? 3.6))
+        let endScale = max(0.8, min(10.0, args["endDistanceScale"]?.doubleValue ?? 1.9))
+
+        var bMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
+        var bMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
+        var found = false
+        if let targetRef = args["targetObject"]?.stringValue {
+            let obj = try resolveObject(targetRef, in: snapshot)
+            let b = computeWorldBounds(of: obj.id, in: snapshot)
+            if b.isValid { bMin = b.min; bMax = b.max; found = true }
+        } else {
+            for oid in snapshot.objectOrder {
+                guard let o = snapshot.objects[oid], o.viewportVisible, o.kind.meshData != nil else { continue }
+                let b = computeWorldBounds(of: oid, in: snapshot)
+                if b.isValid { bMin = simd_min(bMin, b.min); bMax = simd_max(bMax, b.max); found = true }
+            }
+        }
+        if !found { bMin = SIMD3(-1, 0, -1); bMax = SIMD3(1, 2, 1) }
+        let center = (bMin + bMax) * 0.5
+        let radius = max(0.8, simd_length(bMax - bMin) * 0.5)
+        let startEye = center + SIMD3(radius * startScale * 0.35, radius * startScale * 0.42, radius * startScale)
+        let endEye   = center + SIMD3(radius * endScale * 0.25, radius * endScale * 0.28, radius * endScale)
+        let startXf = CameraMath.cameraWorldTransform(eye: startEye, target: center)
+        let endXf   = CameraMath.cameraWorldTransform(eye: endEye, target: center)
+        let camID = ObjectID()
+        let camName = makeUniqueName(base: "\(clipName)Camera", in: snapshot)
+        let camObj = SceneObject(
+            id: camID,
+            name: camName,
+            collectionID: snapshot.rootCollectionID,
+            transform: startXf,
+            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 35.0), nearClip: 0.05, farClip: max(300.0, radius * 60.0)))
+        )
+        let clipID = ClipID()
+        let endTicks = TimeClock.frameToTicks(frame: frameCount, fps: fps)
+        let tracks: [AnimationTrack] = [
+            AnimationTrack(target: .objectTranslation(camID), keyframes: [
+                Keyframe(tick: 0, value: .vec3(startXf.translation), interpolation: .cubicHermite),
+                Keyframe(tick: endTicks, value: .vec3(endXf.translation), interpolation: .cubicHermite)
+            ]),
+            AnimationTrack(target: .objectRotation(camID), keyframes: [
+                Keyframe(tick: 0, value: .quat(startXf.rotation), interpolation: .linear),
+                Keyframe(tick: endTicks, value: .quat(endXf.rotation), interpolation: .linear)
+            ])
+        ]
+        let clip = AnimationClip(id: clipID, name: clipName, fps: fps, startFrame: 0, endFrame: frameCount - 1, terminalKeyFrame: frameCount, tracks: tracks)
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: [.addObject(object: camObj, mesh: nil, meshName: nil), .createClip(clip: clip), .setActiveCamera(camID)], label: "Create Cinema Push-In Clip"),
+            label: "Create Cinema Push-In Clip"
+        )
+        return .json(.object([
+            "cameraID": .string(camID.uuidString),
+            "cameraName": .string(camName),
+            "clipID": .string(clipID.uuidString),
+            "clipName": .string(clipName),
+            "frameCount": .int(Int64(frameCount)),
+            "fps": .int(Int64(fps)),
             "revision": .int(Int64(updated.revision))
         ]))
     }

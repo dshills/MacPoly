@@ -898,33 +898,32 @@ public enum HDRILoader {
             }
 
         case .emeraldForest:
-            // V6.4 Sunlit Pacific Northwest / Studio Ghibli Emerald Forest Canopy HDRI Dome (1024x512 FP16)
+            // V6.4/V6.5 Sunlit Pacific Northwest / Studio Ghibli Emerald Forest Sky & Golden Clearing HDRI Dome (1024x512 FP16)
             let az = atan2(dir.z, dir.x)
-            let sunDir = simd_normalize(SIMD3<Float>(0.48, 0.54, -0.69))
+            let sunDir = simd_normalize(SIMD3<Float>(0.54, 0.42, -0.73))
             let cosSun = max(simd_dot(dir, sunDir), 0.0)
             if y >= 0.0 {
-                // Clear azure sky glimpsed through dappled multi-octave emerald canopy leaves
-                let skyZenith  = SIMD3<Float>(0.24, 0.62, 1.25)
-                let skyHorizon = SIMD3<Float>(0.76, 0.92, 0.84)
-                var skyCol = simd_mix(skyHorizon, skyZenith, SIMD3<Float>(repeating: smoothstep(0.0, 0.65, y)))
-                skyCol += SIMD3<Float>(1.4, 1.15, 0.62) * (pow(cosSun, 10.0) * 1.2)
-                skyCol += SIMD3<Float>(18.0, 14.5, 8.2) * smoothstep(0.9965, 0.9992, cosSun)
+                // Crisp sunlit azure-gold Nordic sky glimpsed through dappled upper-canopy boughs
+                let skyZenith  = SIMD3<Float>(0.16, 0.54, 1.32)
+                let skyHorizon = SIMD3<Float>(0.86, 0.94, 0.80)
+                var skyCol = simd_mix(skyHorizon, skyZenith, SIMD3<Float>(repeating: smoothstep(0.0, 0.58, y)))
+                skyCol += SIMD3<Float>(1.65, 1.25, 0.58) * (pow(cosSun, 8.0) * 1.45)
+                skyCol += SIMD3<Float>(18.0, 14.5, 8.2) * smoothstep(0.9968, 0.9993, cosSun)
 
-                // Procedural dappled foliage canopy density (denser near horizon, open clearings near zenith)
-                let f1 = 0.5 + 0.5 * sin(dir.x * 11.0 + dir.z * 9.5 + sin(dir.y * 14.0 + az * 6.0) * 1.3)
-                let f2 = 0.5 + 0.5 * cos(dir.x * 23.0 - dir.z * 19.0 + dir.y * 17.0)
-                let f3 = 0.5 + 0.5 * sin((dir.x - dir.z) * 37.0 + dir.y * 29.0)
-                let leafNoise = f1 * 0.52 + f2 * 0.30 + f3 * 0.18
-                let canopyMask = smoothstep(0.32, 0.68, leafNoise + (1.0 - smoothstep(0.05, 0.72, y)) * 0.38)
-                // Sunlit translucent chartreuse leaf rim vs deep moss shadow foliage
-                let deepLeaf = SIMD3<Float>(0.035, 0.14, 0.045)
-                let litLeaf  = SIMD3<Float>(0.22, 0.54, 0.12)
-                let leafCol  = simd_mix(deepLeaf, litLeaf, SIMD3<Float>(repeating: pow(cosSun, 1.6) * 0.85 + f2 * 0.25))
-                return simd_mix(skyCol, leafCol, SIMD3<Float>(repeating: canopyMask * 0.88))
+                // High-canopy dappled emerald foliage archways (leaving horizon sky clear for scenic landscapes!)
+                let f1 = 0.5 + 0.5 * sin(dir.x * 13.0 + dir.z * 11.5 + sin(dir.y * 16.0 + az * 7.0) * 1.2)
+                let f2 = 0.5 + 0.5 * cos(dir.x * 27.0 - dir.z * 23.0 + dir.y * 19.0)
+                let leafNoise = f1 * 0.58 + f2 * 0.42
+                let highCanopy = smoothstep(0.32, 0.72, y)
+                let canopyMask = smoothstep(0.46, 0.74, leafNoise) * highCanopy
+                let deepLeaf = SIMD3<Float>(0.03, 0.14, 0.05)
+                let litLeaf  = SIMD3<Float>(0.24, 0.56, 0.12)
+                let leafCol  = simd_mix(deepLeaf, litLeaf, SIMD3<Float>(repeating: pow(cosSun, 1.5) * 0.85 + f2 * 0.25))
+                return simd_mix(skyCol, leafCol, SIMD3<Float>(repeating: canopyMask * 0.82))
             } else {
                 let gT = smoothstep(0.0, 0.55, -y)
-                let fernMist  = SIMD3<Float>(0.10, 0.22, 0.08)
-                let humusDeep = SIMD3<Float>(0.03, 0.06, 0.025)
+                let fernMist  = SIMD3<Float>(0.09, 0.20, 0.12)
+                let humusDeep = SIMD3<Float>(0.03, 0.06, 0.03)
                 return simd_mix(fernMist, humusDeep, SIMD3<Float>(repeating: gT))
             }
         }

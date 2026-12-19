@@ -1103,6 +1103,48 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float3 gapShadow = baseColor * 0.18f;
         baseColor = mix(gapShadow, strandCol, caneMask);
         roughness = clamp(mix(0.94f, max(roughness * 0.82f, 0.36f), caneMask), 0.26f, 0.96f);
+    } else if (patternCode == 28u) {
+        // V6.5 28th Built-In 3D Shader: Velvety Emerald Forest Moss & Lichen over Ancient Weathered Stone!
+        float macro = ptProcFBM3(p * 1.65f);
+        float tufts = ptProcFBM3(p * 8.5f + float3(macro * 1.4f));
+        float lichen = smoothstep(0.68f, 0.86f, ptProcNoise3(p * 5.2f + float3(11.3f, 3.7f, 7.1f)));
+        float mossMask = smoothstep(0.36f, 0.64f, macro + tufts * 0.26f);
+        float3 darkStone = baseColor * (0.42f + 0.34f * ptProcNoise3(p * 4.0f));
+        float3 deepMoss = float3(0.04f, 0.22f, 0.05f);
+        float3 sunlitMoss = float3(0.24f, 0.56f, 0.10f);
+        float3 mossCol = mix(deepMoss, sunlitMoss, saturate(tufts * 1.15f)) * (0.75f + 0.45f * baseColor.g);
+        float3 lichenCol = float3(0.58f, 0.66f, 0.44f);
+        float3 col = mix(darkStone, mossCol, mossMask);
+        col = mix(col, lichenCol, lichen * 0.38f * (1.0f - mossMask * 0.5f));
+        baseColor = saturate(col);
+        roughness = clamp(mix(max(roughness, 0.65f), 0.95f, mossMask), 0.48f, 0.98f);
+    } else if (patternCode == 29u) {
+        // V6.5 29th Built-In 3D Shader: Carved Norse / Celtic Interlaced Ribbon Knotwork Relief!
+        float2 uvC = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 3.0f;
+        float2 cell = floor(uvC);
+        float2 f = fract(uvC) - 0.5f;
+        float checker = fmod(abs(cell.x + cell.y), 2.0f);
+        float2 q1 = (checker < 0.5f) ? f : float2(-f.x, f.y);
+        float dA = abs(length(q1 - float2(0.5f, 0.5f)) - 0.5f);
+        float dB = abs(length(q1 + float2(0.5f, 0.5f)) - 0.5f);
+        float dStrand = min(dA, dB);
+        float band = 1.0f - smoothstep(0.11f, 0.17f, dStrand);
+        float border = (1.0f - smoothstep(0.015f, 0.040f, abs(dStrand - 0.135f))) * band;
+        float braidHeight = smoothstep(0.16f, 0.03f, dStrand);
+        float3 recess = baseColor * 0.24f;
+        float3 ribbon = mix(baseColor * 1.15f, float3(0.96f, 0.78f, 0.32f), 0.55f + 0.35f * border) * (0.82f + 0.26f * braidHeight);
+        baseColor = saturate(mix(recess, ribbon, band));
+        roughness = clamp(mix(0.84f, max(roughness * 0.65f, 0.14f), band), 0.08f, 0.94f);
+    } else if (patternCode == 30u) {
+        // V6.5 30th Built-In 3D Shader Milestone: Lustrous Organic Nacre / Mother-of-Pearl Swirl!
+        float w1 = ptProcFBM3(p * 1.8f);
+        float w2 = ptProcFBM3(p * 3.4f + float3(w1 * 1.8f, -w1 * 1.4f, w1 * 1.2f));
+        float phase = (w1 * 4.5f + w2 * 3.8f + dot(p, float3(0.6f, 0.9f, 0.5f)));
+        float3 nacre = 0.76f + 0.24f * cos(phase + float3(0.0f, 2.05f, 4.10f));
+        float sheenBand = 0.5f + 0.5f * sin(phase * 2.2f);
+        float3 pearlBase = mix(baseColor, float3(0.94f, 0.92f, 0.96f), 0.45f);
+        baseColor = saturate(pearlBase * nacre * (0.90f + 0.18f * sheenBand));
+        roughness = clamp(0.08f + 0.10f * (1.0f - sheenBand), 0.04f, 0.28f);
     }
     return float3(0.0f);
 }
@@ -1412,6 +1454,20 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float aCoord = horizOver ? f.x : f.y;
         float cane = sin(clamp((sCoord - 0.08f) / 0.84f, 0.0f, 1.0f) * 3.14159265f);
         return cane * (0.65f + 0.35f * sin(aCoord * 3.14159265f));
+    } else if (patternCode == 28u) {
+        float macro = ptProcNoise3(p * 1.65f);
+        float tufts = ptProcNoise3(p * 9.5f + float3(macro * 1.2f));
+        return smoothstep(0.32f, 0.68f, macro) * 0.60f + tufts * 0.40f;
+    } else if (patternCode == 29u) {
+        float2 uvC = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 3.0f;
+        float2 cell = floor(uvC);
+        float2 f = fract(uvC) - 0.5f;
+        float2 q1 = (fmod(abs(cell.x + cell.y), 2.0f) < 0.5f) ? f : float2(-f.x, f.y);
+        float dStrand = min(abs(length(q1 - float2(0.5f, 0.5f)) - 0.5f), abs(length(q1 + float2(0.5f, 0.5f)) - 0.5f));
+        return smoothstep(0.17f, 0.04f, dStrand);
+    } else if (patternCode == 30u) {
+        float w1 = ptProcNoise3(p * 1.8f);
+        return 0.5f + 0.5f * sin(w1 * 6.0f + p.x * 2.2f + p.y * 2.6f);
     }
     return 0.0f;
 }
@@ -1463,6 +1519,9 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 25u) ? 0.020f :
                 (patternCode == 26u) ? 0.028f :
                 (patternCode == 27u) ? 0.022f :
+                (patternCode == 28u) ? 0.024f :
+                (patternCode == 29u) ? 0.022f :
+                (patternCode == 30u) ? 0.008f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

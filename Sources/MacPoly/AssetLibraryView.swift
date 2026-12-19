@@ -308,6 +308,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Exo-Mech Walker", subtitle: "Armored reverse-joint planetary walker & twin pods", icon: "figure.walk.motion", tint: .yellow) {
                 spawnMeshAsset(name: "ExoMechWalker") { try MarsFrontierGenerators.mechWalker() }
             }
+            assetCard(title: "Viking Longship", subtitle: "Norse dragon-prow Drakkar, shields, oars & striped sail", icon: "ferry.fill", tint: .red) {
+                spawnMeshAsset(name: "VikingLongship") { try NordicFantasyGenerators.vikingLongship() }
+            }
+            assetCard(title: "Nordic Mead Hall", subtitle: "Multi-tier stave-church hall with dragon gable finials", icon: "house.lodge.fill", tint: .brown) {
+                spawnMeshAsset(name: "NordicMeadHall") { try NordicFantasyGenerators.nordicMeadHall() }
+            }
         }
     }
 
@@ -425,6 +431,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "EmeraldForestVikingFjord": ("Emerald Forest Viking Fjord (V6.5)", "45th Showcase (30 3D Shaders · 176 MCP Tools!): Sunlit Emerald Canopy HDRI, Dragon-Prow Viking Longship, Stave Mead Hall, Emerald Moss, Celtic Knotwork & Mother-of-Pearl"),
             "RedPlanetColonyOutpost": ("Red Planet Colony Outpost (V6.4)", "44th Showcase (172 MCP Tools · 10 HDRI Domes · 27 3D Shaders!): Martian Dust Sky, Cracked Earth regolith, Mars Habitat Dome & Heavy Exo-Mech Walker"),
             "NeoTokyoCyberAlley": ("Neo-Tokyo Cyber Alley (V6.3)", "43rd Showcase (25 3D Shaders · 168 MCP Tools!): Self-Illuminated Cyber Neon Matrix towers, Holographic Prism Hover-Bike & Street Ramen Kiosk"),
             "GatsbyJazzLounge": ("Gatsby Jazz Lounge (V6.2)", "42nd Showcase: Art-Deco Gatsby Fan walls, Wurlitzer Neon Jukebox, Brass-Horn Gramophone, Italian Chrome Espresso Machine & 6-Point Starburst"),
@@ -493,7 +500,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

@@ -902,6 +902,9 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case holographicPrismFoil = "Holographic Foil"
     case martianCrackedRegolith = "Martian Regolith"
     case wovenNaturalRattan = "Woven Rattan"
+    case velvetEmeraldMoss = "Emerald Moss"
+    case celticInterlaceKnot = "Celtic Knotwork"
+    case lustrousMotherOfPearl = "Mother of Pearl"
 
     public var id: String { rawValue }
 
@@ -943,6 +946,9 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .holographicPrismFoil: return Color(red: 0.72, green: 0.56, blue: 0.98)
         case .martianCrackedRegolith: return Color(red: 0.68, green: 0.28, blue: 0.14)
         case .wovenNaturalRattan: return Color(red: 0.72, green: 0.54, blue: 0.30)
+        case .velvetEmeraldMoss: return Color(red: 0.16, green: 0.44, blue: 0.14)
+        case .celticInterlaceKnot: return Color(red: 0.78, green: 0.60, blue: 0.24)
+        case .lustrousMotherOfPearl: return Color(red: 0.88, green: 0.92, blue: 0.94)
         }
     }
 
@@ -1485,6 +1491,56 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .wovenRattan
             copy.patternScale = 2.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .velvetEmeraldMoss:
+            copy.baseColorFactor = SIMD4<Double>(0.24, 0.38, 0.18, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.92
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.2
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .emeraldMoss
+            copy.patternScale = 1.2
+            copy.sheenColor = SIMD3<Double>(0.42, 0.78, 0.22)
+            copy.sheenRoughness = 0.72
+            copy.doubleSided = false
+        case .celticInterlaceKnot:
+            copy.baseColorFactor = SIMD4<Double>(0.38, 0.22, 0.10, 1.0)
+            copy.metallicFactor = 0.55
+            copy.roughnessFactor = 0.26
+            copy.clearcoatFactor = 0.75
+            copy.clearcoatRoughness = 0.08
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .celticKnot
+            copy.patternScale = 1.8
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .lustrousMotherOfPearl:
+            copy.baseColorFactor = SIMD4<Double>(0.92, 0.90, 0.96, 1.0)
+            copy.metallicFactor = 0.18
+            copy.roughnessFactor = 0.10
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.03
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.88
+            copy.iridescenceThicknessNM = 480.0
+            copy.subsurfaceFactor = 0.18
+            copy.subsurfaceColor = SIMD3<Double>(0.96, 0.86, 0.98)
+            copy.surfacePattern = .motherOfPearl
+            copy.patternScale = 1.6
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
