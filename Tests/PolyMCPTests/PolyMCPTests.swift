@@ -1540,5 +1540,25 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(anamPT.isError, "V4.6 Anamorphic Glare Path Tracer render failed: \(anamPT.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 122, "Expected 122+ native MCP tools in V4.6")
+
+        // V4.7 Intelligent Scene Health Audit, One-Click Auto-Light Director & Art-Deco Metropolis (126 Tools!)
+        let towerRes47 = try await callTool(server: server, name: "object_add_art_deco_skyscraper", arguments: [
+            "name": .string("ChryslerSpire")
+        ])
+        XCTAssertFalse(towerRes47.isError, "object_add_art_deco_skyscraper failed: \(towerRes47.parsedText ?? .null)")
+        let rocketRes = try await callTool(server: server, name: "object_add_retro_rocket", arguments: [
+            "name": .string("LunaStarliner")
+        ])
+        XCTAssertFalse(rocketRes.isError, "object_add_retro_rocket failed: \(rocketRes.parsedText ?? .null)")
+        let auditRes = try await callTool(server: server, name: "scene_health_audit", arguments: [:])
+        XCTAssertFalse(auditRes.isError, "scene_health_audit failed: \(auditRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(auditRes.parsedText?["totalTriangles"]?.intValue ?? 0, 1000)
+        let autoLightRes = try await callTool(server: server, name: "scene_auto_light", arguments: [
+            "mood": .string("neonCyberpunk"),
+            "replaceExistingLights": .bool(false)
+        ])
+        XCTAssertFalse(autoLightRes.isError, "scene_auto_light failed: \(autoLightRes.parsedText ?? .null)")
+        XCTAssertEqual(autoLightRes.parsedText?["mood"]?.stringValue, "neonCyberpunk")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 126, "Expected 126+ native MCP tools in V4.7")
     }
 }

@@ -1903,6 +1903,57 @@ internal struct MCPToolRegistry: Sendable {
                     "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cast-iron bollards & cap rings).")
                 ]
             )
+        ),
+        // V4.7 Intelligent Scene Health Audit, One-Click Auto-Light Director & Art-Deco Metropolis Generators (126 Native MCP Tools!)
+        MCPToolSchema(
+            name: "scene_health_audit",
+            description: "Inspect the entire active scene in milliseconds for rendering, lighting, material, camera, scale, and geometry health issues, returning actionable recommendations for AI agents and studio artists.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        MCPToolSchema(
+            name: "scene_auto_light",
+            description: "One-click bounds-calibrated 3-point cinema lighting director: measures visible scene bounds and atomically places mathematically scaled Key, Rim, and Fill Rect Area Lights + matching HDRI dome & AgX/Anamorphic Post-FX.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "mood": MCPSchemaBuilder.string("Cinema lighting mood preset (default 'dramaticNoir').", enumValues: ["dramaticNoir", "goldenCinema", "arcticAurora", "productStudio", "neonCyberpunk"]),
+                    "replaceExistingLights": MCPSchemaBuilder.boolean("Remove existing scene lights before adding the calibrated 3-point rig (default false).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_art_deco_skyscraper",
+            description: "Add a watertight 3-slot Stepped Art-Deco Skyscraper resting on Y = 0 (slot 0 = stepped limestone/granite tiers & corner piers; slot 1 = glowing vertical Art-Deco window strips; slot 2 = brushed chrome/gold sunburst crown & soaring needle spire).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Base podium width along X in meters (default 4.6)."),
+                    "depth": MCPSchemaBuilder.number("Base podium depth along Z in meters (default 4.6)."),
+                    "height": MCPSchemaBuilder.number("Total skyscraper height to spire tip in meters (default 18.0)."),
+                    "tiers": MCPSchemaBuilder.integer("Number of stepped Art-Deco setback tiers (2..6, default 4)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "masonryMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stone/granite facade)."),
+                    "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (glowing Art-Deco window ribbons)."),
+                    "spireMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (chrome/gold sunburst crown & needle spire).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_retro_rocket",
+            description: "Add a watertight 3-slot 1930s Art-Deco Chrome Streamliner Rocket Ship standing upright on 3 swept tail fins resting on Y = 0 (slot 0 = sculpted ogive fuselage & 3 swept delta fins; slot 1 = brass/crimson racing bands, nose spire, porthole bezel & nozzle bell; slot 2 = glowing porthole glass & plasma thruster core).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Total rocket height to nose spire tip in meters (default 6.2)."),
+                    "radius": MCPSchemaBuilder.number("Maximum fuselage radius in meters (default 0.92)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (16..48, default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (chrome/titanium fuselage & swept fins)."),
+                    "trimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (crimson/brass bands, nose needle & landing pods)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (illuminated portholes & plasma engine core).")
+                ]
+            )
         )
     ]
 
@@ -2102,6 +2153,12 @@ internal struct MCPToolRegistry: Sendable {
             // V4.6 Maritime & Nautical Generators (122 Native MCP Tools!)
             case "object_add_sailing_yacht": return try await handleObjectAddSailingYacht(arguments)
             case "object_add_harbor_pier": return try await handleObjectAddHarborPier(arguments)
+
+            // V4.7 Scene Health Audit, One-Click Auto-Light & Art-Deco Metropolis (126 Native MCP Tools!)
+            case "scene_health_audit": return try await handleSceneHealthAudit(arguments)
+            case "scene_auto_light": return try await handleSceneAutoLight(arguments)
+            case "object_add_art_deco_skyscraper": return try await handleObjectAddArtDecoSkyscraper(arguments)
+            case "object_add_retro_rocket": return try await handleObjectAddRetroRocket(arguments)
 
             default:
                 return .error(
@@ -8555,6 +8612,195 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Harbor Pier (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneHealthAudit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var meshCount = 0
+        var lightCount = 0
+        var cameraCount = 0
+        var totalTriangles = 0
+        var unassignedSlotObjects: [String] = []
+        var referencedMaterials = Set<MaterialID>()
+        var warnings: [String] = []
+        var recommendations: [String] = []
+
+        var minP = SIMD3<Double>(repeating: .greatestFiniteMagnitude)
+        var maxP = SIMD3<Double>(repeating: -.greatestFiniteMagnitude)
+        var hasBounds = false
+
+        for id in snapshot.objectOrder {
+            guard let obj = snapshot.objects[id] else { continue }
+            switch obj.kind {
+            case .mesh(let mData):
+                meshCount += 1
+                if let mesh = snapshot.meshes[mData.meshID] {
+                    totalTriangles += Int(ModifierStackEvaluator.derivedTriangleCount(of: mesh))
+                    let b = mesh.bounds
+                    let mat = snapshot.worldMatrix(objectID: id)
+                    for c in [
+                        SIMD3(b.min.x, b.min.y, b.min.z), SIMD3(b.max.x, b.max.y, b.max.z)
+                    ] {
+                        let w4 = mat * SIMD4<Double>(c.x, c.y, c.z, 1.0)
+                        minP = simd_min(minP, SIMD3(w4.x, w4.y, w4.z))
+                        maxP = simd_max(maxP, SIMD3(w4.x, w4.y, w4.z))
+                        hasBounds = true
+                    }
+                }
+                if mData.materialSlots.isEmpty || mData.materialSlots.allSatisfy({ $0 == nil }) {
+                    unassignedSlotObjects.append(obj.name)
+                }
+                for mID in mData.materialSlots.compactMap({ $0 }) {
+                    referencedMaterials.insert(mID)
+                }
+            case .light:
+                lightCount += 1
+            case .camera:
+                cameraCount += 1
+            case .empty:
+                break
+            }
+        }
+
+        let unusedMaterialCount = snapshot.materials.keys.filter { !referencedMaterials.contains($0) }.count
+        let extent = hasBounds ? simd_length(maxP - minP) : 0.0
+        let scaleCategory: String = !hasBounds ? "empty" : (extent < 0.15 ? "micro" : (extent > 200.0 ? "macro" : "standard"))
+
+        if cameraCount == 0 {
+            warnings.append("No scene camera exists.")
+            recommendations.append("Call camera_frame_subject or object_add_camera to add a framing camera.")
+        }
+        if lightCount == 0 && snapshot.environment.ambientIntensity < 0.25 {
+            warnings.append("Scene has 0 lights and low ambient intensity (\(snapshot.environment.ambientIntensity)).")
+            recommendations.append("Call scene_auto_light to install a bounds-calibrated 3-point cinema lighting rig.")
+        }
+        if !unassignedSlotObjects.isEmpty {
+            warnings.append("\(unassignedSlotObjects.count) mesh object(s) have no assigned material.")
+            recommendations.append("Assign PBR materials with material_assign or material_create.")
+        }
+        for mat in snapshot.materials.values where mat.transmissionFactor > 0.5 && mat.roughnessFactor > 0.35 {
+            warnings.append("Transmissive material '\(mat.name)' has high roughness (\(mat.roughnessFactor)); glass may appear overly frosted.")
+        }
+
+        let healthScore = max(0, 100 - warnings.count * 15)
+        return .json(.object([
+            "healthScore": .int(Int64(healthScore)),
+            "meshObjectCount": .int(Int64(meshCount)),
+            "lightCount": .int(Int64(lightCount)),
+            "cameraCount": .int(Int64(cameraCount)),
+            "totalTriangles": .int(Int64(totalTriangles)),
+            "materialCount": .int(Int64(snapshot.materials.count)),
+            "unusedMaterialCount": .int(Int64(unusedMaterialCount)),
+            "scaleCategory": .string(scaleCategory),
+            "sceneDiagonalMeters": .double(extent),
+            "toneMapper": .string(snapshot.environment.postProcess.toneMapper.rawValue),
+            "warnings": .array(warnings.map { .string($0) }),
+            "recommendations": .array(recommendations.map { .string($0) })
+        ]))
+    }
+
+    private func handleSceneAutoLight(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let moodStr = args["mood"]?.stringValue ?? "dramaticNoir"
+        guard let mood = CinemaLightingMood(rawValue: moodStr) else {
+            throw MCPToolError(
+                code: "INVALID_MOOD",
+                message: "Unknown cinema lighting mood '\(moodStr)'.",
+                suggestedAction: "Use dramaticNoir, goldenCinema, arcticAurora, productStudio, or neonCyberpunk."
+            )
+        }
+        let replaceExisting = args["replaceExistingLights"]?.boolValue ?? false
+        let rig = CinemaAutoLightRig.buildRigCommands(for: snapshot, mood: mood, replaceExistingLights: replaceExisting)
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: rig.commands, label: "Auto-Light (\(mood.displayName))"),
+            label: "Auto-Light (\(mood.displayName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "mood": .string(mood.rawValue),
+            "addedLights": .array(rig.lightNames.map { .string($0) }),
+            "subjectCenter": .array([.double(rig.subjectCenter.x), .double(rig.subjectCenter.y), .double(rig.subjectCenter.z)]),
+            "subjectRadius": .double(rig.subjectRadius),
+            "environmentPreset": .string(updated.environment.preset.rawValue),
+            "toneMapper": .string(updated.environment.postProcess.toneMapper.rawValue),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddArtDecoSkyscraper(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ArtDecoMetropolisGenerators.artDecoSkyscraper(
+            width: args["width"]?.doubleValue ?? 4.6,
+            depth: args["depth"]?.doubleValue ?? 4.6,
+            height: args["height"]?.doubleValue ?? 18.0,
+            tiers: Int(args["tiers"]?.intValue ?? 4)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ArtDecoTower", in: snapshot)
+        let masonrySlot: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let windowSlot: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let spireSlot: MaterialID? = try args["spireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonrySlot, windowSlot, spireSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Art-Deco Skyscraper (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddRetroRocket(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ArtDecoMetropolisGenerators.retroRocketShip(
+            height: args["height"]?.doubleValue ?? 6.2,
+            radius: args["radius"]?.doubleValue ?? 0.92,
+            segments: Int(args["segments"]?.intValue ?? 36)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RetroRocket", in: snapshot)
+        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let trimSlot: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, trimSlot, glowSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Retro Rocket (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

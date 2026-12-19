@@ -1511,6 +1511,65 @@ def build_mediterranean_sailing_sunset():
     run_mcp_session("MediterraneanSailingSunset", calls)
 
 
+def build_art_deco_starport_noir():
+    macpoly_path = os.path.join(EXAMPLES, "ArtDecoStarportNoir.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "ArtDecoStarportNoir.usdz")
+    png_path = os.path.join(EXAMPLES, "ArtDecoStarportNoir.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "ArtDecoStarportNoir"}),
+        # 1930s Retro-Futuristic Art-Deco Metropolis Starport PBR 2.0 + Chrome + Aurora Sky + Anamorphic Glare!
+        ("material_create", {"name": "StarportObsidianMarble", "baseColor": [0.025, 0.030, 0.042, 1.0], "metallic": 0.14, "roughness": 0.06, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "marble", "patternScale": 0.55}),
+        ("material_create", {"name": "StarlinerMirrorChrome", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 1.0, "roughness": 0.08, "surfacePattern": "brushedMetal", "patternScale": 5.0}),
+        ("material_create", {"name": "ArtDecoCrimsonTrim", "baseColor": [0.76, 0.055, 0.065, 1.0], "metallic": 0.45, "roughness": 0.14, "clearcoat": 1.0}),
+        ("material_create", {"name": "ArtDecoBrushedGold", "baseColor": [0.96, 0.76, 0.30, 1.0], "metallic": 0.98, "roughness": 0.18, "surfacePattern": "brushedMetal", "patternScale": 6.0}),
+        ("material_create", {"name": "PlasmaIonCore", "baseColor": [0.35, 0.92, 1.0, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [5.5, 18.0, 24.0]}),
+        ("material_create", {"name": "MetropolisLimestone", "baseColor": [0.22, 0.21, 0.23, 1.0], "metallic": 0.06, "roughness": 0.58, "surfacePattern": "brick", "patternScale": 1.1}),
+        ("material_create", {"name": "ArtDecoGoldWindows", "baseColor": [1.0, 0.80, 0.36, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [3.0, 1.9, 0.52]}),
+        ("material_create", {"name": "LaunchPadHaloCyan", "baseColor": [0.25, 0.88, 1.0, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [2.2, 9.5, 14.0]}),
+        # Wet Reflective Obsidian Marble Starport Concourse + Illuminated Launchpad Ring
+        ("object_add_primitive", {"kind": "plane", "name": "StarportConcourse", "size": 90.0, "translation": [0.0, 0.0, -10.0], "material": "StarportObsidianMarble"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "LaunchpadPlinth", "radius": 3.4, "height": 0.24, "segments": 48, "translation": [0.0, 0.12, 0.0], "material": "MetropolisLimestone"}),
+        ("object_add_primitive", {"kind": "torus", "name": "LaunchpadHaloRing", "majorRadius": 3.45, "minorRadius": 0.065, "majorSegments": 64, "minorSegments": 16, "translation": [0.0, 0.24, 0.0], "material": "LaunchPadHaloCyan"}),
+        # HERO: 1930s Chrome & Crimson Art-Deco Streamliner Retro Rocket standing on Launchpad!
+        ("object_add_retro_rocket", {"name": "MetropolisStarliner", "height": 7.6, "radius": 1.08, "segments": 40, "translation": [0.0, 0.24, 0.0], "rotationDegrees": [0.0, 22.0, 0.0], "hullMaterial": "StarlinerMirrorChrome", "trimMaterial": "ArtDecoCrimsonTrim", "glowMaterial": "PlasmaIonCore"}),
+        # Soaring Art-Deco Metropolis Skyline rising behind the Starport!
+        ("object_add_art_deco_skyscraper", {"name": "ChryslerHeroTower_L", "width": 5.4, "depth": 5.4, "height": 24.0, "tiers": 5, "translation": [-9.5, 0.0, -16.5], "rotationDegrees": [0.0, 12.0, 0.0], "masonryMaterial": "MetropolisLimestone", "windowMaterial": "ArtDecoGoldWindows", "spireMaterial": "ArtDecoBrushedGold"}),
+        ("object_add_art_deco_skyscraper", {"name": "EmpireHeroTower_R", "width": 5.8, "depth": 5.8, "height": 27.5, "tiers": 5, "translation": [10.2, 0.0, -18.0], "rotationDegrees": [0.0, -15.0, 0.0], "masonryMaterial": "MetropolisLimestone", "windowMaterial": "ArtDecoGoldWindows", "spireMaterial": "ArtDecoBrushedGold"}),
+        ("object_add_art_deco_skyscraper", {"name": "DistantDecoSpire_C", "width": 4.6, "depth": 4.6, "height": 21.0, "tiers": 4, "translation": [1.8, 0.0, -28.0], "masonryMaterial": "MetropolisLimestone", "windowMaterial": "ArtDecoGoldWindows", "spireMaterial": "StarlinerMirrorChrome"}),
+        ("object_add_art_deco_skyscraper", {"name": "FarWestTower", "width": 4.4, "depth": 4.4, "height": 18.5, "tiers": 4, "translation": [-18.5, 0.0, -25.0], "masonryMaterial": "MetropolisLimestone", "windowMaterial": "ArtDecoGoldWindows", "spireMaterial": "ArtDecoBrushedGold"}),
+        # Twin Art-Deco Starport Gate Columns flanking the concourse
+        ("object_add_fluted_column", {"name": "StarportPylon_L", "height": 4.2, "radius": 0.42, "flutes": 14, "translation": [-5.2, 0.0, 1.5], "material": "ArtDecoBrushedGold"}),
+        ("object_add_fluted_column", {"name": "StarportPylon_R", "height": 4.2, "radius": 0.42, "flutes": 14, "translation": [5.2, 0.0, 1.5], "material": "ArtDecoBrushedGold"}),
+        # V4.5 Arctic Aurora Starry Night Sky + V4.6 Panavision Anamorphic Glare + AgX Cinema!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.008, 0.012, 0.028],
+            "exposureStops": -0.10,
+            "ambientIntensity": 0.30,
+            "hdriRotationDegrees": 35.0,
+            "hdriBackgroundBlur": 0.05,
+            "hdriVisibleInBackground": True
+        }),
+        ("add_area_light", {"name": "StarportWarmKey", "position": [6.5, 6.2, 7.5], "target": [0.0, 3.6, 0.0], "width": 4.0, "height": 3.0, "color": [1.0, 0.80, 0.46], "intensity": 42.0, "castsShadows": True}),
+        ("add_area_light", {"name": "StarportCyanRim", "position": [-7.5, 5.4, -5.5], "target": [0.0, 3.8, 0.0], "width": 4.5, "height": 3.0, "color": [0.22, 0.85, 1.0], "intensity": 36.0, "castsShadows": False}),
+        ("object_add_light", {"name": "PlasmaUnderGlow", "kind": "point", "position": [0.0, 0.65, 0.3], "color": [0.25, 0.92, 1.0], "intensity": 28.0, "range": 10.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "anamorphicGlare": 0.52, "chromaticAberration": 0.18, "vignetteIntensity": 0.24}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.015,
+            "fogColor": [0.08, 0.14, 0.24],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 1.0,
+            "fogStartDistance": 10.0,
+            "fogMaxOpacity": 0.68
+        }),
+        ("object_add_camera", {"name": "StarportHeroCam", "position": [4.2, 2.75, 11.8], "target": [0.0, 4.6, -2.0], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "StarportHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 3.5, "focusDistance": 12.2, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("ArtDecoStarportNoir", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1540,6 +1599,7 @@ if __name__ == "__main__":
         ("LeicaOpticalAtelier", build_leica_optical_atelier),
         ("StradivariusLuthierAtelier", build_stradivarius_luthier_atelier),
         ("MediterraneanSailingSunset", build_mediterranean_sailing_sunset),
+        ("ArtDecoStarportNoir", build_art_deco_starport_noir),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1547,4 +1607,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.6 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.7 showcase example(s) successfully!")

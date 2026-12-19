@@ -508,9 +508,29 @@ public struct StudioRootView: View {
                 set: { on in updateEnv { $0.hdriVisibleInBackground = on } }
             ))
             .font(.caption)
+
+            Divider()
+
+            Text("1-Click Auto-Light Director")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach(CinemaLightingMood.allCases, id: \.self) { mood in
+                    Button(mood.displayName) {
+                        let rig = CinemaAutoLightRig.buildRigCommands(
+                            for: editorState.snapshot,
+                            mood: mood,
+                            replaceExistingLights: true
+                        )
+                        _ = editorState.commit(.batch(commands: rig.commands, label: "Auto-Light: \(mood.displayName)"))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 295)
     }
 
     private var cinemaLensPopover: some View {
