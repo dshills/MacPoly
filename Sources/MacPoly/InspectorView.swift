@@ -11,6 +11,24 @@ import PolyExchange
 public struct InspectorView: View {
     @Bindable var editorState: DocumentEditorState
 
+    // V8.2 Apple-Native Tabbed Inspector Sections (eliminates the vertical scroll wall!)
+    private enum InspectorTab: String, CaseIterable, Identifiable {
+        case object = "Object"
+        case surface = "Surface"
+        case scene = "Scene"
+        case create = "Create"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .object: return "cube.fill"
+            case .surface: return "paintpalette.fill"
+            case .scene: return "globe.americas.fill"
+            case .create: return "plus.circle.fill"
+            }
+        }
+    }
+    @State private var activeTab: InspectorTab = .object
+
     // Transform numeric input text buffers (accept signed decimals + explicit m/cm/mm)
     @State private var useWorldTransformFields: Bool = false
     @State private var printPrepReport: PrintPrepReport? = nil
@@ -63,52 +81,118 @@ public struct InspectorView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                // Active Live Tool Preview Parameters (Apply / Cancel bar)
-                if let session = editorState.modalSession {
-                    liveToolParametersSection(session)
-                }
-
-                // Active Object Context
-                if let obj = editorState.activeObject {
-                    objectHeaderSection(obj)
-                    transformSection(obj)
-
-                    switch obj.kind {
-                    case .mesh(let mData):
-                        sharedMeshSection(obj: obj, meshData: mData)
-                        geometryNodesSection(obj: obj, meshData: mData)
-                        modifierStackSection(obj: obj, meshData: mData)
-                        advancedModelingSection(obj: obj)
-                        shapeKeysSection(obj: obj, meshData: mData)
-                        materialSlotsSection(obj: obj, meshData: mData)
-                    case .camera(let cam):
-                        cameraSection(obj: obj, camera: cam)
-                    case .light(let light):
-                        lightSection(obj: obj, light: light)
-                    case .empty:
-                        EmptyView()
+        VStack(spacing: 0) {
+            // Apple Keynote / Reality Composer Pro-style Top Inspector Tab Bar
+            HStack(spacing: 3) {
+                ForEach(InspectorTab.allCases) { tab in
+                    let isSelected = activeTab == tab
+                    Button {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                            activeTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            Text(tab.rawValue)
+                                .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                        }
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(isSelected ? Color.accentColor.opacity(0.13) : Color.clear)
+                        )
                     }
-                } else {
-                    Text("No active object selected.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
+                    .buttonStyle(.plain)
                 }
-
-                riggingAndSkinningSection(activeObject: editorState.activeObject)
-
-                Divider()
-                primitiveCreatorSection
-                Divider()
-                environmentSection
-                Divider()
-                measurementsSection
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
+            }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 11) {
+                    // Active Live Tool Preview Parameters (always visible regardless of tab!)
+                    if let session = editorState.modalSession {
+                        liveToolParametersSection(session)
+                    }
+
+                    switch activeTab {
+                    case .object:
+                        if let obj = editorState.activeObject {
+                            objectHeaderSection(obj)
+                            transformSection(obj)
+
+                            switch obj.kind {
+                            case .mesh(let mData):
+                                sharedMeshSection(obj: obj, meshData: mData)
+                                geometryNodesSection(obj: obj, meshData: mData)
+                                modifierStackSection(obj: obj, meshData: mData)
+                                advancedModelingSection(obj: obj)
+                                shapeKeysSection(obj: obj, meshData: mData)
+                            case .camera(let cam):
+                                cameraSection(obj: obj, camera: cam)
+                            case .light(let light):
+                                lightSection(obj: obj, light: light)
+                            case .empty:
+                                EmptyView()
+                            }
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "cursorarrow.click.2")
+                                    .font(.system(size: 24, weight: .light))
+                                    .foregroundStyle(.secondary)
+                                Text("Nothing Selected")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("Click any object in the 3D canvas or Scene Outliner to inspect its transform, geometry, and modifiers.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                            .padding(.horizontal, 12)
+                        }
+
+                    case .surface:
+                        if let obj = editorState.activeObject, case .mesh(let mData) = obj.kind {
+                            objectHeaderSection(obj)
+                            materialSlotsSection(obj: obj, meshData: mData)
+                        } else {
+                            VStack(spacing: 8) {
+                                Image(systemName: "paintpalette")
+                                    .font(.system(size: 24, weight: .light))
+                                    .foregroundStyle(.secondary)
+                                Text("Select a Mesh Surface")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text("Choose any mesh object to edit material slots, PBR 2.0 properties, or assign any of MacPoly's 62 built-in 3D Metal shaders.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 28)
+                            .padding(.horizontal, 12)
+                        }
+
+                    case .scene:
+                        environmentSection
+                        riggingAndSkinningSection(activeObject: editorState.activeObject)
+                        measurementsSection
+
+                    case .create:
+                        primitiveCreatorSection
+                    }
+                }
+                .padding(11)
+            }
+            .groupBoxStyle(AppleStudioGroupBoxStyle())
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(.regularMaterial)
         .onAppear { syncTransformFields() }
         .onChange(of: editorState.selection.activeObjectID) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
@@ -207,10 +291,32 @@ public struct InspectorView: View {
     // MARK: - Object Header & Transform (SCN-01 / SCN-03 / SCN-04)
 
     private func objectHeaderSection(_ obj: SceneObject) -> some View {
-        HStack {
-            Text(obj.name)
-                .font(.headline)
+        let (icon, tint, kindTitle): (String, Color, String) = {
+            switch obj.kind {
+            case .mesh: return ("cube.fill", AppleStudioPalette.meshTint, "Mesh")
+            case .light: return ("sun.max.fill", AppleStudioPalette.lightTint, "Light")
+            case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
+            case .empty: return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
+            }
+        }()
+        return HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(obj.name)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .lineLimit(1)
+                Text(kindTitle)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
+
             Spacer()
+
             Picker("Unit", selection: Binding(
                 get: { editorState.snapshot.displayUnit },
                 set: { _ = editorState.commit(.setDisplayUnit($0)) }
@@ -220,49 +326,55 @@ public struct InspectorView: View {
                 }
             }
             .labelsHidden()
-            .frame(width: 64)
+            .controlSize(.small)
+            .frame(width: 60)
             .help("Display Length Unit (does not rescale authored data)")
             .accessibilityLabel("Display Length Unit")
             .accessibilityIdentifier("macpoly.inspector.displayUnit")
         }
+        .padding(.horizontal, 2)
     }
 
     private func transformSection(_ obj: SceneObject) -> some View {
-        GroupBox("Transform") {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Space", selection: $useWorldTransformFields) {
-                    Text("Local").tag(false)
-                    Text("World").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .accessibilityIdentifier("macpoly.inspector.transformSpace")
-
+        StudioSectionCard("Transform", systemImage: "move.3d", tint: .accentColor) {
+            Picker("Space", selection: $useWorldTransformFields) {
+                Text("Local").tag(false)
+                Text("World").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.mini)
+            .frame(width: 102)
+            .accessibilityIdentifier("macpoly.inspector.transformSpace")
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
                 vectorRow(label: "Position (\(editorState.snapshot.displayUnit.symbol))", x: $txText, y: $tyText, z: $tzText, onCommit: commitTransformFields)
                 vectorRow(label: "Rotation (°)", x: $rxText, y: $ryText, z: $rzText, onCommit: commitTransformFields)
                 vectorRow(label: "Scale", x: $sxText, y: $syText, z: $szText, onCommit: commitTransformFields)
 
                 if case .mesh = obj.kind {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Button("Apply Scale") {
                             _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: false, scale: true))
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                         Button("Apply Rot") {
                             _ = editorState.commit(.applyObjectTransform(objectID: obj.id, rotation: true, scale: false))
                         }
-                        .controlSize(.small)
-                        Button("Origin → Geom") {
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        Button("Center Origin") {
                             let b = MeasurementTools.worldBounds(objectID: obj.id, in: editorState.snapshot)
                             if b.isValid {
                                 _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: b.center))
                             }
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
                     }
+                    .padding(.top, 2)
                 }
             }
-            .padding(.top, 2)
         }
         .accessibilityIdentifier("macpoly.inspector.transform")
     }
@@ -274,27 +386,33 @@ public struct InspectorView: View {
         z: Binding<String>,
         onCommit: @escaping () -> Void
     ) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                axisField("X", text: x, color: .red, onCommit: onCommit)
-                axisField("Y", text: y, color: .green, onCommit: onCommit)
-                axisField("Z", text: z, color: .blue, onCommit: onCommit)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                axisField("X", text: x, color: AppleStudioPalette.axisX, onCommit: onCommit)
+                axisField("Y", text: y, color: AppleStudioPalette.axisY, onCommit: onCommit)
+                axisField("Z", text: z, color: AppleStudioPalette.axisZ, onCommit: onCommit)
             }
         }
     }
 
     private func axisField(_ axis: String, text: Binding<String>, color: Color, onCommit: @escaping () -> Void) -> some View {
-        HStack(spacing: 2) {
-            Text(axis)
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(color)
+        HStack(spacing: 4) {
+            StudioAxisTag(axis, color: color)
             TextField(axis, text: text)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
-                .font(.caption.monospacedDigit())
+                .textFieldStyle(.plain)
+                .font(.system(size: 11, design: .monospaced))
                 .onSubmit { onCommit() }
         }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3.5)
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
+        )
     }
 
     private func syncTransformFields() {

@@ -332,7 +332,8 @@ public struct MaterialEditorPanelView: View {
             }
             .padding(10)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .groupBoxStyle(AppleStudioGroupBoxStyle())
+        .background(.regularMaterial)
         .onAppear {
             if selectedMaterialID == nil {
                 selectedMaterialID = editorState.snapshot.materials.keys.sorted().first

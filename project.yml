@@ -188,11 +188,39 @@ targets:
     platform: macOS
     sources:
       - path: Sources/MacPoly
+        excludes:
+          - "Resources/**"
+      - path: Sources/MacPoly/Resources/AppIcon.icns
+        buildPhase: resources
       - path: Sources/PolyMetal/Shaders
         buildPhase: resources
         type: folder
     info:
       path: Config/Info.plist
+      properties:
+        CFBundleIconFile: AppIcon
+        CFBundleIconName: AppIcon
+        CFBundleShortVersionString: "8.2"
+        CFBundleVersion: "820"
+        LSApplicationCategoryType: public.app-category.graphics-design
+        NSHighResolutionCapable: true
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: MacPoly Scene
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSTypeIsPackage: true
+            LSItemContentTypes:
+              - com.macpoly.scene
+            NSDocumentClass: $(PRODUCT_MODULE_NAME).MacPolyDocument
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.macpoly.scene
+            UTTypeDescription: MacPoly Scene Package
+            UTTypeConformsTo:
+              - com.apple.package
+              - public.composite-content
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - macpoly
     entitlements:
       path: Config/MacPoly.entitlements
     dependencies:
@@ -240,6 +268,7 @@ targets:
         PRODUCT_NAME: MacPoly
         PRODUCT_BUNDLE_IDENTIFIER: com.macpoly.MacPoly
         INFOPLIST_FILE: Config/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Config/MacPoly.entitlements
         OTHER_LDFLAGS: "-lc++ $(inherited)"
 

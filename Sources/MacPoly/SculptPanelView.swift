@@ -135,7 +135,8 @@ public struct SculptPanelView: View {
             }
             .padding(10)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .groupBoxStyle(AppleStudioGroupBoxStyle())
+        .background(.regularMaterial)
         .accessibilityIdentifier("macpoly.sculpt.panel")
     }
 

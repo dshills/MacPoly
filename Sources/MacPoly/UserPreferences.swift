@@ -74,6 +74,7 @@ public final class UserPreferences {
         static let highContrastOverlays = "macpoly.accessibility.highContrastOverlays"
         static let reduceMotionOverride = "macpoly.accessibility.reduceMotionOverride"
         static let mcpBridgeEnabled = "macpoly.mcp.bridgeEnabled"
+        static let openDocumentsInTabs = "macpoly.window.openDocumentsInTabs"
     }
 
     private let defaults: UserDefaults
@@ -138,6 +139,18 @@ public final class UserPreferences {
 
     public var mcpBridgeEnabled: Bool {
         didSet { defaults.set(mcpBridgeEnabled, forKey: Keys.mcpBridgeEnabled) }
+    }
+
+    /// When true (default), new and opened documents join the active window as native macOS tabs.
+    /// When false, each document opens in its own independent window.
+    public var openDocumentsInTabs: Bool {
+        didSet {
+            defaults.set(openDocumentsInTabs, forKey: Keys.openDocumentsInTabs)
+            let mode: NSWindow.TabbingMode = openDocumentsInTabs ? .preferred : .disallowed
+            for win in NSApp?.windows ?? [] where win.windowController is StudioWindowController {
+                win.tabbingMode = mode
+            }
+        }
     }
 
     public var effectiveHighContrast: Bool {
@@ -225,6 +238,12 @@ public final class UserPreferences {
             self.mcpBridgeEnabled = defaults.bool(forKey: Keys.mcpBridgeEnabled)
         } else {
             self.mcpBridgeEnabled = true
+        }
+
+        if defaults.object(forKey: Keys.openDocumentsInTabs) != nil {
+            self.openDocumentsInTabs = defaults.bool(forKey: Keys.openDocumentsInTabs)
+        } else {
+            self.openDocumentsInTabs = true
         }
     }
 

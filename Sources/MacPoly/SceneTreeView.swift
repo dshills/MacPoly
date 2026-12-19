@@ -11,6 +11,7 @@ public struct SceneTreeView: View {
     @State private var renameText: String = ""
     @State private var showingNewCollectionPopover: Bool = false
     @State private var newCollectionName: String = ""
+    @State private var hoveredObjectID: ObjectID? = nil
 
     public init(editorState: DocumentEditorState) {
         self.editorState = editorState
@@ -19,16 +20,24 @@ public struct SceneTreeView: View {
     public var body: some View {
         VStack(spacing: 0) {
             // Header + Search
-            VStack(spacing: 6) {
-                HStack {
-                    Text(editorState.selection.mode == .edit ? "Scene & Components" : "Scene Tree")
-                        .font(.headline)
+            VStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(editorState.selection.mode == .edit ? "Scene & Components" : "Scene")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("\(editorState.snapshot.objects.count)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Color.primary.opacity(0.07), in: Capsule())
                     Spacer()
                     Button {
                         newCollectionName = "Collection \(editorState.snapshot.collections.count + 1)"
                         showingNewCollectionPopover = true
                     } label: {
                         Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.borderless)
                     .help("New Collection")
@@ -52,44 +61,50 @@ public struct SceneTreeView: View {
                     }
                 }
 
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
-                    TextField("Filter objects…", text: $searchQuery)
+                    TextField("Search scene…", text: $searchQuery)
                         .textFieldStyle(.plain)
+                        .font(.system(size: 12))
                         .accessibilityIdentifier("macpoly.sceneTree.search")
                     if !searchQuery.isEmpty {
                         Button {
                             searchQuery = ""
                         } label: {
                             Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 4)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5.5)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.6))
             }
-            .padding(8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
 
-            Divider()
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
 
             // Main Scene Tree List
             List {
                 collectionTreeSection(collectionID: editorState.snapshot.rootCollectionID, depth: 0)
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
             .accessibilityIdentifier("macpoly.sceneTree.list")
 
             // Edit-mode Searchable Component List by ID (UI-03 keyboard & VoiceOver access)
             if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
-                Divider()
+                Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
                 componentListSection(mesh: mesh)
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(.regularMaterial)
     }
 
     // MARK: - Collections & Object Hierarchy
@@ -181,31 +196,34 @@ public struct SceneTreeView: View {
     private func objectRow(object: SceneObject, depth: Int) -> some View {
         let isSelected = editorState.selection.selectedObjectIDs.contains(object.id)
         let isActive = editorState.selection.activeObjectID == object.id
+        let isHovered = hoveredObjectID == object.id
         let effectiveVis = editorState.snapshot.effectiveViewportVisible(objectID: object.id)
         let effectiveRender = editorState.snapshot.effectiveRenderVisible(objectID: object.id)
         let effectiveLocked = editorState.snapshot.effectiveLocked(objectID: object.id)
+        let showFlags = isHovered || isSelected || !object.viewportVisible || !object.renderVisible || object.locked
 
-        return HStack(spacing: 5) {
+        return HStack(spacing: 6) {
             if depth > 0 {
                 Spacer()
                     .frame(width: CGFloat(depth) * 12)
             }
 
             Image(systemName: iconName(for: object.kind))
-                .foregroundStyle(isActive ? Color.accentColor : .secondary)
-                .font(.caption)
+                .foregroundStyle(isActive ? Color.accentColor : iconTint(for: object.kind))
+                .font(.system(size: 11, weight: .semibold))
+                .frame(width: 16)
 
             if renamingObjectID == object.id {
                 TextField("Name", text: $renameText)
                     .textFieldStyle(.roundedBorder)
-                    .font(.callout)
+                    .font(.system(size: 12))
                     .onSubmit {
                         _ = editorState.commit(.renameObject(objectID: object.id, newName: renameText))
                         renamingObjectID = nil
                     }
             } else {
                 Text(object.name)
-                    .font(isActive ? .callout.weight(.semibold) : .callout)
+                    .font(.system(size: 12, weight: isActive ? .semibold : .regular))
                     .foregroundStyle(effectiveVis ? .primary : .secondary)
                     .lineLimit(1)
             }
@@ -214,34 +232,45 @@ public struct SceneTreeView: View {
                 let count = editorState.snapshot.meshInstanceCount(meshID: mData.meshID)
                 if count > 1 {
                     Text("×\(count)")
-                        .font(.caption2.monospacedDigit())
-                        .padding(.horizontal, 4)
-                        .background(Color.accentColor.opacity(0.18), in: Capsule())
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.accentColor.opacity(0.14), in: Capsule())
                         .help("Linked mesh shared by \(count) instances")
                 }
             }
 
             Spacer(minLength: 2)
 
-            // Independent visibility / render / lock controls (SCN-02)
-            objectFlagButtons(
-                object: object,
-                effectiveVis: effectiveVis,
-                effectiveRender: effectiveRender,
-                effectiveLocked: effectiveLocked
-            )
+            // Serene hover-reveal visibility / render / lock flags (always visible if overridden!)
+            if showFlags {
+                objectFlagButtons(
+                    object: object,
+                    effectiveVis: effectiveVis,
+                    effectiveRender: effectiveRender,
+                    effectiveLocked: effectiveLocked
+                )
+            }
         }
-        .padding(.vertical, 2)
-        .padding(.horizontal, 4)
+        .padding(.vertical, 3.5)
+        .padding(.horizontal, 6)
         .background(
-            RoundedRectangle(cornerRadius: 5)
-                .fill(isSelected ? Color.accentColor.opacity(isActive ? 0.28 : 0.16) : Color.clear)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(
+                    isSelected
+                        ? Color.accentColor.opacity(isActive ? 0.22 : 0.12)
+                        : (isHovered ? Color.primary.opacity(0.05) : Color.clear)
+                )
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 5)
-                .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: editorState.preferences.effectiveHighContrast ? 2 : 1)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(isActive ? Color.accentColor.opacity(0.65) : Color.clear, lineWidth: editorState.preferences.effectiveHighContrast ? 2 : 0.9)
         )
         .contentShape(Rectangle())
+        .onHover { hovering in
+            hoveredObjectID = hovering ? object.id : (hoveredObjectID == object.id ? nil : hoveredObjectID)
+        }
         .onTapGesture {
             let additive = NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
             editorState.updateSelection { sel in
@@ -475,10 +504,19 @@ public struct SceneTreeView: View {
 
     private func iconName(for kind: ObjectKind) -> String {
         switch kind {
-        case .mesh: return "cube"
+        case .mesh: return "cube.fill"
         case .empty: return "plus.viewfinder"
-        case .camera: return "video"
-        case .light: return "sun.max"
+        case .camera: return "video.fill"
+        case .light: return "sun.max.fill"
+        }
+    }
+
+    private func iconTint(for kind: ObjectKind) -> Color {
+        switch kind {
+        case .mesh: return AppleStudioPalette.meshTint
+        case .empty: return AppleStudioPalette.emptyTint
+        case .camera: return AppleStudioPalette.cameraTint
+        case .light: return AppleStudioPalette.lightTint
         }
     }
 

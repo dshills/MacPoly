@@ -13,9 +13,13 @@ private struct ViewportMTKRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> ViewportMTKView {
         let view = ViewportMTKView(editorState: editorState)
         view.onSelectionBoxChanged = { rect in
-            selectionBox = rect
+            DispatchQueue.main.async {
+                selectionBox = rect
+            }
         }
-        onViewCreated(view)
+        DispatchQueue.main.async {
+            onViewCreated(view)
+        }
         return view
     }
 
@@ -141,13 +145,14 @@ public struct ViewportContainerView: View {
                         modalHUDView(session)
                     }
                 }
-                .padding(10)
+                .padding(.top, 12)
+                .padding(.leading, editorState.viewportOnly ? 12 : 60)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
                 // Top-right 6-axis Orientation Widget (UI-02)
                 if editorState.isMetalAvailable {
                     orientationWidget
-                        .padding(10)
+                        .padding(12)
                 }
 
                 // Quick Radial Pie Menu Overlay (Q)
@@ -203,56 +208,67 @@ public struct ViewportContainerView: View {
 
     private var orientationWidget: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            VStack(spacing: 3) {
-                HStack(spacing: 3) {
-                    axisButton(.top, color: .green)
-                    axisButton(.front, color: .blue)
-                    axisButton(.right, color: .red)
+            VStack(spacing: 4) {
+                HStack(spacing: 4) {
+                    axisButton(.top, color: AppleStudioPalette.axisY)
+                    axisButton(.front, color: AppleStudioPalette.axisZ)
+                    axisButton(.right, color: AppleStudioPalette.axisX)
                 }
-                HStack(spacing: 3) {
-                    axisButton(.bottom, color: .green.opacity(0.75))
-                    axisButton(.back, color: .blue.opacity(0.75))
-                    axisButton(.left, color: .red.opacity(0.75))
+                HStack(spacing: 4) {
+                    axisButton(.bottom, color: AppleStudioPalette.axisY.opacity(0.68))
+                    axisButton(.back, color: AppleStudioPalette.axisZ.opacity(0.68))
+                    axisButton(.left, color: AppleStudioPalette.axisX.opacity(0.68))
                 }
             }
             .padding(6)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .studioGlassPanel(cornerRadius: 11)
 
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Button {
                     editorState.toggleCameraProjection()
                 } label: {
                     Text(editorState.editorCamera.isOrthographic ? "Ortho" : "Persp")
-                        .font(.caption2.weight(.semibold))
-                        .frame(minWidth: 40)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(.plain)
                 .help("Toggle Perspective / Orthographic Projection")
                 .accessibilityIdentifier("macpoly.viewport.toggleProjection")
+
+                StudioHairlineDivider(vertical: true, length: 12)
 
                 Button {
                     editorState.toggleActiveSceneCameraView()
                 } label: {
                     Image(systemName: editorState.editorCamera.activeSceneCameraID != nil ? "video.fill" : "video")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(editorState.editorCamera.activeSceneCameraID != nil ? Color.accentColor : Color.primary.opacity(0.82))
+                        .frame(width: 26, height: 24)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(.plain)
                 .help("Toggle Active Scene Camera View")
                 .accessibilityIdentifier("macpoly.viewport.toggleCameraView")
                 .accessibilityLabel("Active Camera View")
+
+                StudioHairlineDivider(vertical: true, length: 12)
 
                 Button {
                     editorState.frameSelection()
                 } label: {
                     Image(systemName: "viewfinder")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.82))
+                        .frame(width: 26, height: 24)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .buttonStyle(.plain)
                 .help("Frame Selection (F)")
                 .accessibilityIdentifier("macpoly.viewport.frameSelection")
                 .accessibilityLabel("Frame Selection")
             }
+            .padding(.horizontal, 3)
+            .studioGlassCapsule()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.viewport.orientationWidget")
@@ -263,10 +279,10 @@ public struct ViewportContainerView: View {
             editorState.alignCamera(to: preset)
         } label: {
             Text(preset.axisLabel)
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
-                .frame(width: 26, height: 20)
-                .background(color, in: RoundedRectangle(cornerRadius: 4))
+                .frame(width: 26, height: 19)
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
         }
         .buttonStyle(.plain)
         .help("\(preset.rawValue) View (\(preset.axisLabel))")

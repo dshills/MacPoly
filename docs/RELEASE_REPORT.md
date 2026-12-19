@@ -1,7 +1,7 @@
-# MacPoly 8.1 Release Verification Report
+# MacPoly 8.2 Release Verification Report
 
 **Date:** 19 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V8.1  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V8.2  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
@@ -148,3 +148,15 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - `Examples/Windmill.usdz` — SHA-256 `f1d0f38f316e819c26fe45e0e0ea45a2856e7d35e12fab479aad3c360e9abb69` (64-byte-aligned uncompressed Quick Look / RealityKit USDZ archive with `UsdPreviewSurface`, embedded PNG texture, and animated rotor `timeSamples`).
 - `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).
 - `Fixtures/textures/blade_quadrants.png` — SHA-256 `374c24580d874c560bd56afa32b3f07864e970b01267fa449d6c58a1d410887c`.
+
+---
+
+## 6. MacPoly V8.2 — Apple Pro Studio UI Overhaul & Native macOS Polish
+
+- **Apple Design Language Studio Interface (`AppleStudioTheme.swift`, `StudioRootView.swift`)**: Replaced the horizontally-scrolling toolbar bar with a zero-scroll 44pt unified translucent `.bar` Studio Header Bar, centered Floating Workspace Pill (`Model · Sculpt · UV & Materials · Animate · Render`), Floating Left Liquid Glass Tool Rail over the 3D viewport, Floating Bottom-Center Studio Director Dock (`Sky · Materials · Look & FX · Lens · Nodes · Pie Menu · Zen Focus`), and sleek 24pt footer bar.
+- **Keynote-Style 4-Tab Inspector & Translucent Outliner (`InspectorView.swift`, `SceneTreeView.swift`)**: Reorganized the inspector into four focused tabs (`Object · Surface · Scene · Create`) on `.regularMaterial` with custom `AppleStudioGroupBoxStyle` cards, semantic color-coded X/Y/Z axis badges, hover-reveal outliner controls, and a spacious `760×560` Apple Photos-style Examples Gallery (`AssetLibraryView.swift`).
+- **Native macOS HIG App Icon (`Assets.xcassets/AppIcon.appiconset`, `Resources/AppIcon.icns`)**: Added a custom iridescent crystalline polyhedron HIG squircle icon across all 10 retina icon sizes + compiled `AppIcon.icns`, wired through `project.yml`, `Config/Info.plist`, and `AppDelegate`.
+- **Fixed `File → Open…` & `.macpoly` UTI Registration (`project.yml`, `Config/Info.plist`, `AppDelegate.swift`, `MainMenuBuilder.swift`)**: Added `CFBundleDocumentTypes` & `UTExportedTypeDeclarations` (`com.macpoly.scene`, `LSTypeIsPackage = true`) in `project.yml` so `File → Open… (⌘O)` and `Open in New Window… (⌥⌘O)` are always enabled with native `.macpoly` package selection.
+- **Native macOS Window Tabbing (`StudioWindowController.swift`, `UserPreferences.swift`, `SettingsView.swift`, `MainMenuBuilder.swift`)**: Enabled native macOS document tabbing defaulting to tabs (`openDocumentsInTabs = true`) with full user choice (`Tabs (Default)` vs `Separate Windows` in General Settings & `Window → Prefer Tabs for Documents`), `+` tab bar creation (`newWindowForTab(_:)`), `New Tab (⌘T)`, `New Window (⌥⌘N)`, and full native Window tab menu actions.
+- **AppKit Layout Re-Entrancy Crash Fix (`ViewportNSView.swift`, `ViewportContainerView.swift`)**: Eliminated fatal `NSInternalInconsistencyException` (`_postWindowNeedsUpdateConstraints`) during viewport resize/layout passes by coalescing `@Observable` `DocumentEditorState` writebacks onto `DispatchQueue.main.async`.
+- **Verification**: `./Scripts/check.sh all` — **100% PASS** across all unit, Metal, MCP, integration, recovery, exchange, and CLI gates; Release `arm64` `MacPoly.app` built, signed, registered with LaunchServices, and verified live with multi-tab showcase loading.

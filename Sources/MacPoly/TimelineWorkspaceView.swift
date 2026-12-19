@@ -42,7 +42,7 @@ public struct TimelineWorkspaceView: View {
                 dopeSheetView
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(.regularMaterial)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.timeline.root")
     }

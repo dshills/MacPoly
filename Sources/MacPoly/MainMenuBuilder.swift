@@ -13,7 +13,7 @@ public enum MainMenuBuilder {
         mainMenu.addItem(buildAddMenu())
         mainMenu.addItem(buildObjectMeshMenu())
         mainMenu.addItem(buildViewMenu())
-        mainMenu.addItem(buildWindowMenu())
+        mainMenu.addItem(buildWindowMenu(appDelegate: appDelegate))
         mainMenu.addItem(buildHelpMenu(appDelegate: appDelegate))
 
         return mainMenu
@@ -56,14 +56,36 @@ public enum MainMenuBuilder {
         let item = NSMenuItem()
         let menu = NSMenu(title: "File")
 
+        let docController = NSDocumentController.shared
+
+        let newTab = NSMenuItem(title: "New Tab", action: #selector(MacPolyDocumentController.newTabAction(_:)), keyEquivalent: "t")
+        newTab.target = docController
+        menu.addItem(newTab)
+
         let newDefault = NSMenuItem(title: "New Default Scene", action: #selector(MacPolyDocumentController.newDefaultDocumentAction(_:)), keyEquivalent: "n")
+        newDefault.target = docController
         menu.addItem(newDefault)
+
+        let newWindow = NSMenuItem(title: "New Window", action: #selector(MacPolyDocumentController.newWindowAction(_:)), keyEquivalent: "n")
+        newWindow.keyEquivalentModifierMask = [.command, .option]
+        newWindow.target = docController
+        menu.addItem(newWindow)
 
         let newEmpty = NSMenuItem(title: "New Empty Scene", action: #selector(MacPolyDocumentController.newEmptyDocumentAction(_:)), keyEquivalent: "N")
         newEmpty.keyEquivalentModifierMask = [.command, .shift]
+        newEmpty.target = docController
         menu.addItem(newEmpty)
 
-        menu.addItem(withTitle: "Open…", action: #selector(NSDocumentController.openDocument(_:)), keyEquivalent: "o")
+        menu.addItem(.separator())
+
+        let openItem = NSMenuItem(title: "Open…", action: #selector(MacPolyDocumentController.openDocumentAction(_:)), keyEquivalent: "o")
+        openItem.target = docController
+        menu.addItem(openItem)
+
+        let openWindowItem = NSMenuItem(title: "Open in New Window…", action: #selector(MacPolyDocumentController.openDocumentInNewWindowAction(_:)), keyEquivalent: "o")
+        openWindowItem.keyEquivalentModifierMask = [.command, .option]
+        openWindowItem.target = docController
+        menu.addItem(openWindowItem)
 
         let openRecent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         let recentMenu = NSMenu(title: "Open Recent")
@@ -278,11 +300,29 @@ public enum MainMenuBuilder {
 
     // MARK: - Window Menu
 
-    private static func buildWindowMenu() -> NSMenuItem {
+    private static func buildWindowMenu(appDelegate: AppDelegate) -> NSMenuItem {
         let item = NSMenuItem()
         let menu = NSMenu(title: "Window")
         menu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         menu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        menu.addItem(withTitle: "Show Tab Bar", action: #selector(NSWindow.toggleTabBar(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Show All Tabs", action: #selector(NSWindow.toggleTabOverview(_:)), keyEquivalent: "\\")
+        let nextTab = NSMenuItem(title: "Select Next Tab", action: #selector(NSWindow.selectNextTab(_:)), keyEquivalent: "\t")
+        nextTab.keyEquivalentModifierMask = [.control]
+        menu.addItem(nextTab)
+        let prevTab = NSMenuItem(title: "Select Previous Tab", action: #selector(NSWindow.selectPreviousTab(_:)), keyEquivalent: "\t")
+        prevTab.keyEquivalentModifierMask = [.control, .shift]
+        menu.addItem(prevTab)
+        menu.addItem(withTitle: "Move Tab to New Window", action: #selector(NSWindow.moveTabToNewWindow(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Merge All Windows", action: #selector(NSWindow.mergeAllWindows(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+
+        let preferTabs = NSMenuItem(title: "Prefer Tabs for Documents", action: #selector(AppDelegate.togglePreferTabsAction(_:)), keyEquivalent: "")
+        preferTabs.target = appDelegate
+        menu.addItem(preferTabs)
+
         menu.addItem(.separator())
         menu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApp.windowsMenu = menu

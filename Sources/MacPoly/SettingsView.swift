@@ -79,6 +79,17 @@ public struct SettingsView: View {
             }
             .accessibilityIdentifier("macpoly.settings.defaultUnit")
 
+            Section("Document Windows & Tabs") {
+                Picker("Open Documents In", selection: $preferences.openDocumentsInTabs) {
+                    Text("Tabs (Default)").tag(true)
+                    Text("Separate Windows").tag(false)
+                }
+                .pickerStyle(.segmented)
+                Text("You can always use File → New Tab (⌘T), File → New Window (⌥⌘N), or Window → Move Tab to New Window at any time.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Workspace Layout") {
                 Toggle("Show Scene Tree Sidebar by Default", isOn: $preferences.showLeftSidebar)
                 Toggle("Show Inspector Sidebar by Default", isOn: $preferences.showInspector)

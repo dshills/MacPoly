@@ -23,6 +23,7 @@ public struct StudioRootView: View {
     @State private var showingSkyPopover: Bool = false
     @State private var showingQuickMatPopover: Bool = false
     @State private var showingBeautySnapPopover: Bool = false
+    @State private var showingPrecisionPopover: Bool = false
     @State private var beautySnapSamples: Int = 64
     @State private var beautySnapResPreset: Int = 1 // 0=1280x720, 1=1920x1080, 2=3840x2160 4K UHD
     @State private var beautySnapStatus: String? = nil
@@ -45,9 +46,8 @@ public struct StudioRootView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Top Studio Toolbar (UI-01)
+            // Unified Apple-Native Top Studio Header Bar (seamlessly blended with macOS traffic lights!)
             topToolbar
-            Divider()
 
             // Repair / Migration / Recovery Banners (DOC-02 / DOC-04)
             bannersSection
@@ -88,23 +88,48 @@ public struct StudioRootView: View {
                         if allowLeft {
                             SceneTreeView(editorState: editorState)
                                 .frame(width: leftW)
-                            Divider()
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.08))
+                                .frame(width: 1)
                         }
 
-                        // Center viewport surface (or split UV + 3D in UV & Materials workspace)
-                        ZStack(alignment: .bottomLeading) {
+                        // Hero 3D Viewport Surface with Floating Apple Liquid Glass Tool Rail & Director Dock!
+                        ZStack {
                             centerWorkspaceSurface
                                 .frame(minWidth: minCenterW, minHeight: minCenterH)
 
-                            if editorState.showDiagnosticsPanel {
-                                localDiagnosticsOverlay
-                                    .padding(10)
+                            // Left Floating Vertical Tool Rail
+                            if !editorState.viewportOnly {
+                                HStack {
+                                    floatingLeftToolRail
+                                        .padding(.leading, 12)
+                                    Spacer()
+                                }
+                                .allowsHitTesting(true)
+                            }
+
+                            // Bottom-Center Floating Studio Director Dock
+                            VStack {
+                                Spacer()
+                                HStack(alignment: .bottom) {
+                                    if editorState.showDiagnosticsPanel {
+                                        localDiagnosticsOverlay
+                                            .padding(.leading, 12)
+                                            .padding(.bottom, 12)
+                                    }
+                                    Spacer()
+                                    floatingStudioDirectorDock
+                                        .padding(.bottom, 12)
+                                    Spacer()
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                         if allowRight {
-                            Divider()
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.08))
+                                .frame(width: 1)
                             trailingInspectorSurface
                                 .frame(width: rightW)
                         }
@@ -121,16 +146,14 @@ public struct StudioRootView: View {
                     }
 
                     if allowTimeline {
-                        Divider()
+                        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
                         TimelineWorkspaceView(editorState: editorState)
                             .frame(height: timelineH)
                     }
                 }
             }
 
-            Divider()
-
-            // Bottom Status Strip (UI-01 / UI-04 / REND-03)
+            // Minimalist Translucent Apple Status Footer
             statusStrip
         }
         .frame(minWidth: 1024, minHeight: 700)
@@ -146,342 +169,465 @@ public struct StudioRootView: View {
         .accessibilityIdentifier("macpoly.studio.root")
     }
 
-    // MARK: - Top Studio Toolbar (UI-01)
+    // MARK: - Unified Apple-Native Top Studio Header Bar (Zero Horizontal Scroll!)
 
     private var topToolbar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ZStack {
+            // Center: Apple Floating Pill Workspace Switcher
+            HStack(spacing: 2) {
+                ForEach(WorkspaceKind.allCases, id: \.self) { ws in
+                    let isSelected = editorState.workspace == ws
+                    Button {
+                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            editorState.setWorkspace(ws)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: workspaceIcon(ws))
+                                .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                            Text(ws.displayName)
+                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.78))
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(
+                            Capsule()
+                                .fill(isSelected ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.clear))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(ws.displayName)
+                    .accessibilityIdentifier("macpoly.workspace.\(workspaceIdentifierKey(ws))")
+                }
+            }
+            .padding(3)
+            .background(Color.primary.opacity(0.06), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Workspace Switcher")
+            .accessibilityIdentifier("macpoly.toolbar.workspacePicker")
+
+            // Leading & Trailing Groups
             HStack(spacing: 8) {
-                // 5 Workspaces
-                Picker("Workspace", selection: Binding(
-                    get: { editorState.workspace },
-                    set: { editorState.setWorkspace($0) }
-                )) {
-                    ForEach(WorkspaceKind.allCases, id: \.self) { ws in
-                        Text(ws.displayName).tag(ws)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 390)
-                .controlSize(.small)
-                .accessibilityLabel("Workspace Switcher")
-                .accessibilityIdentifier("macpoly.toolbar.workspacePicker")
-
-                Divider().frame(height: 18)
-
-                // Interaction Mode (Object / Edit / Sculpt)
-                Picker("Mode", selection: Binding(
-                    get: { editorState.selection.mode },
-                    set: { editorState.setInteractionMode($0) }
-                )) {
-                    Text("Object").tag(InteractionMode.object)
-                    Text("Edit").tag(InteractionMode.edit)
-                    Text("Sculpt").tag(InteractionMode.sculpt)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 170)
-                .controlSize(.small)
-                .accessibilityLabel("Interaction Mode")
-                .accessibilityIdentifier("macpoly.toolbar.modePicker")
-
-                // Edit Domain (Vertex / Edge / Face)
-                if editorState.selection.mode == .edit {
-                    Picker("Domain", selection: Binding(
-                        get: { editorState.selection.domain },
-                        set: { editorState.setComponentDomain($0) }
-                    )) {
-                        Text("Vertex").tag(ComponentDomain.vertex)
-                        Text("Edge").tag(ComponentDomain.edge)
-                        Text("Face").tag(ComponentDomain.face)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 160)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("macpoly.toolbar.domainPicker")
-                }
-
-                Divider().frame(height: 18)
-
-                // Segmented 3D Gizmo Tool Selector (Select / Move / Rotate / Scale)
-                Picker("Gizmo", selection: Binding(
-                    get: { editorState.activeGizmoTool },
-                    set: { editorState.setActiveGizmoTool($0) }
-                )) {
-                    Image(systemName: "cursorarrow")
-                        .help("Select Tool")
-                        .tag(GizmoToolKind.select)
-                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                        .help("Move Gizmo (W)")
-                        .tag(GizmoToolKind.translate)
-                    Image(systemName: "arrow.triangle.2.circlepath")
-                        .help("Rotate Gizmo (E)")
-                        .tag(GizmoToolKind.rotate)
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .help("Scale Gizmo (R)")
-                        .tag(GizmoToolKind.scale)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 148)
-                .controlSize(.small)
-                .help("Active 3D Gizmo Tool: Select / Move (W) / Rotate (E) / Scale (R)")
-                .accessibilityLabel("3D Gizmo Tool")
-                .accessibilityIdentifier("macpoly.toolbar.gizmoPicker")
-
-                // Edit-mode modeling quick tools
-                if editorState.selection.mode == .edit {
-                    HStack(spacing: 3) {
-                        toolButton(.extrude, help: "Extrude (E)") { editorState.beginExtrudePreview() }
-                        toolButton(.inset, help: "Inset (I)") { editorState.beginInsetPreview() }
-                        toolButton(.bevel, help: "Bevel (⌘B)") { editorState.beginBevelPreview() }
-                        toolButton(.loopCut, help: "Loop Cut (⌘R)") { editorState.beginLoopCutPreview() }
+                StudioDockIconButton(
+                    systemImage: "sidebar.left",
+                    label: "Toggle Scene Outliner",
+                    isActive: editorState.showLeftSidebar && !editorState.viewportOnly,
+                    size: 28
+                ) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        editorState.showLeftSidebar.toggle()
+                        editorState.preferences.showLeftSidebar = editorState.showLeftSidebar
                     }
                 }
 
-                Divider().frame(height: 18)
-
-                // Transform Space & Pivot
-                Picker("Space", selection: $editorState.transformSpace) {
-                    Text("World").tag(TransformSpace.world)
-                    Text("Local").tag(TransformSpace.local)
-                }
-                .labelsHidden()
-                .frame(width: 78)
-                .controlSize(.small)
-                .help("Transform Orientation Space")
-                .accessibilityLabel("Transform Space")
-                .accessibilityIdentifier("macpoly.toolbar.transformSpace")
-
-                Picker("Pivot", selection: $editorState.pivotMode) {
-                    Text("Median").tag(PivotMode.median)
-                    Text("Origins").tag(PivotMode.individualOrigins)
-                    Text("3D Cursor").tag(PivotMode.cursor3D)
-                    Text("Active").tag(PivotMode.activeElement)
-                }
-                .labelsHidden()
-                .frame(width: 88)
-                .controlSize(.small)
-                .help("Transform Pivot Mode")
-                .accessibilityLabel("Pivot Mode")
-                .accessibilityIdentifier("macpoly.toolbar.pivotMode")
-
-                // Snapping toggle + target menu
-                Toggle(isOn: $editorState.snapSettings.enabled) {
-                    Image(systemName: "magnet")
-                }
-                .toggleStyle(.button)
-                .controlSize(.small)
-                .help("Toggle Snapping (Shift-Tab)")
-                .accessibilityLabel("Toggle Snapping")
-                .accessibilityIdentifier("macpoly.toolbar.snapToggle")
-
-                Menu {
-                    snapTargetToggle("Grid (0.1 m)", target: .grid)
-                    snapTargetToggle("Vertex", target: .vertex)
-                    snapTargetToggle("Edge Midpoint", target: .edgeMidpoint)
-                    snapTargetToggle("Face Surface", target: .faceSurface)
-                    Divider()
-                    Toggle("Align to Surface Normal", isOn: $editorState.snapSettings.alignToSurfaceNormal)
-                } label: {
-                    Image(systemName: "chevron.down")
-                        .font(.caption2)
-                }
-                .menuStyle(.borderlessButton)
-                .frame(width: 18)
-                .help("Snap Targets")
-
-                Divider().frame(height: 18)
-
-                // Shading Mode
-                Picker("Shading", selection: Binding(
-                    get: { editorState.shadingMode },
-                    set: { editorState.shadingMode = $0; editorState.reevaluateScene() }
-                )) {
-                    Text("Wireframe").tag(ShadingMode.wireframe)
-                    Text("Solid").tag(ShadingMode.solid)
-                    Text("Material").tag(ShadingMode.materialPreview)
-                    Text("Lit").tag(ShadingMode.sceneLit)
-                    Text("Path Traced").tag(ShadingMode.pathTraced)
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 320)
-                .controlSize(.small)
-                .accessibilityLabel("Viewport Shading Mode")
-                .accessibilityIdentifier("macpoly.toolbar.shadingPicker")
-
-                Toggle(isOn: Binding(
-                    get: { editorState.xRayEnabled },
-                    set: { editorState.xRayEnabled = $0; editorState.reevaluateScene() }
-                )) {
-                    Image(systemName: "square.on.square.dashed")
-                }
-                .toggleStyle(.button)
-                .controlSize(.small)
-                .help("Toggle X-Ray Selection (⌥Z)")
-                .accessibilityLabel("Toggle X-Ray")
-                .accessibilityIdentifier("macpoly.toolbar.xRayToggle")
-
-                Toggle(isOn: Binding(
-                    get: { editorState.isTurntableActive },
-                    set: { editorState.setTurntableActive($0) }
-                )) {
-                    Image(systemName: "rotate.3d")
-                }
-                .toggleStyle(.button)
-                .controlSize(.small)
-                .help("Toggle 30°/s Turntable Camera Orbit (Non-Destructive)")
-                .accessibilityLabel("Toggle Turntable Orbit")
-                .accessibilityIdentifier("macpoly.toolbar.turntableToggle")
-
-                Button {
-                    editorState.togglePieMenu()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "circle.grid.cross")
-                        Text("Q")
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(editorState.isPieMenuOpen ? .accentColor : .secondary)
-                .controlSize(.small)
-                .help("Open Quick Radial Pie Menu (Q)")
-                .accessibilityLabel("Quick Radial Pie Menu")
-                .accessibilityIdentifier("macpoly.toolbar.pieMenuButton")
-
-                Toggle(isOn: $editorState.isNodeEditorOpen) {
-                    Label("Nodes", systemImage: "point.3.connected.trianglepath.dotted")
-                }
-                .toggleStyle(.button)
-                .controlSize(.small)
-                .help("Toggle Procedural Geometry & Shader Node Graph Editor")
-                .accessibilityLabel("Toggle Node Graph Editor")
-                .accessibilityIdentifier("macpoly.toolbar.nodesToggle")
-
-                Button {
+                // Curated Visual Library & 61-Showcase Browser Button
+                StudioDirectorPillButton(
+                    "Library",
+                    systemImage: "square.grid.2x2.fill",
+                    isActive: showingAssetLibraryPopover
+                ) {
                     showingAssetLibraryPopover.toggle()
-                } label: {
-                    Label("Assets", systemImage: "square.grid.2x2")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Open Curated Asset, Material & Studio Library")
+                .help("Open Curated 61-Showcase Gallery, Parametric Generators, Materials & Studios")
                 .accessibilityLabel("Asset & Material Library")
                 .accessibilityIdentifier("macpoly.toolbar.assetLibraryButton")
                 .popover(isPresented: $showingAssetLibraryPopover) {
                     AssetLibraryView(editorState: editorState, isPresented: $showingAssetLibraryPopover)
                 }
 
-                Button {
-                    showingLensPopover.toggle()
-                } label: {
-                    Label("\(Int(editorState.editorCamera.focalLengthMM.rounded()))mm", systemImage: "camera.aperture")
-                }
-                .buttonStyle(.bordered)
-                .tint(editorState.editorCamera.isOrthographic ? .accentColor : .secondary)
-                .controlSize(.small)
-                .help("Cinema Lens Presets, Projection & Auto-Framing Rig")
-                .accessibilityLabel("Cinema Lens Rig")
-                .accessibilityIdentifier("macpoly.toolbar.lensRigButton")
-                .popover(isPresented: $showingLensPopover) {
-                    cinemaLensPopover
-                }
+                Spacer(minLength: 12)
 
-                Button {
-                    showingSkyPopover.toggle()
-                } label: {
-                    Label("Sky", systemImage: "sun.horizon.fill")
+                // Compact Viewport Shading Icon Pill
+                HStack(spacing: 2) {
+                    shadingIconButton(.wireframe, icon: "circle.grid.cross", help: "Wireframe Shading")
+                    shadingIconButton(.solid, icon: "cube.fill", help: "Solid Clay Shading")
+                    shadingIconButton(.materialPreview, icon: "circle.lefthalf.filled", help: "Material Preview (HDRI)")
+                    shadingIconButton(.sceneLit, icon: "sun.max.fill", help: "Scene Lit Preview")
+                    shadingIconButton(.pathTraced, icon: "rays", help: "Hardware Metal Path Traced")
                 }
-                .buttonStyle(.bordered)
-                .tint(editorState.snapshot.environment.hdriVisibleInBackground ? .accentColor : .secondary)
-                .controlSize(.small)
-                .help("1-Click HDRI Environment Dome, Rotation & Exposure Quick-Switcher")
-                .accessibilityLabel("Environment & HDRI Sky")
-                .accessibilityIdentifier("macpoly.toolbar.skyQuickButton")
-                .popover(isPresented: $showingSkyPopover) {
-                    skyQuickPopover
-                }
+                .padding(3)
+                .background(Color.primary.opacity(0.06), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Viewport Shading Mode")
+                .accessibilityIdentifier("macpoly.toolbar.shadingPicker")
 
-                Button {
-                    editorState.overlayOptions.showWireframeOverlay.toggle()
-                } label: {
-                    Label("Wire", systemImage: "square.grid.3x3")
-                }
-                .buttonStyle(.bordered)
-                .tint(editorState.overlayOptions.showWireframeOverlay ? .accentColor : .secondary)
-                .controlSize(.small)
-                .help("Toggle Wireframe-on-Shaded Topology Overlay")
-                .accessibilityLabel("Toggle Wireframe Overlay")
-                .accessibilityIdentifier("macpoly.toolbar.wireframeOverlayButton")
-
-                Button {
-                    showingQuickMatPopover.toggle()
-                } label: {
-                    Label("Mat", systemImage: "paintpalette.fill")
-                }
-                .buttonStyle(.bordered)
-                .tint(showingQuickMatPopover ? .accentColor : .secondary)
-                .controlSize(.small)
-                .help("1-Click Quick PBR 2.0 Material Swatches for Selected Objects")
-                .accessibilityLabel("Quick Material Swatches")
-                .accessibilityIdentifier("macpoly.toolbar.quickMatButton")
-                .popover(isPresented: $showingQuickMatPopover) {
-                    quickMaterialSwatchPopover
-                }
-
-                Button {
-                    showingPostFXPopover.toggle()
-                } label: {
-                    Label("FX", systemImage: "sparkles")
-                }
-                .buttonStyle(.bordered)
-                .tint((editorState.snapshot.environment.postProcess.isActive || editorState.snapshot.environment.atmosphere.isActive) ? .accentColor : .secondary)
-                .controlSize(.small)
-                .help("Real-Time Post-Processing & Volumetric Atmosphere (SSAO, HDR Bloom, Height Fog, FXAA)")
-                .accessibilityLabel("Post-Processing Effects")
-                .accessibilityIdentifier("macpoly.toolbar.postFXButton")
-                .popover(isPresented: $showingPostFXPopover) {
-                    postFXPopover
-                }
-
-                Toggle(isOn: $editorState.viewportOnly) {
-                    Image(systemName: "rectangle.expand.vertical")
-                }
-                .toggleStyle(.button)
-                .controlSize(.small)
-                .help("Viewport-Only Focus Mode (⌥⌘F)")
-                .accessibilityLabel("Viewport Only Mode")
-                .accessibilityIdentifier("macpoly.toolbar.viewportOnly")
-
-                Button {
+                // Prominent 1-Click Path-Traced Beauty Shot & 5-Format Publisher
+                StudioDirectorPillButton(
+                    "Snap",
+                    systemImage: "camera.shutter.button.fill",
+                    tint: .orange,
+                    prominent: true
+                ) {
                     showingBeautySnapPopover.toggle()
-                } label: {
-                    Label("Snap", systemImage: "camera.shutter.button.fill")
                 }
-                .buttonStyle(.bordered)
-                .tint(.orange)
-                .controlSize(.small)
                 .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
-                .help("1-Click Path-Traced Beauty Shot (Copy to Clipboard or Save PNG)")
+                .help("1-Click Path-Traced Beauty Shot, 360° MP4 & 5-Format Master Publisher")
                 .accessibilityLabel("Quick Path-Traced Beauty Shot")
                 .accessibilityIdentifier("macpoly.toolbar.beautySnapButton")
                 .popover(isPresented: $showingBeautySnapPopover) {
                     beautySnapPopover
                 }
 
-                Button {
-                    editorState.setWorkspace(.render)
-                } label: {
-                    Label("Render", systemImage: "photo.artframe")
+                StudioDockIconButton(
+                    systemImage: "sidebar.right",
+                    label: "Toggle Inspector",
+                    isActive: editorState.showInspector && !editorState.viewportOnly,
+                    size: 28
+                ) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        editorState.showInspector.toggle()
+                        editorState.preferences.showInspector = editorState.showInspector
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
-                .accessibilityIdentifier("macpoly.toolbar.renderButton")
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 12)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(height: AppleStudioMetrics.headerHeight)
+        .background(.bar)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.09))
+                .frame(height: 0.75)
+        }
+    }
+
+    private func workspaceIcon(_ ws: WorkspaceKind) -> String {
+        switch ws {
+        case .model: return "cube.transparent"
+        case .sculpt: return "hand.draw"
+        case .uvMaterials: return "paintpalette"
+        case .animate: return "timeline.selection"
+        case .render: return "photo.artframe"
+        }
+    }
+
+    private func workspaceIdentifierKey(_ ws: WorkspaceKind) -> String {
+        switch ws {
+        case .model: return "model"
+        case .sculpt: return "sculpt"
+        case .uvMaterials: return "uvMaterials"
+        case .animate: return "animate"
+        case .render: return "render"
+        }
+    }
+
+    private func shadingIconButton(_ mode: ShadingMode, icon: String, help: String) -> some View {
+        let isSelected = editorState.shadingMode == mode
+        return Button {
+            editorState.shadingMode = mode
+            editorState.reevaluateScene()
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.75))
+                .frame(width: 26, height: 24)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.clear))
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
+    // MARK: - Floating Left Liquid Glass Tool Rail (Reality Composer Pro / Freeform style!)
+
+    private var floatingLeftToolRail: some View {
+        VStack(spacing: 4) {
+            // Interaction Modes (Object / Edit / Sculpt)
+            StudioDockIconButton(
+                systemImage: "cube",
+                label: "Object Mode",
+                isActive: editorState.selection.mode == .object
+            ) {
+                editorState.setInteractionMode(.object)
+            }
+            StudioDockIconButton(
+                systemImage: "square.dashed",
+                label: "Edit Mesh Mode",
+                isActive: editorState.selection.mode == .edit
+            ) {
+                editorState.setInteractionMode(.edit)
+            }
+            StudioDockIconButton(
+                systemImage: "hand.draw",
+                label: "Sculpt Mode",
+                isActive: editorState.selection.mode == .sculpt
+            ) {
+                editorState.setInteractionMode(.sculpt)
+            }
+
+            StudioHairlineDivider(vertical: false, length: 20)
+                .padding(.vertical, 2)
+
+            // 3D Gizmo Tools
+            StudioDockIconButton(
+                systemImage: "cursorarrow",
+                label: "Select Tool",
+                isActive: editorState.activeGizmoTool == .select
+            ) {
+                editorState.setActiveGizmoTool(.select)
+            }
+            StudioDockIconButton(
+                systemImage: "arrow.up.and.down.and.arrow.left.and.right",
+                label: "Move Gizmo (W)",
+                isActive: editorState.activeGizmoTool == .translate
+            ) {
+                editorState.setActiveGizmoTool(.translate)
+            }
+            StudioDockIconButton(
+                systemImage: "arrow.triangle.2.circlepath",
+                label: "Rotate Gizmo (E)",
+                isActive: editorState.activeGizmoTool == .rotate
+            ) {
+                editorState.setActiveGizmoTool(.rotate)
+            }
+            StudioDockIconButton(
+                systemImage: "arrow.up.left.and.arrow.down.right",
+                label: "Scale Gizmo (R)",
+                isActive: editorState.activeGizmoTool == .scale
+            ) {
+                editorState.setActiveGizmoTool(.scale)
+            }
+
+            // Contextual Edit-Mode Component Domain & Modeling Actions
+            if editorState.selection.mode == .edit {
+                StudioHairlineDivider(vertical: false, length: 20)
+                    .padding(.vertical, 2)
+
+                StudioDockIconButton(
+                    systemImage: "circle.fill",
+                    label: "Vertex Domain (1)",
+                    isActive: editorState.selection.domain == .vertex,
+                    tint: .orange
+                ) {
+                    editorState.setComponentDomain(.vertex)
+                }
+                StudioDockIconButton(
+                    systemImage: "line.diagonal",
+                    label: "Edge Domain (2)",
+                    isActive: editorState.selection.domain == .edge,
+                    tint: .orange
+                ) {
+                    editorState.setComponentDomain(.edge)
+                }
+                StudioDockIconButton(
+                    systemImage: "square.fill",
+                    label: "Face Domain (3)",
+                    isActive: editorState.selection.domain == .face,
+                    tint: .orange
+                ) {
+                    editorState.setComponentDomain(.face)
+                }
+
+                StudioHairlineDivider(vertical: false, length: 20)
+                    .padding(.vertical, 2)
+
+                StudioDockIconButton(systemImage: StudioTool.extrude.systemImage, label: "Extrude (E)") {
+                    editorState.activeTool = .extrude; editorState.beginExtrudePreview()
+                }
+                StudioDockIconButton(systemImage: StudioTool.inset.systemImage, label: "Inset (I)") {
+                    editorState.activeTool = .inset; editorState.beginInsetPreview()
+                }
+                StudioDockIconButton(systemImage: StudioTool.bevel.systemImage, label: "Bevel (⌘B)") {
+                    editorState.activeTool = .bevel; editorState.beginBevelPreview()
+                }
+                StudioDockIconButton(systemImage: StudioTool.loopCut.systemImage, label: "Loop Cut (⌘R)") {
+                    editorState.activeTool = .loopCut; editorState.beginLoopCutPreview()
+                }
+            }
+
+            StudioHairlineDivider(vertical: false, length: 20)
+                .padding(.vertical, 2)
+
+            // Precision (Snapping + Space + Pivot Popover)
+            StudioDockIconButton(
+                systemImage: "magnet",
+                label: "Snapping, Orientation & Pivot",
+                isActive: editorState.snapSettings.enabled || showingPrecisionPopover
+            ) {
+                showingPrecisionPopover.toggle()
+            }
+            .popover(isPresented: $showingPrecisionPopover, arrowEdge: .trailing) {
+                precisionToolsPopover
+            }
+
+            StudioDockIconButton(
+                systemImage: "square.on.square.dashed",
+                label: "Toggle X-Ray Selection (⌥Z)",
+                isActive: editorState.xRayEnabled
+            ) {
+                editorState.xRayEnabled.toggle()
+                editorState.reevaluateScene()
+            }
+
+            StudioDockIconButton(
+                systemImage: "square.grid.3x3",
+                label: "Toggle Wireframe-on-Shaded Overlay",
+                isActive: editorState.overlayOptions.showWireframeOverlay
+            ) {
+                editorState.overlayOptions.showWireframeOverlay.toggle()
+            }
+        }
+        .padding(5)
+        .studioGlassPanel(cornerRadius: 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.toolbar.gizmoPicker")
+    }
+
+    private var precisionToolsPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Precision & Snapping", systemImage: "magnet")
+                    .font(.headline)
+                Spacer()
+                Toggle("Snap", isOn: $editorState.snapSettings.enabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Orientation Space").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Picker("Space", selection: $editorState.transformSpace) {
+                    Text("World").tag(TransformSpace.world)
+                    Text("Local").tag(TransformSpace.local)
+                }
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Transform Pivot").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Picker("Pivot", selection: $editorState.pivotMode) {
+                    Text("Median").tag(PivotMode.median)
+                    Text("Origins").tag(PivotMode.individualOrigins)
+                    Text("3D Cursor").tag(PivotMode.cursor3D)
+                    Text("Active").tag(PivotMode.activeElement)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .controlSize(.small)
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Snap Targets").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                snapTargetToggle("Grid (0.1 m)", target: .grid)
+                snapTargetToggle("Vertex", target: .vertex)
+                snapTargetToggle("Edge Midpoint", target: .edgeMidpoint)
+                snapTargetToggle("Face Surface", target: .faceSurface)
+                Toggle("Align to Surface Normal", isOn: $editorState.snapSettings.alignToSurfaceNormal)
+            }
+            .font(.caption)
+        }
+        .padding(14)
+        .frame(width: 240)
+    }
+
+    // MARK: - Floating Bottom-Center Liquid Glass Studio Director Dock!
+
+    private var floatingStudioDirectorDock: some View {
+        HStack(spacing: 3) {
+            StudioDirectorPillButton(
+                "Sky",
+                systemImage: "sun.horizon.fill",
+                isActive: showingSkyPopover || editorState.snapshot.environment.hdriVisibleInBackground,
+                tint: .cyan
+            ) {
+                showingSkyPopover.toggle()
+            }
+            .help("18 Procedural HDRI Domes, Exposure, Auto-Light & Master Light Scaler")
+            .accessibilityIdentifier("macpoly.toolbar.skyQuickButton")
+            .popover(isPresented: $showingSkyPopover, arrowEdge: .top) {
+                skyQuickPopover
+            }
+
+            StudioDirectorPillButton(
+                "Materials",
+                systemImage: "paintpalette.fill",
+                isActive: showingQuickMatPopover,
+                tint: .purple
+            ) {
+                showingQuickMatPopover.toggle()
+            }
+            .help("1-Click Quick PBR 2.0 Shaders (62 Built-In 3D Metal Shaders) & Purge Unused")
+            .accessibilityIdentifier("macpoly.toolbar.quickMatButton")
+            .popover(isPresented: $showingQuickMatPopover, arrowEdge: .top) {
+                quickMaterialSwatchPopover
+            }
+
+            StudioDirectorPillButton(
+                "Look & FX",
+                systemImage: "sparkles",
+                isActive: showingPostFXPopover || editorState.snapshot.environment.postProcess.isActive || editorState.snapshot.environment.atmosphere.isActive,
+                tint: .indigo
+            ) {
+                showingPostFXPopover.toggle()
+            }
+            .help("Studio Look Director, 8 Film LUTs, AgX, Anamorphic Glare & Height Fog")
+            .accessibilityIdentifier("macpoly.toolbar.postFXButton")
+            .popover(isPresented: $showingPostFXPopover, arrowEdge: .top) {
+                postFXPopover
+            }
+
+            StudioDirectorPillButton(
+                "\(Int(editorState.editorCamera.focalLengthMM.rounded()))mm",
+                systemImage: "camera.aperture",
+                isActive: showingLensPopover || turntableSpinActive,
+                tint: .teal
+            ) {
+                showingLensPopover.toggle()
+            }
+            .help("Cinema Lens Rig, Cam 1–4 Bookmarks, Auto Hero Shot & Live Turntable")
+            .accessibilityIdentifier("macpoly.toolbar.lensRigButton")
+            .popover(isPresented: $showingLensPopover, arrowEdge: .top) {
+                cinemaLensPopover
+            }
+
+            StudioHairlineDivider(vertical: true, length: 16)
+                .padding(.horizontal, 4)
+
+            StudioDirectorPillButton(
+                "Nodes",
+                systemImage: "point.3.connected.trianglepath.dotted",
+                isActive: editorState.isNodeEditorOpen
+            ) {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    editorState.isNodeEditorOpen.toggle()
+                }
+            }
+            .help("Toggle Procedural Geometry & Shader Node Graph")
+            .accessibilityIdentifier("macpoly.toolbar.nodesToggle")
+
+            StudioDirectorPillButton(
+                "Q",
+                systemImage: "circle.grid.cross",
+                isActive: editorState.isPieMenuOpen
+            ) {
+                editorState.togglePieMenu()
+            }
+            .help("Quick Radial Pie Menu (Q)")
+            .accessibilityIdentifier("macpoly.toolbar.pieMenuButton")
+
+            StudioDirectorPillButton(
+                "",
+                systemImage: editorState.viewportOnly ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                isActive: editorState.viewportOnly
+            ) {
+                withAnimation(.easeInOut(duration: 0.20)) {
+                    editorState.viewportOnly.toggle()
+                }
+            }
+            .help("Zen Viewport-Only Focus Mode (⌥⌘F)")
+            .accessibilityIdentifier("macpoly.toolbar.viewportOnly")
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .studioGlassCapsule()
     }
 
     private var skyQuickPopover: some View {
@@ -1635,47 +1781,28 @@ public struct StudioRootView: View {
                 diagnosticsPopoverContent
             }
 
-            // Pane toggles
-            HStack(spacing: 4) {
-                Button {
-                    editorState.showLeftSidebar.toggle()
-                    editorState.preferences.showLeftSidebar = editorState.showLeftSidebar
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle Scene Tree Sidebar")
-
-                Button {
+            // Timeline Drawer toggle
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
                     editorState.showTimeline.toggle()
                     editorState.preferences.showTimeline = editorState.showTimeline
-                } label: {
-                    Image(systemName: "timeline.selection")
                 }
-                .buttonStyle(.borderless)
-                .help("Toggle Timeline Drawer")
-
-                Button {
-                    editorState.isNodeEditorOpen.toggle()
-                } label: {
-                    Image(systemName: "point.3.connected.trianglepath.dotted")
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle Procedural Node Graph Editor")
-
-                Button {
-                    editorState.showInspector.toggle()
-                    editorState.preferences.showInspector = editorState.showInspector
-                } label: {
-                    Image(systemName: "sidebar.right")
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle Inspector Sidebar")
+            } label: {
+                Image(systemName: "timeline.selection")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(editorState.showTimeline ? Color.accentColor : Color.secondary)
             }
+            .buttonStyle(.borderless)
+            .help("Toggle Animation Timeline Drawer")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .padding(.horizontal, 12)
+        .frame(height: AppleStudioMetrics.statusHeight)
+        .background(.bar)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.08))
+                .frame(height: 0.75)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.status.strip")
     }

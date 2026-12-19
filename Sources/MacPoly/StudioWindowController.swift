@@ -19,8 +19,13 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
         let window = NSWindow(contentViewController: hostingController)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .visible
+        window.isMovableByWindowBackground = false
+        window.tabbingIdentifier = "MacPolyDocumentTabGroup"
+        window.tabbingMode = UserPreferences.shared.openDocumentsInTabs ? .preferred : .disallowed
         window.contentMinSize = NSSize(width: 1024, height: 700)
-        window.setContentSize(NSSize(width: 1360, height: 860))
+        window.setContentSize(NSSize(width: 1440, height: 900))
         window.title = document.displayName ?? "Untitled"
         window.collectionBehavior = [.fullScreenPrimary]
         window.isRestorable = true
@@ -37,6 +42,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     public func rebindEditorState() {
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState)
+    }
+
+    /// Powers the native macOS `+` button in the window tab bar!
+    @objc override public func newWindowForTab(_ sender: Any?) {
+        (NSDocumentController.shared as? MacPolyDocumentController)?.newTabAction(sender)
     }
 
     private var state: DocumentEditorState { macPolyDocument.editorState }

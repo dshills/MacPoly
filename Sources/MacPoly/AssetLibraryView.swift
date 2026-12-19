@@ -10,13 +10,14 @@ public struct AssetLibraryView: View {
     @Bindable public var editorState: DocumentEditorState
     @Binding public var isPresented: Bool
 
-    @State private var selectedTab: LibraryTab = .props
+    @State private var selectedTab: LibraryTab = .examples
+    @State private var searchQuery: String = ""
 
     public enum LibraryTab: String, CaseIterable, Identifiable {
-        case props = "Props"
+        case examples = "Examples"
+        case props = "Generators"
         case materials = "Materials"
         case studios = "Studios"
-        case examples = "Examples"
         public var id: String { rawValue }
     }
 
@@ -27,24 +28,71 @@ public struct AssetLibraryView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Label("Asset & Material Library", systemImage: "square.grid.2x2")
-                    .font(.headline)
-                Spacer()
-                Picker("", selection: $selectedTab) {
-                    ForEach(LibraryTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 340)
-                Spacer()
-                Button("Done") { isPresented = false }
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
+            // Spacious Apple Photos / App Store-inspired Studio Browser Header
+            VStack(spacing: 10) {
+                HStack(spacing: 12) {
+                    Label("Studio Library", systemImage: "square.grid.2x2.fill")
+                        .font(.system(size: 14, weight: .semibold))
 
-            Divider()
+                    Spacer()
+
+                    HStack(spacing: 3) {
+                        ForEach(LibraryTab.allCases) { tab in
+                            let isSel = selectedTab == tab
+                            Button {
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                                    selectedTab = tab
+                                }
+                            } label: {
+                                Text(tab.rawValue)
+                                    .font(.system(size: 11.5, weight: isSel ? .semibold : .medium))
+                                    .foregroundStyle(isSel ? Color.white : Color.primary.opacity(0.78))
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 25)
+                                    .background(
+                                        Capsule()
+                                            .fill(isSel ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color.clear))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+
+                    Spacer()
+
+                    Button("Done") { isPresented = false }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .keyboardShortcut(.cancelAction)
+                }
+
+                if selectedTab == .examples {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                        TextField("Filter 61 curated flagship showcases…", text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                        if !searchQuery.isEmpty {
+                            Button { searchQuery = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.primary.opacity(0.06), in: Capsule())
+                }
+            }
+            .padding(14)
+
+            Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 0.75)
 
             ScrollView {
                 switch selectedTab {
@@ -60,7 +108,7 @@ public struct AssetLibraryView: View {
             }
             .padding(14)
         }
-        .frame(width: 640, height: 440)
+        .frame(width: 760, height: 560)
         .accessibilityIdentifier("macpoly.assetLibrary")
     }
 
@@ -620,44 +668,67 @@ public struct AssetLibraryView: View {
     }
 
     private var examplesGalleryGrid: some View {
-        let entries = discoverExamples()
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let allEntries = discoverExamples()
+        let entries = q.isEmpty ? allEntries : allEntries.filter {
+            $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.id.lowercased().contains(q)
+        }
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Curated Studio Examples (Click any scene to open in MacPoly)")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("\(entries.count) Curated Studio Showcases")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("Click any scene to open live in MacPoly")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
 
             if entries.isEmpty {
-                Text("No bundled .macpoly example scenes found.")
-                    .font(.caption)
+                Text("No matching .macpoly example scenes found.")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                    .padding(.vertical, 20)
+                    .padding(.vertical, 24)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 215), spacing: 14)], spacing: 14) {
                     ForEach(entries) { entry in
                         Button {
                             NSDocumentController.shared.openDocument(withContentsOf: entry.packageURL, display: true) { _, _, _ in }
                             isPresented = false
                         } label: {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 7) {
                                 if let pURL = entry.previewURL, let nsImg = NSImage(contentsOf: pURL) {
                                     Image(nsImage: nsImg)
                                         .resizable()
                                         .aspectRatio(16.0 / 10.0, contentMode: .fill)
-                                        .frame(height: 96)
+                                        .frame(height: 124)
                                         .clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                                 } else {
-                                    RoundedRectangle(cornerRadius: 7)
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
                                         .fill(Color.accentColor.opacity(0.14))
-                                        .frame(height: 96)
+                                        .frame(height: 124)
                                         .overlay(Image(systemName: "cube.transparent").font(.title).foregroundStyle(.secondary))
                                 }
-                                Text(entry.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Text(entry.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.title)
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(entry.subtitle)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                .padding(.horizontal, 3)
                             }
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .padding(8)
-                            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                            )
                         }
                         .buttonStyle(.plain)
                     }

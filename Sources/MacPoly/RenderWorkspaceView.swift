@@ -375,7 +375,8 @@ public struct RenderWorkspaceView: View {
             }
             .padding(10)
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .groupBoxStyle(AppleStudioGroupBoxStyle())
+        .background(.regularMaterial)
         .onAppear {
             if let clip = editorState.activeClip {
                 rangeStart = clip.startFrame

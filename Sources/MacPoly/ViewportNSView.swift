@@ -39,6 +39,8 @@ public final class ViewportMTKView: MTKView {
     // V1.4 Progressive Path Tracing display timer (~30 Hz up to 64 spp, stops cleanly when converged)
     private static let maxProgressivePathTraceSamples: Int = 64
     private var pathTraceTimerTask: Task<Void, Never>?
+    private var pendingResizeDispatch: Bool = false
+    private var pendingDiagnosticsDispatch: Bool = false
 
     public init(editorState: DocumentEditorState) {
         self.editorState = editorState
@@ -68,9 +70,15 @@ public final class ViewportMTKView: MTKView {
 
     private func bindState() {
         renderer.onDeviceStateChanged = { [weak self] available, msg in
+            DispatchQueue.main.async {
+                self?.editorState.handleMetalDeviceState(available: available, message: msg)
+            }
+        }
+        let available = renderer.isDeviceAvailable
+        let msg = renderer.deviceFailureMessage
+        DispatchQueue.main.async { [weak self] in
             self?.editorState.handleMetalDeviceState(available: available, message: msg)
         }
-        editorState.handleMetalDeviceState(available: renderer.isDeviceAvailable, message: renderer.deviceFailureMessage)
         editorState.onRequestViewportRedraw = { [weak self] in
             self?.syncRendererFromState()
         }
@@ -83,28 +91,39 @@ public final class ViewportMTKView: MTKView {
     }
 
     public func syncRendererFromState() {
-        let size = bounds.size
-        if size.width > 1 && size.height > 1 {
-            if editorState.viewportSizePoints != size {
-                editorState.viewportSizePoints = size
-            }
-            let aspect = Double(size.width / size.height)
-            if abs(editorState.viewportAspectRatio - aspect) > 1e-4 {
-                editorState.viewportAspectRatio = aspect
-            }
-        }
         renderer.shadingMode = editorState.shadingMode
         renderer.xRayEnabled = editorState.xRayEnabled
         renderer.overlayContext = editorState.buildOverlayContext()
         renderer.currentPacket = editorState.currentPacket
         renderer.requestRedraw()
-        let sampleCount = (editorState.shadingMode == .pathTraced) ? renderer.pathTraceSampleCount : 0
-        if editorState.pathTraceSampleCount != sampleCount {
-            editorState.pathTraceSampleCount = sampleCount
-        }
-        updateProgressivePathTraceTimer()
-        editorState.updateViewportDiagnostics(renderer.diagnostics())
         updateAccessibilityDescription()
+
+        // Defer any @Observable writebacks out of AppKit/SwiftUI layout & updateNSView passes
+        // so we never trigger _postWindowNeedsUpdateConstraints during an active display cycle.
+        let size = bounds.size
+        let sampleCount = (editorState.shadingMode == .pathTraced) ? renderer.pathTraceSampleCount : 0
+        let diag = renderer.diagnostics()
+        if !pendingDiagnosticsDispatch {
+            pendingDiagnosticsDispatch = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pendingDiagnosticsDispatch = false
+                if size.width > 1 && size.height > 1 {
+                    if self.editorState.viewportSizePoints != size {
+                        self.editorState.viewportSizePoints = size
+                    }
+                    let aspect = Double(size.width / size.height)
+                    if abs(self.editorState.viewportAspectRatio - aspect) > 1e-4 {
+                        self.editorState.viewportAspectRatio = aspect
+                    }
+                }
+                if self.editorState.pathTraceSampleCount != sampleCount {
+                    self.editorState.pathTraceSampleCount = sampleCount
+                }
+                self.updateProgressivePathTraceTimer()
+                self.editorState.updateViewportDiagnostics(diag)
+            }
+        }
     }
 
     private func updateProgressivePathTraceTimer() {
@@ -202,10 +221,22 @@ public final class ViewportMTKView: MTKView {
 
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if newSize.width > 1 && newSize.height > 1 {
-            editorState.viewportSizePoints = newSize
-            editorState.viewportAspectRatio = Double(newSize.width / newSize.height)
-            editorState.reevaluateScene()
+        guard newSize.width > 1 && newSize.height > 1 else { return }
+        guard !pendingResizeDispatch else { return }
+        pendingResizeDispatch = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pendingResizeDispatch = false
+            let currentSize = self.bounds.size
+            guard currentSize.width > 1 && currentSize.height > 1 else { return }
+            let aspect = Double(currentSize.width / currentSize.height)
+            let sizeChanged = self.editorState.viewportSizePoints != currentSize
+            let aspectChanged = abs(self.editorState.viewportAspectRatio - aspect) > 1e-4
+            if sizeChanged || aspectChanged {
+                self.editorState.viewportSizePoints = currentSize
+                self.editorState.viewportAspectRatio = aspect
+                self.editorState.reevaluateScene()
+            }
         }
     }
 
