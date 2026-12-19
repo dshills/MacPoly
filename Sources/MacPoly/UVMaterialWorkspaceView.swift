@@ -915,6 +915,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case alpineStainedPlanks = "Alpine Oak Planks"
     case imperialCloisonne = "Ming Cloisonné"
     case celestialLapisVault = "Lapis Starfield"
+    case verdigrisPatinaCopper = "Verdigris Copper"
+    case edoSeigaihaBrocade = "Edo Seigaiha Wave"
 
     public var id: String { rawValue }
 
@@ -969,6 +971,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .alpineStainedPlanks: return Color(red: 0.46, green: 0.28, blue: 0.14)
         case .imperialCloisonne: return Color(red: 0.08, green: 0.56, blue: 0.62)
         case .celestialLapisVault: return Color(red: 0.10, green: 0.18, blue: 0.56)
+        case .verdigrisPatinaCopper: return Color(red: 0.24, green: 0.64, blue: 0.56)
+        case .edoSeigaihaBrocade: return Color(red: 0.12, green: 0.22, blue: 0.48)
         }
     }
 
@@ -1725,6 +1729,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.patternScale = 1.5
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .verdigrisPatinaCopper:
+            copy.baseColorFactor = SIMD4<Double>(0.76, 0.42, 0.22, 1.0)
+            copy.metallicFactor = 0.72
+            copy.roughnessFactor = 0.38
+            copy.clearcoatFactor = 0.15
+            copy.clearcoatRoughness = 0.22
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .patinaCopper
+            copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .edoSeigaihaBrocade:
+            copy.baseColorFactor = SIMD4<Double>(0.06, 0.14, 0.36, 1.0)
+            copy.metallicFactor = 0.38
+            copy.roughnessFactor = 0.26
+            copy.clearcoatFactor = 0.35
+            copy.clearcoatRoughness = 0.14
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .japaneseSeigaiha
+            copy.patternScale = 1.8
+            copy.sheenColor = SIMD3<Double>(0.92, 0.78, 0.38)
+            copy.sheenRoughness = 0.35
             copy.doubleSided = false
         }
         return copy

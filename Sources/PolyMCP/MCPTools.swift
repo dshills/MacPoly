@@ -3058,8 +3058,71 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_v7_grand_showcase_audit",
-            description: "MacPoly V7.0 Grand Milestone Capability & Showcase Readiness Certificate: reports exact installed native MCP tool count (200), built-in 3D Metal shader count (40), procedural HDRI dome count (12), cinema LUT count (8), and active scene readiness diagnostics.",
+            description: "MacPoly V7.0+ Grand Milestone Capability & Showcase Readiness Certificate: reports exact installed native MCP tool count, built-in 3D Metal shader count, procedural HDRI dome count, cinema LUT count, and active scene readiness diagnostics.",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        // V7.1 Monumental Engineering, Linear Duplication, Batch Visibility & 42-Shader Suite (204 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_dutch_windmill",
+            description: "Create a tapered octagonal Dutch smock windmill with stone plinth, timber gallery stage, thatched cap, tailpole & 4 sweeping lattice wind-sails (3 material slots: 0=tower/thatch, 1=timber/sails, 2=canvas/stone trim).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default DutchWindmill)."),
+                    "height": MCPSchemaBuilder.number("Total tower height in meters (default 6.4)."),
+                    "sailSpan": MCPSchemaBuilder.number("Tip-to-tip wind-sail span in meters (default 4.6)."),
+                    "towerMaterial": MCPSchemaBuilder.string("Material for slot 0 (tower & thatched cap)."),
+                    "timberMaterial": MCPSchemaBuilder.string("Material for slot 1 (gallery, beams & sail spars)."),
+                    "canvasMaterial": MCPSchemaBuilder.string("Material for slot 2 (sail cloth & stone plinth)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_crystal_fountain",
+            description: "Create a tiered Art-Deco/fantasy illuminated cascading crystal fountain with octagonal stone basin, brass rims, 2 fluted bowls, water plume & 24 parabolic water arcs (3 material slots: 0=stone, 1=brass trim, 2=crystal water/glow).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default CrystalFountain)."),
+                    "radius": MCPSchemaBuilder.number("Basin radius in meters (default 2.6)."),
+                    "height": MCPSchemaBuilder.number("Total height in meters (default 3.6)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (stone basin & bowls)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Material for slot 1 (brass coping & spire)."),
+                    "waterMaterial": MCPSchemaBuilder.string("Material for slot 2 (crystal water & glowing arcs)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_duplicate_along_line",
+            description: "Duplicate a source scene object `count` times evenly spaced along a 3D line from `start` to `end` (or offset by `step` vector) with optional incremental Y yaw & scale — ideal for bridge lampposts, promenade lanterns, colonnades, or avenue trees.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Source object name or UUID."),
+                    "count": MCPSchemaBuilder.integer("Number of duplicates to create (1..64, default 5)."),
+                    "start": MCPSchemaBuilder.vec3("Optional start position [x, y, z] (defaults to source object's translation)."),
+                    "end": MCPSchemaBuilder.vec3("Optional end position [x, y, z]. If omitted, uses `step` offset per copy."),
+                    "step": MCPSchemaBuilder.vec3("Per-copy offset [dx, dy, dz] when `end` is not provided (default [2.0, 0, 0])."),
+                    "yawStepDegrees": MCPSchemaBuilder.number("Optional incremental Y rotation in degrees per duplicate (default 0)."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional name prefix for duplicates.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_batch_set_visibility",
+            description: "Show or hide multiple objects at once by explicit names list or name prefix match in a single undoable transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "Optional explicit list of object names or UUIDs."),
+                    "prefix": MCPSchemaBuilder.string("Optional case-insensitive name prefix to match objects (e.g. 'Lamp_')."),
+                    "visible": MCPSchemaBuilder.boolean("Target visibility state (true = show, false = hide).")
+                ],
+                required: ["visible"]
+            )
         )
     ]
 
@@ -3385,6 +3448,12 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_focus_camera_on_object": return try await handleSceneFocusCameraOnObject(arguments)
             case "scene_create_reflection_pool": return try await handleSceneCreateReflectionPool(arguments)
             case "scene_v7_grand_showcase_audit": return await handleSceneV7GrandShowcaseAudit()
+
+            // V7.1 Monumental Engineering, Linear Duplication, Batch Visibility & 42-Shader Suite (204 Native MCP Tools!)
+            case "object_add_dutch_windmill": return try await handleObjectAddDutchWindmill(arguments)
+            case "object_add_crystal_fountain": return try await handleObjectAddCrystalFountain(arguments)
+            case "scene_duplicate_along_line": return try await handleSceneDuplicateAlongLine(arguments)
+            case "scene_batch_set_visibility": return try await handleSceneBatchSetVisibility(arguments)
 
             default:
                 return .error(
@@ -12897,7 +12966,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.0"),
+            "studioVersion": .string("MacPoly V7.1"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -12905,6 +12974,161 @@ internal struct MCPToolRegistry: Sendable {
             "activeSceneReady": .bool(hasMeshes && hasCamera),
             "objectCount": .int(Int64(snapshot.objects.count)),
             "materialCount": .int(Int64(snapshot.materials.count))
+        ]))
+    }
+
+    // MARK: - V7.1 Monumental Engineering, Linear Duplication & Batch Visibility (204 Native MCP Tools!)
+
+    private func handleObjectAddDutchWindmill(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 6.4
+        let sailSpan = args["sailSpan"]?.doubleValue ?? 4.6
+        let towerMat: MaterialID? = try args["towerMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let canvasMat: MaterialID? = try args["canvasMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MonumentalEngineeringGenerators.dutchWindmill(height: height, sailSpan: sailSpan)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DutchWindmill", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [towerMat, timberMat, canvasMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Dutch Windmill")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddCrystalFountain(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 2.6
+        let height = args["height"]?.doubleValue ?? 3.6
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassMat: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let waterMat: MaterialID? = try args["waterMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MonumentalEngineeringGenerators.crystalFountain(radius: radius, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CrystalFountain", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, brassMat, waterMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Crystal Fountain")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneDuplicateAlongLine(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let src = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let count = max(1, min(64, Int(args["count"]?.intValue ?? 5)))
+        func readVec3(_ key: String) -> SIMD3<Double>? {
+            guard let arr = args[key]?.arrayValue, arr.count >= 3,
+                  let x = arr[0].doubleValue, let y = arr[1].doubleValue, let z = arr[2].doubleValue else { return nil }
+            return SIMD3<Double>(x, y, z)
+        }
+        let start = readVec3("start") ?? src.transform.translation
+        let endOpt = readVec3("end")
+        let stepVec = readVec3("step") ?? SIMD3<Double>(2.0, 0.0, 0.0)
+        let yawStep = args["yawStepDegrees"]?.doubleValue ?? 0.0
+        let prefix = args["namePrefix"]?.stringValue ?? "\(src.name)_Line"
+
+        var cmds: [DocumentCommand] = []
+        var createdNames: [JSONValue] = []
+        var usedNames = Set(snapshot.objects.values.map(\.name))
+
+        for i in 0..<count {
+            let pos: SIMD3<Double>
+            if let end = endOpt {
+                let t = count == 1 ? 0.0 : Double(i) / Double(count - 1)
+                pos = start + (end - start) * t
+            } else {
+                pos = start + stepVec * Double(i + 1)
+            }
+            var t = src.transform
+            t.translation = pos
+            if abs(yawStep) > 1e-6 {
+                let rad = yawStep * Double(i) * .pi / 180.0
+                t.rotation = Quatd(xyzw: SIMD4<Double>(0.0, sin(rad * 0.5), 0.0, cos(rad * 0.5))) * t.rotation
+            }
+            var name = String(format: "%@_%02d", prefix, i + 1)
+            var suffix = 1
+            while usedNames.contains(name) {
+                name = String(format: "%@_%02d_%d", prefix, i + 1, suffix)
+                suffix += 1
+            }
+            usedNames.insert(name)
+            let dup = SceneObject(
+                id: ObjectID(),
+                name: name,
+                collectionID: src.collectionID,
+                parentID: src.parentID,
+                transform: t,
+                viewportVisible: src.viewportVisible,
+                kind: src.kind
+            )
+            cmds.append(.addObject(object: dup, mesh: nil, meshName: nil))
+            createdNames.append(.string(name))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Duplicate Along Line"), label: "Duplicate Along Line")
+        return .json(.object([
+            "sourceObject": .string(src.name),
+            "createdCount": .int(Int64(count)),
+            "createdObjects": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneBatchSetVisibility(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        guard let visible = args["visible"]?.boolValue else {
+            throw MCPToolError(code: "INVALID_ARGUMENTS", message: "Missing required boolean 'visible'.")
+        }
+        var targetIDs: [ObjectID] = []
+        var targetNames: [JSONValue] = []
+        if let arr = args["objects"]?.arrayValue {
+            for item in arr {
+                if let s = item.stringValue, let obj = try? resolveObject(s, in: snapshot) {
+                    if !targetIDs.contains(obj.id) {
+                        targetIDs.append(obj.id)
+                        targetNames.append(.string(obj.name))
+                    }
+                }
+            }
+        }
+        if let prefix = args["prefix"]?.stringValue, !prefix.isEmpty {
+            let lower = prefix.lowercased()
+            for obj in snapshot.objects.values.sorted(by: { $0.name < $1.name }) {
+                if obj.name.lowercased().hasPrefix(lower), !targetIDs.contains(obj.id) {
+                    targetIDs.append(obj.id)
+                    targetNames.append(.string(obj.name))
+                }
+            }
+        }
+        guard !targetIDs.isEmpty else {
+            throw MCPToolError(code: "NO_MATCHING_OBJECTS", message: "No scene objects matched the given objects list or prefix.")
+        }
+        let (updated, _, _) = try await host.applyCommand(.setVisibility(objectIDs: targetIDs, viewportVisible: visible), label: visible ? "Batch Show Objects" : "Batch Hide Objects")
+        return .json(.object([
+            "visible": .bool(visible),
+            "updatedCount": .int(Int64(targetIDs.count)),
+            "updatedObjects": .array(targetNames),
+            "revision": .int(Int64(updated.revision))
         ]))
     }
 

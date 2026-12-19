@@ -2870,4 +2870,83 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.celestialStarfield.shaderCode, 40)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 200, "Expected 200+ native MCP tools in MacPoly V7.0!")
     }
+
+    func testV71DutchWindmillCrystalFountainShadersAndBatchTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matCopper = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("VerdigrisPatina"),
+            "baseColor": .array([.double(0.76), .double(0.42), .double(0.22), .double(1.0)]),
+            "metallic": .double(0.72),
+            "roughness": .double(0.36),
+            "surfacePattern": .string("patinaCopper"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(matCopper.isError, "patinaCopper material failed: \(matCopper.parsedText ?? .null)")
+
+        let matWave = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("EdoSeigaihaSilk"),
+            "baseColor": .array([.double(0.06), .double(0.14), .double(0.36), .double(1.0)]),
+            "metallic": .double(0.38),
+            "roughness": .double(0.26),
+            "surfacePattern": .string("japaneseSeigaiha"),
+            "patternScale": .double(1.8)
+        ])
+        XCTAssertFalse(matWave.isError, "japaneseSeigaiha material failed: \(matWave.parsedText ?? .null)")
+
+        let millRes = try await callTool(server: server, name: "object_add_dutch_windmill", arguments: [
+            "name": .string("KinderdijkMill"),
+            "height": .double(6.4),
+            "sailSpan": .double(4.8),
+            "towerMaterial": .string("VerdigrisPatina"),
+            "canvasMaterial": .string("EdoSeigaihaSilk")
+        ])
+        XCTAssertFalse(millRes.isError, "object_add_dutch_windmill failed: \(millRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(millRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let fntRes = try await callTool(server: server, name: "object_add_crystal_fountain", arguments: [
+            "name": .string("ArtDecoFountain"),
+            "radius": .double(2.4),
+            "height": .double(3.4),
+            "translation": .array([.double(5.0), .double(0.0), .double(0.0)])
+        ])
+        XCTAssertFalse(fntRes.isError, "object_add_crystal_fountain failed: \(fntRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(fntRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let lineRes = try await callTool(server: server, name: "scene_duplicate_along_line", arguments: [
+            "object": .string("ArtDecoFountain"),
+            "count": .int(3),
+            "start": .array([.double(-6.0), .double(0.0), .double(4.0)]),
+            "end": .array([.double(6.0), .double(0.0), .double(4.0)]),
+            "namePrefix": .string("PromenadeFountain")
+        ])
+        XCTAssertFalse(lineRes.isError, "scene_duplicate_along_line failed: \(lineRes.parsedText ?? .null)")
+        XCTAssertEqual(lineRes.parsedText?["createdCount"]?.intValue, 3)
+
+        let hideRes = try await callTool(server: server, name: "scene_batch_set_visibility", arguments: [
+            "prefix": .string("PromenadeFountain"),
+            "visible": .bool(false)
+        ])
+        XCTAssertFalse(hideRes.isError, "scene_batch_set_visibility hide failed: \(hideRes.parsedText ?? .null)")
+        XCTAssertEqual(hideRes.parsedText?["updatedCount"]?.intValue, 3)
+
+        let showRes = try await callTool(server: server, name: "scene_batch_set_visibility", arguments: [
+            "prefix": .string("PromenadeFountain"),
+            "visible": .bool(true)
+        ])
+        XCTAssertFalse(showRes.isError)
+        XCTAssertEqual(showRes.parsedText?["updatedCount"]?.intValue, 3)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.1 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.patinaCopper.shaderCode, 41)
+        XCTAssertEqual(ProceduralSurfacePattern.japaneseSeigaiha.shaderCode, 42)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 204, "Expected 204+ native MCP tools in MacPoly V7.1!")
+    }
 }

@@ -350,6 +350,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Royal Crown Jewel", subtitle: "24k gold sovereign coronation crown on velvet cushion", icon: "crown.fill", tint: .purple) {
                 spawnMeshAsset(name: "RoyalCrown") { try GrandWondersGenerators.royalCrownJewel() }
             }
+            assetCard(title: "Dutch Windmill", subtitle: "Octagonal smock tower, timber gallery & 4 lattice sails", icon: "wind.circle.fill", tint: .orange) {
+                spawnMeshAsset(name: "DutchWindmill") { try MonumentalEngineeringGenerators.dutchWindmill() }
+            }
+            assetCard(title: "Crystal Fountain", subtitle: "Octagonal stone basin, tiered crystal bowls & water arcs", icon: "drop.halffull", tint: .cyan) {
+                spawnMeshAsset(name: "CrystalFountain") { try MonumentalEngineeringGenerators.crystalFountain() }
+            }
         }
     }
 
@@ -469,6 +475,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "GoldenGateTwilightBay": ("Golden Gate Twilight Bay (V7.1)", "51st Showcase (204 Native MCP Tools · 42 3D Shaders · 3× Faster Voronoi Bump!): Imperial Twilight Dusk, Twin-Tower Suspension Bridge, Verdigris Patina Copper Gate, Edo Seigaiha Silk & Crystal Fountain"),
             "TajMahalAlpenglowPalace": ("Taj Mahal Alpenglow Palace (V7.0)", "50TH FLAGSHIP SHOWCASE (200 Native MCP Tools · 40 3D Metal Shaders · 12 HDRI Domes!): Rose-Gold Alpine Dawn, Taj Mahal Onion-Dome Mausoleum, Ming Cloisonné, Lapis Starfield & Imperial Crown"),
             "SwissAlpineChaletMotorcycle": ("Swiss Alpine Chalet & Moto (V6.9)", "49th Showcase (192 MCP Tools · 38 3D Shaders!): Hand-Scraped Alpine Oak Chalet, Quilted Leather Café Racer Motorcycle & Twilight Matterhorn Peaks"),
             "AtlantisBioluminescentTemple": ("Atlantis Bioluminescent Temple (V6.8)", "48th Showcase (188 MCP Tools · 36 3D Shaders · 3× Faster Voronoi Bump!): Sunken Atlantean Trident Temple, Black Fire-Opal Guardian Dragon & Glowing Bio-Coral Reef"),
@@ -543,7 +550,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "GoldenGateTwilightBay", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

@@ -3042,6 +3042,143 @@ def build_taj_mahal_alpenglow_palace():
     run_mcp_session("TajMahalAlpenglowPalace", calls)
 
 
+def build_golden_gate_twilight_bay():
+    """Example 51 (V7.1): Golden Gate Twilight Bay — 204 Native MCP Tools · 42 Built-In 3D Shaders · Universal 3x Voronoi Bump Speedup!
+    Showcases V7.0 `imperialTwilight` (#12) 1024px indigo-copper twilight sky, vermilion Art-Deco Twin-Tower Suspension Bridge,
+    V7.1 Shader #41 `patinaCopper` (verdigris oxidized bronze), V7.1 Shader #42 `japaneseSeigaiha` (Edo gold-indigo silk wave),
+    V7.1 `object_add_crystal_fountain`, V7.1 `scene_duplicate_along_line` harbor lanterns, Luxury Sailing Yacht & Coastal Lighthouse!"""
+    macpoly_path = os.path.join(EXAMPLES, "GoldenGateTwilightBay.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "GoldenGateTwilightBay.usdz")
+    png_path = os.path.join(EXAMPLES, "GoldenGateTwilightBay.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "GoldenGateTwilightBay"}),
+        # V7.1 Shader #41: Verdigris Patinated Copper & Oxidized Bronze!
+        ("material_create", {"name": "VerdigrisBronze", "baseColor": [0.74, 0.42, 0.22, 1.0], "metallic": 0.72, "roughness": 0.36, "clearcoat": 0.15, "surfacePattern": "patinaCopper", "patternScale": 1.4}),
+        # V7.1 Shader #42: Edo Seigaiha Gold-and-Indigo Wave Silk Brocade!
+        ("material_create", {"name": "EdoSeigaihaGold", "baseColor": [0.06, 0.14, 0.36, 1.0], "metallic": 0.42, "roughness": 0.24, "clearcoat": 0.40, "surfacePattern": "japaneseSeigaiha", "patternScale": 1.6}),
+        # International Orange Art-Deco Bridge Steel & Brushed Suspension Cables
+        ("material_create", {"name": "GoldenGateVermilion", "baseColor": [0.76, 0.16, 0.08, 1.0], "metallic": 0.58, "roughness": 0.30, "clearcoat": 0.45, "surfacePattern": "brushedMetal", "patternScale": 1.2}),
+        ("material_create", {"name": "SteelSuspensionCable", "baseColor": [0.80, 0.82, 0.86, 1.0], "metallic": 0.94, "roughness": 0.20, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "BridgeDeckAsphalt", "baseColor": [0.10, 0.11, 0.13, 1.0], "metallic": 0.05, "roughness": 0.62}),
+        # Shimmering Rippled Twilight Bay Ocean
+        ("material_create", {"name": "TwilightBayWater", "baseColor": [0.03, 0.08, 0.16, 1.0], "metallic": 0.16, "roughness": 0.04, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "waterRipples", "patternScale": 0.45}),
+        # Granite Harbor Promenade & Cobblestone Quay
+        ("material_create", {"name": "HarborCobblestone", "baseColor": [0.34, 0.33, 0.32, 1.0], "metallic": 0.04, "roughness": 0.44, "clearcoat": 0.32, "clearcoatRoughness": 0.14, "surfacePattern": "cobblestone", "patternScale": 0.85}),
+        ("material_create", {"name": "CarvedGranite", "baseColor": [0.72, 0.70, 0.66, 1.0], "metallic": 0.02, "roughness": 0.42, "surfacePattern": "marble", "patternScale": 0.8}),
+        ("material_create", {"name": "PolishedBrass", "baseColor": [0.96, 0.76, 0.28, 1.0], "metallic": 0.98, "roughness": 0.14}),
+        # Illuminated Crystal Fountain Water & Warm Harbor Lantern Glow
+        ("material_create", {"name": "AquaticCrystalGlow", "baseColor": [0.16, 0.82, 0.96, 1.0], "metallic": 0.0, "roughness": 0.05, "transmission": 0.78, "ior": 1.38, "emissive": [0.18, 0.88, 1.0], "emissiveStrength": 1.65}),
+        ("material_create", {"name": "WarmHarborLantern", "baseColor": [1.0, 0.84, 0.48, 1.0], "metallic": 0.0, "roughness": 0.18, "emissive": [1.0, 0.68, 0.24], "emissiveStrength": 8.5}),
+        ("material_create", {"name": "YachtHullWhite", "baseColor": [0.95, 0.95, 0.94, 1.0], "metallic": 0.08, "roughness": 0.14, "clearcoat": 0.9}),
+        ("material_create", {"name": "YachtSailCream", "baseColor": [0.98, 0.94, 0.84, 1.0], "metallic": 0.0, "roughness": 0.55, "subsurface": 0.45, "subsurfaceColor": [1.0, 0.82, 0.54]}),
+        ("material_create", {"name": "DarkSlateHill", "baseColor": [0.10, 0.12, 0.15, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "crackedEarth", "patternScale": 0.28}),
+
+        # Wide Rippled Twilight Bay Ocean + Foreground Granite Harbor Quay
+        ("object_add_primitive", {"kind": "plane", "name": "TwilightBayOcean", "size": 160.0, "translation": [0.0, 0.0, -32.0], "material": "TwilightBayWater"}),
+        ("object_add_primitive", {"kind": "cube", "name": "HarborPromenadeDeck", "size": 1.0, "translation": [0.0, -0.35, 6.2], "scale": [26.0, 0.85, 8.2], "material": "HarborCobblestone"}),
+        ("object_add_primitive", {"kind": "cube", "name": "PromenadeSeawallCap", "size": 1.0, "translation": [0.0, 0.11, 2.25], "scale": [26.0, 0.16, 0.55], "material": "CarvedGranite"}),
+
+        # Distant Marin Headlands Silhouettes flanking the Bridge Towers
+        ("object_add_primitive", {"kind": "uvSphere", "name": "HeadlandLeft", "radius": 1.0, "translation": [-26.0, -2.5, -36.0], "scale": [18.0, 7.2, 11.0], "material": "DarkSlateHill"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "HeadlandRight", "radius": 1.0, "translation": [27.0, -2.8, -38.0], "scale": [19.0, 6.5, 11.0], "material": "DarkSlateHill"}),
+
+        # Iconic Midground Centerpiece: Art-Deco Twin-Tower Suspension Bridge across the Twilight Bay!
+        ("object_add_suspension_bridge", {
+            "name": "GoldenGateBridge",
+            "span": 34.0,
+            "towerHeight": 9.6,
+            "steelMaterial": "GoldenGateVermilion",
+            "deckMaterial": "BridgeDeckAsphalt",
+            "lampMaterial": "WarmHarborLantern",
+            "translation": [0.0, 0.0, -23.5],
+            "rotationDegrees": [0.0, -4.0, 0.0]
+        }),
+
+        # Left Foreground Hero: Imperial Harbor Pavilion Gate in Verdigris Patina Copper (#41) + Edo Seigaiha Gold-Indigo Wave (#42)!
+        ("object_add_imperial_gate", {
+            "name": "VerdigrisHarborGate",
+            "width": 4.2,
+            "height": 4.0,
+            "pillarMaterial": "VerdigrisBronze",
+            "roofMaterial": "EdoSeigaihaGold",
+            "lanternMaterial": "WarmHarborLantern",
+            "translation": [-4.4, 0.08, 4.3],
+            "rotationDegrees": [0.0, 26.0, 0.0]
+        }),
+
+        # Right Foreground Hero: V7.1 Illuminated Tiered Crystal Fountain!
+        ("object_add_crystal_fountain", {
+            "name": "HarborCrystalFountain",
+            "radius": 1.85,
+            "height": 2.85,
+            "stoneMaterial": "VerdigrisBronze",
+            "brassMaterial": "PolishedBrass",
+            "waterMaterial": "AquaticCrystalGlow",
+            "translation": [3.5, 0.08, 4.5]
+        }),
+
+        # Mid-Bay Luxury Sailing Yacht gliding past the shimmering bridge reflection
+        ("object_add_sailing_yacht", {
+            "name": "TwilightBayYacht",
+            "length": 5.2,
+            "hullMaterial": "YachtHullWhite",
+            "mastMaterial": "SteelSuspensionCable",
+            "sailMaterial": "YachtSailCream",
+            "translation": [-0.8, 0.02, -11.5],
+            "rotationDegrees": [0.0, 56.0, 0.0]
+        }),
+
+        # Distant Point Bonita Lighthouse on the right headland
+        ("object_add_lighthouse", {
+            "name": "BayBeaconLighthouse",
+            "height": 6.4,
+            "whiteMaterial": "CarvedGranite",
+            "redMaterial": "GoldenGateVermilion",
+            "beaconMaterial": "WarmHarborLantern",
+            "translation": [14.5, 0.1, -29.0]
+        }),
+
+        # Linear Colonnade of Warm Promenade Bollard Lanterns via V7.1 `scene_duplicate_along_line`!
+        ("object_add_primitive", {"kind": "cylinder", "name": "QuayBollardBase", "radius": 0.13, "height": 0.92, "translation": [-8.0, 0.56, 2.35], "material": "VerdigrisBronze"}),
+        ("scene_duplicate_along_line", {"object": "QuayBollardBase", "count": 5, "start": [-5.2, 0.56, 2.35], "end": [6.8, 0.56, 2.35], "namePrefix": "HarborPost"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "QuayLanternOrb", "radius": 0.15, "translation": [-8.0, 1.08, 2.35], "material": "WarmHarborLantern"}),
+        ("scene_duplicate_along_line", {"object": "QuayLanternOrb", "count": 5, "start": [-5.2, 1.08, 2.35], "end": [6.8, 1.08, 2.35], "namePrefix": "HarborGlow"}),
+
+        # V7.0 `imperialTwilight` (#12) 1024x512 Indigo & Copper Dusk Sky with Crescent Moon + Pinpoint Stars!
+        ("environment_set", {
+            "preset": "imperialTwilight",
+            "backgroundColor": [0.06, 0.08, 0.18],
+            "exposureStops": -0.35,
+            "ambientIntensity": 0.28,
+            "hdriRotationDegrees": 18.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        # Warm Sunset Rim + Bridge Tower Accent Uplights + Fountain Soft Key
+        ("object_add_light", {"name": "TwilightCopperHorizon", "kind": "directional", "position": [-26.0, 7.5, -22.0], "target": [0.0, 3.0, -10.0], "color": [1.0, 0.58, 0.30], "intensity": 4.2, "castsShadows": True}),
+        ("object_add_light", {"name": "BridgeTowerGlowLeft", "kind": "point", "position": [-8.5, 5.5, -21.0], "color": [1.0, 0.66, 0.30], "intensity": 120.0, "castsShadows": False}),
+        ("object_add_light", {"name": "BridgeTowerGlowRight", "kind": "point", "position": [8.5, 5.5, -21.0], "color": [1.0, 0.66, 0.30], "intensity": 120.0, "castsShadows": False}),
+        ("object_add_light", {"name": "FountainAquaFill", "kind": "point", "position": [3.5, 2.6, 4.3], "color": [0.24, 0.88, 1.0], "intensity": 16.0, "castsShadows": False}),
+        ("object_add_light", {"name": "GateWarmKey", "kind": "area", "position": [-1.2, 3.6, 8.5], "target": [-4.0, 2.0, 4.0], "color": [1.0, 0.82, 0.56], "intensity": 16.0, "areaWidth": 2.4, "areaHeight": 1.8, "castsShadows": False}),
+        # AgX + Kodak 2383 Cinema Print + Anamorphic Glare + Soft Bay Dusk Haze
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.46, "chromaticAberration": 0.08, "vignetteIntensity": 0.24}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.0085,
+            "fogColor": [0.18, 0.16, 0.28],
+            "fogHeightFalloff": 0.09,
+            "fogBaseHeight": 2.2,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.48
+        }),
+        ("object_add_camera", {"name": "TwilightBayCam", "position": [-0.30, 2.55, 13.0], "target": [-0.15, 2.35, -14.0], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "TwilightBayCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 14.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("GoldenGateTwilightBay", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3095,6 +3232,7 @@ if __name__ == "__main__":
         ("AtlantisBioluminescentTemple", build_atlantis_bioluminescent_temple),
         ("SwissAlpineChaletMotorcycle", build_swiss_alpine_chalet_motorcycle),
         ("TajMahalAlpenglowPalace", build_taj_mahal_alpenglow_palace),
+        ("GoldenGateTwilightBay", build_golden_gate_twilight_bay),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3102,4 +3240,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.0 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.1 showcase example(s) successfully!")

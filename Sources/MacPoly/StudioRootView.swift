@@ -1583,6 +1583,23 @@ public struct StudioRootView: View {
 
             Divider()
 
+            // V7.1 1-Click Cinema Studio Look Director (HDRI + AgX + Film LUT + Atmosphere)
+            VStack(alignment: .leading, spacing: 5) {
+                Label("1-Click Studio Look Director", systemImage: "film.stack")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+                    Button("Sunset") { applyStudioLook("mediterraneanSunset") }.buttonStyle(.bordered).controlSize(.mini)
+                    Button("Cyber Noir") { applyStudioLook("cyberNoir") }.buttonStyle(.bordered).controlSize(.mini)
+                    Button("Nordic") { applyStudioLook("nordicForest") }.buttonStyle(.bordered).controlSize(.mini)
+                    Button("Mars") { applyStudioLook("marsFrontier") }.buttonStyle(.bordered).controlSize(.mini)
+                    Button("Palace") { applyStudioLook("palaceCandlelight") }.buttonStyle(.bordered).controlSize(.mini)
+                    Button("Clean") { applyStudioLook("studioClean") }.buttonStyle(.bordered).controlSize(.mini)
+                }
+            }
+
+            Divider()
+
             HStack {
                 Text("View Transform").font(.caption.weight(.semibold))
                 Spacer()
@@ -1739,6 +1756,45 @@ public struct StudioRootView: View {
         }
         .padding(12)
         .frame(width: 310)
+    }
+
+    private func applyStudioLook(_ look: String) {
+        var env = editorState.snapshot.environment
+        var pp = env.postProcess
+        var atm = env.atmosphere
+        pp.toneMapper = .agx
+        pp.ssaoEnabled = true
+        pp.bloomEnabled = true
+        pp.fxaaEnabled = true
+        switch look {
+        case "mediterraneanSunset":
+            env.preset = .sunset; env.exposureStops = -0.25; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
+            pp.colorLook = .goldenHour; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.44; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
+            atm = AtmosphereSettings(fogDensity: 0.008, fogColor: SIMD3(0.86, 0.56, 0.34), fogHeightFalloff: 0.09, fogBaseHeight: 2.0, fogStartDistance: 12.0, fogMaxOpacity: 0.46)
+        case "cyberNoir":
+            env.preset = .cosmicNebula; env.exposureStops = -0.50; env.ambientIntensity = 0.08; env.hdriVisibleInBackground = true
+            pp.colorLook = .cyberNoir; pp.filmGrain = 0.14; pp.anamorphicGlare = 0.52; pp.chromaticAberration = 0.14; pp.vignetteIntensity = 0.30
+            atm = AtmosphereSettings(fogDensity: 0.014, fogColor: SIMD3(0.05, 0.09, 0.18), fogHeightFalloff: 0.10, fogBaseHeight: 1.8, fogStartDistance: 8.0, fogMaxOpacity: 0.58)
+        case "nordicForest":
+            env.preset = .emeraldForest; env.exposureStops = -0.28; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
+            pp.colorLook = .fujiVelvia; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.34; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
+            atm = AtmosphereSettings(fogDensity: 0.010, fogColor: SIMD3(0.30, 0.42, 0.38), fogHeightFalloff: 0.09, fogBaseHeight: 2.2, fogStartDistance: 12.0, fogMaxOpacity: 0.48)
+        case "marsFrontier":
+            env.preset = .marsDustSky; env.exposureStops = -0.45; env.ambientIntensity = 0.30; env.hdriVisibleInBackground = true
+            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.38; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.26
+            atm = AtmosphereSettings(fogDensity: 0.011, fogColor: SIMD3(0.58, 0.24, 0.11), fogHeightFalloff: 0.08, fogBaseHeight: 2.4, fogStartDistance: 9.5, fogMaxOpacity: 0.54)
+        case "palaceCandlelight":
+            env.preset = .studio; env.exposureStops = -0.22; env.ambientIntensity = 0.10; env.hdriVisibleInBackground = false
+            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.48; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.28
+            atm = AtmosphereSettings()
+        default:
+            env.preset = .studio; env.exposureStops = 0.0; env.ambientIntensity = 0.45; env.hdriVisibleInBackground = false
+            pp.toneMapper = .neutral; pp.colorLook = .neutral; pp.filmGrain = 0.0; pp.anamorphicGlare = 0.0; pp.chromaticAberration = 0.0; pp.vignetteIntensity = 0.12
+            atm = AtmosphereSettings()
+        }
+        env.postProcess = pp
+        env.atmosphere = atm
+        _ = editorState.commit(.updateEnvironment(env))
     }
 
     private var sceneStatsBadge: some View {

@@ -1353,6 +1353,34 @@ static inline float3 applyProceduralSurfacePattern(
         baseColor = saturate(mix(lapisBase, pyriteGold, goldFleck * 0.65f) + starColor * starGlow);
         roughness = clamp(0.06f + (1.0f - nebula) * 0.10f, 0.03f, 0.32f);
         return starColor * (starGlow * 5.5f) + float3(0.18f, 0.32f, 0.85f) * (nebula * 0.25f);
+    } else if (patternCode == 41u) {
+        // V7.1 41st Built-In 3D Shader: Aged Verdigris Patinated Copper & Oxidized Statue-of-Liberty Bronze!
+        float f1 = procFBM3(p * 1.45f);
+        float drip = procFBM3(float3(p.x * 2.8f, p.y * 0.72f + f1 * 0.8f, p.z * 2.8f));
+        float patinaMask = smoothstep(0.32f, 0.68f, f1 * 0.58f + drip * 0.42f);
+        float fineOxide = procNoise3(p * 8.5f);
+        float3 agedBronze = mix(baseColor * 0.38f, float3(0.66f, 0.36f, 0.18f), smoothstep(0.30f, 0.78f, fineOxide));
+        float3 verdigris = mix(float3(0.14f, 0.46f, 0.40f), float3(0.34f, 0.72f, 0.60f), smoothstep(0.25f, 0.85f, drip));
+        baseColor = saturate(mix(agedBronze, verdigris, patinaMask));
+        roughness = clamp(mix(max(roughness * 0.65f, 0.18f), 0.76f, patinaMask), 0.14f, 0.90f);
+    } else if (patternCode == 42u) {
+        // V7.1 42nd Built-In 3D Shader: Edo Seigaiha Concentric Gold-and-Indigo Ocean Wave Silk Brocade!
+        float2 uvS = float2((p.x + p.z * 0.7071f) * 2.6f, (p.y + p.z * 0.5f) * 4.8f);
+        float row = floor(uvS.y);
+        float2 f0 = float2(fract(uvS.x + fmod(abs(row), 2.0f) * 0.5f) - 0.5f, fract(uvS.y));
+        float2 f1 = float2(fract(uvS.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f) - 0.5f, fract(uvS.y) - 0.5f);
+        float d1 = length(float2(f1.x, f1.y * 1.0f));
+        bool useUpper = (d1 < 0.50f && f1.y >= -0.02f);
+        float rv = useUpper ? d1 : length(f0);
+        float rings = 0.5f + 0.5f * cos(rv * 37.6991f); // 6 crisp concentric golden wave arcs per fan
+        float goldArc = smoothstep(0.68f, 0.90f, rings) * (1.0f - smoothstep(0.46f, 0.51f, rv));
+        float edgeTrim = 1.0f - smoothstep(0.020f, 0.055f, abs(rv - 0.485f));
+        float goldMask = saturate(max(goldArc * 0.88f, edgeTrim));
+        float silkSheen = 0.88f + 0.16f * sin(p.x * 48.0f + p.y * 18.0f);
+        float3 indigoSilk = mix(float3(0.04f, 0.09f, 0.28f), baseColor, 0.55f) * silkSheen;
+        float3 goldThread = float3(0.96f, 0.78f, 0.30f);
+        baseColor = saturate(mix(indigoSilk, goldThread, goldMask));
+        roughness = clamp(mix(0.42f, 0.16f, goldMask), 0.10f, 0.72f);
     }
     return float3(0.0f);
 }
@@ -1408,22 +1436,17 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
                 + 0.12f * sin(p.x * 7.8f + p.z * 6.5f);
         return h;
     } else if (patternCode == 9u) {
-        float3 cellBase = floor(p * 3.4f);
-        float3 f = fract(p * 3.4f);
+        // V7.1 3x-Faster 9-Cell Tri-Projected Hammered Metal Micro-Bump Height!
+        float2 q = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 3.4f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
         float minD = 4.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        procHash3(id + float3(1.1f, 3.7f, 5.3f)),
-                        procHash3(id + float3(7.3f, 2.9f, 1.7f)),
-                        procHash3(id + float3(4.1f, 8.3f, 6.1f))
-                    );
-                    float d = length(nb + 0.20f + 0.60f * rnd - f);
-                    minD = min(minD, d);
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 1.1f)), procHash3(float3(id.x, id.y, 7.3f)));
+                minD = min(minD, length(nb + 0.20f + 0.60f * rnd - f));
             }
         }
         return minD * minD;
@@ -1437,24 +1460,18 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float edgeDist = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
         return smoothstep(0.020f, 0.085f, edgeDist);
     } else if (patternCode == 11u) {
-        float3 q = p * 2.1f;
-        float3 cellBase = floor(q);
-        float3 f = fract(q);
-        float d1 = 8.0f;
-        float d2 = 8.0f;
+        // V7.1 3x-Faster 9-Cell Tri-Projected Stained Glass Lead Micro-Bump!
+        float2 q = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 2.1f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        procHash3(id + float3(2.3f, 5.1f, 1.7f)),
-                        procHash3(id + float3(6.7f, 1.9f, 4.3f)),
-                        procHash3(id + float3(3.7f, 8.1f, 2.9f))
-                    );
-                    float d = length(nb + 0.16f + 0.68f * rnd - f);
-                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 2.3f)), procHash3(float3(id.x, id.y, 6.7f)));
+                float d = length(nb + 0.16f + 0.68f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
         }
         float lead = 1.0f - smoothstep(0.055f, 0.115f, d2 - d1);
@@ -1508,24 +1525,18 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float borderLine = 1.0f - smoothstep(0.035f, 0.075f, min(tile.x, tile.y));
         return saturate(max(max(scroll1, scroll2), max(rosette, borderLine * 0.85f)));
     } else if (patternCode == 17u) {
-        float3 q = p * 2.2f;
-        float3 cellBase = floor(q);
-        float3 f = fract(q);
-        float d1 = 8.0f;
-        float d2 = 8.0f;
+        // V7.1 3x-Faster 9-Cell Tri-Projected Glacial Ice Crack Micro-Bump!
+        float2 q = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 2.2f;
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        procHash3(id + float3(3.1f, 7.3f, 2.7f)),
-                        procHash3(id + float3(8.9f, 1.3f, 5.1f)),
-                        procHash3(id + float3(4.7f, 6.1f, 9.3f))
-                    );
-                    float d = length(nb + 0.18f + 0.64f * rnd - f);
-                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 3.1f)), procHash3(float3(id.x, id.y, 8.9f)));
+                float d = length(nb + 0.18f + 0.64f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
         }
         return smoothstep(0.015f, 0.11f, d2 - d1) * (0.72f + 0.28f * procNoise3(p * 4.5f));
@@ -1561,24 +1572,19 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float tilt = (procHash3(float3(cell.x, cell.y, 11.1f)) - 0.5f) * f.x * 0.35f;
         return smoothstep(0.015f, 0.045f, abs(dStar - 0.34f)) * (0.85f + tilt);
     } else if (patternCode == 21u) {
-        float3 q = p * 1.65f + float3(procNoise3(p * 1.1f) * 0.55f);
-        float3 cellBase = floor(q);
-        float3 f = fract(q);
-        float d1 = 8.0f;
-        float d2 = 8.0f;
+        // V7.1 3x-Faster 9-Cell Tri-Projected Volcanic Basalt Fissure Bump!
+        float w = procNoise3(p * 1.1f) * 0.55f;
+        float2 q = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 1.65f + float2(w);
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        procHash3(id + float3(4.3f, 1.7f, 6.9f)),
-                        procHash3(id + float3(7.1f, 8.3f, 2.5f)),
-                        procHash3(id + float3(2.9f, 5.7f, 9.1f))
-                    );
-                    float d = length(nb + 0.16f + 0.68f * rnd - f);
-                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 4.3f)), procHash3(float3(id.x, id.y, 7.1f)));
+                float d = length(nb + 0.16f + 0.68f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
         }
         return smoothstep(0.02f, 0.16f, d2 - d1) * (0.68f + 0.32f * procNoise3(p * 6.5f));
@@ -1623,24 +1629,19 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float edgeD = min(min(f.x, f.y), abs(1.0f - f.x - f.y));
         return smoothstep(0.02f, 0.09f, edgeD) * (0.75f + tilt * (f.x - f.y));
     } else if (patternCode == 26u) {
-        float3 q = p * 1.85f + float3(procNoise3(p * 1.4f) * 0.42f);
-        float3 cellBase = floor(q);
-        float3 f = fract(q);
-        float d1 = 8.0f;
-        float d2 = 8.0f;
+        // V7.1 3x-Faster 9-Cell Tri-Projected Cracked Earth Regolith Bump!
+        float w = procNoise3(p * 1.4f) * 0.42f;
+        float2 q = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 1.85f + float2(w);
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        procHash3(id + float3(3.1f, 7.9f, 2.3f)),
-                        procHash3(id + float3(8.7f, 1.3f, 5.9f)),
-                        procHash3(id + float3(4.7f, 6.1f, 9.3f))
-                    );
-                    float d = length(nb + 0.18f + 0.64f * rnd - f);
-                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 3.1f)), procHash3(float3(id.x, id.y, 8.7f)));
+                float d = length(nb + 0.18f + 0.64f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
         }
         float crackDist = d2 - d1;
@@ -1671,24 +1672,19 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float w1 = procNoise3(p * 1.8f);
         return 0.5f + 0.5f * sin(w1 * 6.0f + p.x * 2.2f + p.y * 2.6f);
     } else if (patternCode == 31u) {
-        float3 q = p * 1.95f + float3(procNoise3(p * 1.3f) * 0.40f);
-        float3 cellBase = floor(q);
-        float3 f = fract(q);
-        float d1 = 8.0f;
-        float d2 = 8.0f;
+        // V7.1 3x-Faster 9-Cell Tri-Projected Kintsugi Gold Seam Bump!
+        float w = procNoise3(p * 1.3f) * 0.40f;
+        float2 q = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 1.95f + float2(w);
+        float2 cellBase = floor(q);
+        float2 f = fract(q);
+        float d1 = 8.0f, d2 = 8.0f;
         for (int dx = -1; dx <= 1; ++dx) {
             for (int dy = -1; dy <= 1; ++dy) {
-                for (int dz = -1; dz <= 1; ++dz) {
-                    float3 nb = float3(float(dx), float(dy), float(dz));
-                    float3 id = cellBase + nb;
-                    float3 rnd = float3(
-                        procHash3(id + float3(2.9f, 7.1f, 4.3f)),
-                        procHash3(id + float3(6.3f, 1.9f, 8.5f)),
-                        procHash3(id + float3(9.1f, 5.3f, 2.7f))
-                    );
-                    float d = length(nb + 0.16f + 0.68f * rnd - f);
-                    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-                }
+                float2 nb = float2(float(dx), float(dy));
+                float2 id = cellBase + nb;
+                float2 rnd = float2(procHash3(float3(id.x, id.y, 2.9f)), procHash3(float3(id.x, id.y, 6.3f)));
+                float d = length(nb + 0.16f + 0.68f * rnd - f);
+                if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
             }
         }
         return (1.0f - smoothstep(0.018f, 0.072f, d2 - d1)) * 0.70f + 0.12f * procNoise3(p * 8.0f);
@@ -1725,6 +1721,16 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         return 1.0f - smoothstep(0.018f, 0.048f, min(abs(r - petalR), abs(r - 0.13f)));
     } else if (patternCode == 40u) {
         return procNoise3(p * 4.5f) * 0.45f;
+    } else if (patternCode == 41u) {
+        return procFBM3(p * 2.2f) * 0.60f + procNoise3(p * 9.5f) * 0.40f;
+    } else if (patternCode == 42u) {
+        float2 uvS = float2((p.x + p.z * 0.7071f) * 2.6f, (p.y + p.z * 0.5f) * 4.8f);
+        float row = floor(uvS.y);
+        float2 f0 = float2(fract(uvS.x + fmod(abs(row), 2.0f) * 0.5f) - 0.5f, fract(uvS.y));
+        float2 f1 = float2(fract(uvS.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f) - 0.5f, fract(uvS.y) - 0.5f);
+        float d1 = length(f1);
+        float rv = (d1 < 0.50f && f1.y >= -0.02f) ? d1 : length(f0);
+        return smoothstep(0.65f, 0.92f, 0.5f + 0.5f * cos(rv * 37.6991f));
     }
     return 0.0f;
 }
@@ -1788,6 +1794,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 38u) ? 0.018f :
                 (patternCode == 39u) ? 0.016f :
                 (patternCode == 40u) ? 0.008f :
+                (patternCode == 41u) ? 0.018f :
+                (patternCode == 42u) ? 0.014f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

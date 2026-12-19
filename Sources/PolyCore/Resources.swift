@@ -251,6 +251,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case stainedOakPlanks
     case cloisonneEnamel
     case celestialStarfield
+    case patinaCopper
+    case japaneseSeigaiha
 
     public var shaderCode: UInt32 {
         switch self {
@@ -295,6 +297,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .stainedOakPlanks: return 38
         case .cloisonneEnamel: return 39
         case .celestialStarfield: return 40
+        case .patinaCopper: return 41
+        case .japaneseSeigaiha: return 42
         }
     }
 
@@ -341,6 +345,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .stainedOakPlanks: return "Hand-Scraped Oak Planks"
         case .cloisonneEnamel: return "Imperial Cloisonné Enamel"
         case .celestialStarfield: return "Celestial Lapis Starfield"
+        case .patinaCopper: return "Verdigris Patina Copper"
+        case .japaneseSeigaiha: return "Edo Seigaiha Gold Wave"
         }
     }
 }
