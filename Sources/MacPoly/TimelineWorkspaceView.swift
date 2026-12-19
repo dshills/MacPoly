@@ -162,6 +162,20 @@ public struct TimelineWorkspaceView: View {
             .controlSize(.small)
             .accessibilityIdentifier("macpoly.timeline.insertKey")
 
+            Menu {
+                Button("360° Orbit Camera Turntable") {
+                    editorState.createTurntableAnimation(mode: .orbitCamera)
+                }
+                Button("360° Spin Active Object") {
+                    editorState.createTurntableAnimation(mode: .spinObject)
+                }
+            } label: {
+                Label("Turntable", systemImage: "rotate.3d")
+            }
+            .controlSize(.small)
+            .help("Generate a seamless 360° looping turntable clip in one click")
+            .accessibilityIdentifier("macpoly.timeline.turntableMenu")
+
             if !editorState.selectedKeyIDs.isEmpty, let clip = active {
                 Button("Move +1f") {
                     let delta = TimeClock.frameToTicks(frame: 1, fps: clip.fps)
@@ -490,6 +504,20 @@ public struct TimelineWorkspaceView: View {
                     ph.addLine(to: CGPoint(x: playX, y: padY + h))
                     context.stroke(ph, with: .color(.accentColor), lineWidth: 1.5)
                 }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let padX: CGFloat = 20
+                            let w = max(20.0, 560.0)
+                            let frac = max(0.0, min(1.0, Double((value.location.x - padX) / w)))
+                            let targetFrame = startF + Int((frac * Double(max(1, endF - startF))).rounded())
+                            if editorState.currentFrame != targetFrame {
+                                editorState.currentFrame = targetFrame
+                                editorState.reevaluateScene()
+                            }
+                        }
+                )
             } else {
                 Text("Select an animated track to inspect its value curves.")
                     .font(.caption)

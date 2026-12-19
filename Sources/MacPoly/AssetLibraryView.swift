@@ -98,6 +98,18 @@ public struct AssetLibraryView: View {
                 editorState.addHelixSpring()
                 isPresented = false
             }
+            assetCard(title: "Fluted Column", subtitle: "Classical Doric plinth, flutes & capital", icon: "building.columns.fill", tint: .brown) {
+                editorState.addFlutedColumn()
+                isPresented = false
+            }
+            assetCard(title: "Spiral Staircase", subtitle: "Helical treads, column & handrail", icon: "stairs", tint: .yellow) {
+                editorState.addSpiralStaircase()
+                isPresented = false
+            }
+            assetCard(title: "Procedural Tree", subtitle: "Branching bark trunk + foliage crown", icon: "tree.fill", tint: .green) {
+                editorState.addProceduralTree()
+                isPresented = false
+            }
         }
     }
 

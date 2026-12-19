@@ -1157,6 +1157,61 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object"]
             )
+        ),
+        // V2.5 Architectural & Organic Procedural Generators
+        MCPToolSchema(
+            name: "object_add_fluted_column",
+            description: "Add a classical fluted architectural column (square plinth + molded base + sinusoidally fluted shaft with entasis + square abacus capital) resting on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'FlutedColumn')."),
+                    "height": MCPSchemaBuilder.number("Total column height in meters (default 3.2)."),
+                    "radius": MCPSchemaBuilder.number("Column shaft radius in meters (default 0.28)."),
+                    "fluteCount": MCPSchemaBuilder.integer("Number of vertical flutes 8..36 (default 20)."),
+                    "fluteDepth": MCPSchemaBuilder.number("Flute carve depth in meters (default 0.022)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_spiral_staircase",
+            description: "Add an architectural helical spiral staircase (central structural column + radial treads + outer balusters and swept spiral handrail) resting on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'SpiralStaircase')."),
+                    "stepCount": MCPSchemaBuilder.integer("Number of steps 4..64 (default 16)."),
+                    "totalHeight": MCPSchemaBuilder.number("Total vertical rise in meters (default 3.2)."),
+                    "outerRadius": MCPSchemaBuilder.number("Outer stair radius in meters (default 1.35)."),
+                    "innerRadius": MCPSchemaBuilder.number("Central column radius in meters (default 0.24)."),
+                    "totalTurns": MCPSchemaBuilder.number("Number of helical turns 0.25..4.0 (default 1.0)."),
+                    "includeHandrail": MCPSchemaBuilder.boolean("Include outer balusters and swept spiral handrail (default true)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_procedural_tree",
+            description: "Add a deterministic branching 3D courtyard tree (material slot 0 = bark trunk & limbs, material slot 1 = organic foliage canopy clusters) resting on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'ProceduralTree')."),
+                    "height": MCPSchemaBuilder.number("Approximate tree height in meters (default 3.6)."),
+                    "trunkRadius": MCPSchemaBuilder.number("Base trunk radius in meters (default 0.16)."),
+                    "branchDepth": MCPSchemaBuilder.integer("Recursive branching levels 1..3 (default 2)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed (default 421)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
+                    "barkMaterial": MCPSchemaBuilder.string("Optional bark material name or UUID (slot 0)."),
+                    "foliageMaterial": MCPSchemaBuilder.string("Optional foliage material name or UUID (slot 1).")
+                ]
+            )
         )
     ]
 
@@ -1274,6 +1329,11 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.4 Smart UV Auto-Seam & Texel Equalizer
             case "uv_smart_unwrap": return try await handleUVSmartUnwrap(arguments)
+
+            // V2.5 Architectural & Organic Procedural Generators
+            case "object_add_fluted_column": return try await handleObjectAddFlutedColumn(arguments)
+            case "object_add_spiral_staircase": return try await handleObjectAddSpiralStaircase(arguments)
+            case "object_add_procedural_tree": return try await handleObjectAddProceduralTree(arguments)
 
             default:
                 return .error(
@@ -5953,6 +6013,136 @@ internal struct MCPToolRegistry: Sendable {
             "targetTexelsPerMeter": .double(result.report.targetTexelsPerMeter),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V2.5 Architectural & Organic Procedural Generators
+
+    private func handleObjectAddFlutedColumn(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 3.2
+        let radius = args["radius"]?.doubleValue ?? 0.28
+        let fluteCount = args["fluteCount"]?.intValue ?? 20
+        let fluteDepth = args["fluteDepth"]?.doubleValue ?? 0.022
+        let materialID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try ArchitecturalGenerators.flutedColumn(
+            id: meshID,
+            height: height,
+            radius: radius,
+            fluteCount: fluteCount,
+            fluteDepth: fluteDepth
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "FlutedColumn", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [materialID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Fluted Column"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    private func handleObjectAddSpiralStaircase(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let stepCount = args["stepCount"]?.intValue ?? 16
+        let totalHeight = args["totalHeight"]?.doubleValue ?? 3.2
+        let outerRadius = args["outerRadius"]?.doubleValue ?? 1.35
+        let innerRadius = args["innerRadius"]?.doubleValue ?? 0.24
+        let totalTurns = args["totalTurns"]?.doubleValue ?? 1.0
+        let includeHandrail = args["includeHandrail"]?.boolValue ?? true
+        let materialID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try ArchitecturalGenerators.spiralStaircase(
+            id: meshID,
+            stepCount: stepCount,
+            totalHeight: totalHeight,
+            outerRadius: outerRadius,
+            innerRadius: innerRadius,
+            totalTurns: totalTurns,
+            includeHandrail: includeHandrail
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SpiralStaircase", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [materialID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Spiral Staircase"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    private func handleObjectAddProceduralTree(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 3.6
+        let trunkRadius = args["trunkRadius"]?.doubleValue ?? 0.16
+        let branchDepth = args["branchDepth"]?.intValue ?? 2
+        let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
+        let barkMatID: MaterialID? = try args["barkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let foliageMatID: MaterialID? = try args["foliageMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try ArchitecturalGenerators.proceduralTree(
+            id: meshID,
+            height: height,
+            trunkRadius: trunkRadius,
+            branchDepth: branchDepth,
+            seed: seed
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ProceduralTree", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [barkMatID, foliageMatID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Procedural Tree"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
         ]))
     }
 

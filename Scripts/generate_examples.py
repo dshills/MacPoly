@@ -144,9 +144,45 @@ def build_physics_domino_drop():
     run_mcp_session("PhysicsDominoDrop", calls)
 
 
+def build_modern_pavilion():
+    macpoly_path = os.path.join(EXAMPLES, "ModernPavilion.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "ModernPavilion.usdz")
+    png_path = os.path.join(EXAMPLES, "ModernPavilion.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "ModernPavilion"}),
+        ("material_create", {"name": "TravertineStone", "baseColor": [0.84, 0.79, 0.71, 1.0], "metallic": 0.0, "roughness": 0.62}),
+        ("material_create", {"name": "BrushedBrass", "baseColor": [0.88, 0.68, 0.28, 1.0], "metallic": 0.94, "roughness": 0.22}),
+        ("material_create", {"name": "DarkSlate", "baseColor": [0.16, 0.17, 0.20, 1.0], "metallic": 0.05, "roughness": 0.35, "clearcoat": 0.4, "clearcoatRoughness": 0.15}),
+        ("material_create", {"name": "OliveBark", "baseColor": [0.28, 0.19, 0.12, 1.0], "metallic": 0.0, "roughness": 0.88}),
+        ("material_create", {"name": "CypressFoliage", "baseColor": [0.16, 0.44, 0.20, 1.0], "metallic": 0.0, "roughness": 0.68}),
+        ("material_create", {"name": "ReflectiveWater", "baseColor": [0.12, 0.42, 0.56, 1.0], "metallic": 0.0, "roughness": 0.04, "transmission": 0.75, "ior": 1.33}),
+        # Stepped travertine & slate courtyard terrace
+        ("object_add_rounded_box", {"name": "TerraceDeck", "width": 7.4, "height": 0.36, "depth": 5.6, "bevelRadius": 0.06, "segments": 3, "translation": [0.0, 0.18, 0.0], "material": "DarkSlate"}),
+        ("object_add_rounded_box", {"name": "ReflectingPool", "width": 2.4, "height": 0.06, "depth": 3.4, "bevelRadius": 0.02, "segments": 2, "translation": [2.0, 0.37, 0.2], "material": "ReflectiveWater"}),
+        # Upper mezzanine canopy slab
+        ("object_add_rounded_box", {"name": "RoofCanopy", "width": 5.2, "height": 0.28, "depth": 4.2, "bevelRadius": 0.05, "segments": 2, "translation": [-0.9, 3.70, -0.3], "material": "TravertineStone"}),
+        # 4 classical fluted travertine columns supporting the canopy
+        ("object_add_fluted_column", {"name": "ColumnFL", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [-3.0, 0.36, 1.3], "material": "TravertineStone"}),
+        ("object_add_fluted_column", {"name": "ColumnBL", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [-3.0, 0.36, -1.9], "material": "TravertineStone"}),
+        ("object_add_fluted_column", {"name": "ColumnBR", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [1.1, 0.36, -1.9], "material": "TravertineStone"}),
+        ("object_add_fluted_column", {"name": "ColumnFR", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [1.1, 0.36, 1.3], "material": "TravertineStone"}),
+        # Hero brass spiral staircase ascending neatly under the pavilion canopy
+        ("object_add_spiral_staircase", {"name": "PavilionStaircase", "stepCount": 14, "totalHeight": 2.45, "outerRadius": 1.15, "innerRadius": 0.20, "totalTurns": 1.0, "includeHandrail": True, "translation": [-0.95, 0.36, -0.3], "material": "BrushedBrass"}),
+        # Sculptural procedural courtyard tree beside the reflecting pool (clearing roof canopy)
+        ("object_add_procedural_tree", {"name": "CourtyardTree", "height": 3.4, "trunkRadius": 0.15, "branchDepth": 2, "seed": 707, "translation": [2.75, 0.36, -1.65], "barkMaterial": "OliveBark", "foliageMaterial": "CypressFoliage"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("animation_create_turntable", {"mode": "orbitCamera", "frameCount": 72, "fps": 24, "elevationDegrees": 16.0, "clipName": "PavilionOrbit360"}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "StudioStage_HeroCamera", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("ModernPavilion", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     build_mechanical_showcase()
     build_sculpted_vase_studio()
     build_physics_domino_drop()
-    print("All 3 MacPoly V2.4 showcase examples generated successfully!")
+    build_modern_pavilion()
+    print("All 4 MacPoly V2.5 showcase examples generated successfully!")

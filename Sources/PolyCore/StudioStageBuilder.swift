@@ -146,9 +146,12 @@ public enum StudioStageBuilder {
             kind: .mesh(MeshObjectData(meshID: cycMeshID, materialSlots: [cycMat.id]))
         )
 
-        // 4. Calibrated 3-Point Physical Rect Area Softbox Rig (physically balanced for ACES Filmic exposure)
+        // 4. Calibrated 3-Point Physical Rect Area Softbox Rig
+        // Because softbox dimensions (softW, softH) and distance (distKey) both scale linearly with subject radius,
+        // the solid angle (softW * softH / distKey²) is scale-invariant! Thus a constant physical intensity
+        // delivers identical, properly exposed lighting from 2cm jewelry up to 50m architectural pavilions.
         let distKey = radius * 3.1
-        let baseIntensity = max(3.5, distKey * distKey * 0.42)
+        let baseIntensity = 10.5
         let softW = radius * 1.9
         let softH = radius * 1.35
 

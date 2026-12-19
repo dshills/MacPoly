@@ -3959,4 +3959,60 @@ public final class DocumentEditorState {
             reportTransientError("Smart UV Unwrap failed: \(err.localizedDescription)")
         }
     }
+
+    // MARK: - V2.5 Architectural & Organic Procedural Generators
+
+    public func addFlutedColumn() {
+        do {
+            let meshID = MeshID()
+            let mesh = try ArchitecturalGenerators.flutedColumn(id: meshID)
+            let name = makeUniqueName("FlutedColumn")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
+            )
+            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
+        } catch {
+            reportTransientError("Fluted Column failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func addSpiralStaircase() {
+        do {
+            let meshID = MeshID()
+            let mesh = try ArchitecturalGenerators.spiralStaircase(id: meshID)
+            let name = makeUniqueName("SpiralStaircase")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
+            )
+            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
+        } catch {
+            reportTransientError("Spiral Staircase failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func addProceduralTree(seed: UInt32 = 421) {
+        do {
+            let meshID = MeshID()
+            let mesh = try ArchitecturalGenerators.proceduralTree(id: meshID, seed: seed)
+            let barkMat = MaterialResource(name: "TreeBark", baseColorFactor: SIMD4<Double>(0.26, 0.16, 0.09, 1.0), metallicFactor: 0.0, roughnessFactor: 0.85)
+            let leafMat = MaterialResource(name: "TreeFoliage", baseColorFactor: SIMD4<Double>(0.14, 0.42, 0.18, 1.0), metallicFactor: 0.0, roughnessFactor: 0.72)
+            let name = makeUniqueName("ProceduralTree")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [barkMat.id, leafMat.id]))
+            )
+            _ = commit(.batch(commands: [
+                .createMaterial(material: barkMat),
+                .createMaterial(material: leafMat),
+                .addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh")
+            ], label: "Add Procedural Tree"))
+        } catch {
+            reportTransientError("Procedural Tree failed: \(error.localizedDescription)")
+        }
+    }
 }

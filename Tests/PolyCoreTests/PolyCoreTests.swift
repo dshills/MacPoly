@@ -717,4 +717,29 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertNoThrow(try history.undo().get())
         XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
     }
+
+    func testV25ArchitecturalAndOrganicGenerators() throws {
+        // 1. Classical Fluted Column
+        let col = try ArchitecturalGenerators.flutedColumn(height: 3.2, radius: 0.28, fluteCount: 20, fluteDepth: 0.022)
+        XCTAssertGreaterThan(col.vertexCount, 400)
+        XCTAssertGreaterThan(col.faceCount, 400)
+        XCTAssertEqual(col.bounds.min.y, 0.0, accuracy: 1e-4)
+        XCTAssertEqual(col.bounds.max.y, 3.2, accuracy: 1e-4)
+
+        // 2. Helical Spiral Staircase with handrail
+        let stairs = try ArchitecturalGenerators.spiralStaircase(stepCount: 16, totalHeight: 3.2, outerRadius: 1.35, innerRadius: 0.24, totalTurns: 1.0, includeHandrail: true)
+        XCTAssertGreaterThan(stairs.vertexCount, 500)
+        XCTAssertGreaterThan(stairs.faceCount, 500)
+        XCTAssertEqual(stairs.bounds.min.y, 0.0, accuracy: 1e-4)
+        XCTAssertGreaterThan(stairs.bounds.max.y, 3.5)
+
+        // 3. Deterministic Procedural Branching Tree (2 material slots: bark + foliage)
+        let sharedTreeID = MeshID()
+        let tree1 = try ArchitecturalGenerators.proceduralTree(id: sharedTreeID, height: 3.6, trunkRadius: 0.16, branchDepth: 2, seed: 421)
+        let tree2 = try ArchitecturalGenerators.proceduralTree(id: sharedTreeID, height: 3.6, trunkRadius: 0.16, branchDepth: 2, seed: 421)
+        XCTAssertGreaterThan(tree1.vertexCount, 400)
+        XCTAssertEqual(tree1.contentHashHex, tree2.contentHashHex, "Procedural tree must be bit-for-bit deterministic for same seed")
+        let slots = Set(tree1.faces.map(\.materialSlot))
+        XCTAssertTrue(slots.contains(0) && slots.contains(1), "Procedural tree must assign slot 0 (bark) and slot 1 (foliage)")
+    }
 }

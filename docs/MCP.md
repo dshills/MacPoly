@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v2.4.0 (78 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v2.5.0 (81 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -89,7 +89,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Selection:** Query and update object or component (`vertex`, `edge`, `face`) selection state without dirtying the document.
 
 ### Scene Graph, Primitives & Transforms
-- **Primitives & parametric hard-surface generators (V2.2):** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), manifold filleted enclosures (`object_add_rounded_box`), involute-style mechanical spur gears (`object_add_gear`), 3D helical coil springs (`object_add_helix`), empties, collections, and linked/unlinked duplicates.
+- **Primitives, hard-surface & architectural/organic generators (V2.2–V2.5):** Add procedural primitives (`cube`, `plane`, `uvSphere`, `cylinder`, `cone`, `torus`), manifold filleted enclosures (`object_add_rounded_box`), involute-style mechanical spur gears (`object_add_gear`), 3D helical coil springs (`object_add_helix`), classical fluted columns (`object_add_fluted_column`), helical spiral staircases (`object_add_spiral_staircase`), deterministic branching courtyard trees (`object_add_procedural_tree`), empties, collections, and linked/unlinked duplicates.
 - **Hierarchy & transforms:** Reparent objects, organize collections, toggle viewport/render visibility or locks, rename objects, set local/world translation, Euler/quaternion rotation, scale, and apply transforms.
 
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers

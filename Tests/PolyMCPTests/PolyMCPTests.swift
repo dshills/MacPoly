@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 78 tools)
+        // tools/list (>= 81 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 78)
+        XCTAssertGreaterThanOrEqual(tools.count, 81)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1011,5 +1011,32 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(uvRes.isError, "uv_smart_unwrap failed: \(uvRes.parsedText ?? .null)")
         XCTAssertGreaterThan(uvRes.parsedText?["autoSeamEdgeCount"]?.intValue ?? 0, 0)
         XCTAssertGreaterThan(uvRes.parsedText?["uvCoverageFraction"]?.doubleValue ?? 0.0, 0.05)
+
+        // V2.5 Architectural & Organic Generators via MCP
+        let colRes = try await callTool(server: server, name: "object_add_fluted_column", arguments: [
+            "name": .string("DoricColumn"),
+            "height": .double(3.0),
+            "fluteCount": .int(16)
+        ])
+        XCTAssertFalse(colRes.isError, "object_add_fluted_column failed: \(colRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(colRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        let stairRes = try await callTool(server: server, name: "object_add_spiral_staircase", arguments: [
+            "name": .string("AtriumStairs"),
+            "stepCount": .int(12),
+            "totalHeight": .double(2.8),
+            "includeHandrail": .bool(true)
+        ])
+        XCTAssertFalse(stairRes.isError, "object_add_spiral_staircase failed: \(stairRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(stairRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        let treeRes = try await callTool(server: server, name: "object_add_procedural_tree", arguments: [
+            "name": .string("CourtyardTree"),
+            "height": .double(3.5),
+            "branchDepth": .int(2),
+            "seed": .int(421)
+        ])
+        XCTAssertFalse(treeRes.isError, "object_add_procedural_tree failed: \(treeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(treeRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
     }
 }

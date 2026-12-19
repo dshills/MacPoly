@@ -369,6 +369,9 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func addRoundedBoxAction(_ sender: Any?) { state.addRoundedBox() }
     @objc public func addGearAction(_ sender: Any?) { state.addMechanicalGear() }
     @objc public func addHelixAction(_ sender: Any?) { state.addHelixSpring() }
+    @objc public func addFlutedColumnAction(_ sender: Any?) { state.addFlutedColumn() }
+    @objc public func addSpiralStaircaseAction(_ sender: Any?) { state.addSpiralStaircase() }
+    @objc public func addProceduralTreeAction(_ sender: Any?) { state.addProceduralTree() }
     @objc public func applyStudioStageBrightAction(_ sender: Any?) { state.applyAutoStudioStage(style: .brightProduct) }
     @objc public func applyStudioStageDarkAction(_ sender: Any?) { state.applyAutoStudioStage(style: .darkDramatic) }
     @objc public func createTurntableOrbitAction(_ sender: Any?) { state.createTurntableAnimation(mode: .orbitCamera) }
