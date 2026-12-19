@@ -2110,4 +2110,70 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.cobblestone.shaderCode, 19)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 156, "Expected 156+ native MCP tools in V5.9!")
     }
+
+    func testV60_160ToolsMilestoneGazeboBridgeBackdropAudit8LUTsAnd20Shaders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let zelRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("AlhambraZellige"),
+            "baseColor": .array([.double(0.10), .double(0.54), .double(0.62), .double(1.0)]),
+            "roughness": .double(0.12),
+            "clearcoat": .double(1.0),
+            "surfacePattern": .string("moroccanZellige"),
+            "patternScale": .double(1.8)
+        ])
+        XCTAssertFalse(zelRes.isError, "moroccanZellige material creation failed: \(zelRes.parsedText ?? .null)")
+
+        let gazRes = try await callTool(server: server, name: "object_add_gazebo", arguments: [
+            "name": .string("AlhambraPavilion"),
+            "stoneMaterial": .string("AlhambraZellige")
+        ])
+        XCTAssertFalse(gazRes.isError, "object_add_gazebo failed: \(gazRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(gazRes.parsedText?["faceCount"]?.intValue ?? 0, 700)
+
+        let brRes = try await callTool(server: server, name: "object_add_pagoda_bridge", arguments: [
+            "name": .string("MoonBridge"),
+            "translation": .array([.double(-5.2), .double(0.0), .double(1.0)])
+        ])
+        XCTAssertFalse(brRes.isError, "object_add_pagoda_bridge failed: \(brRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(brRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let bgRes = try await callTool(server: server, name: "scene_create_studio_backdrop", arguments: [
+            "name": .string("CoveSweep")
+        ])
+        XCTAssertFalse(bgRes.isError, "scene_create_studio_backdrop failed: \(bgRes.parsedText ?? .null)")
+
+        let auditRes = try await callTool(server: server, name: "scene_audit_materials", arguments: [:])
+        XCTAssertFalse(auditRes.isError)
+        XCTAssertGreaterThanOrEqual(auditRes.parsedText?["proceduralShaderCount"]?.intValue ?? 0, 1)
+
+        // Verify all 8 Cinema Color Grading Film Look LUTs + 6-point starburst glare
+        let ppRes = try await callTool(server: server, name: "configure_post_process", arguments: [
+            "toneMapper": .string("agx"),
+            "colorLook": .string("goldenHour"),
+            "anamorphicGlare": .double(0.65),
+            "filmGrain": .double(0.10)
+        ])
+        XCTAssertFalse(ppRes.isError)
+        XCTAssertEqual(ppRes.parsedText?["colorLook"]?.stringValue, "goldenHour")
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("V60Cam"),
+            "position": .array([.double(2.0), .double(3.5), .double(11.0)]),
+            "target": .array([.double(-1.5), .double(1.8), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("V60Cam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.0 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.moroccanZellige.shaderCode, 20)
+        XCTAssertEqual(ColorGradeLook.allCases.count, 8)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 160, "Expected 160+ native MCP tools in V6.0 Grand Milestone!")
+    }
 }

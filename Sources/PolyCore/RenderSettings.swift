@@ -138,6 +138,12 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
     case cyberNoir
     /// Warm heirloom archival sepia film stock with lifted velvet blacks.
     case vintageSepia
+    /// V6.0 Fuji Velvia 50 vivid landscape & architectural slide film (lush greens, cobalt sky, rich contrast).
+    case fujiVelvia
+    /// V6.0 Moonlight Teal nocturnal cinema grade (silver-cyan shadows, warm golden-amber practical lights).
+    case moonlightTeal
+    /// V6.0 Golden Hour luxury editorial grade (champagne-gold highlights, honey midtones, soft violet shadows).
+    case goldenHour
 
     public var shaderCode: UInt32 {
         switch self {
@@ -146,6 +152,9 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .bleachBypass: return 2
         case .cyberNoir: return 3
         case .vintageSepia: return 4
+        case .fujiVelvia: return 5
+        case .moonlightTeal: return 6
+        case .goldenHour: return 7
         }
     }
 
@@ -156,6 +165,9 @@ public enum ColorGradeLook: String, CaseIterable, Codable, Sendable, Hashable {
         case .bleachBypass: return "Bleach Bypass"
         case .cyberNoir: return "Cyber Noir"
         case .vintageSepia: return "Vintage Sepia"
+        case .fujiVelvia: return "Fuji Velvia 50"
+        case .moonlightTeal: return "Moonlight Teal"
+        case .goldenHour: return "Golden Hour"
         }
     }
 }

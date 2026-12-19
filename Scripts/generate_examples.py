@@ -2352,6 +2352,77 @@ def build_notre_dame_pipe_organ():
     run_mcp_session("NotreDamePipeOrgan", calls)
 
 
+def build_alhambra_zellige_courtyard():
+    macpoly_path = os.path.join(EXAMPLES, "AlhambraZelligeCourtyard.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "AlhambraZelligeCourtyard.usdz")
+    png_path = os.path.join(EXAMPLES, "AlhambraZelligeCourtyard.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "AlhambraZelligeCourtyard"}),
+        # V6.0 40TH FLAGSHIP SHOWCASE MILESTONE! (160 Native MCP Tools · 20 Built-In 3D Metal Shaders · 8 Film Look LUTs · 6-Point Starburst Diffraction!)
+        ("material_create", {"name": "AlhambraZelligeTile", "baseColor": [0.08, 0.48, 0.58, 1.0], "metallic": 0.08, "roughness": 0.10, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "iridescence": 0.24, "surfacePattern": "moroccanZellige", "patternScale": 0.78}),
+        ("material_create", {"name": "CourtyardTurquoisePool", "baseColor": [0.02, 0.14, 0.18, 1.0], "metallic": 0.12, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "surfacePattern": "waterRipples", "patternScale": 0.65}),
+        ("material_create", {"name": "AlhambraSandstone", "baseColor": [0.76, 0.60, 0.42, 1.0], "metallic": 0.0, "roughness": 0.62, "surfacePattern": "brick", "patternScale": 0.85}),
+        ("material_create", {"name": "PavilionCarraraStone", "baseColor": [0.88, 0.85, 0.80, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.72, "surfacePattern": "marble", "patternScale": 1.1}),
+        ("material_create", {"name": "PavilionGildedBronze", "baseColor": [0.92, 0.70, 0.28, 1.0], "metallic": 0.96, "roughness": 0.16, "surfacePattern": "hammeredMetal", "patternScale": 3.2}),
+        ("material_create", {"name": "VerdigrisCupolaRoof", "baseColor": [0.16, 0.56, 0.48, 1.0], "metallic": 0.74, "roughness": 0.22, "clearcoat": 0.65, "iridescence": 0.30, "surfacePattern": "scales", "patternScale": 1.5}),
+        ("material_create", {"name": "BridgeWarmTeak", "baseColor": [0.36, 0.19, 0.08, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.40, "surfacePattern": "woodGrain", "patternScale": 1.8}),
+        ("material_create", {"name": "ImperialVermilionLacquer", "baseColor": [0.68, 0.06, 0.05, 1.0], "metallic": 0.12, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.025}),
+        ("material_create", {"name": "GiboshiPureGold", "baseColor": [1.0, 0.80, 0.28, 1.0], "metallic": 0.99, "roughness": 0.10}),
+        ("material_create", {"name": "StarburstLanternCore", "baseColor": [1.0, 0.90, 0.56, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [26.0, 16.0, 4.8]}),
+        ("material_create", {"name": "WroughtIronLantern", "baseColor": [0.09, 0.08, 0.07, 1.0], "metallic": 0.88, "roughness": 0.32}),
+        ("material_create", {"name": "GardenFoliage", "baseColor": [0.12, 0.34, 0.14, 1.0], "metallic": 0.0, "roughness": 0.58, "subsurface": 0.35, "subsurfaceColor": [0.42, 0.68, 0.18]}),
+        # Turquoise Mirror-Rippled Reflecting Courtyard Pool + Raised Moroccan Zellige 8-Point Star Mosaic Courtyard Terraces!
+        ("object_add_primitive", {"kind": "plane", "name": "ReflectingPoolWater", "size": 60.0, "translation": [0.0, 0.0, -5.0], "material": "CourtyardTurquoisePool"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ZelligeTerrace_FG", "size": 1.0, "translation": [0.0, -0.05, 5.4], "scale": [18.0, 0.32, 4.4], "material": "AlhambraZelligeTile"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ZelligeTerrace_L", "size": 1.0, "translation": [-6.6, -0.05, -2.5], "scale": [5.2, 0.32, 16.0], "material": "AlhambraZelligeTile"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ZelligeTerrace_R", "size": 1.0, "translation": [6.8, -0.05, -2.5], "scale": [5.4, 0.32, 16.0], "material": "AlhambraZelligeTile"}),
+        ("object_add_primitive", {"kind": "cube", "name": "ZelligePavilionIsland", "size": 1.0, "translation": [2.2, -0.04, -3.7], "scale": [6.6, 0.34, 7.8], "material": "AlhambraZelligeTile"}),
+        # Warm Alhambra Sandstone Courtyard Garden Wall enclosing the background vista!
+        ("object_add_primitive", {"kind": "cube", "name": "CourtyardGardenWall", "size": 1.0, "translation": [0.0, 1.55, -11.6], "scale": [26.0, 3.2, 0.6], "material": "AlhambraSandstone"}),
+        # V6.0 HERO 1: Octagonal Belle-Époque / Alhambra Pavilion Gazebo on the Zellige island with blazing suspended starburst lantern!
+        ("object_add_gazebo", {"name": "AlhambraRoyalGazebo", "radius": 2.45, "height": 5.0, "translation": [2.2, 0.12, -4.4], "rotationDegrees": [0.0, 12.0, 0.0], "stoneMaterial": "PavilionCarraraStone", "ironMaterial": "PavilionGildedBronze", "roofMaterial": "VerdigrisCupolaRoof"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "GazeboStarburstOrb", "radius": 0.22, "translation": [2.2, 2.52, -4.4], "material": "StarburstLanternCore"}),
+        # V6.0 HERO 2: Imperial Moon-Arch Timber Footbridge (Taiko-bashi) gracefully spanning from Left Zellige Terrace onto Pavilion Island!
+        ("object_add_pagoda_bridge", {"name": "ImperialMoonBridge", "span": 5.8, "width": 1.85, "archHeight": 1.38, "translation": [-1.95, 0.08, -0.45], "rotationDegrees": [0.0, 18.0, 0.0], "woodMaterial": "BridgeWarmTeak", "lacquerMaterial": "ImperialVermilionLacquer", "goldMaterial": "GiboshiPureGold"}),
+        # Alhambra Courtyard Sandstone Colonnade Archways, Glowing Lantern Posts (visible inside frame!) & Blossoming Garden Trees!
+        ("object_add_archway", {"name": "AlhambraArch_Back", "width": 4.8, "height": 5.8, "depth": 0.85, "style": "gothic", "translation": [-3.6, 0.12, -9.2], "material": "AlhambraSandstone"}),
+        ("object_add_archway", {"name": "AlhambraArch_Right", "width": 4.4, "height": 5.4, "depth": 0.85, "style": "semicircular", "translation": [6.2, 0.12, -8.5], "rotationDegrees": [0.0, -25.0, 0.0], "material": "AlhambraSandstone"}),
+        ("object_add_lantern_post", {"name": "CourtyardLantern_L", "height": 2.9, "baseRadius": 0.13, "armReach": 0.34, "translation": [-4.4, 0.11, -3.2], "ironMaterial": "WroughtIronLantern", "glassMaterial": "StarburstLanternCore"}),
+        ("object_add_lantern_post", {"name": "CourtyardLantern_R", "height": 2.9, "baseRadius": 0.13, "armReach": 0.34, "translation": [4.6, 0.11, 1.4], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "WroughtIronLantern", "glassMaterial": "StarburstLanternCore"}),
+        ("object_add_procedural_tree", {"name": "CourtyardCypress_L", "height": 4.6, "trunkRadius": 0.16, "branchDepth": 2, "seed": 601, "translation": [-6.4, 0.11, -5.4], "barkMaterial": "BridgeWarmTeak", "foliageMaterial": "GardenFoliage"}),
+        ("object_add_procedural_tree", {"name": "CourtyardCypress_R", "height": 4.8, "trunkRadius": 0.16, "branchDepth": 2, "seed": 607, "translation": [6.8, 0.11, -2.0], "barkMaterial": "BridgeWarmTeak", "foliageMaterial": "GardenFoliage"}),
+        # Warm Andalusian Golden-Hour Sunset Sky + Low Warm Sun + Glowing Pavilion Lanterns + V6.0 `goldenHour` Film LUT & 6-Point Starburst!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.16, 0.09, 0.06],
+            "exposureStops": -0.22,
+            "ambientIntensity": 0.22,
+            "hdriRotationDegrees": 28.0,
+            "hdriBackgroundBlur": 0.05,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AlhambraGoldenSun", "kind": "directional", "position": [-18.0, 9.5, -14.0], "target": [0.5, 1.2, -1.5], "color": [1.0, 0.78, 0.46], "intensity": 3.4, "castsShadows": True}),
+        ("object_add_light", {"name": "GazeboLanternPoint", "kind": "point", "position": [2.2, 2.52, -4.4], "color": [1.0, 0.74, 0.32], "intensity": 38.0, "range": 14.0, "castsShadows": True}),
+        ("object_add_light", {"name": "LanternPool_L", "kind": "point", "position": [-4.05, 2.65, -3.2], "color": [1.0, 0.72, 0.30], "intensity": 20.0, "range": 10.0, "castsShadows": False}),
+        ("object_add_light", {"name": "LanternPool_R", "kind": "point", "position": [4.25, 2.65, 1.4], "color": [1.0, 0.72, 0.30], "intensity": 20.0, "range": 10.0, "castsShadows": False}),
+        # V6.0 `goldenHour` Cinema Film Look LUT + AgX + 6-Point Starburst Aperture Diffraction + Panavision Glare!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "goldenHour", "filmGrain": 0.10, "anamorphicGlare": 0.65, "chromaticAberration": 0.12, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.005,
+            "fogColor": [0.64, 0.42, 0.28],
+            "fogHeightFalloff": 0.12,
+            "fogBaseHeight": 1.0,
+            "fogStartDistance": 12.0,
+            "fogMaxOpacity": 0.32
+        }),
+        ("object_add_camera", {"name": "AlhambraHeroCam", "position": [0.35, 2.35, 8.2], "target": [0.15, 1.95, -3.6], "focalLengthMM": 23.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "AlhambraHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 9.8, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("AlhambraZelligeCourtyard", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2394,6 +2465,7 @@ if __name__ == "__main__":
         ("CelestialHarpObservatory", build_celestial_harp_observatory),
         ("ArcticAirshipGalleon", build_arctic_airship_galleon),
         ("NotreDamePipeOrgan", build_notre_dame_pipe_organ),
+        ("AlhambraZelligeCourtyard", build_alhambra_zellige_courtyard),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2401,4 +2473,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.9 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.0 showcase example(s) successfully!")

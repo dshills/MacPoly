@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -983,7 +983,7 @@ internal struct MCPToolRegistry: Sendable {
                     "toneMapper": MCPSchemaBuilder.string("V4.2 view transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
                     "anamorphicGlare": MCPSchemaBuilder.number("V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
                     "chromaticAberration": MCPSchemaBuilder.number("V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
-                    "colorLook": MCPSchemaBuilder.string("V5.1 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia"]),
+                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
                     "filmGrain": MCPSchemaBuilder.number("V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
                 ]
@@ -2442,6 +2442,58 @@ internal struct MCPToolRegistry: Sendable {
                     "includeBase64Image": MCPSchemaBuilder.boolean("Whether to attach inline base64 PNG image (default true).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_gazebo",
+            description: "Add a watertight 3-slot Belle-Époque / Alhambra Octagonal Pavilion Gazebo resting on Y = 0 (slot 0 = two-tier stepped octagonal stone dais, column plinths & 6 carved parapet balustrades with open ±Z entrances; slot 1 = 8 slender pavilion columns, octagonal frieze, arched scroll ribs & spire finial; slot 2 = curved ribbed cupola dome roof).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Pavilion dais radius in meters (1.0..12, default 2.6)."),
+                    "height": MCPSchemaBuilder.number("Total height to cupola spire tip in meters (2.2..18, default 4.8)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stepped marble dais & balustrades)."),
+                    "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (columns, scroll arches & finial)."),
+                    "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (ribbed cupola dome roof).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_pagoda_bridge",
+            description: "Add a watertight 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X (slot 0 = curved planked wooden arch deck, underside stringers & bank abutments; slot 1 = sweeping lacquered curved handrails & 14 carved balustrade posts; slot 2 = 14 gilded bronze Giboshi onion finials & center crest medallions).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "span": MCPSchemaBuilder.number("Total horizontal bridge span in meters (2.5..24, default 6.8)."),
+                    "width": MCPSchemaBuilder.number("Bridge deck width in meters (0.9..8, default 2.0)."),
+                    "archHeight": MCPSchemaBuilder.number("Moon-arch rise height in meters (0.35..8, default 1.45)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (arched timber deck & abutments)."),
+                    "lacquerMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (curved lacquered handrails & posts)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (gilded Giboshi onion finials & crest).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_studio_backdrop",
+            description: "Atomically generate a seamless curved L-cove photography cyclorama studio backdrop resting on Y = 0 (sized automatically to existing scene bounds or explicit dimensions) with a clean studio material.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'StudioCyclorama')."),
+                    "width": MCPSchemaBuilder.number("Optional backdrop width in meters (auto-sized from scene bounds if omitted)."),
+                    "depth": MCPSchemaBuilder.number("Optional backdrop floor depth in meters (auto-sized if omitted)."),
+                    "height": MCPSchemaBuilder.number("Optional backdrop wall height in meters (auto-sized if omitted)."),
+                    "color": MCPSchemaBuilder.vec3("Linear RGB studio cyclorama color (default soft charcoal [0.10, 0.11, 0.13])."),
+                    "roughness": MCPSchemaBuilder.number("Backdrop surface roughness (0.05..0.98, default 0.72).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_audit_materials",
+            description: "Intelligent Material & PBR Quality Audit: inspects every material in the document, reporting PBR parameters, procedural shader counts, transmissive/SSS/emissive counts, unused materials, and actionable studio warnings.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
         )
     ]
 
@@ -2701,6 +2753,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_rose_window": return try await handleObjectAddRoseWindow(arguments)
             case "scene_auto_place_on_ground": return try await handleSceneAutoPlaceOnGround(arguments)
             case "render_pathtraced_contact_sheet": return try await handleRenderPathTracedContactSheet(arguments)
+
+            // V6.0 Grand Milestone: 160 Native MCP Tools — Royal Pavilion, Moon Bridge, Studio Cyclorama & Material QA Audit!
+            case "object_add_gazebo": return try await handleObjectAddGazebo(arguments)
+            case "object_add_pagoda_bridge": return try await handleObjectAddPagodaBridge(arguments)
+            case "scene_create_studio_backdrop": return try await handleSceneCreateStudioBackdrop(arguments)
+            case "scene_audit_materials": return await handleSceneAuditMaterials()
 
             default:
                 return .error(
@@ -4093,7 +4151,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -6823,7 +6881,7 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["chromaticAberration"]?.doubleValue { env.postProcess.chromaticAberration = max(0.0, min(1.0, v)) }
         if let lookStr = args["colorLook"]?.stringValue {
             guard let parsedLook = ColorGradeLook(rawValue: lookStr) else {
-                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', or 'vintageSepia'.")
+                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', or 'goldenHour'.")
             }
             env.postProcess.colorLook = parsedLook
         }
@@ -10638,6 +10696,198 @@ internal struct MCPToolRegistry: Sendable {
             extra.append(.image(base64Data: pngData.base64EncodedString(), mimeType: "image/png"))
         }
         return .json(.object(meta), extraContent: extra)
+    }
+
+    private func handleObjectAddGazebo(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try RoyalPavilionGenerators.artNouveauGazebo(
+            radius: args["radius"]?.doubleValue ?? 2.6,
+            height: args["height"]?.doubleValue ?? 4.8
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ArtNouveauGazebo", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let roofSlot: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, ironSlot, roofSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Art-Nouveau Gazebo (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPagodaBridge(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try RoyalPavilionGenerators.japanesePagodaBridge(
+            span: args["span"]?.doubleValue ?? 6.8,
+            width: args["width"]?.doubleValue ?? 2.0,
+            archHeight: args["archHeight"]?.doubleValue ?? 1.45
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ImperialMoonBridge", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lacquerSlot: MaterialID? = try args["lacquerMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, lacquerSlot, goldSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Imperial Moon Bridge (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneCreateStudioBackdrop(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let evaluator = SceneEvaluator()
+        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .viewport)
+        let bounds = pkt.sceneBounds
+        let diag = bounds.isValid ? max(2.5, simd_length(bounds.extents)) : 4.0
+        let cx = bounds.isValid ? bounds.center.x : 0.0
+        let cz = bounds.isValid ? bounds.center.z : 0.0
+
+        let w = args["width"]?.doubleValue ?? max(10.0, diag * 3.2)
+        let d = args["depth"]?.doubleValue ?? max(10.0, diag * 2.8)
+        let h = args["height"]?.doubleValue ?? max(6.0, diag * 2.2)
+        let coveR = min(w, min(d, h)) * 0.28
+
+        let mesh = try RoyalPavilionGenerators.studioCycloramaBackdrop(width: w, depth: d, height: h, coveRadius: coveR)
+        var color = SIMD3<Double>(0.10, 0.11, 0.13)
+        if let arr = args["color"]?.arrayValue, arr.count >= 3,
+           let r = arr[0].doubleValue, let g = arr[1].doubleValue, let b = arr[2].doubleValue {
+            color = SIMD3<Double>(max(0.0, r), max(0.0, g), max(0.0, b))
+        }
+        let rough = max(0.05, min(0.98, args["roughness"]?.doubleValue ?? 0.72))
+
+        let matID = MaterialID()
+        let mat = MaterialResource(
+            id: matID,
+            name: "StudioCycloramaMat",
+            baseColorFactor: SIMD4<Double>(color.x, color.y, color.z, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: rough
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "StudioCyclorama", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(cx, 0.0, cz)),
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [matID]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(
+                commands: [
+                    .createMaterial(material: mat),
+                    .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh")
+                ],
+                label: "Create Studio Cyclorama Backdrop"
+            ),
+            label: "Create Studio Cyclorama Backdrop"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "materialID": .string(matID.uuidString),
+            "name": .string(uniqueName),
+            "width": .double(w),
+            "depth": .double(d),
+            "height": .double(h),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneAuditMaterials() async -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var usedIDs: Set<MaterialID> = []
+        for obj in snapshot.objects.values {
+            if case .mesh(let md) = obj.kind {
+                for slot in md.materialSlots {
+                    if let id = slot { usedIDs.insert(id) }
+                }
+            }
+        }
+        var unusedNames: [String] = []
+        var warnings: [String] = []
+        var proceduralCount = 0
+        var transmissiveCount = 0
+        var sssCount = 0
+        var emissiveCount = 0
+        var summaries: [JSONValue] = []
+
+        for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
+            let isUsed = usedIDs.contains(mat.id)
+            if !isUsed { unusedNames.append(mat.name) }
+            if mat.surfacePattern != .none { proceduralCount += 1 }
+            if mat.transmissionFactor > 0.05 { transmissiveCount += 1 }
+            if mat.subsurfaceFactor > 0.05 { sssCount += 1 }
+            let emMax = max(mat.emissiveFactor.x, max(mat.emissiveFactor.y, mat.emissiveFactor.z))
+            if emMax > 0.01 { emissiveCount += 1 }
+            let albedoMax = max(mat.baseColorFactor.x, max(mat.baseColorFactor.y, mat.baseColorFactor.z))
+            if albedoMax < 0.005 && emMax < 0.01 && mat.transmissionFactor < 0.05 {
+                warnings.append("Material '\(mat.name)' has near-zero albedo (<0.005) which absorbs all diffuse light.")
+            }
+            if mat.metallicFactor > 0.8 && mat.roughnessFactor > 0.75 {
+                warnings.append("Material '\(mat.name)' is highly metallic (\(mat.metallicFactor)) with high roughness (\(mat.roughnessFactor)); consider lowering roughness for cleaner metallic reflections.")
+            }
+            summaries.append(.object([
+                "name": .string(mat.name),
+                "inUse": .bool(isUsed),
+                "metallic": .double(mat.metallicFactor),
+                "roughness": .double(mat.roughnessFactor),
+                "transmission": .double(mat.transmissionFactor),
+                "subsurface": .double(mat.subsurfaceFactor),
+                "surfacePattern": .string(mat.surfacePattern.rawValue)
+            ]))
+        }
+
+        return .json(.object([
+            "totalMaterials": .int(Int64(snapshot.materials.count)),
+            "usedMaterials": .int(Int64(usedIDs.count)),
+            "unusedMaterials": .array(unusedNames.map { .string($0) }),
+            "proceduralShaderCount": .int(Int64(proceduralCount)),
+            "transmissiveCount": .int(Int64(transmissiveCount)),
+            "subsurfaceCount": .int(Int64(sssCount)),
+            "emissiveCount": .int(Int64(emissiveCount)),
+            "warnings": .array(warnings.map { .string($0) }),
+            "materials": .array(summaries)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

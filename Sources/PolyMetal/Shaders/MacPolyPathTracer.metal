@@ -934,6 +934,25 @@ static inline void ptApplyProceduralSurfacePattern(
         float3 mortarCol = baseColor * 0.20f;
         baseColor = mix(mortarCol, stoneCol, stoneMask);
         roughness = clamp(mix(0.92f, roughness + (stoneR - 0.5f) * 0.16f, stoneMask), 0.12f, 0.96f);
+    } else if (patternCode == 20u) {
+        // V6.0 20th Built-In 3D Shader: Alhambra Moroccan Zellige 8-Point Star & Cross Glazed Mosaic!
+        float2 uvZ = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 2.6f;
+        float2 cell = floor(uvZ);
+        float2 f = fract(uvZ) - 0.5f;
+        float2 af = abs(f);
+        float2 rf = abs(float2(f.x + f.y, f.x - f.y) * 0.70710678f);
+        float dStar = min(max(af.x, af.y), max(rf.x, rf.y));
+        bool inStar = (dStar < 0.34f);
+        float grout = 1.0f - smoothstep(0.015f, 0.042f, abs(dStar - 0.34f));
+        float tileID = ptProcHash3(float3(cell.x, cell.y, inStar ? 17.3f : 43.9f));
+        float glazeVar = 0.86f + 0.28f * ptProcNoise3(p * 7.5f);
+        float3 jewelStar = (tileID < 0.34f) ? float3(0.06f, 0.44f, 0.62f)
+                         : ((tileID < 0.68f) ? float3(0.05f, 0.54f, 0.42f) : float3(0.86f, 0.62f, 0.16f));
+        float3 crossCol = mix(baseColor, float3(0.92f, 0.90f, 0.84f), 0.65f);
+        float3 tileCol = saturate((inStar ? mix(baseColor, jewelStar, 0.82f) : crossCol) * glazeVar);
+        float3 groutCol = float3(0.76f, 0.72f, 0.64f);
+        baseColor = mix(tileCol, groutCol, grout * 0.88f);
+        roughness = clamp(mix(min(roughness, 0.14f) + (tileID - 0.5f) * 0.05f, 0.85f, grout), 0.04f, 0.92f);
     }
 }
 
@@ -1137,6 +1156,15 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
             }
         }
         return smoothstep(0.045f, 0.16f, d2 - d1) * (0.75f + 0.25f * ptProcNoise3(p * 8.0f));
+    } else if (patternCode == 20u) {
+        float2 uvZ = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 2.6f;
+        float2 cell = floor(uvZ);
+        float2 f = fract(uvZ) - 0.5f;
+        float2 af = abs(f);
+        float2 rf = abs(float2(f.x + f.y, f.x - f.y) * 0.70710678f);
+        float dStar = min(max(af.x, af.y), max(rf.x, rf.y));
+        float tilt = (ptProcHash3(float3(cell.x, cell.y, 11.1f)) - 0.5f) * f.x * 0.35f;
+        return smoothstep(0.015f, 0.045f, abs(dStar - 0.34f)) * (0.85f + tilt);
     }
     return 0.0f;
 }
@@ -1180,6 +1208,7 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 17u) ? 0.022f :
                 (patternCode == 18u) ? 0.016f :
                 (patternCode == 19u) ? 0.026f :
+                (patternCode == 20u) ? 0.016f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
@@ -2103,7 +2132,29 @@ kernel void pathtrace_resolve_srgb_kernel(
         }
         streak /= max(weightSum * 0.28f, 1.0f);
         float3 anamTint = mix(streak, streak * float3(0.76f, 0.94f, 1.32f), 0.36f);
-        linearColor += anamTint * (glareStrength * 0.36f);
+        // V6.0 6-Point Cinema Optical Aperture Starburst Diffraction Spikes (±60 deg on HDR peaks)
+        float3 starRays = float3(0.0f);
+        float starW = 0.0f;
+        if (texH > 4) {
+            for (int st = 1; st <= 14; ++st) {
+                float w = exp(-float(st) * 0.22f);
+                int ox = int(round(float(st) * 0.50f));
+                int oy = int(round(float(st) * 0.866f));
+                int2 pA = clamp(int2(gid) + int2( ox,  oy), int2(0), int2(texW - 1, texH - 1));
+                int2 pB = clamp(int2(gid) + int2(-ox, -oy), int2(0), int2(texW - 1, texH - 1));
+                int2 pC = clamp(int2(gid) + int2(-ox,  oy), int2(0), int2(texW - 1, texH - 1));
+                int2 pD = clamp(int2(gid) + int2( ox, -oy), int2(0), int2(texW - 1, texH - 1));
+                float3 sA = linearHDR.read(uint2(pA)).rgb; sA = all(isfinite(sA)) ? max(sA, float3(0.0f)) * params.exposureLinear : float3(0.0f);
+                float3 sB = linearHDR.read(uint2(pB)).rgb; sB = all(isfinite(sB)) ? max(sB, float3(0.0f)) * params.exposureLinear : float3(0.0f);
+                float3 sC = linearHDR.read(uint2(pC)).rgb; sC = all(isfinite(sC)) ? max(sC, float3(0.0f)) * params.exposureLinear : float3(0.0f);
+                float3 sD = linearHDR.read(uint2(pD)).rgb; sD = all(isfinite(sD)) ? max(sD, float3(0.0f)) * params.exposureLinear : float3(0.0f);
+                starRays += (max(sA - float3(2.8f), float3(0.0f)) + max(sB - float3(2.8f), float3(0.0f))
+                           + max(sC - float3(2.8f), float3(0.0f)) + max(sD - float3(2.8f), float3(0.0f))) * w;
+                starW += 4.0f * w;
+            }
+            starRays /= max(starW * 0.55f, 1.0f);
+        }
+        linearColor += (anamTint * 0.36f + starRays * 0.16f) * glareStrength;
     }
 
     if (vigStrength > 0.002f && !transparentBg) {
@@ -2144,6 +2195,24 @@ kernel void pathtrace_resolve_srgb_kernel(
             float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
             float3 sepia = float3(l2 * 1.10f, l2 * 0.96f, l2 * 0.78f);
             mapped = saturate(mix(mapped, sepia, 0.68f) + float3(0.014f, 0.010f, 0.006f));
+        } else if (colorLookCode == 5u) {
+            // V6.0 Fuji Velvia 50 slide film: rich emerald/cobalt/magenta saturation & crisp toe
+            float3 sCurve = mapped * mapped * (3.0f - 2.0f * mapped);
+            mapped = mix(mapped, sCurve, 0.32f);
+            float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+            mapped = saturate(mix(float3(l2), mapped, 1.24f) * float3(1.02f, 1.03f, 1.05f));
+        } else if (colorLookCode == 6u) {
+            // V6.0 Moonlight Teal nocturne: sculpted silver-cyan shadows, warm amber practicals
+            float3 splitTint = mix(float3(0.84f, 1.02f, 1.16f), float3(1.12f, 1.02f, 0.88f), smoothstep(0.14f, 0.82f, lum));
+            mapped = saturate(mapped * splitTint);
+            float3 sCurve = mapped * mapped * (3.0f - 2.0f * mapped);
+            mapped = mix(mapped, sCurve, 0.22f);
+        } else if (colorLookCode == 7u) {
+            // V6.0 Golden Hour editorial film: champagne highlights, honey midtones, soft rose-violet shadows
+            float3 splitTint = mix(float3(0.98f, 0.93f, 1.06f), float3(1.11f, 1.03f, 0.86f), smoothstep(0.06f, 0.74f, lum));
+            mapped = saturate(mapped * splitTint);
+            float l2 = dot(mapped, float3(0.2126f, 0.7152f, 0.0722f));
+            mapped = saturate(mix(float3(l2), mapped, 1.10f));
         }
     }
 

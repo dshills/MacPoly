@@ -894,6 +894,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case fracturedGlacialIce = "Glacial Ice"
     case cashmereKnittedFabric = "Cashmere Knit"
     case europeanCobblestone = "Old Cobblestone"
+    case moroccanZelligeTile = "Moroccan Zellige"
 
     public var id: String { rawValue }
 
@@ -927,6 +928,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .fracturedGlacialIce: return Color(red: 0.56, green: 0.86, blue: 0.98)
         case .cashmereKnittedFabric: return Color(red: 0.68, green: 0.16, blue: 0.22)
         case .europeanCobblestone: return Color(red: 0.44, green: 0.42, blue: 0.40)
+        case .moroccanZelligeTile: return Color(red: 0.08, green: 0.56, blue: 0.64)
         }
     }
 
@@ -1339,6 +1341,22 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.iridescenceFactor = 0.0
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .cobblestone
+            copy.patternScale = 1.8
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .moroccanZelligeTile:
+            copy.baseColorFactor = SIMD4<Double>(0.10, 0.54, 0.62, 1.0)
+            copy.metallicFactor = 0.06
+            copy.roughnessFactor = 0.12
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.04
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.22
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .moroccanZellige
             copy.patternScale = 1.8
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
