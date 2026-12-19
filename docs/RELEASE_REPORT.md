@@ -1,7 +1,7 @@
-# MacPoly 1.7 Release Verification Report
+# MacPoly 2.0 Release Verification Report
 
 **Date:** 19 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V1.7  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V2.0  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
@@ -14,15 +14,15 @@ All nine native targets defined in `SPEC.md` §9 (`ARCH-01`) plus `PolyMCP` (V1.
 
 | Target | Language / Stack | Role |
 | --- | --- | --- |
-| `PolyGeometry` | C++20 static library + C ABI (`poly_geometry.h`) | Immutable half-edge mesh, 64-bit persistent IDs, topology validator, 6 primitives, modeling ops, 5 modifiers, LSCM UV unwrap/packing, sculpt BVH + brushes, exact CSG Booleans, plane bisect, curve sweeps/lathe, SDF voxel remesh, QEM decimation, BVH high-to-low map baking, `.mpmesh` codec |
-| `PolyCore` | Swift 6 strict concurrency | Typed UUIDs, double-precision TRS/XYZW math, 27,720,000 ticks/sec clock, scene graph, `DocumentReducer`, 512 MiB `TransactionHistory`, snapping, `CommandRegistry`, PBR 2.0, skeletons/IK/shape keys, procedural geometry & shader node graphs |
-| `PolyEvaluation` | Swift 6 strict concurrency | Stateless animation pose evaluator, 2-Bone & FABRIK IK, LBS/DQS skinning, shape key morphing, procedural geometry node evaluator (deterministic scatter, fBM noise displace), modifier stack evaluator, LRU `SceneEvaluator`, `RenderPacket` |
-| `PolyStorage` | Swift 6 strict concurrency | Canonical UTF-8 JSON & `.macpoly` v1.0 package codecs (backward-compatible), `DOC-02` limits, `0.9 -> 1.0` migration, repair mode, `FaultInjectingFileSystem`, coordinated safe replacement, `RecoveryManager` |
-| `PolyExchange` | Swift 6 strict concurrency | Khronos glTF 2.0 `.glb` (with V1.5 skins & morph targets), Wavefront `.obj`, and V1.7 Pixar USD (`.usda`) & 64-byte-aligned Apple Quick Look / RealityKit `.usdz` exporter |
-| `PolyMetal` | Swift 6 + Metal Shading Language (MSL 3.1) | GGX PBR 2.0 (Clearcoat/Transmission/IOR/Sheen), Radiance `.hdr` + 5 procedural HDRI IBL domes, 16-tap Vogel-disk PCF shadows, **Hardware Metal Ray-Traced Path Tracer (`MTLAccelerationStructure` + 5-pass À-Trous Wavelet Denoiser + DoF + `texture2d_array` baseColor & alpha-mask shadows + 32-bit Linear HDR TIFF / AOVs)**, live Shader Graph MSL compiler, `AVAssetWriter` MP4/HEVC/ProRes export |
+| `PolyGeometry` | C++20 static library + C ABI (`poly_geometry.h`) | Immutable half-edge mesh, 64-bit persistent IDs, topology validator, 6 primitives, modeling ops, 5 modifiers, LSCM UV unwrap/packing, sculpt BVH + **9 Pro brushes** (Draw/Smooth/Grab/Inflate/Mask/Crease/Pinch/ClayStrips/Flatten), exact CSG Booleans, plane bisect, curve sweeps/lathe, SDF voxel remesh, QEM decimation, **One-Click Mesh Auto-Repair**, BVH high-to-low map baking, `.mpmesh` codec |
+| `PolyCore` | Swift 6 strict concurrency | Typed UUIDs, double-precision TRS/XYZW math, 27,720,000 ticks/sec clock, scene graph, `DocumentReducer`, 512 MiB `TransactionHistory`, snapping, `CommandRegistry`, PBR 2.0, physical Rect Area Lights, `PostProcessSettings`, skeletons/IK/3D Weight Painting/shape keys, procedural geometry & shader node graphs |
+| `PolyEvaluation` | Swift 6 strict concurrency | Stateless animation pose evaluator, 2-Bone & FABRIK IK, LBS/DQS skinning, shape key morphing, procedural geometry node evaluator, **Deterministic Rigid-Body & XPBD Cloth Physics Simulator**, modifier stack evaluator, LRU `SceneEvaluator`, `RenderPacket` |
+| `PolyStorage` | Swift 6 strict concurrency | Canonical UTF-8 JSON & `.macpoly` v1.0 package codecs (strictly backward-compatible), `DOC-02` limits, `0.9 -> 1.0` migration, repair mode, `FaultInjectingFileSystem`, coordinated safe replacement, `RecoveryManager` |
+| `PolyExchange` | Swift 6 strict concurrency | Khronos glTF 2.0 `.glb` (with V1.5 skins & morph targets), Wavefront `.obj`, and V1.7/V2.0 Pixar USD (`.usda`) & 64-byte-aligned Apple Quick Look / RealityKit `.usdz` **round-trip Exporter & Importer** |
+| `PolyMetal` | Swift 6 + Metal Shading Language (MSL 3.1) | GGX PBR 2.0, physical Rect Area Lights, Radiance `.hdr` + 5 procedural HDRI IBL domes, 16-tap Vogel-disk PCF shadows, **Real-Time Compute Post-Processing (SSAO, Separable Linear HDR Bloom, Vignette, FXAA 3.11)**, **Hardware Metal Ray-Traced Path Tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Light soft shadows, camera shutter motion blur, DoF, 5-pass À-Trous Wavelet Denoiser, 32-bit Linear HDR TIFF / AOVs)**, live Shader Graph MSL compiler, Vertex Weight Heatmap overlay, `AVAssetWriter` MP4/HEVC/ProRes export |
 | `PolyJobs` | Swift 6 strict concurrency | Frozen-snapshot `RenderJobQueue` (Raster + Path Tracer + Movie export), atomic staging, canonical `manifest.render.json`, verified `--resume`, immediate cancellation & `.tmp.` cleanup |
-| `PolyMCP` | Swift 6 strict concurrency | Native MCP 2025-03-26 JSON-RPC 2.0 server with **64 tools**, inline base64 PNG & 2×2 multiview visual feedback, and `0600` Unix-domain socket live GUI bridge |
-| `MacPoly` | Native AppKit `NSDocument` + SwiftUI + `MTKView` | 5-workspace studio, draggable 3D gizmos, Quick Radial Pie Menu (`Q`), interactive Geometry/Shader Node Graph editor, 3D bone overlays, 3D Texture Paint, curated Asset Library popover, Command Palette (`⇧⌘P`), MCP live status pill |
+| `PolyMCP` | Swift 6 strict concurrency | Native MCP 2025-03-26 JSON-RPC 2.0 server with **72 tools** (including Physics, Auto-Repair, Weight Paint, Area Lights, Post-FX, USDZ Round-Trip & One-Click Deliver Asset Package), inline base64 PNG & 2×2 multiview visual feedback, and `0600` Unix-domain socket live GUI bridge |
+| `MacPoly` | Native AppKit `NSDocument` + SwiftUI + `MTKView` | 5-workspace studio, draggable 3D gizmos, Quick Radial Pie Menu (`Q`), `FX` Post-FX popover, Asset Library popover, interactive Geometry/Shader Node Graph editor, 3D bone & weight heatmap overlays, 9-brush Sculpt Pro shelf, 3D Texture Paint, Auto-Repair & Physics Inspector, File → Deliver Asset Package, Command Palette (`⇧⌘P`), MCP live status pill |
 | `macpoly` (`MacPolyCLI`) | Swift 6 headless executable | Bundled CLI (`validate`, `inspect`, `export`, `render`, `benchmark`, `mcp`) at `MacPoly.app/Contents/Helpers/macpoly` with strict JSON output and exact exit codes |
 
 ---
@@ -65,14 +65,17 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 
 | Workload | Budget (`SPEC.md` PERF-01) | Measured Median | Measured p95 | Status |
 | --- | --- | ---: | ---: | --- |
-| 250,000 visible triangles, solid @ 1920×1080 | p95 ≤ 20 ms | 3.03 ms | **3.53 ms** | **PASS** |
-| 1,000,000 visible triangles, material preview (8× 2048² textures) @ 1920×1080 | p95 ≤ 40 ms | 6.25 ms | **8.19 ms** | **PASS** |
-| Pick feedback on 250,000-triangle scene @ 1920×1080 | p95 ≤ 50 ms | 2.05 ms | **3.23 ms** | **PASS** |
-| Local proportional edit (2% falloff) + evaluation on 50,000 triangles | p95 ≤ 75 ms | 55.81 ms | **60.61 ms** | **PASS** |
-| Open 100+ MiB `.macpoly` package (124 MiB payload, verified SHA-256) | Median ≤ 5000 ms | **534.8 ms** | 542.0 ms | **PASS** |
-| Save 100+ MiB `.macpoly` package (durable staging + `fsync`) | Median ≤ 5000 ms | **229.0 ms** | 270.8 ms | **PASS** |
-| Peak process physical footprint (1M-triangle scene) | ≤ 4.0 GiB | — | **1.996 GiB** | **PASS** |
-| Render cancellation acknowledgement & temp cleanup | Ack ≤ 250 ms, Cleanup ≤ 5000 ms | 10.18 ms | **23.85 ms** | **PASS** |
+| 250,000 visible triangles, solid @ 1920×1080 | p95 ≤ 20 ms | 2.98 ms | **3.13 ms** | **PASS** |
+| 1,000,000 visible triangles, material preview (8× 2048² textures) @ 1920×1080 | p95 ≤ 40 ms | 9.27 ms | **11.04 ms** | **PASS** |
+| Pick feedback on 250,000-triangle scene @ 1920×1080 | p95 ≤ 50 ms | 2.14 ms | **2.30 ms** | **PASS** |
+| Local proportional edit (2% falloff) + evaluation on 50,000 triangles | p95 ≤ 75 ms | 56.49 ms | **61.38 ms** | **PASS** |
+| Open 100+ MiB `.macpoly` package (124 MiB payload, verified SHA-256) | Median ≤ 5000 ms | **550.2 ms** | 556.6 ms | **PASS** |
+| Save 100+ MiB `.macpoly` package (durable staging + `fsync`) | Median ≤ 5000 ms | **162.9 ms** | 262.2 ms | **PASS** |
+| Peak process physical footprint (1M-triangle scene) | ≤ 4.0 GiB | — | **1.967 GiB** | **PASS** |
+| Render cancellation acknowledgement & temp cleanup | Ack ≤ 250 ms, Cleanup ≤ 5000 ms | 15.50 ms | **29.43 ms** | **PASS** |
+
+- **AddressSanitizer (`./Scripts/check.sh sanitizer`)**: `[PASS] MacPoly-Sanitizer (94.17s)` — 0 memory errors, 0 leaks across C++20 `PolyGeometry` and Swift 6 suites.
+- **Release `arm64` Disk Image**: `.build/dist/MacPoly-1.0.0-arm64.dmg` — SHA-256 `fb3e912584980025779960fe19b334bd02c77b6034bb2a480d4e3c226c72287a`.
 
 ---
 

@@ -1,6 +1,6 @@
 # MacPoly Offline Help & 5-Minute Prop Tutorial
 
-**Version:** 1.7 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`, backward-compatible)
+**Version:** 2.0 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`, strictly backward-compatible)
 **Offline Reference:** Bundled inside `MacPoly.app/Contents/Resources/Docs/HELP.md`
 
 MacPoly is a native macOS 3D studio for hard-surface modeling, sculpting, rigging, procedural nodes, real-time Metal PBR look-dev, hardware Metal ray-traced path tracing, and local AI/MCP automation. Everything runs locally and offline on Apple Silicon—no login, no cloud account, and no middle mouse button or numeric keypad required.
@@ -30,16 +30,18 @@ Switching workspaces keeps your model, selection, and undo history intact:
 4. **Animate** — Camera preview, timeline, dope sheet, and Hermite value curves.
 5. **Render** — Active camera framing, output resolution (`16..4096`), `1×`/`4×` sampling, job queue, and rendered results.
 
-### Quick Studio Features (V1.1–V1.7)
+### Quick Studio Features (V1.1–V2.0)
 
 - **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
+- **Real-Time Cinema Post-FX (`FX` toolbar button) & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (`Add → Area Light`).
 - **Asset & Look-Dev Library (`Assets` toolbar button):** One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
-- **Advanced Modeling & Baking:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, QEM Decimation, BVH High-to-Low Map Baking (Normal/AO/Curvature/Height), and 3D Texture Painting.
-- **Character Rigging & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
+- **Advanced Modeling, Sculpt Pro & Auto-Repair:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, QEM Decimation, **One-Click Mesh Auto-Repair** (weld, clean degenerates/duplicates, cap holes, orient outward normals), **9 Sculpt Pro brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), BVH High-to-Low Map Baking, and 3D Texture Painting.
+- **Character Rigging, Weight Heatmap & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, **3D Weight Painting + Vertex Weight Heatmap Overlay**, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
 - **Procedural Geometry & Shader Nodes:** Interactive node graph editor with deterministic surface scattering, 3D fBM noise displacement, live Metal Shading Language (MSL) compilation, and PBR texture baking.
-- **Hardware Metal Ray-Traced Path Tracer:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, textured PBR `baseColor` sampling + alpha-masked shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
-- **Native Apple Ecosystem Export & Video:** Export 64-byte-aligned Quick Look / RealityKit `.usdz` and `.usda` packages alongside `.glb`, `.obj`, and native `AVAssetWriter` MP4 (H.264), HEVC (H.265), and Apple ProRes 422/4444 movies.
-- **Native MCP Control (`macpoly mcp`):** 64 Model Context Protocol tools with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
+- **Deterministic Physics Simulation:** Fixed-step Rigid-Body dynamics (gravity, bounce, friction, collisions) baked to undoable Animation Clips, plus XPBD Cloth draping with wind, pinning, and obstacle collisions.
+- **Hardware Metal Ray-Traced Path Tracer 2.0:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, camera shutter Motion Blur, full 4-map PBR texture arrays (`baseColor`, tangent-space `normal`, `metallicRoughness`, `emissive`) + alpha-masked shadows, Monte Carlo Rect Area Light soft shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
+- **Full Apple Ecosystem USDZ Round-Trip & One-Click Delivery:** Native pure-Swift `.usdz`/`.usda` **import & export**, `AVAssetWriter` MP4/HEVC/ProRes movies, and **File → Deliver Asset Package** (atomically outputs validated `.glb`, `.usdz`, `.obj`, and SHA-256 delivery manifest).
+- **Native MCP Control (`macpoly mcp`):** **72 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
 
 > **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
 

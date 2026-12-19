@@ -1,6 +1,6 @@
 # MacPoly Compatibility, Format Policy & Supported Subset
 
-**Baseline:** 1.7 · **Schema Version:** `1.0` (`com.macpoly.scene`, strictly backward-compatible)
+**Baseline:** 2.0 · **Schema Version:** `1.0` (`com.macpoly.scene`, strictly backward-compatible)
 **Spec References:** [SPEC.md](../specs/SPEC.md) · [ACCEPTANCE.md](../specs/ACCEPTANCE.md) · [MCP.md](MCP.md)
 
 ---
@@ -104,26 +104,26 @@ Wavefront `.obj` provides static geometry exchange and mesh diagnostics.
 
 ---
 
-## 5. Pixar USD (`.usda`) & Apple Quick Look / RealityKit (`.usdz`) Export (V1.7)
+## 5. Pixar USD (`.usda`) & Apple Quick Look / RealityKit (`.usdz`) Round-Trip (V1.7 / V2.0)
 
-MacPoly natively exports self-contained `.usda` text scenes and 64-byte-aligned uncompressed `.usdz` archives compatible with Apple Quick Look, RealityKit, visionOS, and USD pipelines:
+MacPoly natively **exports and imports** self-contained `.usda` text scenes and 64-byte-aligned uncompressed `.usdz` archives compatible with Apple Quick Look, RealityKit, visionOS, and USD pipelines:
 
-- **Coordinate System & Units:** `upAxis = "Y"`, `metersPerUnit = 1.0`, V-flipped `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
-- **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG assets inside the `.usdz` archive.
-- **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`, and per-frame `timeSamples` for animated transforms.
+- **Coordinate System & Units:** `upAxis = "Y"` (automatically converts `upAxis = "Z"` on import), `metersPerUnit = 1.0`, automatic V-flip of `primvars:st` (`v_usd = 1.0 - v_native`), `quatf` `(w, x, y, z)` orientation.
+- **Materials & Textures:** `UsdPreviewSurface` shaders (`diffuseColor`, `metallic`, `roughness`, `clearcoat`, `ior`, `opacityThreshold`, `emissiveColor`) wired to embedded `UsdUVTexture` PNG/JPEG assets inside the `.usdz` archive.
+- **Scene Graph & Animation:** Preserves full `Xform` hierarchy, `Camera`, `DistantLight`/`SphereLight`/`RectLight` (physical area light), and per-frame `timeSamples` for animated transforms.
 - **Archive Integrity:** Uncompressed ZIP (method `0`), 64-byte-aligned payload offsets via ZIP extra-field padding, and IEEE CRC-32 checksums.
 
 ---
 
-## 6. Roadmap Status (Delivered V1.1–V1.7 & Remaining Tracks)
+## 6. Roadmap Status (Delivered V1.1–V2.0)
 
 | Track | Status | Scope |
 | --- | --- | --- |
-| **Character Animation** | **Delivered (V1.5)** | Skeletons, joints, inverse bind matrices, 2-Bone & FABRIK IK, LBS/DQS skinning, shape keys/morphs, and glTF 2.0 skin/morph exchange. |
-| **Advanced Modeling** | **Delivered (V1.3)** | Exact CSG Booleans (union/intersection/difference), plane bisect, curve sweeps, lathe, 3D extruded beveled text, SDF voxel remeshing, QEM decimation, 3D texture painting, and BVH high-to-low map baking. |
+| **Character Animation** | **Delivered (V1.5 / V1.9)** | Skeletons, joints, inverse bind matrices, 2-Bone & FABRIK IK, LBS/DQS skinning, **3D Weight Painting + Vertex Weight Heatmap**, shape keys/morphs, and glTF 2.0 skin/morph exchange. |
+| **Advanced Modeling & Sculpt** | **Delivered (V1.3 / V1.9)** | Exact CSG Booleans, plane bisect, curve sweeps, lathe, 3D extruded beveled text, SDF voxel remeshing, QEM decimation, **One-Click Mesh Auto-Repair**, **9 Pro Sculpt brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), 3D texture painting, and BVH high-to-low map baking. |
 | **Procedural Authoring** | **Delivered (V1.6)** | Interactive node-based geometry and shader graphs, deterministic surface scattering, 3D fBM noise displacement, live MSL compilation, and PBR map baking. |
-| **Production Rendering** | **Delivered (V1.4 / V1.7)** | Hardware Metal ray-traced path tracer, 5-pass À-Trous wavelet denoiser, HDRI IBL domes, depth of field, textured PBR `baseColor` sampling + alpha-masked shadows, and 32-bit Linear HDR TIFF / Albedo / Normal / Depth AOVs. |
-| **Movie & Native Exchange** | **Delivered (V1.1 / V1.7)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, `.usda` & `.usdz` export, and curated Asset Library. |
-| **AI & Local Automation** | **Delivered (V1.2–V1.7)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with 64 tools, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
-| **Upcoming (V1.8+)** | Planned | Path-tracer Normal/MetallicRoughness/Emissive texture arrays + area lights + motion blur, real-time SSAO & HDR Bloom, extended sculpt brushes & weight painting, rigid-body/cloth simulation, and `.usdz` import. |
+| **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
+| **Dynamics & Simulation** | **Delivered (V2.0)** | Deterministic fixed-step Rigid-Body physics baked to undoable Animation Clips + XPBD Cloth draping with gravity, wind, pinning, and obstacle collisions. |
+| **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **72 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender or Python runtimes, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

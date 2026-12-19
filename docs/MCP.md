@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v1.7.0 (64 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v2.0.0 (72 tools) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -94,11 +94,12 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers
 - **Half-edge mesh operations:** Inspect mesh topology statistics and bounds, run deterministic `PolyGeometry` modeling operations (extrude, inset, bevel, loop cut, merge/weld, triangulate, recalculate/flip normals, join/separate).
-- **Advanced V1.3 modeling & baking:** Exact CSG Booleans (`mesh_boolean`: union, difference, intersection), plane bisect (`mesh_bisect`), curve sweep & lathe (`add_curve_sweep`, `add_lathe_mesh`), 3D extruded beveled text (`add_text_3d`), SDF voxel remesh (`mesh_voxel_remesh`), QEM decimation (`mesh_decimate`), BVH high-to-low map baking (`bake_maps`: normal, AO, curvature, height), and 3D UV texture painting (`paint_texture_stroke`).
+- **Advanced V1.3–V1.9 modeling, sculpting & repair:** Exact CSG Booleans (`mesh_boolean`), plane bisect (`mesh_bisect`), curve sweep & lathe (`object_add_curve_sweep`, `object_add_lathe`), 3D extruded beveled text (`object_add_3d_text`), SDF voxel remesh (`mesh_voxel_remesh`), QEM decimation (`mesh_decimate`), **One-Click Mesh Auto-Repair (`mesh_auto_repair`)**, **9 Pro Sculpt brushes (`mesh_sculpt_stroke`: draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten)**, and BVH high-to-low map baking (`bake_maps`).
 - **Non-destructive modifier stack:** Add, configure, reorder, toggle, remove, or apply modifiers (Mirror, Subdivision, Solidify, Bevel, Array) with deterministic evaluation diagnostics.
 
-### Character Rigging, IK & Shape Keys (V1.5)
-- **Skeletons & skinning:** Create hierarchical skeletons (`create_skeleton`), bind meshes with automatic distance/bone weights (`bind_skin`), pose joints with rotation/translation (`pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`add_ik_constraint`), create/animate morph target Shape Keys (`add_shape_key`, `set_shape_key_weight`).
+### Character Rigging, Weight Painting, IK, Shape Keys & Physics (V1.5–V2.0)
+- **Skeletons, skinning & weight paint:** Create hierarchical skeletons (`rig_create_skeleton`), bind meshes with automatic weights (`rig_bind_automatic_weights`), **3D spherical vertex weight painting (`rig_paint_weights`)**, pose joints (`rig_pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`rig_add_ik`), and author/animate Shape Keys (`shape_key_add`, `shape_key_set_weight`).
+- **Deterministic physics simulation (V2.0):** Fixed-step rigid-body dynamics baked to undoable animation clips (`physics_simulate_rigid_bodies`) and XPBD cloth draping with wind & obstacle collisions (`physics_simulate_cloth`).
 
 ### Procedural Geometry & Shader Node Graphs (V1.6)
 - **Geometry nodes:** Create procedural node graphs (`create_geometry_node_graph`), add/connect typed generator, transform, noise displace, and deterministic scatter nodes (`add_geometry_node`, `connect_geometry_nodes`), and attach graphs to scene objects (`attach_geometry_node_graph`).
@@ -106,7 +107,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Materials, UVs, Cameras, Lighting & Animation
 - **PBR 2.0 materials & UVs:** Create/edit PBR materials (base color, metallic, roughness, clearcoat, transmission, IOR, sheen, emissive, opacity), assign material slots, and run UV projection/unwrap/packing.
-- **Cameras & lighting:** Create/position perspective and orthographic cameras, set the active shot camera, configure directional/point/spot lights, and select HDRI IBL environments.
+- **Cameras, lighting & cinema post-FX:** Create/position perspective and orthographic cameras, configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, select HDRI IBL environments, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
 - **Animation:** Inspect/create animation clips, set/delete keyframes on transform tracks, and evaluate posed frames deterministically.
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
@@ -119,8 +120,8 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
   Returning all four views in one compact image lets vision-capable AI agents immediately verify silhouette, proportions, alignment, floating parts, and lighting in a single round-trip.
 
-### Interchange & Validation
-- **Export:** Export `.glb` (glTF 2.0 binary with skins & morph targets), `.obj` (Wavefront OBJ), or 64-byte-aligned Apple Quick Look / RealityKit `.usdz` / `.usda` (`export_usdz`) with explicit loss reporting, or validate package health and modifier stacks before delivery.
+### Interchange, Round-Trip USDZ & One-Click Asset Delivery (V1.7–V2.0)
+- **Export & Import:** Export `.glb` (with skins & morph targets), `.obj`, or 64-byte-aligned Apple Quick Look / RealityKit `.usdz` / `.usda` (`export_usdz`), **round-trip import `.usdz`/`.usda` (`import_usdz`)**, or invoke **`deliver_asset_package`** to atomically produce `.glb`, `.usdz`, `.obj`, a 2×2 multiview contact sheet PNG (with inline base64 preview), and a SHA-256 checksummed `delivery-manifest.json` in one call!
 
 ---
 
