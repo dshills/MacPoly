@@ -905,6 +905,17 @@ public struct StudioRootView: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(beautySnapBusy)
+
+            Button {
+                triggerHTMLPortfolioExport()
+            } label: {
+                Label("Export Interactive HTML Portfolio…", systemImage: "safari.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(beautySnapBusy)
+            .help("Exports a self-contained Apple-styled HTML5 Portfolio page with embedded Path-Traced beauty shot & scene telemetry")
             .help("Writes client-ready .macpoly + .usdz + .glb + .obj + Path-Traced Beauty PNG + SHA-256 manifest into one folder")
 
             Button {
@@ -975,6 +986,70 @@ public struct StudioRootView: View {
                 await MainActor.run {
                     beautySnapBusy = false
                     beautySnapStatus = "Render failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func triggerHTMLPortfolioExport() {
+        guard let packet = editorState.currentPacket else {
+            beautySnapStatus = "No evaluated scene ready yet."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.html]
+        panel.nameFieldStringValue = "\(editorState.snapshot.name)_Portfolio.html"
+        guard panel.runModal() == .OK, let outURL = panel.url else { return }
+
+        let spp = beautySnapSamples
+        let snapshot = editorState.snapshot
+        beautySnapBusy = true
+        beautySnapStatus = "Building HTML5 Studio Portfolio (\(spp) spp)…"
+        Task {
+            do {
+                let (htmlData, ms) = try await Task.detached(priority: .userInitiated) {
+                    let tracer = try MetalPathTracer()
+                    let out = try tracer.renderFrame(
+                        packet: packet,
+                        width: 1280,
+                        height: 720,
+                        settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
+                    )
+                    let b64 = out.pngData.base64EncodedString()
+                    let totalFaces = snapshot.objects.values.reduce(0) { acc, obj in
+                        if case .mesh(let md) = obj.kind, let m = snapshot.meshes[md.meshID] { return acc + m.faceCount }
+                        return acc
+                    }
+                    let shadersUsed = Array(Set(snapshot.materials.values.map(\.surfacePattern).filter { $0 != .none }.map(\.displayName))).sorted()
+                    let badges = shadersUsed.isEmpty
+                        ? "<span class=\"pill\">Solid PBR 2.0</span>"
+                        : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
+                    let html = """
+                    <!DOCTYPE html>
+                    <html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+                    <title>\(snapshot.name) — MacPoly Studio Portfolio</title>
+                    <style>:root{color-scheme:dark}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;background:#0a0b0f;color:#f5f5f7}.wrap{max-width:1180px;margin:0 auto;padding:36px 24px 64px}h1{margin:0;font-size:32px;font-weight:700;letter-spacing:-.02em}.sub{color:#a1a1aa;font-size:14px;margin:6px 0 22px}.hero{border-radius:20px;overflow:hidden;border:1px solid rgba(255,255,255,.12);box-shadow:0 28px 80px rgba(0,0,0,.65);background:#000}.hero img{display:block;width:100%;height:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:22px}.card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);border-radius:16px;padding:16px 18px}.k{font-size:12px;color:#a1a1aa;text-transform:uppercase;letter-spacing:.05em}.v{font-size:22px;font-weight:600;margin-top:4px}.pills{margin-top:18px;display:flex;flex-wrap:wrap;gap:8px}.pill{background:rgba(10,132,255,.16);border:1px solid rgba(10,132,255,.35);color:#7cc4ff;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:500}</style>
+                    </head><body><div class="wrap"><h1>\(snapshot.name)</h1>
+                    <div class="sub">Rendered natively on Apple Silicon Metal · Hardware Path Tracer 2.0 (\(spp) spp · \(Int(out.renderTimeMilliseconds.rounded())) ms)</div>
+                    <div class="hero"><img src="data:image/png;base64,\(b64)" alt="\(snapshot.name)" /></div>
+                    <div class="grid">
+                      <div class="card"><div class="k">Objects</div><div class="v">\(snapshot.objects.count)</div></div>
+                      <div class="card"><div class="k">Polygon Faces</div><div class="v">\(totalFaces)</div></div>
+                      <div class="card"><div class="k">Materials</div><div class="v">\(snapshot.materials.count)</div></div>
+                      <div class="card"><div class="k">HDRI Dome</div><div class="v">\(snapshot.environment.preset.rawValue)</div></div>
+                    </div><div class="pills">\(badges)</div></div></body></html>
+                    """
+                    return (Data(html.utf8), out.renderTimeMilliseconds)
+                }.value
+                try htmlData.write(to: outURL, options: .atomic)
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = "Exported \(outURL.lastPathComponent) (\(Int(ms.rounded())) ms)!"
+                }
+            } catch {
+                await MainActor.run {
+                    beautySnapBusy = false
+                    beautySnapStatus = "Portfolio export failed: \(error.localizedDescription)"
                 }
             }
         }
@@ -1509,6 +1584,16 @@ public struct StudioRootView: View {
             QuickAddEntry(id: "palace", title: "Samarkand Palace", category: "Wonders", icon: "building.columns.fill", tint: .teal) {
                 if let mesh = try? SilkRoadFantasyGenerators.orientalPalace() {
                     insertQuickAddMesh(name: "OrientalPalace", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "stupa", title: "Himalayan Stupa", category: "Wonders", icon: "sparkles.rectangle.stack.fill", tint: .yellow) {
+                if let mesh = try? HimalayanAlpineGenerators.himalayanStupa() {
+                    insertQuickAddMesh(name: "HimalayanStupa", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "cablecar", title: "Alpine Cable Car", category: "Wonders", icon: "cablecar.fill", tint: .red) {
+                if let mesh = try? HimalayanAlpineGenerators.alpineCableCar() {
+                    insertQuickAddMesh(name: "AlpineCableCar", mesh: mesh, liftY: 3.0)
                 }
             },
             QuickAddEntry(id: "mushroom", title: "Biolum Mushroom Tree", category: "Wonders", icon: "sparkles", tint: .mint) {

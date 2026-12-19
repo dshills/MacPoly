@@ -940,6 +940,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case florentineGoldLeaf = "Florentine 24k Gold Leaf"
     case bioluminescentMycelium = "Bioluminescent Mycelium"
     case persianSilkCarpet = "Persian Silk Carpet"
+    case glacierBlueIce = "Himalayan Glacier Blue Ice"
+    case tibetanMandalaGold = "Tibetan Mandala Gold"
 
     public var id: String { rawValue }
 
@@ -1018,6 +1020,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .florentineGoldLeaf: return Color(red: 0.98, green: 0.78, blue: 0.24)
         case .bioluminescentMycelium: return Color(red: 0.08, green: 0.92, blue: 0.86)
         case .persianSilkCarpet: return Color(red: 0.60, green: 0.10, blue: 0.14)
+        case .glacierBlueIce: return Color(red: 0.24, green: 0.72, blue: 0.95)
+        case .tibetanMandalaGold: return Color(red: 0.92, green: 0.72, blue: 0.22)
         }
     }
 
@@ -2158,6 +2162,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.patternScale = 1.25
             copy.sheenColor = SIMD3<Double>(0.92, 0.72, 0.34)
             copy.sheenRoughness = 0.45
+            copy.doubleSided = false
+        case .glacierBlueIce:
+            copy.baseColorFactor = SIMD4<Double>(0.24, 0.72, 0.96, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.14
+            copy.clearcoatFactor = 0.85
+            copy.clearcoatRoughness = 0.06
+            copy.transmissionFactor = 0.45
+            copy.ior = 1.31
+            copy.dispersion = 0.02
+            copy.iridescenceFactor = 0.15
+            copy.subsurfaceFactor = 0.65
+            copy.surfacePattern = .glacierBlueIce
+            copy.patternScale = 0.85
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.3
+            copy.doubleSided = false
+        case .tibetanMandalaGold:
+            copy.baseColorFactor = SIMD4<Double>(0.92, 0.72, 0.22, 1.0)
+            copy.metallicFactor = 0.92
+            copy.roughnessFactor = 0.24
+            copy.clearcoatFactor = 0.20
+            copy.clearcoatRoughness = 0.14
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .tibetanMandalaGold
+            copy.patternScale = 1.45
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.4
             copy.doubleSided = false
         }
         return copy

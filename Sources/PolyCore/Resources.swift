@@ -275,6 +275,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case solarGoldLeaf
     case bioluminescentMycelium
     case persianCarpetWeave
+    case glacierBlueIce
+    case tibetanMandalaGold
 
     public var shaderCode: UInt32 {
         switch self {
@@ -343,6 +345,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .solarGoldLeaf: return 62
         case .bioluminescentMycelium: return 63
         case .persianCarpetWeave: return 64
+        case .glacierBlueIce: return 65
+        case .tibetanMandalaGold: return 66
         }
     }
 
@@ -413,6 +417,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .solarGoldLeaf: return "Florentine 24k Gold Leaf"
         case .bioluminescentMycelium: return "Bioluminescent Mycelium"
         case .persianCarpetWeave: return "Persian Silk Carpet"
+        case .glacierBlueIce: return "Himalayan Glacier Blue Ice"
+        case .tibetanMandalaGold: return "Tibetan Mandala Gold"
         }
     }
 }

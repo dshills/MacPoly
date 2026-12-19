@@ -1723,6 +1723,44 @@ static inline float3 ptApplyProceduralSurfacePattern(
         col = mix(col, ivory, saturate(floralMotif * (0.36f * (1.0f - borderOuter) + 0.60f * borderOuter)));
         baseColor = saturate(col * knot);
         roughness = clamp(0.78f - innerStar * 0.16f - floralMotif * 0.08f, 0.45f, 0.92f);
+    } else if (patternCode == 65u) {
+        // V8.4 65th Built-In 3D Shader: Translucent Crystalline Himalayan Glacier Blue Ice with Deep Cerulean Crevasse Veins & Frost Sparkle!
+        float3 warp = float3(ptProcFBM3(p * 1.4f), ptProcFBM3(p * 1.4f + float3(3.1f, 6.4f, 1.8f)), ptProcFBM3(p * 1.4f + float3(7.2f, 2.3f, 5.9f)));
+        float3 q = p * 2.2f + warp * 1.15f;
+        float striation = pow(saturate(1.0f - abs(sin(q.x * 2.6f + q.y * 1.4f - q.z * 2.1f))), 5.5f);
+        float crevasse = smoothstep(0.62f, 0.90f, ptProcFBM3(p * 3.8f + warp * 0.7f));
+        float frostMask = smoothstep(0.58f, 0.86f, ptProcNoise3(p * 5.2f + float3(0.0f, 1.8f, 0.0f)));
+        float sparkle = step(0.955f, ptProcHash3(floor(p * 38.0f)));
+        float3 deepGlacier = float3(0.04f, 0.34f, 0.68f);
+        float3 cyanIce     = float3(0.32f, 0.78f, 0.96f);
+        float3 frostSnow   = float3(0.90f, 0.96f, 1.0f);
+        float3 col = mix(cyanIce, deepGlacier, crevasse * 0.82f);
+        col = mix(col, frostSnow, saturate(striation * 0.68f + frostMask * 0.42f + sparkle * 0.9f));
+        baseColor = saturate(col);
+        roughness = clamp(mix(0.08f, 0.48f, frostMask) - sparkle * 0.06f, 0.03f, 0.68f);
+    } else if (patternCode == 66u) {
+        // V8.4 66th Built-In 3D Shader: Sacred Tibetan Repousse Gilded Mandala Filigree with Turquoise & Coral Inlays!
+        float2 uvM = float2(p.x + p.z * 0.5f, p.y + p.z * 0.5f) * 1.65f;
+        float2 f = fract(uvM) - 0.5f;
+        float rad = length(f) * 2.0f;
+        float ang = atan2(f.y, f.x);
+        float petals = smoothstep(0.45f, 0.72f, 0.5f + 0.5f * cos(ang * 8.0f));
+        float ringA = 1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.36f));
+        float ringB = 1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.74f));
+        float lotusMask = smoothstep(0.50f, 0.68f, petals * (1.0f - smoothstep(0.32f, 0.74f, rad)) * smoothstep(0.14f, 0.28f, rad));
+        float jewelCenter = 1.0f - smoothstep(0.14f, 0.21f, rad);
+        float cornerJewel = smoothstep(0.84f, 0.96f, max(abs(f.x), abs(f.y)) * 2.0f);
+        float hammer = 0.90f + 0.14f * ptProcNoise3(p * 16.0f);
+        float3 antiqueGold = float3(0.92f, 0.72f, 0.22f) * hammer;
+        float3 burnishedBronze = float3(0.42f, 0.26f, 0.09f);
+        float3 turquoise = float3(0.06f, 0.68f, 0.72f);
+        float3 coralRed  = float3(0.78f, 0.18f, 0.12f);
+        float ornament = saturate(ringA + ringB + lotusMask * 0.85f);
+        float3 col = mix(burnishedBronze, antiqueGold, ornament);
+        col = mix(col, turquoise, jewelCenter * 0.92f);
+        col = mix(col, coralRed, cornerJewel * 0.82f);
+        baseColor = saturate(col);
+        roughness = clamp(mix(0.42f, 0.16f, saturate(ornament + jewelCenter)), 0.10f, 0.62f);
     }
     return float3(0.0f);
 }
@@ -2179,6 +2217,15 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
     } else if (patternCode == 64u) {
         float2 uvC = float2(p.x + p.y * 0.25f, p.z + p.y * 0.25f) * 1.35f;
         return 0.5f + 0.32f * sin(uvC.x * 120.0f) * sin(uvC.y * 120.0f) + 0.18f * ptProcNoise3(p * 14.0f);
+    } else if (patternCode == 65u) {
+        float3 q = p * 2.2f + ptProcFBM3(p * 1.4f) * 1.15f;
+        float stri = pow(saturate(1.0f - abs(sin(q.x * 2.6f + q.y * 1.4f - q.z * 2.1f))), 5.5f);
+        return stri * 0.55f + ptProcFBM3(p * 4.5f) * 0.45f;
+    } else if (patternCode == 66u) {
+        float2 f = fract(float2(p.x + p.z * 0.5f, p.y + p.z * 0.5f) * 1.65f) - 0.5f;
+        float rad = length(f) * 2.0f;
+        float ring = (1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.36f))) + (1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.74f)));
+        return saturate(ring) * 0.72f + ptProcNoise3(p * 14.0f) * 0.28f;
     }
     return 0.0f;
 }
@@ -2267,6 +2314,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 62u) ? 0.012f :
                 (patternCode == 63u) ? 0.018f :
                 (patternCode == 64u) ? 0.016f :
+                (patternCode == 65u) ? 0.022f :
+                (patternCode == 66u) ? 0.019f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

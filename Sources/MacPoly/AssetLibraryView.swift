@@ -573,6 +573,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "HimalayanMatterhornStupaGondola": ("Himalayan Stupa & Alpine Gondola (V8.4)", "63rd Showcase — 250+ NATIVE MCP TOOLS GRAND MILESTONE (252 MCP Tools · 66 3D Shaders · 20 HDRI Domes!): Crisp Snowy Mountain Peak Sky (22° Ice Halo), Boudhanath Golden Stupa in Tibetan Mandala Gold, 5-Element Prayer Flag Canopy, Glacier Blue Ice Crevasse Ridge & Swiss Panoramic Cable Car!"),
             "SamarkandSilkRoadMoonPalace": ("Samarkand Silk Road Moon Palace (V8.3)", "62nd Showcase (248 Native MCP Tools · 64 3D Shaders · 20 HDRI Domes Milestone!): Enchanted Biolum Forest Sky, Timurid Turquoise-Domed Iwan Palace, Hand-Knotted Persian Silk Carpets, Catenary Festoon Lantern Garlands & Bioluminescent Mycelium Mushroom Grove!"),
             "BoraBoraCoralAtollBungalows": ("Bora Bora Coral Atoll Resort (V8.1)", "61st Showcase (244 Native MCP Tools · 62 3D Shaders · 14-Core Parallel HDRI Engine!): Sunlit Coral Atoll Sky, Overwater Thatch Bungalow Pier, Crystal Lagoon Caustics, Columnar Basalt Peak & Florentine 24k Gold Leaf"),
             "PandoraFloatingCrystalCitadel": ("Pandora Floating Crystal Citadel (V8.0)", "60TH GRAND MILESTONE SHOWCASE (240 Native MCP Tools · 60 3D Metal Shaders · 18 HDRI Domes!): Bioluminescent Twilight Sky & Giant Moon, Levitating Crystal Citadel with 60th Shader Galaxy Nebula Crystal, Sky Island Archipelago & Royal Damask Silk!"),

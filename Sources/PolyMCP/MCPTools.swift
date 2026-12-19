@@ -3787,6 +3787,76 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["path"]
             )
+        ),
+
+        // V8.4 250+ NATIVE MCP TOOLS GRAND MILESTONE (252 Tools · 66 3D Shaders · 20 HDRI Domes!)
+        MCPToolSchema(
+            name: "object_add_himalayan_stupa",
+            description: "Create a monumental Nepalese / Tibetan Boudhanath Himalayan Stupa with 3-tier mandala plinth, smooth hemispherical Anda dome, gilded square Harmika tower, 13-stepped golden spire & butter-lamp niches (4 material slots: 0=whitewashed dome/plinth, 1=gilded mandala gold, 2=crimson/turquoise trim, 3=warm butter-lamp glow).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default HimalayanStupa)."),
+                    "baseWidth": MCPSchemaBuilder.number("Mandala base width in meters (4.5..24.0, default 9.5)."),
+                    "height": MCPSchemaBuilder.number("Overall stupa height in meters (5.5..26.0, default 11.8)."),
+                    "masonryMaterial": MCPSchemaBuilder.string("Material for slot 0 (whitewashed mandala & Anda dome)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 1 (gilded Harmika, 13-step spire & finial)."),
+                    "accentMaterial": MCPSchemaBuilder.string("Material for slot 2 (crimson/turquoise frieze accents)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm butter-lamp niches)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_alpine_cable_car",
+            description: "Create an iconic Swiss / Matterhorn Panoramic Aerial Gondola Cable Car cabin with curved aluminum hull, panoramic bay windows, steel swan-neck hanger mast, twin cable pulley carriage & warm glowing cabin interior (4 material slots: 0=painted hull, 1=brushed steel hanger/carriage, 2=panoramic glass, 3=warm cabin interior).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default AlpineCableCar)."),
+                    "length": MCPSchemaBuilder.number("Cabin length in meters (2.2..8.0, default 3.6)."),
+                    "width": MCPSchemaBuilder.number("Cabin width in meters (1.6..5.0, default 2.4)."),
+                    "height": MCPSchemaBuilder.number("Cabin body height in meters (1.8..4.5, default 2.5)."),
+                    "hullMaterial": MCPSchemaBuilder.string("Material for slot 0 (painted alpine aluminum hull)."),
+                    "steelMaterial": MCPSchemaBuilder.string("Material for slot 1 (brushed steel hanger arm & pulleys)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Material for slot 2 (panoramic bay window glass)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm cabin interior glow)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_prayer_flag_canopy",
+            description: "String a radiating multi-strand Tibetan / Himalayan 5-element Prayer Flag Canopy (Blue, White, Red, Green, Yellow) fanning gracefully from a central high apex down to surrounding radial anchors in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "namePrefix": MCPSchemaBuilder.string("Prefix for prayer flag objects (default PrayerFlags)."),
+                    "apex": MCPSchemaBuilder.vec3("Central high spire anchor [x, y, z] in meters (required)."),
+                    "radius": MCPSchemaBuilder.number("Horizontal radial span to outer anchors in meters (3.0..28.0, default 10.5)."),
+                    "anchorY": MCPSchemaBuilder.number("Height of outer anchor points in meters (default 1.8)."),
+                    "strandCount": MCPSchemaBuilder.integer("Number of radiating flag strands (3..12, default 6)."),
+                    "flagsPerStrand": MCPSchemaBuilder.integer("Number of prayer flags per strand (4..18, default 10)."),
+                    "sag": MCPSchemaBuilder.number("Catenary drop sag per strand in meters (default 1.2).")
+                ],
+                required: ["apex"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_export_studio_portfolio_html",
+            description: "Export a self-contained Apple-styled interactive HTML5 Studio Portfolio Page (.html) with an embedded base64 Hardware Path-Traced beauty render, scene geometry/material/shader/HDRI telemetry cards, and optional Apple Quick Look USDZ AR link.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination .html file path (required)."),
+                    "title": MCPSchemaBuilder.string("Optional hero title displayed on the portfolio page."),
+                    "usdzFilename": MCPSchemaBuilder.string("Optional companion .usdz filename for Apple Quick Look AR button."),
+                    "width": MCPSchemaBuilder.integer("Embedded render width in px (320..1920, default 1280)."),
+                    "height": MCPSchemaBuilder.integer("Embedded render height in px (240..1080, default 720)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (4..128, default 48).")
+                ],
+                required: ["outputPath"]
+            )
         )
     ]
 
@@ -4184,6 +4254,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_fantasy_mushroom_tree": return try await handleObjectAddFantasyMushroomTree(arguments)
             case "scene_create_lantern_garland": return try await handleSceneCreateLanternGarland(arguments)
             case "scene_export_turntable_frames_manifest": return try await handleSceneExportTurntableFramesManifest(arguments)
+
+            // V8.4 250+ NATIVE MCP TOOLS GRAND MILESTONE (252 Native MCP Tools · 66 3D Shaders · 20 HDRI Domes!)
+            case "object_add_himalayan_stupa": return try await handleObjectAddHimalayanStupa(arguments)
+            case "object_add_alpine_cable_car": return try await handleObjectAddAlpineCableCar(arguments)
+            case "scene_create_prayer_flag_canopy": return try await handleSceneCreatePrayerFlagCanopy(arguments)
+            case "scene_export_studio_portfolio_html": return try await handleSceneExportStudioPortfolioHTML(arguments)
 
             default:
                 return .error(
@@ -15867,6 +15943,266 @@ internal struct MCPToolRegistry: Sendable {
             "frameCount": .int(Int64(frameCount)),
             "orbitRadius": .double(radius),
             "bytes": .int(Int64(data.count))
+        ]))
+    }
+
+    // MARK: - V8.4 250+ NATIVE MCP TOOLS GRAND MILESTONE Handlers (252 Tools!)
+
+    private func handleObjectAddHimalayanStupa(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let baseWidth = args["baseWidth"]?.doubleValue ?? 9.5
+        let height = args["height"]?.doubleValue ?? 11.8
+        let masonryMat: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let accentMat: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try HimalayanAlpineGenerators.himalayanStupa(baseWidth: baseWidth, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HimalayanStupa", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonryMat, goldMat, accentMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Himalayan Stupa"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddAlpineCableCar(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let length = args["length"]?.doubleValue ?? 3.6
+        let width = args["width"]?.doubleValue ?? 2.4
+        let height = args["height"]?.doubleValue ?? 2.5
+        let hullMat: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let steelMat: MaterialID? = try args["steelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try HimalayanAlpineGenerators.alpineCableCar(length: length, width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AlpineCableCar", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullMat, steelMat, glassMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Alpine Cable Car"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreatePrayerFlagCanopy(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard let apex = args["apex"]?.vec3Value else {
+            throw MCPToolError(
+                code: "MISSING_ARGUMENT",
+                message: "'apex' 3D vector [x, y, z] is required.",
+                suggestedAction: "Pass apex: [x, y, z] at the top of the stupa or mast."
+            )
+        }
+        let snapshot = await host.readSnapshot()
+        let prefix = args["namePrefix"]?.stringValue ?? "PrayerFlags"
+        let radius = max(3.0, min(28.0, args["radius"]?.doubleValue ?? 10.5))
+        let anchorY = args["anchorY"]?.doubleValue ?? 1.8
+        let strandCount = max(3, min(12, Int(args["strandCount"]?.intValue ?? 6)))
+        let flagsPerStrand = max(4, min(18, Int(args["flagsPerStrand"]?.intValue ?? 10)))
+        let sag = max(0.0, min(5.0, args["sag"]?.doubleValue ?? 1.2))
+
+        // Authentic 5-element Tibetan prayer flag palette (Blue Sky, White Cloud, Red Fire, Green Water, Yellow Earth)
+        let palette: [(String, SIMD4<Double>)] = [
+            ("\(prefix)Blue",   SIMD4(0.10, 0.34, 0.86, 1.0)),
+            ("\(prefix)White",  SIMD4(0.94, 0.95, 0.96, 1.0)),
+            ("\(prefix)Red",    SIMD4(0.84, 0.14, 0.12, 1.0)),
+            ("\(prefix)Green",  SIMD4(0.10, 0.62, 0.28, 1.0)),
+            ("\(prefix)Yellow", SIMD4(0.95, 0.76, 0.10, 1.0))
+        ]
+        var cmds: [DocumentCommand] = []
+        var matIDs: [MaterialID] = []
+        for (mName, col) in palette {
+            var mat = MaterialResource(name: mName)
+            mat.baseColorFactor = col
+            mat.roughnessFactor = 0.78
+            mat.subsurfaceFactor = 0.28
+            mat.doubleSided = true
+            cmds.append(.createMaterial(material: mat))
+            matIDs.append(mat.id)
+        }
+
+        let flagMesh = MeshHandle.cube(size: SIMD3<Double>(0.42, 0.34, 0.03))
+        var meshAdded = false
+        var totalFlags = 0
+        for s in 0..<strandCount {
+            let ang = Double(s) / Double(strandCount) * 2.0 * .pi + 0.28
+            let endPt = SIMD3<Double>(apex.x + cos(ang) * radius, anchorY, apex.z + sin(ang) * radius)
+            let yaw = -ang
+            let rot = Quatd(xyzw: SIMD4<Double>(0, sin(yaw * 0.5), 0, cos(yaw * 0.5)))
+            for f in 0..<flagsPerStrand {
+                let t = Double(f + 1) / Double(flagsPerStrand + 1)
+                let drop = 4.0 * t * (1.0 - t) * sag
+                let pos = apex + (endPt - apex) * t - SIMD3<Double>(0, drop, 0)
+                let matID = matIDs[(s + f) % matIDs.count]
+                let fName = makeUniqueName(base: "\(prefix)_S\(s + 1)_F\(f + 1)", in: snapshot)
+                let obj = SceneObject(
+                    id: ObjectID(),
+                    name: fName,
+                    collectionID: snapshot.rootCollectionID,
+                    transform: Transform(translation: pos, rotation: rot),
+                    kind: .mesh(MeshObjectData(meshID: flagMesh.meshID, materialSlots: [matID]))
+                )
+                cmds.append(.addObject(object: obj, mesh: meshAdded ? nil : flagMesh, meshName: meshAdded ? nil : "\(prefix)ClothMesh"))
+                meshAdded = true
+                totalFlags += 1
+            }
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Prayer Flag Canopy"), label: "Create Prayer Flag Canopy")
+        return .json(.object([
+            "strandCount": .int(Int64(strandCount)),
+            "totalFlagCount": .int(Int64(totalFlags)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneExportStudioPortfolioHTML(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard let outputPath = args["outputPath"]?.stringValue, !outputPath.isEmpty else {
+            throw MCPToolError(
+                code: "MISSING_ARGUMENT",
+                message: "'outputPath' is required.",
+                suggestedAction: "Provide a destination .html file path."
+            )
+        }
+        let snapshot = await host.readSnapshot()
+        let title = args["title"]?.stringValue ?? snapshot.name
+        let usdzFilename = args["usdzFilename"]?.stringValue
+        let width = max(320, min(1920, Int(args["width"]?.intValue ?? 1280)))
+        let height = max(240, min(1080, Int(args["height"]?.intValue ?? 720)))
+        let spp = max(4, min(128, Int(args["spp"]?.intValue ?? 48)))
+
+        let eval = SceneEvaluator()
+        let packet = eval.evaluate(snapshot: snapshot)
+
+        // Render via Hardware Path Tracer if available, falling back cleanly to Metal Rasterizer
+        let pngData: Data
+        let engineLabel: String
+        let renderMs: Double
+        if let tracer = try? MetalPathTracer() {
+            let out = try tracer.renderFrame(
+                packet: packet,
+                width: width,
+                height: height,
+                settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 8, enableDenoiser: true)
+            )
+            pngData = out.pngData
+            engineLabel = "Hardware Metal Path Tracer 2.0 · \(spp) spp"
+            renderMs = out.renderTimeMilliseconds
+        } else {
+            var rSettings = snapshot.renderSettings
+            rSettings.width = width
+            rSettings.height = height
+            rSettings.samplesPerPixel = 4
+            let offscreen = try OffscreenRenderer()
+            let out = try offscreen.renderFrame(packet: packet, settings: rSettings)
+            pngData = out.pngData
+            engineLabel = "Metal PBR 2.0 Rasterizer · 4× MSAA"
+            renderMs = out.renderTimeMilliseconds
+        }
+
+        let b64 = pngData.base64EncodedString()
+        let totalFaces = snapshot.objects.values.reduce(0) { acc, obj in
+            if case .mesh(let md) = obj.kind, let m = snapshot.meshes[md.meshID] { return acc + m.faceCount }
+            return acc
+        }
+        let shadersUsed = Array(Set(snapshot.materials.values.map(\.surfacePattern).filter { $0 != .none }.map(\.displayName))).sorted()
+        let shaderBadges = shadersUsed.isEmpty
+            ? "<span class=\"pill\">Solid PBR 2.0</span>"
+            : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
+        let arButton = usdzFilename.map { fname in
+            "<a class=\"btn\" rel=\"ar\" href=\"\(fname)\">View in Apple Quick Look AR (.usdz)</a>"
+        } ?? ""
+
+        let html = """
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>\(title) — MacPoly Studio Portfolio</title>
+        <style>
+          :root { color-scheme: dark; }
+          body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; background: #0a0b0f; color: #f5f5f7; }
+          .wrap { max-width: 1180px; margin: 0 auto; padding: 36px 24px 64px; }
+          header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+          h1 { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em; }
+          .sub { color: #a1a1aa; font-size: 14px; margin-top: 4px; }
+          .btn { display: inline-block; padding: 10px 18px; border-radius: 999px; background: #0a84ff; color: #fff; text-decoration: none; font-weight: 600; font-size: 14px; }
+          .hero { border-radius: 20px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 28px 80px rgba(0,0,0,0.65); background: #000; }
+          .hero img { display: block; width: 100%; height: auto; }
+          .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 22px; }
+          .card { background: rgba(255,255,255,0.05); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.10); border-radius: 16px; padding: 16px 18px; }
+          .k { font-size: 12px; color: #a1a1aa; text-transform: uppercase; letter-spacing: 0.05em; }
+          .v { font-size: 22px; font-weight: 600; margin-top: 4px; }
+          .pills { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+          .pill { background: rgba(10,132,255,0.16); border: 1px solid rgba(10,132,255,0.35); color: #7cc4ff; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+        </style>
+        </head>
+        <body>
+        <div class="wrap">
+          <header>
+            <div>
+              <h1>\(title)</h1>
+              <div class="sub">Rendered natively on Apple Silicon Metal · \(engineLabel) · \(Int(renderMs.rounded())) ms</div>
+            </div>
+            \(arButton)
+          </header>
+          <div class="hero"><img src="data:image/png;base64,\(b64)" alt="\(title)" /></div>
+          <div class="grid">
+            <div class="card"><div class="k">Objects</div><div class="v">\(snapshot.objects.count)</div></div>
+            <div class="card"><div class="k">Polygon Faces</div><div class="v">\(totalFaces)</div></div>
+            <div class="card"><div class="k">Materials</div><div class="v">\(snapshot.materials.count)</div></div>
+            <div class="card"><div class="k">Environment HDRI</div><div class="v">\(snapshot.environment.preset.rawValue)</div></div>
+            <div class="card"><div class="k">View Transform</div><div class="v">\(snapshot.environment.postProcess.toneMapper.displayName)</div></div>
+          </div>
+          <div class="pills">\(shaderBadges)</div>
+        </div>
+        </body>
+        </html>
+        """
+
+        let outURL = URL(fileURLWithPath: outputPath)
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = Data(html.utf8)
+        try data.write(to: outURL, options: .atomic)
+        return .json(.object([
+            "outputPath": .string(outURL.path),
+            "bytes": .int(Int64(data.count)),
+            "engine": .string(engineLabel),
+            "renderTimeMilliseconds": .double(renderMs),
+            "totalFaces": .int(Int64(totalFaces))
         ]))
     }
 

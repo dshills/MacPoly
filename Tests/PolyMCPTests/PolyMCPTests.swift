@@ -3717,4 +3717,78 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 20, "Expected 20+ procedural HDRI sky domes in MacPoly V8.3!")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 248, "Expected 248+ native MCP tools in MacPoly V8.3!")
     }
+
+    func testV84HimalayanStupaCableCarPrayerFlagsHTMLPortfolio66Shaders252ToolsMilestone() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let envRes = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("snowyMountainPeak"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envRes.isError)
+
+        let matIce = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("GlacierIceMat"),
+            "baseColor": .array([.double(0.24), .double(0.72), .double(0.96), .double(1.0)]),
+            "surfacePattern": .string("glacierBlueIce"),
+            "patternScale": .double(0.85)
+        ])
+        XCTAssertFalse(matIce.isError)
+
+        let matGold = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("TibetanGoldMat"),
+            "baseColor": .array([.double(0.92), .double(0.72), .double(0.22), .double(1.0)]),
+            "metallic": .double(0.92),
+            "surfacePattern": .string("tibetanMandalaGold"),
+            "patternScale": .double(1.45)
+        ])
+        XCTAssertFalse(matGold.isError)
+
+        let stupaRes = try await callTool(server: server, name: "object_add_himalayan_stupa", arguments: [
+            "name": .string("BoudhanathStupa"),
+            "goldMaterial": .string("TibetanGoldMat"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-12.0)])
+        ])
+        XCTAssertFalse(stupaRes.isError, "object_add_himalayan_stupa failed: \(stupaRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(stupaRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let gondolaRes = try await callTool(server: server, name: "object_add_alpine_cable_car", arguments: [
+            "name": .string("MatterhornGondola"),
+            "hullMaterial": .string("GlacierIceMat"),
+            "translation": .array([.double(7.0), .double(6.5), .double(-6.0)])
+        ])
+        XCTAssertFalse(gondolaRes.isError, "object_add_alpine_cable_car failed: \(gondolaRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(gondolaRes.parsedText?["faceCount"]?.intValue ?? 0, 100)
+
+        let flagsRes = try await callTool(server: server, name: "scene_create_prayer_flag_canopy", arguments: [
+            "apex": .array([.double(0.0), .double(10.8), .double(-12.0)]),
+            "radius": .double(9.5),
+            "strandCount": .int(5),
+            "flagsPerStrand": .int(8)
+        ])
+        XCTAssertFalse(flagsRes.isError, "scene_create_prayer_flag_canopy failed: \(flagsRes.parsedText ?? .null)")
+        XCTAssertEqual(flagsRes.parsedText?["totalFlagCount"]?.intValue, 40)
+
+        let tmpHTML = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macpoly_v84_portfolio_\(UUID().uuidString).html").path
+        defer { try? FileManager.default.removeItem(atPath: tmpHTML) }
+        let htmlRes = try await callTool(server: server, name: "scene_export_studio_portfolio_html", arguments: [
+            "outputPath": .string(tmpHTML),
+            "title": .string("Himalayan V8.4 Test Portfolio"),
+            "usdzFilename": .string("Test.usdz"),
+            "width": .int(320),
+            "height": .int(240),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(htmlRes.isError, "scene_export_studio_portfolio_html failed: \(htmlRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpHTML))
+        let htmlStr = try String(contentsOfFile: tmpHTML, encoding: .utf8)
+        XCTAssertTrue(htmlStr.contains("data:image/png;base64,"))
+        XCTAssertTrue(htmlStr.contains("rel=\"ar\""))
+
+        XCTAssertEqual(ProceduralSurfacePattern.glacierBlueIce.shaderCode, 65)
+        XCTAssertEqual(ProceduralSurfacePattern.tibetanMandalaGold.shaderCode, 66)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 252, "Expected 252+ native MCP tools in MacPoly V8.4!")
+    }
 }
