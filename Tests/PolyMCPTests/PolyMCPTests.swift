@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 92 tools)
+        // tools/list (>= 95 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 92)
+        XCTAssertGreaterThanOrEqual(tools.count, 95)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1198,5 +1198,26 @@ final class PolyMCPTests: XCTestCase {
             "bounces": .int(6)
         ])
         XCTAssertFalse(dispRender.isError, "V3.1 spectral dispersion Path Tracer render failed: \(dispRender.parsedText ?? .null)")
+
+        // V3.2 Venetian Arched Bridge, Gondola Boat & Canal Lantern Post MCP Tools
+        let bridgeRes = try await callTool(server: server, name: "object_add_arched_bridge", arguments: [
+            "name": .string("CanalBridge"),
+            "span": .double(5.5),
+            "width": .double(2.0)
+        ])
+        XCTAssertFalse(bridgeRes.isError, "object_add_arched_bridge failed: \(bridgeRes.parsedText ?? .null)")
+
+        let boatRes = try await callTool(server: server, name: "object_add_boat_hull", arguments: [
+            "name": .string("Gondola"),
+            "length": .double(3.6),
+            "beam": .double(0.85)
+        ])
+        XCTAssertFalse(boatRes.isError, "object_add_boat_hull failed: \(boatRes.parsedText ?? .null)")
+
+        let postRes = try await callTool(server: server, name: "object_add_lantern_post", arguments: [
+            "name": .string("CanalLamp"),
+            "height": .double(3.0)
+        ])
+        XCTAssertFalse(postRes.isError, "object_add_lantern_post failed: \(postRes.parsedText ?? .null)")
     }
 }

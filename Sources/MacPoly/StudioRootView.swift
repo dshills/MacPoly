@@ -355,6 +355,18 @@ public struct StudioRootView: View {
                 }
 
                 Button {
+                    editorState.overlayOptions.showWireframeOverlay.toggle()
+                } label: {
+                    Label("Wire", systemImage: "square.grid.3x3")
+                }
+                .buttonStyle(.bordered)
+                .tint(editorState.overlayOptions.showWireframeOverlay ? .accentColor : .secondary)
+                .controlSize(.small)
+                .help("Toggle Wireframe-on-Shaded Topology Overlay")
+                .accessibilityLabel("Toggle Wireframe Overlay")
+                .accessibilityIdentifier("macpoly.toolbar.wireframeOverlayButton")
+
+                Button {
                     showingPostFXPopover.toggle()
                 } label: {
                     Label("FX", systemImage: "sparkles")

@@ -811,4 +811,27 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertGreaterThan(dReport.signedVolume, 0.05)
         XCTAssertEqual(dome.bounds.min.y, 0.0, accuracy: 1e-4)
     }
+
+    func testV32VenetianBridgeGondolaAndLanternPostWatertight() throws {
+        // 1. Arched Stone Bridge (watertight, positive volume, rests on Y = 0)
+        let bridge = try ArchitecturalBridgeGenerator.archedBridge(span: 6.2, width: 2.2, archRise: 1.45, deckThickness: 0.34, parapetHeight: 0.68, segments: 24)
+        let bReport = try bridge.inspect().get()
+        XCTAssertTrue(bReport.isWatertight, "Arched bridge must be watertight (boundary=\(bReport.boundaryEdges), nonManifold=\(bReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(bReport.signedVolume, 3.0)
+        XCTAssertEqual(bridge.bounds.min.y, 0.0, accuracy: 1e-4)
+
+        // 2. Venetian Gondola Boat Hull (watertight, smooth-shaded)
+        let boat = try ArchitecturalBridgeGenerator.gondolaBoat(length: 3.8, beam: 0.88, height: 0.44, prowCurve: 0.52, segments: 20)
+        let gReport = try boat.inspect().get()
+        XCTAssertTrue(gReport.isWatertight, "Gondola hull must be watertight (boundary=\(gReport.boundaryEdges), nonManifold=\(gReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(gReport.signedVolume, 0.15)
+
+        // 3. Ornate Canal Lantern Post (watertight + 2 material slots: iron + glass)
+        let post = try ArchitecturalBridgeGenerator.lanternPost(height: 3.2, baseRadius: 0.18, armReach: 0.42)
+        let pReport = try post.inspect().get()
+        XCTAssertTrue(pReport.isWatertight, "Lantern post must be watertight (boundary=\(pReport.boundaryEdges), nonManifold=\(pReport.nonManifoldEdges))")
+        XCTAssertGreaterThan(pReport.signedVolume, 0.05)
+        let slots = Set(post.faces.map(\.materialSlot))
+        XCTAssertTrue(slots.contains(0) && slots.contains(1), "Lantern post must assign slot 0 (iron) and slot 1 (glass)")
+    }
 }

@@ -1380,6 +1380,57 @@ internal struct MCPToolRegistry: Sendable {
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_arched_bridge",
+            description: "Add a watertight Venetian arched stone footbridge with curved deck arch, open canal soffit, and twin stone parapets resting on Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "span": MCPSchemaBuilder.number("Total bridge span along X in meters (default 6.2)."),
+                    "width": MCPSchemaBuilder.number("Walkway width along Z in meters (default 2.2)."),
+                    "archRise": MCPSchemaBuilder.number("Arch rise height at mid-span in meters (default 1.45)."),
+                    "deckThickness": MCPSchemaBuilder.number("Structural stone arch deck thickness in meters (default 0.34)."),
+                    "parapetHeight": MCPSchemaBuilder.number("Side stone parapet wall height in meters (default 0.68)."),
+                    "segments": MCPSchemaBuilder.integer("Arch curve segments (8..64, default 24)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_boat_hull",
+            description: "Add a watertight, smooth-shaded double-ended Venetian Gondola boat hull with gracefully swept prow and stern sheer.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Hull length along Z in meters (default 3.8)."),
+                    "beam": MCPSchemaBuilder.number("Maximum beam width along X in meters (default 0.88)."),
+                    "height": MCPSchemaBuilder.number("Midship hull depth in meters (default 0.44)."),
+                    "prowCurve": MCPSchemaBuilder.number("Upward sheer curve lift at prow and stern in meters (default 0.52)."),
+                    "segments": MCPSchemaBuilder.integer("Longitudinal loft stations (8..48, default 20)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_lantern_post",
+            description: "Add a watertight ornate Venetian canal streetlamp post resting on Y = 0 with two material slots (slot 0 = wrought iron shaft/arm/cap, slot 1 = glowing hexagonal lantern glass).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Total lamppost height in meters (default 3.2)."),
+                    "baseRadius": MCPSchemaBuilder.number("Octagonal base pedestal radius in meters (default 0.18)."),
+                    "armReach": MCPSchemaBuilder.number("Horizontal bracket arm overhang along +X in meters (default 0.42)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "ironMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (wrought iron)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (glowing lantern glass).")
+                ]
+            )
         )
     ]
 
@@ -1523,6 +1574,11 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_gemstone": return try await handleObjectAddGemstone(arguments)
             case "object_add_archway": return try await handleObjectAddArchway(arguments)
             case "object_add_geodesic_dome": return try await handleObjectAddGeodesicDome(arguments)
+
+            // V3.2 Venetian Arched Bridge, Gondola Hull & Canal Lantern Post Generators
+            case "object_add_arched_bridge": return try await handleObjectAddArchedBridge(arguments)
+            case "object_add_boat_hull": return try await handleObjectAddBoatHull(arguments)
+            case "object_add_lantern_post": return try await handleObjectAddLanternPost(arguments)
 
             default:
                 return .error(
@@ -6844,6 +6900,81 @@ internal struct MCPToolRegistry: Sendable {
             snapshot: snapshot,
             actionPrefix: "Add Geodesic Dome"
         )
+    }
+
+    // MARK: - V3.2 Venetian Arched Bridge, Gondola Hull & Canal Lantern Post
+
+    private func handleObjectAddArchedBridge(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ArchitecturalBridgeGenerator.archedBridge(
+            span: args["span"]?.doubleValue ?? 6.2,
+            width: args["width"]?.doubleValue ?? 2.2,
+            archRise: args["archRise"]?.doubleValue ?? 1.45,
+            deckThickness: args["deckThickness"]?.doubleValue ?? 0.34,
+            parapetHeight: args["parapetHeight"]?.doubleValue ?? 0.68,
+            segments: Int(args["segments"]?.intValue ?? 24)
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: "ArchedBridge",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Arched Bridge"
+        )
+    }
+
+    private func handleObjectAddBoatHull(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ArchitecturalBridgeGenerator.gondolaBoat(
+            length: args["length"]?.doubleValue ?? 3.8,
+            beam: args["beam"]?.doubleValue ?? 0.88,
+            height: args["height"]?.doubleValue ?? 0.44,
+            prowCurve: args["prowCurve"]?.doubleValue ?? 0.52,
+            segments: Int(args["segments"]?.intValue ?? 20)
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: "GondolaHull",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Boat Hull"
+        )
+    }
+
+    private func handleObjectAddLanternPost(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try ArchitecturalBridgeGenerator.lanternPost(
+            height: args["height"]?.doubleValue ?? 3.2,
+            baseRadius: args["baseRadius"]?.doubleValue ?? 0.18,
+            armReach: args["armReach"]?.doubleValue ?? 0.42
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CanalLanternPost", in: snapshot)
+        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ironSlot, glassSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Lantern Post (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
     }
 
     private func commitGeneratedMesh(

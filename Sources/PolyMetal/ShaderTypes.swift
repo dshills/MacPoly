@@ -74,6 +74,8 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
     public var showIcons: Bool
     public var showEditCage: Bool
     public var showSafeFrame: Bool
+    /// V3.2 Wireframe-on-Shaded topology overlay toggle (displays crisp wireframe over shaded meshes).
+    public var showWireframeOverlay: Bool
 
     public init(
         showGrid: Bool = true,
@@ -84,7 +86,8 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
         showGizmos: Bool = true,
         showIcons: Bool = true,
         showEditCage: Bool = true,
-        showSafeFrame: Bool = true
+        showSafeFrame: Bool = true,
+        showWireframeOverlay: Bool = false
     ) {
         self.showGrid = showGrid
         self.showAxes = showAxes
@@ -95,6 +98,7 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
         self.showIcons = showIcons
         self.showEditCage = showEditCage
         self.showSafeFrame = showSafeFrame
+        self.showWireframeOverlay = showWireframeOverlay
     }
 
     public static let none = OverlayOptions(
@@ -106,7 +110,8 @@ public struct OverlayOptions: Sendable, Hashable, Codable {
         showGizmos: false,
         showIcons: false,
         showEditCage: false,
-        showSafeFrame: false
+        showSafeFrame: false,
+        showWireframeOverlay: false
     )
 }
 

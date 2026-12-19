@@ -634,7 +634,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     ) {
         let opts = overlayContext.options
         let hasAnyOverlay = opts.showGrid || opts.showAxes || opts.showNormals ||
-            opts.showOutlines || opts.showOrigin || opts.showGizmos ||
+            opts.showOutlines || opts.showWireframeOverlay || opts.showOrigin || opts.showGizmos ||
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
             overlayContext.brushCursor != nil || overlayContext.snapMarker != nil
         guard hasAnyOverlay else { return }
@@ -687,8 +687,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: depthLines, primitive: .line)
         }
 
-        // 2. Selection outlines (non-edit-mode objects or non-active objects)
-        if opts.showOutlines {
+        // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
+        if opts.showOutlines || opts.showWireframeOverlay {
             encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
@@ -700,13 +700,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 if isActiveEditCage {
                     continue
                 }
-                let drawSelectionOutline = instance.isSelected || instance.hasInvalidModifier
-                if drawSelectionOutline,
+                let drawSelectionOutline = opts.showOutlines && (instance.isSelected || instance.hasInvalidModifier)
+                let drawTopologyWire = opts.showWireframeOverlay
+                if (drawSelectionOutline || drawTopologyWire),
                    let evalMesh = packet.meshes[instance.contentKey],
                    let gpuMesh = cache.meshBuffers(for: evalMesh),
                    let wireBuf = gpuMesh.wireIndexBuffer,
                    gpuMesh.wireIndexCount > 0 {
-                    var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: true, xRay: xRay, pickMode: 0)
+                    var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: drawSelectionOutline, xRay: xRay, pickMode: 0)
+                    if !drawSelectionOutline && drawTopologyWire {
+                        inst.selectionTint = SIMD4<Float>(0.12, 0.14, 0.18, 0.45)
+                    }
                     encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
                     encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
                     encoder.drawIndexedPrimitives(

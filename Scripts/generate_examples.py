@@ -503,6 +503,85 @@ def build_cosmic_observatory():
     run_mcp_session("CosmicObservatory", calls)
 
 
+def build_venetian_canal_bridge():
+    macpoly_path = os.path.join(EXAMPLES, "VenetianCanalBridge.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "VenetianCanalBridge.usdz")
+    png_path = os.path.join(EXAMPLES, "VenetianCanalBridge.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "VenetianCanalBridge"}),
+        # Romantic Venetian Twilight PBR 2.0 materials
+        ("material_create", {"name": "CanalWater", "baseColor": [0.02, 0.08, 0.09, 1.0], "metallic": 0.06, "roughness": 0.028, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "IstrianStone", "baseColor": [0.80, 0.76, 0.68, 1.0], "metallic": 0.0, "roughness": 0.56}),
+        ("material_create", {"name": "PalazzoOchre", "baseColor": [0.76, 0.44, 0.24, 1.0], "metallic": 0.0, "roughness": 0.68}),
+        ("material_create", {"name": "PalazzoTerracotta", "baseColor": [0.64, 0.22, 0.16, 1.0], "metallic": 0.0, "roughness": 0.66}),
+        ("material_create", {"name": "GondolaLacquer", "baseColor": [0.03, 0.03, 0.04, 1.0], "metallic": 0.12, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.04}),
+        ("material_create", {"name": "CrimsonVelvet", "baseColor": [0.58, 0.05, 0.08, 1.0], "metallic": 0.0, "roughness": 0.85, "sheenColor": [0.9, 0.22, 0.24], "sheenRoughness": 0.40}),
+        ("material_create", {"name": "WroughtIron", "baseColor": [0.08, 0.09, 0.10, 1.0], "metallic": 0.90, "roughness": 0.34}),
+        ("material_create", {"name": "PolishedBrass", "baseColor": [0.92, 0.72, 0.32, 1.0], "metallic": 0.98, "roughness": 0.16}),
+        ("material_create", {"name": "WarmLampGlass", "baseColor": [1.0, 0.80, 0.36, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [5.5, 3.0, 0.85]}),
+        ("material_create", {"name": "WarmWindowGlow", "baseColor": [1.0, 0.76, 0.38, 1.0], "metallic": 0.0, "roughness": 0.12, "emissive": [2.2, 1.15, 0.38]}),
+        # Mirror-calm Venetian Canal stretching into the mist
+        ("object_add_primitive", {"kind": "plane", "name": "GrandCanal", "size": 44.0, "translation": [0.0, 0.0, -6.0], "material": "CanalWater"}),
+        # Left & Right Stone Quays bordering the canal
+        ("object_add_rounded_box", {"name": "LeftQuay", "width": 5.0, "height": 0.45, "depth": 22.0, "bevelRadius": 0.06, "segments": 2, "translation": [-5.2, 0.18, -3.5], "material": "IstrianStone"}),
+        ("object_add_rounded_box", {"name": "RightQuay", "width": 5.0, "height": 0.45, "depth": 22.0, "bevelRadius": 0.06, "segments": 2, "translation": [5.2, 0.18, -3.5], "material": "IstrianStone"}),
+        # Iconic Venetian Arched Stone Footbridge spanning the canal!
+        ("object_add_arched_bridge", {"name": "RialtoFootbridge", "span": 6.6, "width": 2.3, "archRise": 1.65, "deckThickness": 0.34, "parapetHeight": 0.68, "segments": 28, "translation": [0.0, 0.0, -2.8], "material": "IstrianStone"}),
+        # Flanking Venetian Waterfront Palazzos with warm glowing windows & classical archways
+        ("object_add_rounded_box", {"name": "PalazzoLeft", "width": 3.6, "height": 6.4, "depth": 14.0, "bevelRadius": 0.06, "segments": 2, "translation": [-5.8, 3.4, -5.2], "material": "PalazzoOchre"}),
+        ("object_add_rounded_box", {"name": "PalazzoRight", "width": 3.6, "height": 6.8, "depth": 14.0, "bevelRadius": 0.06, "segments": 2, "translation": [5.8, 3.6, -5.0], "material": "PalazzoTerracotta"}),
+        ("object_add_archway", {"name": "LeftCanalArch", "style": "semicircular", "span": 1.4, "height": 2.6, "depth": 0.35, "archThickness": 0.24, "segments": 16, "translation": [-3.95, 0.38, -0.2], "rotationDegrees": [0.0, 90.0, 0.0], "material": "IstrianStone"}),
+        ("object_add_archway", {"name": "RightCanalArch", "style": "semicircular", "span": 1.4, "height": 2.6, "depth": 0.35, "archThickness": 0.24, "segments": 16, "translation": [3.95, 0.38, 0.1], "rotationDegrees": [0.0, 90.0, 0.0], "material": "IstrianStone"}),
+        # Warm glowing Palazzo windows & stone cornices reflecting in the dark canal water
+        ("object_add_rounded_box", {"name": "CorniceLeft", "width": 3.85, "height": 0.24, "depth": 14.2, "bevelRadius": 0.04, "segments": 2, "translation": [-5.75, 6.62, -5.2], "material": "IstrianStone"}),
+        ("object_add_rounded_box", {"name": "CorniceRight", "width": 3.85, "height": 0.24, "depth": 14.2, "bevelRadius": 0.04, "segments": 2, "translation": [5.75, 7.02, -5.0], "material": "IstrianStone"}),
+        ("object_add_rounded_box", {"name": "WinL1", "width": 0.14, "height": 1.15, "depth": 0.72, "bevelRadius": 0.02, "segments": 2, "translation": [-4.02, 4.1, 1.35], "material": "WarmWindowGlow"}),
+        ("object_add_rounded_box", {"name": "WinL2", "width": 0.14, "height": 1.15, "depth": 0.72, "bevelRadius": 0.02, "segments": 2, "translation": [-4.02, 4.1, -3.55], "material": "WarmWindowGlow"}),
+        ("object_add_rounded_box", {"name": "WinR1", "width": 0.14, "height": 1.15, "depth": 0.72, "bevelRadius": 0.02, "segments": 2, "translation": [4.02, 4.3, 1.55], "material": "WarmWindowGlow"}),
+        ("object_add_rounded_box", {"name": "WinR2", "width": 0.14, "height": 1.15, "depth": 0.72, "bevelRadius": 0.02, "segments": 2, "translation": [4.02, 4.3, -3.35], "material": "WarmWindowGlow"}),
+        # Twin Ornate Wrought-Iron Canal Lantern Posts flanking the bridge approaches!
+        ("object_add_lantern_post", {"name": "CanalLamp_L", "height": 3.1, "baseRadius": 0.16, "armReach": 0.45, "translation": [-3.05, 0.38, -0.95], "rotationDegrees": [0.0, 0.0, 0.0], "ironMaterial": "WroughtIron", "glassMaterial": "WarmLampGlass"}),
+        ("object_add_lantern_post", {"name": "CanalLamp_R", "height": 3.1, "baseRadius": 0.16, "armReach": 0.45, "translation": [3.05, 0.38, -0.95], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "WroughtIron", "glassMaterial": "WarmLampGlass"}),
+        # Sleek Black Lacquered Venetian Gondola gliding gracefully through the foreground canal!
+        ("object_add_boat_hull", {"name": "VenetianGondola", "length": 4.2, "beam": 0.94, "height": 0.46, "prowCurve": 0.58, "segments": 24, "translation": [-0.30, -0.04, 2.05], "rotationDegrees": [0.0, -162.0, 0.0], "material": "GondolaLacquer"}),
+        ("object_add_rounded_box", {"name": "GondolaCushion", "width": 0.52, "height": 0.22, "depth": 0.65, "bevelRadius": 0.06, "segments": 2, "translation": [-0.27, 0.25, 2.10], "rotationDegrees": [0.0, -162.0, 0.0], "material": "CrimsonVelvet"}),
+        # Mooring poles (Pali da casada) rising from the canal beside the quay
+        ("object_add_primitive", {"kind": "cylinder", "name": "MooringPole_L", "radius": 0.07, "height": 1.65, "segments": 16, "translation": [-2.45, 0.65, 2.25], "rotationDegrees": [3.0, 0.0, -4.0], "material": "PalazzoTerracotta"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "MooringPole_R", "radius": 0.07, "height": 1.75, "segments": 16, "translation": [2.45, 0.70, 1.55], "rotationDegrees": [-2.0, 0.0, 3.0], "material": "PalazzoTerracotta"}),
+        # Distant Venetian bell tower (Campanile) with golden belfry & pointed spire dissolving into twilight mist!
+        ("object_add_rounded_box", {"name": "DistantCampanile", "width": 1.55, "height": 5.6, "depth": 1.55, "bevelRadius": 0.05, "segments": 2, "translation": [0.65, 2.7, -15.5], "material": "PalazzoTerracotta"}),
+        ("object_add_rounded_box", {"name": "CampanileBelfry", "width": 1.48, "height": 0.85, "depth": 1.48, "bevelRadius": 0.04, "segments": 2, "translation": [0.65, 5.85, -15.5], "material": "IstrianStone"}),
+        ("object_add_primitive", {"kind": "cone", "name": "CampanileSpire", "radiusBottom": 1.08, "radiusTop": 0.05, "height": 2.35, "segments": 4, "translation": [0.65, 7.42, -15.5], "rotationDegrees": [0.0, 45.0, 0.0], "material": "IstrianStone"}),
+        # Twilight lighting + warm streetlamp point lights + V2.9 Golden-Blue Canal Height Fog!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.05, 0.08, 0.16],
+            "exposureStops": -0.30,
+            "ambientIntensity": 0.26,
+            "hdriRotationDegrees": 152.0,
+            "hdriBackgroundBlur": 0.20,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "LampLight_L", "kind": "point", "position": [-2.55, 2.85, -0.95], "color": [1.0, 0.66, 0.24], "intensity": 24.0, "range": 10.0, "castsShadows": True}),
+        ("object_add_light", {"name": "LampLight_R", "kind": "point", "position": [2.55, 2.85, -0.95], "color": [1.0, 0.66, 0.24], "intensity": 24.0, "range": 10.0, "castsShadows": True}),
+        ("object_add_light", {"name": "TwilightKey", "kind": "directional", "position": [8.0, 11.0, 7.0], "target": [0.0, 1.5, -2.8], "color": [0.62, 0.76, 1.0], "intensity": 1.25, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.058,
+            "fogColor": [0.14, 0.20, 0.34],
+            "fogHeightFalloff": 0.26,
+            "fogBaseHeight": 0.15,
+            "fogStartDistance": 3.2,
+            "fogMaxOpacity": 0.85
+        }),
+        ("object_add_camera", {"name": "CanalHeroCam", "position": [0.55, 2.30, 7.85], "target": [0.0, 2.15, -3.5], "focalLengthMM": 30.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CanalHeroCam", "width": 960, "height": 600, "spp": 80, "bounces": 6, "denoise": True, "apertureFStop": 3.8, "focusDistance": 8.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("VenetianCanalBridge", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -517,6 +596,7 @@ if __name__ == "__main__":
         ("MistyLanternGarden", build_misty_lantern_garden),
         ("JewelersAtelier", build_jewelers_atelier),
         ("CosmicObservatory", build_cosmic_observatory),
+        ("VenetianCanalBridge", build_venetian_canal_bridge),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -524,4 +604,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.1 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.2 showcase example(s) successfully!")
