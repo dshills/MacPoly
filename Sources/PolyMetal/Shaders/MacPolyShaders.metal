@@ -808,6 +808,19 @@ static inline void applyProceduralSurfacePattern(
         float3 leadCol = float3(0.055f, 0.060f, 0.068f);
         baseColor = mix(paneCol, leadCol, lead);
         roughness = clamp(mix(roughness * 0.75f + 0.03f, 0.44f, lead), 0.02f, 0.85f);
+    } else if (patternCode == 12u) {
+        // V5.3 Hand-Forged Layered Damascus Steel Wave Bands (bright silver-nickel vs acid-etched dark carbon folds)
+        float3 q = p * float3(2.8f, 6.2f, 6.2f);
+        float w1 = procFBM3(q * 0.65f);
+        float w2 = procFBM3(q * 1.45f + float3(w1 * 1.8f, -w1 * 1.4f, w1 * 1.2f));
+        float folds = sin((q.x * 1.4f + q.y * 2.6f + q.z * 2.1f) + w1 * 7.5f + w2 * 4.2f);
+        float ribbon = smoothstep(-0.25f, 0.35f, folds);
+        float micro = sin((q.x * 3.8f - q.y * 4.2f) + w2 * 9.0f) * 0.5f + 0.5f;
+        float band = saturate(ribbon * 0.78f + micro * 0.22f);
+        float3 etchedSteel = baseColor * float3(0.32f, 0.35f, 0.40f);
+        float3 brightSteel = saturate(baseColor * float3(1.18f, 1.20f, 1.24f));
+        baseColor = mix(etchedSteel, brightSteel, band);
+        roughness = clamp(mix(roughness + 0.14f, max(roughness * 0.58f, 0.05f), band), 0.04f, 0.65f);
     }
 }
 
@@ -914,6 +927,11 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float lead = 1.0f - smoothstep(0.055f, 0.115f, d2 - d1);
         float glassRipple = 0.18f * procNoise3(p * 6.0f);
         return lead * 0.85f + glassRipple;
+    } else if (patternCode == 12u) {
+        float3 q = p * float3(2.8f, 6.2f, 6.2f);
+        float w1 = procNoise3(q * 0.65f);
+        float folds = sin((q.x * 1.4f + q.y * 2.6f + q.z * 2.1f) + w1 * 7.5f);
+        return smoothstep(-0.25f, 0.35f, folds);
     }
     return 0.0f;
 }
@@ -948,6 +966,7 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 9u) ? 0.020f :
                 (patternCode == 10u) ? 0.018f :
                 (patternCode == 11u) ? 0.020f :
+                (patternCode == 12u) ? 0.011f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

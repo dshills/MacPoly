@@ -222,6 +222,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case hammeredMetal
     case hexMosaic
     case stainedGlass
+    case damascusSteel
 
     public var shaderCode: UInt32 {
         switch self {
@@ -237,6 +238,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .hammeredMetal: return 9
         case .hexMosaic: return 10
         case .stainedGlass: return 11
+        case .damascusSteel: return 12
         }
     }
 
@@ -254,6 +256,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .hammeredMetal: return "Hand-Hammered Metal"
         case .hexMosaic: return "Hexagonal Tile Mosaic"
         case .stainedGlass: return "Cathedral Stained Glass"
+        case .damascusSteel: return "Forged Damascus Steel"
         }
     }
 }

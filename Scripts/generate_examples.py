@@ -1920,6 +1920,73 @@ def build_deep_sea_bathysphere():
     run_mcp_session("DeepSeaBathysphere", calls)
 
 
+def build_samurai_dojo_armory():
+    macpoly_path = os.path.join(EXAMPLES, "SamuraiDojoArmory.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "SamuraiDojoArmory.usdz")
+    png_path = os.path.join(EXAMPLES, "SamuraiDojoArmory.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "SamuraiDojoArmory"}),
+        # V5.3 33rd Flagship Showcase! Hand-Forged Damascus Steel Katana + Antique Library Globe + Imperial Jade Teapot + Beeswax Candles + Kodak 2383!
+        ("material_create", {"name": "TamahaganeDamascus", "baseColor": [0.80, 0.84, 0.90, 1.0], "metallic": 0.98, "roughness": 0.11, "clearcoat": 0.35, "clearcoatRoughness": 0.05, "surfacePattern": "damascusSteel", "patternScale": 4.6}),
+        ("material_create", {"name": "GiltBronzeTsuba", "baseColor": [0.95, 0.72, 0.26, 1.0], "metallic": 0.96, "roughness": 0.16, "surfacePattern": "hammeredMetal", "patternScale": 4.8}),
+        ("material_create", {"name": "UrushiBlackLacquer", "baseColor": [0.018, 0.015, 0.018, 1.0], "metallic": 0.0, "roughness": 0.035, "clearcoat": 1.0, "clearcoatRoughness": 0.012}),
+        ("material_create", {"name": "DojoHinokiTimber", "baseColor": [0.16, 0.08, 0.035, 1.0], "metallic": 0.0, "roughness": 0.26, "clearcoat": 0.42, "surfacePattern": "woodGrain", "patternScale": 2.6}),
+        ("material_create", {"name": "TatamiWovenFloor", "baseColor": [0.22, 0.18, 0.12, 1.0], "metallic": 0.0, "roughness": 0.82, "surfacePattern": "checker", "patternScale": 1.1}),
+        ("material_create", {"name": "ShojiPlasterWall", "baseColor": [0.26, 0.23, 0.19, 1.0], "metallic": 0.0, "roughness": 0.76, "surfacePattern": "marble", "patternScale": 0.65}),
+        ("material_create", {"name": "AntiqueParchmentGlobe", "baseColor": [0.44, 0.34, 0.20, 1.0], "metallic": 0.0, "roughness": 0.28, "clearcoat": 0.55, "surfacePattern": "marble", "patternScale": 3.4}),
+        ("material_create", {"name": "ImperialJadeVessel", "baseColor": [0.06, 0.38, 0.24, 1.0], "metallic": 0.0, "roughness": 0.07, "clearcoat": 1.0, "subsurface": 0.72, "subsurfaceColor": [0.12, 0.78, 0.44]}),
+        ("material_create", {"name": "BeeswaxCandleSSS", "baseColor": [0.94, 0.80, 0.52, 1.0], "metallic": 0.0, "roughness": 0.30, "subsurface": 0.86, "subsurfaceColor": [1.0, 0.58, 0.16]}),
+        ("material_create", {"name": "CandleFlameGlow", "baseColor": [1.0, 0.88, 0.54, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [20.0, 12.2, 3.6]}),
+        ("material_create", {"name": "DojoLanternIron", "baseColor": [0.06, 0.06, 0.07, 1.0], "metallic": 0.75, "roughness": 0.42}),
+        ("material_create", {"name": "CrimsonSilkRunner", "baseColor": [0.24, 0.025, 0.035, 1.0], "metallic": 0.0, "roughness": 0.72, "sheenColor": [0.72, 0.18, 0.14], "sheenRoughness": 0.38, "surfacePattern": "hexMosaic", "patternScale": 4.4}),
+        ("material_create", {"name": "ScrollSilkDark", "baseColor": [0.10, 0.09, 0.08, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "marble", "patternScale": 1.8}),
+        # Dojo Tatami Floor, Low Carved Hinoki Tokonoma Display Altar & Crimson Silk Runner
+        ("object_add_primitive", {"kind": "plane", "name": "DojoTatamiFloor", "size": 16.0, "translation": [0.0, 0.0, -1.0], "material": "TatamiWovenFloor"}),
+        ("object_add_primitive", {"kind": "cube", "name": "TokonomaAltar", "size": 1.0, "translation": [-0.15, 0.24, -0.55], "scale": [2.65, 0.48, 1.25], "material": "DojoHinokiTimber"}),
+        ("object_add_primitive", {"kind": "cube", "name": "CrimsonTableRunner", "size": 1.0, "translation": [-0.15, 0.486, -0.55], "scale": [1.95, 0.012, 0.92], "material": "CrimsonSilkRunner"}),
+        # Enclosed Dojo Timber & Shoji Backdrop + Hanging Tokonoma Kakemono Scroll
+        ("object_add_primitive", {"kind": "cube", "name": "DojoBackWall", "size": 1.0, "translation": [0.0, 2.2, -2.65], "scale": [10.0, 4.4, 0.20], "material": "ShojiPlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "DojoLeftWall", "size": 1.0, "translation": [-4.2, 2.2, 0.5], "scale": [0.20, 4.4, 8.0], "material": "ShojiPlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "DojoRightWall", "size": 1.0, "translation": [4.2, 2.2, 0.5], "scale": [0.20, 4.4, 8.0], "material": "ShojiPlasterWall"}),
+        ("object_add_primitive", {"kind": "cube", "name": "TokonomaScroll", "size": 1.0, "translation": [-0.15, 1.52, -2.53], "scale": [0.92, 1.38, 0.02], "material": "ScrollSilkDark"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "ScrollRollerTop", "radius": 0.025, "height": 1.04, "segments": 16, "translation": [-0.15, 2.21, -2.51], "rotationDegrees": [0.0, 0.0, 90.0], "material": "GiltBronzeTsuba"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "ScrollRollerBot", "radius": 0.028, "height": 1.08, "segments": 16, "translation": [-0.15, 0.83, -2.51], "rotationDegrees": [0.0, 0.0, 90.0], "material": "GiltBronzeTsuba"}),
+        ("object_add_primitive", {"kind": "cube", "name": "DojoBeam_Top", "size": 1.0, "translation": [0.0, 2.45, -2.50], "scale": [9.0, 0.16, 0.16], "material": "DojoHinokiTimber"}),
+        ("object_add_primitive", {"kind": "cube", "name": "DojoPillar_L", "size": 1.0, "translation": [-1.85, 2.0, -2.48], "scale": [0.18, 4.0, 0.18], "material": "DojoHinokiTimber"}),
+        ("object_add_primitive", {"kind": "cube", "name": "DojoPillar_R", "size": 1.0, "translation": [1.85, 2.0, -2.48], "scale": [0.18, 4.0, 0.18], "material": "DojoHinokiTimber"}),
+        # V5.3 HERO 1: Master-Forged Damascus Steel Katana resting majestically center-stage on the Tokonoma Altar!
+        ("object_add_katana", {"name": "MasamuneDamascusKatana", "bladeLength": 1.05, "standIncluded": True, "translation": [-0.22, 0.492, -0.42], "rotationDegrees": [0.0, -8.0, 0.0], "bladeMaterial": "TamahaganeDamascus", "fittingsMaterial": "GiltBronzeTsuba", "lacquerMaterial": "UrushiBlackLacquer"}),
+        # V5.3 HERO 2: Renaissance Brass Armillary & Library Terrestrial Globe fully framed beside the Tokonoma!
+        ("object_add_antique_globe", {"name": "NavigatorLibraryGlobe", "radius": 0.34, "height": 1.32, "translation": [1.58, 0.0, -0.78], "rotationDegrees": [0.0, -26.0, 0.0], "woodMaterial": "DojoHinokiTimber", "brassMaterial": "GiltBronzeTsuba", "globeMaterial": "AntiqueParchmentGlobe"}),
+        # Companion Scholarly & Ceremonial Props: Imperial Jade Teapot + Twin SSS Beeswax Pillar Candles
+        ("object_add_ceramic_teapot", {"name": "DojoJadeTeapot", "bodyRadius": 0.19, "height": 0.28, "segments": 36, "translation": [-1.14, 0.492, -0.32], "rotationDegrees": [0.0, 28.0, 0.0], "bodyMaterial": "ImperialJadeVessel", "lidMaterial": "GiltBronzeTsuba"}),
+        ("object_add_pillar_candle", {"name": "AltarCandle_Left", "radius": 0.052, "height": 0.26, "translation": [-1.28, 0.492, -0.82], "waxMaterial": "BeeswaxCandleSSS", "wickMaterial": "DojoLanternIron", "flameMaterial": "CandleFlameGlow"}),
+        ("object_add_pillar_candle", {"name": "AltarCandle_Right", "radius": 0.048, "height": 0.21, "translation": [0.88, 0.492, -0.78], "waxMaterial": "BeeswaxCandleSSS", "wickMaterial": "DojoLanternIron", "flameMaterial": "CandleFlameGlow"}),
+        ("object_add_pillar_candle", {"name": "FloorCandle_Left", "radius": 0.068, "height": 0.34, "translation": [-1.95, 0.0, -0.55], "waxMaterial": "BeeswaxCandleSSS", "wickMaterial": "DojoLanternIron", "flameMaterial": "CandleFlameGlow"}),
+        # Dramatic Chiaroscuro Dojo Lighting: Rich Candlelit Contrast + Cool Moonlit Rim catching the Damascus Steel Folds!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.010, 0.014, 0.020],
+            "exposureStops": -0.45,
+            "ambientIntensity": 0.08,
+            "hdriRotationDegrees": 70.0,
+            "hdriBackgroundBlur": 0.4,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "BladeSpecKeySoftbox", "kind": "area", "position": [-0.35, 2.05, 1.65], "target": [-0.15, 0.88, -0.45], "color": [1.0, 0.86, 0.68], "intensity": 6.2, "areaWidth": 1.8, "areaHeight": 0.70, "castsShadows": True}),
+        ("object_add_light", {"name": "MoonlitShojiRim", "kind": "area", "position": [3.0, 2.2, 0.8], "target": [-0.1, 0.85, -0.55], "color": [0.34, 0.58, 1.0], "intensity": 4.8, "areaWidth": 1.6, "areaHeight": 2.2, "castsShadows": True}),
+        ("object_add_light", {"name": "WarmCandleGlow_L", "kind": "point", "position": [-1.28, 0.88, -0.78], "color": [1.0, 0.60, 0.20], "intensity": 5.5, "range": 4.5, "castsShadows": False}),
+        ("object_add_light", {"name": "WarmCandleGlow_R", "kind": "point", "position": [0.88, 0.84, -0.74], "color": [1.0, 0.60, 0.20], "intensity": 5.5, "range": 4.5, "castsShadows": False}),
+        # V5.1 Kodak 2383 Theatrical Print Grade + Subtle 35mm Grain + Silky Anamorphic Candle Flares!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.14, "anamorphicGlare": 0.52, "chromaticAberration": 0.10, "vignetteIntensity": 0.30}),
+        ("object_add_camera", {"name": "DojoHeroCam", "position": [0.28, 1.32, 2.95], "target": [0.18, 0.86, -0.58], "focalLengthMM": 31.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "DojoHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.8, "focusDistance": 2.85, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("SamuraiDojoArmory", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1955,6 +2022,7 @@ if __name__ == "__main__":
         ("CappadociaSunriseBalloons", build_cappadocia_sunrise_balloons),
         ("VersaillesCrystalBallroom", build_versailles_crystal_ballroom),
         ("DeepSeaBathysphere", build_deep_sea_bathysphere),
+        ("SamuraiDojoArmory", build_samurai_dojo_armory),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1962,4 +2030,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.2 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.3 showcase example(s) successfully!")

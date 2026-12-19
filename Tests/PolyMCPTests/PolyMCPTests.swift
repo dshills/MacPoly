@@ -1730,4 +1730,58 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(ptRes.isError, "V5.2 stainedGlass + DeepSea Path Tracer render failed: \(ptRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 136, "Expected 136+ native MCP tools in V5.2")
     }
+
+    func testV53_140ToolsDamascusTurntableAndPaletteHarmonize() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let damMat = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("TamahaganeDamascus"),
+            "baseColor": .array([.double(0.76), .double(0.80), .double(0.85), .double(1.0)]),
+            "metallic": .double(0.98),
+            "roughness": .double(0.14),
+            "surfacePattern": .string("damascusSteel"),
+            "patternScale": .double(3.0)
+        ])
+        XCTAssertFalse(damMat.isError, "V5.3 damascusSteel material_create failed: \(damMat.parsedText ?? .null)")
+        XCTAssertEqual(damMat.parsedText?["surfacePattern"]?.stringValue, "damascusSteel")
+
+        let katanaRes = try await callTool(server: server, name: "object_add_katana", arguments: [
+            "name": .string("MasamuneKatana"),
+            "bladeMaterial": .string("TamahaganeDamascus")
+        ])
+        XCTAssertFalse(katanaRes.isError, "object_add_katana failed: \(katanaRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(katanaRes.parsedText?["faceCount"]?.intValue ?? 0, 400)
+
+        let globeRes = try await callTool(server: server, name: "object_add_antique_globe", arguments: [
+            "name": .string("RenaissanceGlobe"),
+            "translation": .array([.double(1.2), .double(0.0), .double(-0.4)])
+        ])
+        XCTAssertFalse(globeRes.isError, "object_add_antique_globe failed: \(globeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(globeRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let harmRes = try await callTool(server: server, name: "scene_palette_harmonize", arguments: [
+            "palette": .string("warmMuseum"),
+            "strength": .double(0.35)
+        ])
+        XCTAssertFalse(harmRes.isError, "scene_palette_harmonize failed: \(harmRes.parsedText ?? .null)")
+        XCTAssertEqual(harmRes.parsedText?["colorLook"]?.stringValue, "kodak2383")
+
+        // Verify 1-click Hardware Ray-Traced 360° Turntable MP4 export via MCP!
+        let tmpMP4 = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v53-turntable-\(UUID().uuidString).mp4").path
+        defer { try? FileManager.default.removeItem(atPath: tmpMP4) }
+        let mp4Res = try await callTool(server: server, name: "render_turntable_mp4", arguments: [
+            "outputPath": .string(tmpMP4),
+            "frames": .int(8),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(2)
+        ])
+        XCTAssertFalse(mp4Res.isError, "render_turntable_mp4 failed: \(mp4Res.parsedText ?? .null)")
+        XCTAssertEqual(mp4Res.parsedText?["frames"]?.intValue, 8)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpMP4))
+        XCTAssertGreaterThan(mp4Res.parsedText?["bytes"]?.intValue ?? 0, 1024)
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 140, "Expected 140+ native MCP tools in V5.3!")
+    }
 }

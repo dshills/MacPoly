@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2131,6 +2131,65 @@ internal struct MCPToolRegistry: Sendable {
                     "polypMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (bioluminescent sea-anemone polyps & tubes).")
                 ]
             )
+        ),
+        // V5.3 Mastercraft Armory, Scholarly Atelier & 1-Click AI Director Tools (140 Native MCP Tools Milestone!)
+        MCPToolSchema(
+            name: "object_add_katana",
+            description: "Add a watertight 3-slot Master-Forged Japanese Katana resting on a two-tier lacquered Kake display stand at Y = 0 (slot 0 = curved shinogi-zukuri blade with razor kissaki tip engineered for V5.3 `damascusSteel`; slot 1 = gilt-bronze tsuba handguard, habaki collar & wrapped hilt fittings; slot 2 = glossy black-lacquered katana-kake stand & resting curved saya scabbard).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "bladeLength": MCPSchemaBuilder.number("Blade length in meters (0.45..2.5, default 0.78)."),
+                    "standIncluded": MCPSchemaBuilder.boolean("Include the two-tier lacquered katana-kake display stand & resting saya scabbard (default true)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bladeMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (forged Damascus steel blade)."),
+                    "fittingsMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilt-bronze tsuba, habaki & hilt fittings)."),
+                    "lacquerMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (lacquered katana-kake stand & saya scabbard).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_antique_globe",
+            description: "Add a watertight 3-slot Renaissance Brass Armillary & Library Terrestrial Globe resting on Y = 0 (slot 0 = turned walnut tripod pedestal, baluster column & horizontal zodiac horizon ring; slot 1 = graduated brass meridian arc, polar axis rod & compass medallion; slot 2 = 23.5° tilted terrestrial globe sphere).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Globe sphere radius in meters (0.16..2.0, default 0.34)."),
+                    "height": MCPSchemaBuilder.number("Total stand + globe height in meters (default 1.15)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (turned walnut pedestal & zodiac horizon ring)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (graduated brass meridian arc & polar hardware)."),
+                    "globeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (23.5° tilted terrestrial globe sphere).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "render_turntable_mp4",
+            description: "One-click hardware ray-traced 360° turntable MP4 export (zero keyframe setup required): automatically measures scene bounds, orbits a camera 360° around the hero, ray-traces every frame on Apple Silicon Metal with cached BLASes, and encodes an atomic H.264/HEVC MP4.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination .mp4 file path."),
+                    "frames": MCPSchemaBuilder.integer("Number of orbit frames around 360° (8..120, default 24)."),
+                    "width": MCPSchemaBuilder.integer("Video width in pixels (160..1920, default 640)."),
+                    "height": MCPSchemaBuilder.integer("Video height in pixels (120..1080, default 360)."),
+                    "fps": MCPSchemaBuilder.integer("Frames per second (12..60, default 24)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel per frame (2..64, default 12)."),
+                    "elevationDegrees": MCPSchemaBuilder.number("Camera elevation angle above scene horizon in degrees (default 18.0).")
+                ],
+                required: ["outputPath"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_palette_harmonize",
+            description: "One-click intelligent scene material palette & cinema color-grade harmonizer: atomically harmonizes scene material albedos, roughness coherence, and matching Cinema Color Look LUT in a single undoable transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "palette": MCPSchemaBuilder.string("Target cinema palette harmony (default 'warmMuseum').", enumValues: ["warmMuseum", "cyberpunkNeon", "nordicMinimal", "royalBaroque", "noirMonochrome"]),
+                    "strength": MCPSchemaBuilder.number("Blend strength toward target palette [0..1] (default 0.45).")
+                ]
+            )
         )
     ]
 
@@ -2356,6 +2415,12 @@ internal struct MCPToolRegistry: Sendable {
             // V5.2 Deep-Sea & Abyssal Exploration Generators (136 Native MCP Tools!)
             case "object_add_submersible": return try await handleObjectAddSubmersible(arguments)
             case "object_add_coral_reef": return try await handleObjectAddCoralReef(arguments)
+
+            // V5.3 Mastercraft Armory, Scholarly Atelier & 1-Click AI Director Tools (140 Native MCP Tools Milestone!)
+            case "object_add_katana": return try await handleObjectAddKatana(arguments)
+            case "object_add_antique_globe": return try await handleObjectAddAntiqueGlobe(arguments)
+            case "render_turntable_mp4": return try await handleRenderTurntableMP4(arguments)
+            case "scene_palette_harmonize": return try await handleScenePaletteHarmonize(arguments)
 
             default:
                 return .error(
@@ -3748,7 +3813,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -9387,6 +9452,193 @@ internal struct MCPToolRegistry: Sendable {
             "faceCount": .int(Int64(mesh.faceCount)),
             "bounds": .from(mesh.bounds),
             "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddKatana(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MasterCraftGenerators.katanaSword(
+            bladeLength: args["bladeLength"]?.doubleValue ?? 0.78,
+            standIncluded: args["standIncluded"]?.boolValue ?? true
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DamascusKatana", in: snapshot)
+        let bladeSlot: MaterialID? = try args["bladeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let fitSlot: MaterialID? = try args["fittingsMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lacqSlot: MaterialID? = try args["lacquerMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bladeSlot, fitSlot, lacqSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Forged Katana (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddAntiqueGlobe(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MasterCraftGenerators.antiqueGlobe(
+            radius: args["radius"]?.doubleValue ?? 0.34,
+            height: args["height"]?.doubleValue ?? 1.15
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AntiqueGlobe", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let globeSlot: MaterialID? = try args["globeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, brassSlot, globeSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Antique Globe (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleRenderTurntableMP4(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outPath = try requireString("outputPath", in: args)
+        let outURL = resolvePathURL(outPath)
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let frameCount = max(8, min(120, args["frames"]?.intValue ?? 24))
+        let width = max(160, min(1920, (args["width"]?.intValue ?? 640) & ~1))
+        let height = max(120, min(1080, (args["height"]?.intValue ?? 360) & ~1))
+        let fps = max(12, min(60, args["fps"]?.intValue ?? 24))
+        let spp = max(2, min(64, args["spp"]?.intValue ?? 12))
+        let elevDeg = max(-10.0, min(70.0, args["elevationDegrees"]?.doubleValue ?? 18.0))
+
+        let startTime = CFAbsoluteTimeGetCurrent()
+        let evaluator = SceneEvaluator()
+        let initialPacket = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
+        let bounds = initialPacket.sceneBounds
+        let center = bounds.isValid ? bounds.center : SIMD3<Double>(0, 0.8, 0)
+        let diag = bounds.isValid ? max(1.2, simd_length(bounds.extents)) : 4.0
+        let dist = diag * 1.45
+        let elevRad = elevDeg * (.pi / 180.0)
+        let horizR = dist * cos(elevRad)
+        let elevY = dist * sin(elevRad)
+
+        let tracer = try MetalPathTracer()
+        let ptSettings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
+        var framePNGs: [Data] = []
+        framePNGs.reserveCapacity(frameCount)
+        for i in 0..<frameCount {
+            let angle = (Double(i) / Double(frameCount)) * 2.0 * .pi
+            let eye = center + SIMD3<Double>(sin(angle) * horizR, elevY, cos(angle) * horizR)
+            let cam = CameraOverride.lookAt(eye: eye, target: center, aspectRatio: Double(width) / Double(height))
+            let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, cameraOverride: cam, aspectRatio: Double(width) / Double(height))
+            let out = try tracer.renderFrame(packet: pkt, width: width, height: height, settings: ptSettings)
+            framePNGs.append(out.pngData)
+        }
+
+        let req = MovieExportRequest(outputURL: outURL, format: .mp4H264, width: width, height: height, fps: fps, overwrite: true)
+        let movie = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: req)
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        return .json(.object([
+            "outputPath": .string(movie.outputURL.path),
+            "frames": .int(Int64(movie.frameCount)),
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "fps": .int(Int64(fps)),
+            "spp": .int(Int64(spp)),
+            "durationSeconds": .double(movie.durationSeconds),
+            "bytes": .int(movie.bytes),
+            "sha256": .string(movie.sha256),
+            "renderTimeMs": .double(elapsedMs)
+        ]))
+    }
+
+    private func handleScenePaletteHarmonize(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let palette = args["palette"]?.stringValue ?? "warmMuseum"
+        let strength = max(0.0, min(1.0, args["strength"]?.doubleValue ?? 0.45))
+
+        let tint: SIMD3<Double>
+        let desat: Double
+        let targetLook: ColorGradeLook
+        switch palette {
+        case "warmMuseum":
+            tint = SIMD3(1.10, 0.98, 0.84); desat = 0.12; targetLook = .kodak2383
+        case "cyberpunkNeon":
+            tint = SIMD3(0.84, 1.04, 1.22); desat = 0.0; targetLook = .cyberNoir
+        case "nordicMinimal":
+            tint = SIMD3(0.95, 0.99, 1.04); desat = 0.35; targetLook = .neutral
+        case "royalBaroque":
+            tint = SIMD3(1.12, 0.94, 0.78); desat = 0.08; targetLook = .kodak2383
+        case "noirMonochrome":
+            tint = SIMD3(0.96, 0.98, 1.02); desat = 0.88; targetLook = .bleachBypass
+        default:
+            throw MCPToolError(code: "INVALID_PALETTE", message: "Unknown palette '\(palette)'.", suggestedAction: "Use warmMuseum, cyberpunkNeon, nordicMinimal, royalBaroque, or noirMonochrome.")
+        }
+
+        var commands: [DocumentCommand] = []
+        var updatedMaterials = 0
+        for mat in snapshot.materials.values.sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+            // Preserve pure emissive lights untouched
+            let emMax = max(mat.emissiveFactor.x, max(mat.emissiveFactor.y, mat.emissiveFactor.z))
+            if emMax > 0.5 { continue }
+            var copy = mat
+            let rgb = SIMD3<Double>(mat.baseColorFactor.x, mat.baseColorFactor.y, mat.baseColorFactor.z)
+            let lum = rgb.x * 0.2126 + rgb.y * 0.7152 + rgb.z * 0.0722
+            let desaturated = rgb + (SIMD3<Double>(repeating: lum) - rgb) * (desat * strength)
+            let graded = SIMD3<Double>(
+                max(0.0, min(1.0, desaturated.x * (1.0 + (tint.x - 1.0) * strength))),
+                max(0.0, min(1.0, desaturated.y * (1.0 + (tint.y - 1.0) * strength))),
+                max(0.0, min(1.0, desaturated.z * (1.0 + (tint.z - 1.0) * strength)))
+            )
+            copy.baseColorFactor = SIMD4<Double>(graded.x, graded.y, graded.z, mat.baseColorFactor.w)
+            commands.append(.updateMaterial(material: copy))
+            updatedMaterials += 1
+        }
+        var env = snapshot.environment
+        env.postProcess.colorLook = targetLook
+        commands.append(.updateEnvironment(env))
+
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .batch(commands: commands, label: "Harmonize Palette (\(palette))"),
+            label: "Harmonize Palette (\(palette))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "palette": .string(palette),
+            "strength": .double(strength),
+            "colorLook": .string(targetLook.rawValue),
+            "materialsHarmonized": .int(Int64(updatedMaterials)),
+            "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))
     }

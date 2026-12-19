@@ -236,6 +236,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Bioluminescent Reef", subtitle: "Staghorn coral branches & glowing sea-anemone polyps", icon: "water.waves", tint: .cyan) {
                 spawnMeshAsset(name: "CoralReefCluster") { try DeepSeaExplorationGenerators.coralReefCluster() }
             }
+            assetCard(title: "Damascus Katana", subtitle: "Curved shinogi-zukuri blade, gilt tsuba & lacquer stand", icon: "wand.and.rays", tint: .gray) {
+                spawnMeshAsset(name: "DamascusKatana") { try MasterCraftGenerators.katanaSword() }
+            }
+            assetCard(title: "Antique Brass Globe", subtitle: "Turned walnut tripod, brass meridian & 23.5° tilted sphere", icon: "globe.americas.fill", tint: .brown) {
+                spawnMeshAsset(name: "AntiqueGlobe") { try MasterCraftGenerators.antiqueGlobe() }
+            }
         }
     }
 
@@ -350,6 +356,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "SamuraiDojoArmory": ("Samurai Dojo Armory (V5.3)", "33rd Showcase! Hand-forged Damascus steel katana, antique library globe, jade tea & Kodak 2383 moonlight"),
             "DeepSeaBathysphere": ("Deep-Sea Bathysphere (V5.2)", "Abyssal research submersible, bioluminescent coral reefs, sunken stained-glass ruins & turquoise fog"),
             "VersaillesCrystalBallroom": ("Versailles Crystal Ballroom (V5.1)", "Sparkling crystal chandelier, carved marble fireplace, walnut bookshelves, grand piano & Kodak 2383 grade"),
             "CappadociaSunriseBalloons": ("Cappadocia Sunrise Fleet (V5.0)", "30th Showcase! Glowing SSS hot-air balloon fleet over sandstone mesas, rippled river & sunrise mist"),
@@ -406,7 +413,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]
