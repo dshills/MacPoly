@@ -122,6 +122,33 @@ public struct AssetLibraryView: View {
                 editorState.addArticulatedCharacter(pose: .heroWave)
                 isPresented = false
             }
+            assetCard(title: "Concert Grand Piano", subtitle: "Steinway rim, gold harp, open lid & keys", icon: "pianokeys", tint: .primary) {
+                spawnMeshAsset(name: "ConcertGrandPiano") { try AcousticInstrumentGenerators.concertGrandPiano() }
+            }
+            assetCard(title: "Luxury Chess Set", subtitle: "8×8 Marble/Obsidian board + 32 Staunton pieces", icon: "checkerboard.rectangle", tint: .yellow) {
+                if let (cmd, _) = try? ChessSetBuilder.makeAtomicCommand(for: editorState.snapshot, style: .luxuryGoldObsidian, midGamePose: true) {
+                    _ = editorState.commit(cmd)
+                }
+                isPresented = false
+            }
+            assetCard(title: "Brilliant Diamond", subtitle: "Watertight 57-facet crystal (IOR 2.42)", icon: "diamond.fill", tint: .cyan) {
+                spawnMeshAsset(name: "BrilliantDiamond") { try PrecisionStructuralGenerators.facetedGemstone(cut: .brilliant, radius: 0.45, restOnY0: true) }
+            }
+            assetCard(title: "Gothic Archway", subtitle: "Watertight pointed stone architectural arch", icon: "door.french.open", tint: .orange) {
+                spawnMeshAsset(name: "GothicArch") { try PrecisionStructuralGenerators.archway(style: .gothic) }
+            }
+            assetCard(title: "Crystal Geodesic Dome", subtitle: "Thin-walled icosahedral cloche dome", icon: "globe", tint: .teal) {
+                spawnMeshAsset(name: "GeodesicDome") { try PrecisionStructuralGenerators.geodesicDome(radius: 1.1, subdivisions: 2, hemisphere: true) }
+            }
+            assetCard(title: "Venetian Bridge", subtitle: "Arched stone canal footbridge + parapets", icon: "bridge", tint: .brown) {
+                spawnMeshAsset(name: "VenetianBridge") { try ArchitecturalBridgeGenerator.archedBridge() }
+            }
+            assetCard(title: "Mid-Century Chair", subtitle: "Walnut legs, armrests & plush cushions", icon: "chair.lounge.fill", tint: .red) {
+                spawnMeshAsset(name: "MidCenturyChair") { try ProductDesignGenerators.midCenturyChair() }
+            }
+            assetCard(title: "Spun-Brass Pendant", subtitle: "Designer dome shade + warm Edison bulb", icon: "lamp.ceiling.fill", tint: .yellow) {
+                spawnMeshAsset(name: "BrassPendant") { try ProductDesignGenerators.pendantLamp() }
+            }
         }
     }
 
@@ -235,6 +262,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "ConcertGrandPiano": ("Concert Grand Piano", "Lacquer Steinway-style grand piano, gold harp, keys & stage haze"),
             "GrandChessAtelier": ("Grand Chess Atelier", "18k Gold vs Anodized Titanium 32-piece Staunton duel & shallow bokeh"),
             "IridescentArtGallery": ("Iridescent Sculpture Gallery", "Thin-film Airy interference titanium monolith, soap-bubble spheres & pearl gem"),
             "MidCenturyLounge": ("Mid-Century Lounge", "Sculpted walnut & velvet lounge chairs, spun-brass pendant & crystal glasses"),
@@ -274,7 +302,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]
@@ -371,6 +399,19 @@ public struct AssetLibraryView: View {
     }
 
     // MARK: - Prop Spawners
+
+    private func spawnMeshAsset(name: String, build: () throws -> MeshHandle) {
+        if let mesh = try? build() {
+            let obj = SceneObject(
+                id: ObjectID(),
+                name: name,
+                collectionID: editorState.snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [nil, nil, nil]))
+            )
+            _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
+        }
+        isPresented = false
+    }
 
     private func spawnBeveledCrate() {
         let meshID = MeshID()

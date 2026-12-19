@@ -1541,6 +1541,39 @@ internal struct MCPToolRegistry: Sendable {
                     "midGamePose": MCPSchemaBuilder.boolean("True for dramatic mid-game center duel; false for opening rank setup (default true).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_grand_piano",
+            description: "Add a watertight Steinway-style Concert Grand Piano resting on Y = 0 with S-curved bentwood rim, open angled lid, brass prop stick, cast-gold acoustic harp, 5-octave ivory/ebony keyboard, fluted legs with brass casters, and 3-pedal lyre (slot 0 = lacquer body, slot 1 = cast gold harp & brass, slot 2 = ivory keys).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Grand piano rim length in meters (default 2.25)."),
+                    "width": MCPSchemaBuilder.number("Keyboard width in meters (default 1.52)."),
+                    "lidAngleDegrees": MCPSchemaBuilder.number("Open lid elevation angle in degrees [0..55] (default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (ebony lacquer body & sharp keys)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (cast-gold harp, lid stick, pedals & casters)."),
+                    "keysMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 2 (ivory white natural keys).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_piano_bench",
+            description: "Add a watertight tufted concert piano bench resting on Y = 0 with 4 tapered legs (slot 0 = wood frame, slot 1 = leather seat cushion).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Bench width in meters (default 0.86)."),
+                    "depth": MCPSchemaBuilder.number("Bench depth in meters (default 0.38)."),
+                    "height": MCPSchemaBuilder.number("Seat height in meters (default 0.49)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (wood frame & legs)."),
+                    "leatherMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (tufted leather cushion).")
+                ]
+            )
         )
     ]
 
@@ -1700,6 +1733,10 @@ internal struct MCPToolRegistry: Sendable {
             // V3.5 Watertight Staunton Chess Piece & Luxury Chess Set Generators (102 Tools!)
             case "object_add_chess_piece": return try await handleObjectAddChessPiece(arguments)
             case "scene_add_chess_set": return try await handleSceneAddChessSet(arguments)
+
+            // V3.6 Watertight Concert Grand Piano & Tufted Bench Generators (104 Tools!)
+            case "object_add_grand_piano": return try await handleObjectAddGrandPiano(arguments)
+            case "object_add_piano_bench": return try await handleObjectAddPianoBench(arguments)
 
             default:
                 return .error(
@@ -7414,6 +7451,81 @@ internal struct MCPToolRegistry: Sendable {
             "boardObjectID": .string(plan.boardObjectID.uuidString),
             "pieceCount": .int(Int64(plan.pieceCount)),
             "style": .string(style.rawValue),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V3.6 Watertight Concert Grand Piano & Concert Bench Generators
+
+    private func handleObjectAddGrandPiano(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try AcousticInstrumentGenerators.concertGrandPiano(
+            length: args["length"]?.doubleValue ?? 2.25,
+            width: args["width"]?.doubleValue ?? 1.52,
+            lidAngleDegrees: args["lidAngleDegrees"]?.doubleValue ?? 36.0
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ConcertGrandPiano", in: snapshot)
+        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let keysSlot: MaterialID? = try args["keysMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, brassSlot, keysSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Concert Grand Piano (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPianoBench(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try AcousticInstrumentGenerators.pianoBench(
+            width: args["width"]?.doubleValue ?? 0.86,
+            depth: args["depth"]?.doubleValue ?? 0.38,
+            height: args["height"]?.doubleValue ?? 0.49
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PianoBench", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let leatherSlot: MaterialID? = try args["leatherMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, leatherSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Piano Bench (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))

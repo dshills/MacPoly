@@ -740,6 +740,63 @@ def build_grand_chess_atelier():
     run_mcp_session("GrandChessAtelier", calls)
 
 
+def build_concert_grand_piano():
+    macpoly_path = os.path.join(EXAMPLES, "ConcertGrandPiano.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "ConcertGrandPiano.usdz")
+    png_path = os.path.join(EXAMPLES, "ConcertGrandPiano.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "ConcertGrandPiano"}),
+        # Carnegie Hall / Abbey Road Concert Stage PBR 2.0 materials
+        ("material_create", {"name": "StageWalnut", "baseColor": [0.16, 0.085, 0.04, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.85, "clearcoatRoughness": 0.06}),
+        ("material_create", {"name": "PianoEbonyLacquer", "baseColor": [0.022, 0.024, 0.028, 1.0], "metallic": 0.04, "roughness": 0.06, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "CastGoldHarp", "baseColor": [0.94, 0.72, 0.30, 1.0], "metallic": 0.96, "roughness": 0.18}),
+        ("material_create", {"name": "IvoryKeys", "baseColor": [0.95, 0.93, 0.88, 1.0], "metallic": 0.0, "roughness": 0.14, "clearcoat": 0.65}),
+        ("material_create", {"name": "CognacLeather", "baseColor": [0.34, 0.14, 0.06, 1.0], "metallic": 0.0, "roughness": 0.42, "clearcoat": 0.20}),
+        ("material_create", {"name": "HallMarble", "baseColor": [0.74, 0.68, 0.60, 1.0], "metallic": 0.0, "roughness": 0.48}),
+        ("material_create", {"name": "StageCurtain", "baseColor": [0.36, 0.04, 0.06, 1.0], "metallic": 0.0, "roughness": 0.88, "sheenColor": [0.72, 0.14, 0.18], "sheenRoughness": 0.42}),
+        ("material_create", {"name": "HallSconceGlow", "baseColor": [1.0, 0.82, 0.44, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.0, 2.2, 0.65]}),
+        # Polished dark walnut concert stage floor
+        ("object_add_primitive", {"kind": "plane", "name": "ConcertStage", "size": 18.0, "translation": [0.0, 0.0, 0.0], "material": "StageWalnut"}),
+        # Hero Steinway-style Concert Grand Piano angled dramatically so open lid faces the audience/camera!
+        ("object_add_grand_piano", {"name": "SteinwayConcertGrand", "length": 2.35, "width": 1.54, "lidAngleDegrees": 38.0, "translation": [-0.15, 0.0, 0.0], "rotationDegrees": [0.0, -34.0, 0.0], "bodyMaterial": "PianoEbonyLacquer", "brassMaterial": "CastGoldHarp", "keysMaterial": "IvoryKeys"}),
+        # Tufted Cognac Leather Concert Bench placed naturally in front of the keyboard
+        ("object_add_piano_bench", {"name": "ConcertPianoBench", "width": 0.88, "depth": 0.38, "height": 0.49, "translation": [-0.82, 0.0, 0.98], "rotationDegrees": [0.0, -34.0, 0.0], "woodMaterial": "PianoEbonyLacquer", "leatherMaterial": "CognacLeather"}),
+        # Classical Concert Hall Architectural Backdrop (Archway, Fluted Columns, Crimson Velvet Curtain, Warm Sconces)
+        ("object_add_archway", {"name": "HallProsceniumArch", "style": "semicircular", "span": 4.8, "height": 4.6, "depth": 0.55, "archThickness": 0.42, "segments": 26, "translation": [0.0, 0.0, -3.2], "material": "HallMarble"}),
+        ("object_add_fluted_column", {"name": "HallCol_L", "radius": 0.24, "height": 4.4, "flutes": 20, "translation": [-3.6, 0.0, -2.9], "material": "HallMarble"}),
+        ("object_add_fluted_column", {"name": "HallCol_R", "radius": 0.24, "height": 4.4, "flutes": 20, "translation": [3.6, 0.0, -2.9], "material": "HallMarble"}),
+        ("object_add_rounded_box", {"name": "BackVelvetCurtain", "width": 11.0, "height": 5.2, "depth": 0.20, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 2.6, -4.4], "material": "StageCurtain"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "HallSconce_L", "radius": 0.14, "translation": [-2.95, 2.75, -2.65], "material": "HallSconceGlow"}),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "HallSconce_R", "radius": 0.14, "translation": [2.95, 2.75, -2.65], "material": "HallSconceGlow"}),
+        # Dramatic Concert Hall Spotlight + Warm Rim Softbox + Subtle Golden Stage Atmosphere Haze!
+        ("environment_set", {
+            "preset": "studio",
+            "backgroundColor": [0.03, 0.025, 0.028],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.16,
+            "hdriRotationDegrees": 25.0,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "OverheadStageSpot", "kind": "spot", "position": [0.6, 4.8, 1.4], "target": [-0.1, 0.85, 0.1], "color": [1.0, 0.88, 0.68], "intensity": 145.0, "range": 14.0, "innerConeDegrees": 18.0, "outerConeDegrees": 38.0, "castsShadows": True}),
+        ("add_area_light", {"name": "StageKeySoftbox", "position": [2.8, 2.6, 2.4], "target": [0.0, 0.9, 0.0], "width": 1.8, "height": 1.4, "color": [1.0, 0.90, 0.74], "intensity": 11.5, "castsShadows": True}),
+        ("add_area_light", {"name": "CoolBlueStageRim", "position": [-3.4, 2.4, -1.2], "target": [0.0, 0.9, 0.0], "width": 1.8, "height": 1.4, "color": [0.48, 0.68, 1.0], "intensity": 7.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.026,
+            "fogColor": [0.24, 0.18, 0.12],
+            "fogHeightFalloff": 0.18,
+            "fogBaseHeight": 0.5,
+            "fogStartDistance": 2.8,
+            "fogMaxOpacity": 0.45
+        }),
+        ("object_add_camera", {"name": "ConcertHeroCam", "position": [2.75, 1.88, 4.25], "target": [-0.20, 1.12, -0.25], "focalLengthMM": 36.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ConcertHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.8, "focusDistance": 5.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("ConcertGrandPiano", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -758,6 +815,7 @@ if __name__ == "__main__":
         ("MidCenturyLounge", build_midcentury_lounge),
         ("IridescentArtGallery", build_iridescent_art_gallery),
         ("GrandChessAtelier", build_grand_chess_atelier),
+        ("ConcertGrandPiano", build_concert_grand_piano),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -765,4 +823,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.5 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.6 showcase example(s) successfully!")

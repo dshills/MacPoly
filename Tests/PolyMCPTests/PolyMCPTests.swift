@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 102 tools)
+        // tools/list (>= 104 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 102)
+        XCTAssertGreaterThanOrEqual(tools.count, 104)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1304,5 +1304,16 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(setRes.isError, "scene_add_chess_set failed: \(setRes.parsedText ?? .null)")
         XCTAssertEqual(setRes.parsedText?["pieceCount"]?.intValue, 32)
+
+        // V3.6 Concert Grand Piano & Tufted Concert Bench (104 Tools!)
+        let pianoRes = try await callTool(server: server, name: "object_add_grand_piano", arguments: [
+            "name": .string("SteinwayGrand"),
+            "lidAngleDegrees": .double(38.0)
+        ])
+        XCTAssertFalse(pianoRes.isError, "object_add_grand_piano failed: \(pianoRes.parsedText ?? .null)")
+        let benchRes = try await callTool(server: server, name: "object_add_piano_bench", arguments: [
+            "name": .string("ConcertBench")
+        ])
+        XCTAssertFalse(benchRes.isError, "object_add_piano_bench failed: \(benchRes.parsedText ?? .null)")
     }
 }

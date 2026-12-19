@@ -881,4 +881,24 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertNoThrow(try history.undo().get())
         XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
     }
+
+    func testV36ConcertGrandPianoAndBenchWatertight() throws {
+        // 1. Concert Grand Piano (watertight, rests on Y = 0, 3 material slots: ebony, gold/brass, ivory keys)
+        let piano = try AcousticInstrumentGenerators.concertGrandPiano(length: 2.25, width: 1.52, lidAngleDegrees: 36.0)
+        let pRep = try piano.inspect().get()
+        XCTAssertTrue(pRep.isWatertight, "Concert grand piano must be watertight (boundary=\(pRep.boundaryEdges), nonManifold=\(pRep.nonManifoldEdges))")
+        XCTAssertGreaterThan(pRep.signedVolume, 0.4)
+        XCTAssertEqual(piano.bounds.min.y, 0.0, accuracy: 1e-4)
+        let pSlots = Set(piano.faces.map(\.materialSlot))
+        XCTAssertTrue(pSlots.contains(0) && pSlots.contains(1) && pSlots.contains(2), "Grand piano must assign slots 0, 1, and 2")
+
+        // 2. Tufted Concert Piano Bench (watertight, rests on Y = 0, 2 material slots)
+        let bench = try AcousticInstrumentGenerators.pianoBench(width: 0.86, depth: 0.38, height: 0.49)
+        let bRep = try bench.inspect().get()
+        XCTAssertTrue(bRep.isWatertight, "Piano bench must be watertight (boundary=\(bRep.boundaryEdges), nonManifold=\(bRep.nonManifoldEdges))")
+        XCTAssertGreaterThan(bRep.signedVolume, 0.02)
+        XCTAssertEqual(bench.bounds.min.y, 0.0, accuracy: 1e-4)
+        let bSlots = Set(bench.faces.map(\.materialSlot))
+        XCTAssertTrue(bSlots.contains(0) && bSlots.contains(1), "Piano bench must assign slots 0 and 1")
+    }
 }
