@@ -296,6 +296,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Italian Espresso", subtitle: "1950s mirror-chrome twin lever café espresso machine", icon: "cup.and.saucer.fill", tint: .orange) {
                 spawnMeshAsset(name: "ItalianEspressoMachine") { try JazzAgeAtelierGenerators.classicEspressoMachine() }
             }
+            assetCard(title: "Cyber Hover-Bike", subtitle: "Akira-style anti-grav speeder moto & plasma thrusters", icon: "bolt.car.fill", tint: .cyan) {
+                spawnMeshAsset(name: "CyberHoverBike") { try CyberpunkMetropolisGenerators.hoverBike() }
+            }
+            assetCard(title: "Neo-Tokyo Kiosk", subtitle: "Cyberpunk street ramen stall, neon signs & chrome stools", icon: "storefront.fill", tint: .pink) {
+                spawnMeshAsset(name: "NeoTokyoKiosk") { try CyberpunkMetropolisGenerators.cyberKiosk() }
+            }
         }
     }
 
@@ -411,6 +417,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "NeoTokyoCyberAlley": ("Neo-Tokyo Cyber Alley (V6.3)", "43rd Showcase (25 3D Shaders · 168 MCP Tools!): Self-Illuminated Cyber Neon Matrix towers, Holographic Prism Hover-Bike & Street Ramen Kiosk"),
             "GatsbyJazzLounge": ("Gatsby Jazz Lounge (V6.2)", "42nd Showcase: Art-Deco Gatsby Fan walls, Wurlitzer Neon Jukebox, Brass-Horn Gramophone, Italian Chrome Espresso Machine & 6-Point Starburst"),
             "VolcanicMayanSanctuary": ("Volcanic Mayan Sanctuary (V6.1)", "41st Showcase: Self-Illuminated Volcanic Magma River (obsidianLava), Chichen Itza Pyramid (aztecCarving), Moonlight Teal LUT & 1024px Nebula"),
             "AlhambraZelligeCourtyard": ("Alhambra Zellige Courtyard (V6.0)", "40th Flagship Showcase (160 MCP Tools · 20 3D Shaders · 8 Film LUTs!): Moroccan Zellige pool, Art-Nouveau Gazebo, Moon Bridge & 6-Point Starburst"),
@@ -477,7 +484,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

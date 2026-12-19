@@ -1039,6 +1039,20 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float3 lacquerCol = baseColor * (0.48f + 0.14f * smoothstep(0.18f, 0.50f, rv));
         baseColor = mix(lacquerCol, gatsbyGold, goldMask);
         roughness = clamp(mix(max(roughness, 0.16f), 0.12f, goldMask), 0.04f, 0.86f);
+    } else if (patternCode == 25u) {
+        // V6.3 25th Built-In 3D Shader: Faceted Diffractive Holographic Prism Foil!
+        float2 uvH = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 4.2f;
+        float2 skew = float2(uvH.x + uvH.y * 0.5f, uvH.y * 0.8660254f);
+        float2 cell = floor(skew);
+        float2 f = fract(skew);
+        bool upperTri = (f.x + f.y > 1.0f);
+        float facetID = ptProcHash3(float3(cell.x, cell.y, upperTri ? 31.7f : 73.1f));
+        float phase = facetID * 6.283185f + (p.x * 1.4f + p.y * 1.9f + p.z * 1.1f);
+        float3 spectrum = 0.52f + 0.48f * cos(phase + float3(0.0f, 2.0944f, 4.1888f));
+        float edgeD = min(min(f.x, f.y), abs(1.0f - f.x - f.y));
+        float bevel = smoothstep(0.02f, 0.08f, edgeD);
+        baseColor = saturate(mix(baseColor, spectrum, 0.72f) * (0.78f + 0.32f * bevel));
+        roughness = clamp(0.06f + facetID * 0.10f + (1.0f - bevel) * 0.16f, 0.04f, 0.42f);
     }
     return float3(0.0f);
 }
@@ -1305,6 +1319,15 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float arcM = 1.0f - smoothstep(0.020f, 0.050f, abs(rv - 0.34f));
         float spk  = (1.0f - smoothstep(0.05f, 0.11f, abs(sin(ang * 7.0f)))) * smoothstep(0.16f, 0.22f, rv) * (1.0f - smoothstep(0.47f, 0.51f, rv));
         return saturate(max(max(arcO, arcM), spk * 0.85f));
+    } else if (patternCode == 25u) {
+        float2 uvH = float2(p.x + p.y * 0.57735f, p.z + p.y * 0.57735f) * 4.2f;
+        float2 skew = float2(uvH.x + uvH.y * 0.5f, uvH.y * 0.8660254f);
+        float2 cell = floor(skew);
+        float2 f = fract(skew);
+        bool upperTri = (f.x + f.y > 1.0f);
+        float tilt = (ptProcHash3(float3(cell.x, cell.y, upperTri ? 31.7f : 73.1f)) - 0.5f);
+        float edgeD = min(min(f.x, f.y), abs(1.0f - f.x - f.y));
+        return smoothstep(0.02f, 0.09f, edgeD) * (0.75f + tilt * (f.x - f.y));
     }
     return 0.0f;
 }
@@ -1353,6 +1376,7 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 22u) ? 0.024f :
                 (patternCode == 23u) ? 0.014f :
                 (patternCode == 24u) ? 0.018f :
+                (patternCode == 25u) ? 0.020f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

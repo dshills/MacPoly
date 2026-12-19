@@ -235,6 +235,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case aztecCarving
     case bioluminescentCircuit
     case artDecoChevron
+    case holographicPrism
 
     public var shaderCode: UInt32 {
         switch self {
@@ -263,6 +264,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .aztecCarving: return 22
         case .bioluminescentCircuit: return 23
         case .artDecoChevron: return 24
+        case .holographicPrism: return 25
         }
     }
 
@@ -293,6 +295,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .aztecCarving: return "Aztec Temple Relief"
         case .bioluminescentCircuit: return "Cyber Neon Matrix"
         case .artDecoChevron: return "Art-Deco Gatsby Fan"
+        case .holographicPrism: return "Holographic Prism Foil"
         }
     }
 }

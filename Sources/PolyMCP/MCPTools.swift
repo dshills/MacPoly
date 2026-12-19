@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2558,6 +2558,67 @@ internal struct MCPToolRegistry: Sendable {
                     "accentMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (bakelite handles & gauge dial).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_hover_bike",
+            description: "Add a watertight 3-slot Akira / Blade-Runner Cyberpunk Anti-Gravity Hover-Bike resting with repulsor housings at Y = 0, nose facing +Z (slot 0 = swept twin-prong nose cowling, side intake pods & tail fairing; slot 1 = titanium chassis spine, saddle, handlebars & rear thruster nozzles; slot 2 = underside anti-grav repulsor rings, LED headlight blade, side light strips & plasma exhaust cores).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Total bike length in meters (1.2..8.0, default 2.65)."),
+                    "width": MCPSchemaBuilder.number("Cowling width in meters (0.42..3.0, default 0.86)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (aerodynamic cowling & fairing)."),
+                    "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (chassis spine, saddle & thrusters)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (repulsor rings, headlight & plasma exhaust).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_cyber_kiosk",
+            description: "Add a watertight 3-slot Neo-Tokyo Cyberpunk Street Ramen & Neon Kiosk Stall resting on Y = 0, facing +Z (slot 0 = composite stall enclosure & serving counter; slot 1 = cantilevered corrugated metal rain awning, exhaust chimney & 3 chrome bar stools; slot 2 = glowing overhead neon street signs, counter LED lip & 4 hanging street lanterns).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Kiosk width in meters (2.0..10.0, default 3.8)."),
+                    "height": MCPSchemaBuilder.number("Awning height in meters (2.2..8.0, default 3.2)."),
+                    "depth": MCPSchemaBuilder.number("Stall depth in meters (1.2..5.0, default 2.0)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "structureMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (composite stall body & counter)."),
+                    "metalMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (corrugated awning, vent & bar stools)."),
+                    "neonMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing neon signage & hanging lanterns).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_duplicate_radial",
+            description: "Atomically create an N-instance circular radial array of an existing object around a world pivot (sharing mesh data for zero memory bloat), ideal for colonnade rings, stone circles, pylons & ornamental crowns.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Source object name or UUID."),
+                    "count": MCPSchemaBuilder.integer("Number of copies around the full 360° circle (2..64, default 8)."),
+                    "radius": MCPSchemaBuilder.number("Orbit circle radius in meters (0.1..100, default 4.0)."),
+                    "center": MCPSchemaBuilder.vec3("World circle center [x, y, z] (default [0, 0, 0])."),
+                    "faceCenter": MCPSchemaBuilder.boolean("Rotate each copy around Y to face the center (default true)."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional name prefix for generated copies.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_mirror_object",
+            description: "Atomically duplicate an existing object mirrored symmetrically across the X, Y, or Z plane about an optional world pivot coordinate.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Source object name or UUID."),
+                    "axis": MCPSchemaBuilder.string("Mirror plane axis: 'x', 'y', or 'z' (default 'x').", enumValues: ["x", "y", "z"]),
+                    "pivot": MCPSchemaBuilder.number("World coordinate of the mirror plane along the chosen axis (default 0.0)."),
+                    "name": MCPSchemaBuilder.string("Optional name for the mirrored copy.")
+                ],
+                required: ["object"]
+            )
         )
     ]
 
@@ -2831,6 +2892,12 @@ internal struct MCPToolRegistry: Sendable {
             // V6.2 Jazz Age, Café Atelier & Cyber Neon Shaders (164 Native MCP Tools!)
             case "object_add_jukebox": return try await handleObjectAddJukebox(arguments)
             case "object_add_espresso_machine": return try await handleObjectAddEspressoMachine(arguments)
+
+            // V6.3 Cyberpunk Metropolis, 25th Built-In 3D Shader & Radial/Mirror Layout Tools (168 Native MCP Tools!)
+            case "object_add_hover_bike": return try await handleObjectAddHoverBike(arguments)
+            case "object_add_cyber_kiosk": return try await handleObjectAddCyberKiosk(arguments)
+            case "scene_duplicate_radial": return try await handleSceneDuplicateRadial(arguments)
+            case "scene_mirror_object": return try await handleSceneMirrorObject(arguments)
 
             default:
                 return .error(
@@ -4223,7 +4290,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -11101,6 +11168,172 @@ internal struct MCPToolRegistry: Sendable {
             "vertexCount": .int(Int64(mesh.vertexCount)),
             "faceCount": .int(Int64(mesh.faceCount)),
             "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddHoverBike(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try CyberpunkMetropolisGenerators.hoverBike(
+            length: args["length"]?.doubleValue ?? 2.65,
+            width: args["width"]?.doubleValue ?? 0.86
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CyberHoverBike", in: snapshot)
+        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let frameSlot: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, frameSlot, glowSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Cyber Hover-Bike (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddCyberKiosk(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try CyberpunkMetropolisGenerators.cyberKiosk(
+            width: args["width"]?.doubleValue ?? 3.8,
+            height: args["height"]?.doubleValue ?? 3.2,
+            depth: args["depth"]?.doubleValue ?? 2.0
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "NeoTokyoKiosk", in: snapshot)
+        let structSlot: MaterialID? = try args["structureMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let metalSlot: MaterialID? = try args["metalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let neonSlot: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [structSlot, metalSlot, neonSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Cyber Kiosk (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneDuplicateRadial(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let srcRef = try requireString("object", in: args)
+        let srcObj = try resolveObject(srcRef, in: snapshot)
+        let count = max(2, min(64, args["count"]?.intValue ?? 8))
+        let radius = max(0.1, min(100.0, args["radius"]?.doubleValue ?? 4.0))
+        var center = SIMD3<Double>(0, srcObj.transform.translation.y, 0)
+        if let arr = args["center"]?.arrayValue, arr.count >= 3,
+           let cx = arr[0].doubleValue, let cy = arr[1].doubleValue, let cz = arr[2].doubleValue {
+            center = SIMD3<Double>(cx, cy, cz)
+        }
+        let faceCenter = args["faceCenter"]?.boolValue ?? true
+        let prefix = args["namePrefix"]?.stringValue ?? "\(srcObj.name)_Radial"
+
+        var cmds: [DocumentCommand] = []
+        var createdNames: [String] = []
+        for i in 0..<count {
+            let angle = (Double(i) / Double(count)) * 2.0 * .pi
+            let pos = center + SIMD3<Double>(sin(angle) * radius, 0.0, cos(angle) * radius)
+            let yaw = faceCenter ? (angle + .pi) : angle
+            let rotQ = Quatd(xyzw: SIMD4<Double>(0.0, sin(yaw * 0.5), 0.0, cos(yaw * 0.5))) * srcObj.transform.rotation
+            let copyName = makeUniqueName(base: "\(prefix)_\(i + 1)", in: snapshot)
+            let copyObj = SceneObject(
+                id: ObjectID(),
+                name: copyName,
+                collectionID: srcObj.collectionID,
+                parentID: srcObj.parentID,
+                transform: Transform(translation: pos, rotation: rotQ, scale: srcObj.transform.scale),
+                kind: srcObj.kind
+            )
+            cmds.append(.addObject(object: copyObj, mesh: nil, meshName: nil))
+            createdNames.append(copyName)
+        }
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: cmds, label: "Radial Duplicate (\(srcObj.name) ×\(count))"),
+            label: "Radial Duplicate"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "sourceObject": .string(srcObj.name),
+            "count": .int(Int64(createdNames.count)),
+            "createdObjects": .array(createdNames.map { .string($0) }),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneMirrorObject(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let srcRef = try requireString("object", in: args)
+        let srcObj = try resolveObject(srcRef, in: snapshot)
+        let axis = (args["axis"]?.stringValue ?? "x").lowercased()
+        guard axis == "x" || axis == "y" || axis == "z" else {
+            throw MCPToolError(code: "INVALID_ARGUMENT", message: "Unsupported mirror axis '\(axis)'.", suggestedAction: "Use 'x', 'y', or 'z'.")
+        }
+        let pivot = args["pivot"]?.doubleValue ?? 0.0
+        var t = srcObj.transform
+        switch axis {
+        case "x":
+            t.translation.x = 2.0 * pivot - t.translation.x
+            t.scale.x = -t.scale.x
+        case "y":
+            t.translation.y = 2.0 * pivot - t.translation.y
+            t.scale.y = -t.scale.y
+        default:
+            t.translation.z = 2.0 * pivot - t.translation.z
+            t.scale.z = -t.scale.z
+        }
+        let copyName = makeUniqueName(base: args["name"]?.stringValue ?? "\(srcObj.name)_Mirror\(axis.uppercased())", in: snapshot)
+        let copyID = ObjectID()
+        let copyObj = SceneObject(
+            id: copyID,
+            name: copyName,
+            collectionID: srcObj.collectionID,
+            parentID: srcObj.parentID,
+            transform: t,
+            kind: srcObj.kind
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: copyObj, mesh: nil, meshName: nil),
+            label: "Mirror Object (\(srcObj.name) across \(axis.uppercased()))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(copyID.uuidString),
+            "name": .string(copyName),
+            "axis": .string(axis),
+            "pivot": .double(pivot),
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))

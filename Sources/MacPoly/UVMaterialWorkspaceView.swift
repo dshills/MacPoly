@@ -899,6 +899,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case aztecTempleCarving = "Aztec Stone Relief"
     case cyberNeonMatrix = "Cyber Neon Matrix"
     case gatsbyArtDecoFan = "Gatsby Art-Deco"
+    case holographicPrismFoil = "Holographic Foil"
 
     public var id: String { rawValue }
 
@@ -937,6 +938,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .aztecTempleCarving: return Color(red: 0.56, green: 0.48, blue: 0.36)
         case .cyberNeonMatrix: return Color(red: 0.08, green: 0.88, blue: 0.98)
         case .gatsbyArtDecoFan: return Color(red: 0.08, green: 0.42, blue: 0.32)
+        case .holographicPrismFoil: return Color(red: 0.72, green: 0.56, blue: 0.98)
         }
     }
 
@@ -1430,6 +1432,23 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .artDecoChevron
             copy.patternScale = 1.6
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .holographicPrismFoil:
+            copy.baseColorFactor = SIMD4<Double>(0.86, 0.88, 0.96, 1.0)
+            copy.metallicFactor = 0.94
+            copy.roughnessFactor = 0.08
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.85
+            copy.iridescenceThicknessNM = 540.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .holographicPrism
+            copy.patternScale = 2.0
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

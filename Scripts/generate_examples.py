@@ -2545,6 +2545,73 @@ def build_gatsby_jazz_lounge():
     run_mcp_session("GatsbyJazzLounge", calls)
 
 
+def build_neo_tokyo_cyber_alley():
+    macpoly_path = os.path.join(EXAMPLES, "NeoTokyoCyberAlley.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "NeoTokyoCyberAlley.usdz")
+    png_path = os.path.join(EXAMPLES, "NeoTokyoCyberAlley.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "NeoTokyoCyberAlley"}),
+        # V6.3 43rd Flagship Showcase (25 Built-In 3D Metal Shaders · 168 Native MCP Tools!) Rain-Slicked Blade-Runner / Neo-Tokyo Cyber Alley featuring Self-Illuminated `bioluminescentCircuit` (#23) Neon Towers, `holographicPrism` (#25) Hover-Bike & Street Ramen Kiosk!
+        ("material_create", {"name": "WetNeonAlleyStreet", "baseColor": [0.025, 0.030, 0.042, 1.0], "metallic": 0.16, "roughness": 0.045, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "cobblestone", "patternScale": 0.85}),
+        ("material_create", {"name": "CyberNeonMatrixTower", "baseColor": [0.08, 0.10, 0.16, 1.0], "metallic": 0.68, "roughness": 0.20, "clearcoat": 0.85, "surfacePattern": "bioluminescentCircuit", "patternScale": 0.55}),
+        ("material_create", {"name": "HoloPrismBikeShell", "baseColor": [0.82, 0.12, 0.36, 1.0], "metallic": 0.94, "roughness": 0.08, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "iridescence": 0.85, "iridescenceThicknessNM": 540.0, "surfacePattern": "holographicPrism", "patternScale": 1.65}),
+        ("material_create", {"name": "CarbonTitaniumFrame", "baseColor": [0.09, 0.10, 0.12, 1.0], "metallic": 0.86, "roughness": 0.24, "surfacePattern": "carbonWeave", "patternScale": 3.5}),
+        ("material_create", {"name": "ElectricCyanPlasma", "baseColor": [0.12, 0.92, 1.0, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [0.45, 5.4, 7.2]}),
+        ("material_create", {"name": "HotMagentaNeonSign", "baseColor": [1.0, 0.14, 0.56, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [4.6, 0.32, 2.4]}),
+        ("material_create", {"name": "TowerCyanBeacon", "baseColor": [0.08, 0.62, 0.88, 1.0], "metallic": 0.15, "roughness": 0.10, "emissive": [0.18, 2.2, 3.4]}),
+        ("material_create", {"name": "TowerAmberWindow", "baseColor": [0.95, 0.54, 0.14, 1.0], "metallic": 0.15, "roughness": 0.10, "emissive": [3.0, 1.35, 0.22]}),
+        ("material_create", {"name": "DarkKioskSteel", "baseColor": [0.10, 0.11, 0.14, 1.0], "metallic": 0.72, "roughness": 0.36, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "BrushedAlleyChrome", "baseColor": [0.84, 0.88, 0.92, 1.0], "metallic": 0.98, "roughness": 0.14}),
+        ("material_create", {"name": "CrimsonCyberTorii", "baseColor": [0.56, 0.04, 0.08, 1.0], "metallic": 0.18, "roughness": 0.20, "clearcoat": 0.85}),
+        # Rain-Slicked Mirror Cobblestone Cyberpunk Street!
+        ("object_add_primitive", {"kind": "plane", "name": "RainSlickedStreet", "size": 120.0, "translation": [0.0, 0.0, -15.0], "material": "WetNeonAlleyStreet"}),
+        # Towering Self-Illuminated `bioluminescentCircuit` (#23) Megastructures framing the Neo-Tokyo Alleyway (real ray-traced cyan/magenta/amber holographic light!)
+        ("object_add_art_deco_skyscraper", {"name": "CyberTower_L", "width": 5.2, "height": 19.0, "tiers": 4, "translation": [-6.4, 0.0, -10.5], "facadeMaterial": "CyberNeonMatrixTower", "windowMaterial": "TowerCyanBeacon", "crownMaterial": "HotMagentaNeonSign"}),
+        ("object_add_art_deco_skyscraper", {"name": "CyberTower_R", "width": 5.2, "height": 20.5, "tiers": 4, "translation": [6.4, 0.0, -12.0], "facadeMaterial": "CyberNeonMatrixTower", "windowMaterial": "HotMagentaNeonSign", "crownMaterial": "TowerCyanBeacon"}),
+        ("object_add_art_deco_skyscraper", {"name": "CyberTower_FarR", "width": 4.8, "height": 16.5, "tiers": 3, "translation": [9.6, 0.0, -4.8], "facadeMaterial": "CyberNeonMatrixTower", "windowMaterial": "TowerAmberWindow", "crownMaterial": "HotMagentaNeonSign"}),
+        ("object_add_art_deco_skyscraper", {"name": "CyberTower_Back", "width": 6.4, "height": 24.0, "tiers": 5, "translation": [-0.3, 0.0, -21.0], "facadeMaterial": "CyberNeonMatrixTower", "windowMaterial": "TowerAmberWindow", "crownMaterial": "ElectricCyanPlasma"}),
+        # Cyber Torii Gate spanning the mid-ground rain-slicked alley for unmistakable Neo-Tokyo silhouette!
+        ("object_add_torii_gate", {"name": "NeoTokyoCyberTorii", "width": 6.2, "height": 4.8, "translation": [-0.2, 0.0, -7.2], "woodMaterial": "CrimsonCyberTorii", "capMaterial": "CarbonTitaniumFrame"}),
+        # V6.3 HERO 1: Hovering `holographicPrism` (#25) Anti-Gravity Cyberpunk Hover-Bike in foreground left!
+        ("object_add_hover_bike", {"name": "KanedaHoloHoverBike", "length": 2.95, "width": 0.94, "translation": [-1.22, 0.30, 1.05], "rotationDegrees": [0.0, 38.0, -4.0], "bodyMaterial": "HoloPrismBikeShell", "frameMaterial": "CarbonTitaniumFrame", "glowMaterial": "ElectricCyanPlasma"}),
+        # V6.3 HERO 2: Glowing Neo-Tokyo Street Ramen & Neon Kiosk Stall on the right sidewalk!
+        ("object_add_cyber_kiosk", {"name": "NeoTokyoRamenKiosk", "width": 3.8, "height": 3.2, "depth": 2.0, "translation": [2.70, 0.0, -2.35], "rotationDegrees": [0.0, -30.0, 0.0], "structureMaterial": "DarkKioskSteel", "metalMaterial": "BrushedAlleyChrome", "neonMaterial": "HotMagentaNeonSign"}),
+        # Companion Left & Right Alley Neon Circuit Facade Walls (enclosing the rain-slicked canyon!)
+        ("object_add_primitive", {"kind": "cube", "name": "LeftCyberWall", "size": 1.0, "translation": [-4.4, 3.4, -1.6], "scale": [0.6, 6.8, 7.5], "material": "CyberNeonMatrixTower"}),
+        ("object_add_primitive", {"kind": "cube", "name": "RightCyberWall", "size": 1.0, "translation": [5.8, 3.4, -0.4], "scale": [0.6, 6.8, 6.0], "material": "CyberNeonMatrixTower"}),
+        # Midnight Cyber-Noir Atmosphere + Cyan/Magenta/Amber Practical Neon Pools + 1024px Cosmic Nebula Night Sky!
+        ("environment_set", {
+            "preset": "cosmicNebula",
+            "backgroundColor": [0.002, 0.004, 0.012],
+            "exposureStops": -0.55,
+            "ambientIntensity": 0.05,
+            "hdriRotationDegrees": 140.0,
+            "hdriBackgroundBlur": 0.05,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "BikeRepulsorGlow", "kind": "point", "position": [-1.22, 0.22, 1.05], "color": [0.14, 0.92, 1.0], "intensity": 14.0, "range": 6.5, "castsShadows": False}),
+        ("object_add_light", {"name": "KioskMagentaGlow", "kind": "point", "position": [1.85, 2.35, -1.35], "color": [1.0, 0.18, 0.62], "intensity": 28.0, "range": 12.0, "castsShadows": True}),
+        ("object_add_light", {"name": "AlleyCyanKey", "kind": "area", "position": [-3.4, 4.0, 2.8], "target": [0.1, 0.9, -1.2], "color": [0.24, 0.88, 1.0], "intensity": 18.0, "areaWidth": 2.4, "areaHeight": 2.0, "castsShadows": True}),
+        ("object_add_light", {"name": "WarmRamenCounterGlow", "kind": "point", "position": [2.25, 1.55, -1.60], "color": [1.0, 0.66, 0.22], "intensity": 24.0, "range": 8.0, "castsShadows": False}),
+        ("object_add_light", {"name": "ToriiAmberAccent", "kind": "point", "position": [-0.2, 2.8, -6.5], "color": [1.0, 0.52, 0.16], "intensity": 26.0, "range": 12.0, "castsShadows": False}),
+        # V5.1 `cyberNoir` Film Look LUT + AgX + 6-Point Starburst Optical Diffraction + Panavision Anamorphic Streaks + Rain Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "cyberNoir", "filmGrain": 0.14, "anamorphicGlare": 0.46, "chromaticAberration": 0.15, "vignetteIntensity": 0.30}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.014,
+            "fogColor": [0.05, 0.08, 0.16],
+            "fogHeightFalloff": 0.10,
+            "fogBaseHeight": 1.6,
+            "fogStartDistance": 7.5,
+            "fogMaxOpacity": 0.60
+        }),
+        ("object_add_camera", {"name": "CyberAlleyHeroCam", "position": [-0.30, 1.44, 5.45], "target": [0.22, 1.58, -3.5], "focalLengthMM": 23.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CyberAlleyHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 4.8, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("NeoTokyoCyberAlley", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2590,6 +2657,7 @@ if __name__ == "__main__":
         ("AlhambraZelligeCourtyard", build_alhambra_zellige_courtyard),
         ("VolcanicMayanSanctuary", build_volcanic_mayan_sanctuary),
         ("GatsbyJazzLounge", build_gatsby_jazz_lounge),
+        ("NeoTokyoCyberAlley", build_neo_tokyo_cyber_alley),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2597,4 +2665,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.2 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.3 showcase example(s) successfully!")

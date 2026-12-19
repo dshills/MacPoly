@@ -2294,4 +2294,65 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.artDecoChevron.shaderCode, 24)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 164, "Expected 164+ native MCP tools in V6.2!")
     }
+
+    func testV63_168ToolsHoverBikeKioskRadialMirrorAnd25thShader() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let holoRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("HoloFoil"),
+            "baseColor": .array([.double(0.85), .double(0.88), .double(0.98), .double(1.0)]),
+            "metallic": .double(0.94),
+            "roughness": .double(0.08),
+            "surfacePattern": .string("holographicPrism"),
+            "patternScale": .double(2.2)
+        ])
+        XCTAssertFalse(holoRes.isError)
+
+        let bikeRes = try await callTool(server: server, name: "object_add_hover_bike", arguments: [
+            "name": .string("KanedaSpeeder"),
+            "bodyMaterial": .string("HoloFoil")
+        ])
+        XCTAssertFalse(bikeRes.isError, "object_add_hover_bike failed: \(bikeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(bikeRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let kioskRes = try await callTool(server: server, name: "object_add_cyber_kiosk", arguments: [
+            "name": .string("RamenStall"),
+            "translation": .array([.double(4.0), .double(0.0), .double(-2.0)])
+        ])
+        XCTAssertFalse(kioskRes.isError, "object_add_cyber_kiosk failed: \(kioskRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(kioskRes.parsedText?["faceCount"]?.intValue ?? 0, 400)
+
+        let mirRes = try await callTool(server: server, name: "scene_mirror_object", arguments: [
+            "object": .string("RamenStall"),
+            "axis": .string("x"),
+            "pivot": .double(0.0)
+        ])
+        XCTAssertFalse(mirRes.isError, "scene_mirror_object failed: \(mirRes.parsedText ?? .null)")
+
+        let radRes = try await callTool(server: server, name: "scene_duplicate_radial", arguments: [
+            "object": .string("KanedaSpeeder"),
+            "count": .int(4),
+            "radius": .double(3.5)
+        ])
+        XCTAssertFalse(radRes.isError, "scene_duplicate_radial failed: \(radRes.parsedText ?? .null)")
+        XCTAssertEqual(radRes.parsedText?["count"]?.intValue, 4)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("CyberCam"),
+            "position": .array([.double(0.0), .double(2.2), .double(8.5)]),
+            "target": .array([.double(0.0), .double(1.0), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("CyberCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.3 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.holographicPrism.shaderCode, 25)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 168, "Expected 168+ native MCP tools in V6.3!")
+    }
 }
