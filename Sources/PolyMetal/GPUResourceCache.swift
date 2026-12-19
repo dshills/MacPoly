@@ -512,7 +512,9 @@ public final class GPUResourceCache: @unchecked Sendable {
             return cached.texture
         }
 
-        let buffer = HDRILoader.generateProceduralHDRI(preset: effectivePreset, width: 256, height: 128)
+        let hdriW = (effectivePreset == .auroraNight) ? 512 : 256
+        let hdriH = (effectivePreset == .auroraNight) ? 256 : 128
+        let buffer = HDRILoader.generateProceduralHDRI(preset: effectivePreset, width: hdriW, height: hdriH)
         guard let tex = makeHDRITexture(from: buffer, label: "MacPoly.HDRI.Preset.\(effectivePreset.rawValue)") else {
             return fallbackHDRITexture
         }

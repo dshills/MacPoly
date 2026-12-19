@@ -188,6 +188,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Prime Cinema Lens", subtitle: "Multi-ring barrel + iridescent coated front glass", icon: "camera.aperture", tint: .teal) {
                 spawnMeshAsset(name: "PrimeCinemaLens") { try OpticalEquipmentGenerators.cameraLens() }
             }
+            assetCard(title: "Concert Violin", subtitle: "Arched Stradivarius body, scroll, ebony & 4 strings", icon: "music.note", tint: .orange) {
+                spawnMeshAsset(name: "StradivariusViolin") { try StringInstrumentGenerators.classicalViolin() }
+            }
+            assetCard(title: "Pernambuco Bow", subtitle: "Cambered wood stick, frog, winding & horsehair", icon: "line.diagonal", tint: .brown) {
+                spawnMeshAsset(name: "ViolinBow") { try StringInstrumentGenerators.violinBow() }
+            }
         }
     }
 
@@ -284,6 +290,7 @@ public struct AssetLibraryView: View {
                 studioCard(title: "Daylight Sky", subtitle: "Rayleigh sky + sun disc", preset: .daylight, bg: SIMD3<Double>(0.55, 0.70, 0.88), showSky: true, tint: .blue)
                 studioCard(title: "Golden Sunset", subtitle: "Warm low horizon glow", preset: .sunset, bg: SIMD3<Double>(0.32, 0.16, 0.12), showSky: true, tint: .orange)
                 studioCard(title: "Architectural Courtyard", subtitle: "Stone bounce + open zenith", preset: .courtyard, bg: SIMD3<Double>(0.24, 0.26, 0.30), showSky: true, tint: .yellow)
+                studioCard(title: "Aurora Night Sky", subtitle: "Emerald-violet aurora + pinpoint starfield", preset: .auroraNight, bg: SIMD3<Double>(0.008, 0.015, 0.032), showSky: true, tint: .mint)
                 studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
             }
         }
@@ -301,6 +308,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "StradivariusLuthierAtelier": ("Stradivarius & Aurora Atelier", "Arched Cremona violin, Pernambuco bow, SSS beeswax candle & Arctic Aurora starfield sky"),
             "LeicaOpticalAtelier": ("Leica Optical Atelier", "Satin-titanium & 2×2 twill carbon rangefinder camera, iridescent multi-coated cinema lenses & AgX bokeh"),
             "HighlandCastleKeep": ("Highland Castle Keep", "3D ashlar-stone masonry keep, spire turrets, loch causeway bridge & AgX twilight mist"),
             "HypercarStudioReveal": ("Hypercar Studio Reveal (AgX)", "AgX Cinema Filmic tone-mapped clearcoat concept hypercar, forged rims & softbox ribbons"),
@@ -349,7 +357,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

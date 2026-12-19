@@ -2031,6 +2031,7 @@ public struct InspectorView: View {
                     Text("Key/Fill/Rim").tag(EnvironmentPreset.keyFillRim)
                     Text("Sunset").tag(EnvironmentPreset.sunset)
                     Text("Courtyard").tag(EnvironmentPreset.courtyard)
+                    Text("Aurora Night").tag(EnvironmentPreset.auroraNight)
                     Text("Transparent").tag(EnvironmentPreset.transparent)
                 }
                 .controlSize(.small)

@@ -1488,5 +1488,29 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(lensRes.isError, "object_add_camera_lens failed: \(lensRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 118, "Expected 118+ native MCP tools in V4.4")
+
+        // V4.5 Arctic Aurora Night HDRI + Classical Stradivarius Violin & Pernambuco Bow (120 Native MCP Tools Milestone!)
+        let auroraEnv = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("auroraNight"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(auroraEnv.isError, "V4.5 auroraNight environment_set failed: \(auroraEnv.parsedText ?? .null)")
+        let violinRes = try await callTool(server: server, name: "object_add_violin", arguments: [
+            "name": .string("Stradivarius1715")
+        ])
+        XCTAssertFalse(violinRes.isError, "object_add_violin failed: \(violinRes.parsedText ?? .null)")
+        let bowRes = try await callTool(server: server, name: "object_add_violin_bow", arguments: [
+            "name": .string("TourteBow")
+        ])
+        XCTAssertFalse(bowRes.isError, "object_add_violin_bow failed: \(bowRes.parsedText ?? .null)")
+        let auroraPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(auroraPT.isError, "V4.5 Aurora Night Path Tracer render failed: \(auroraPT.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 120, "Expected 120+ native MCP tools in V4.5")
     }
 }

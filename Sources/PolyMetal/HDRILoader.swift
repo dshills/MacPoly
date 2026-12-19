@@ -721,6 +721,77 @@ public enum HDRILoader {
             )
             col += SIMD3<Float>(8.0, 8.4, 9.2) * rim
             return col
+
+        case .auroraNight:
+            // V4.5 Arctic Aurora Borealis & Crisp Pinpoint Starfield Night Sky HDRI Dome
+            let az = atan2(dir.z, dir.x)
+            let moonDir = simd_normalize(SIMD3<Float>(-0.52, 0.48, -0.70))
+            let cosMoon = max(simd_dot(dir, moonDir), 0.0)
+
+            if y >= 0.0 {
+                // Deep Arctic midnight zenith -> dark indigo horizon gradient
+                let zenith = SIMD3<Float>(0.003, 0.007, 0.022)
+                let horizon = SIMD3<Float>(0.012, 0.028, 0.058)
+                var col = simd_mix(horizon, zenith, SIMD3<Float>(repeating: smoothstep(0.0, 0.55, y)))
+
+                // Primary Luminous Emerald-to-Violet Aurora Borealis Curtain Ribbon sweeping across northern horizon
+                let el1 = 0.095 + 0.055 * sin(az * 2.0 + 0.55) + 0.032 * cos(az * 5.0 - 0.75)
+                let dy1 = y - el1
+                let env1 = smoothstep(-0.028, 0.012, dy1) * exp(-max(dy1, 0.0) * 6.5)
+                // Sharp vertical magnetic-field curtain rays
+                let rays1: Float = 0.35 + 0.65 * pow(max(0.0, 0.5 + 0.5 * sin(az * 26.0 + sin(az * 7.0) * 2.4)), 1.6)
+                let altColor1 = simd_mix(
+                    SIMD3<Float>(0.04, 1.55, 0.62),
+                    SIMD3<Float>(0.68, 0.14, 1.35),
+                    SIMD3<Float>(repeating: smoothstep(0.04, 0.22, dy1))
+                )
+                col += altColor1 * (env1 * rays1 * 2.8)
+
+                // Secondary High-Altitude Electric Cyan-to-Magenta Aurora Ribbon
+                let el2 = 0.23 + 0.065 * cos(az * 3.0 - 1.15) + 0.035 * sin(az * 6.0 + 0.4)
+                let dy2 = y - el2
+                let env2 = smoothstep(-0.025, 0.014, dy2) * exp(-max(dy2, 0.0) * 5.5)
+                let rays2: Float = 0.30 + 0.70 * pow(max(0.0, 0.5 + 0.5 * cos(az * 31.0 + sin(az * 9.0) * 2.0)), 1.8)
+                let altColor2 = simd_mix(
+                    SIMD3<Float>(0.04, 1.10, 0.96),
+                    SIMD3<Float>(0.92, 0.15, 0.78),
+                    SIMD3<Float>(repeating: smoothstep(0.03, 0.20, dy2))
+                )
+                col += altColor2 * (env2 * rays2 * 2.1)
+
+                // Soft Arctic Moonlight Aura + Crisp Lunar Disc
+                col += SIMD3<Float>(0.16, 0.24, 0.40) * pow(cosMoon, 10.0) * 0.45
+                col += SIMD3<Float>(4.5, 5.0, 6.0) * smoothstep(0.9965, 0.9992, cosMoon)
+
+                // Deterministic Multi-Magnitude Pinpoint Starfield (quantized spherical cells)
+                let elev = asin(min(max(y, 0.0), 1.0))
+                let gridAz = floor((az + Float.pi) * 86.0)
+                let gridEl = floor(elev * 86.0)
+                let cellHash = sin(gridAz * 127.1 + gridEl * 311.7) * 43758.5453
+                let starSeed = cellHash - floor(cellHash)
+                if starSeed > 0.960 && y > 0.025 {
+                    let fAz = ((az + Float.pi) * 86.0) - gridAz - 0.5
+                    let fEl = (elev * 86.0) - gridEl - 0.5
+                    let dist2 = fAz * fAz + fEl * fEl
+                    let pinpoint = max(0.0, 1.0 - dist2 * 18.0)
+                    let mag = pow((starSeed - 0.960) / 0.040, 1.6)
+                    let tintHash = sin(gridAz * 269.5 + gridEl * 183.3) * 19531.17
+                    let tint = tintHash - floor(tintHash)
+                    let starColor = simd_mix(
+                        SIMD3<Float>(0.72, 0.86, 1.0),
+                        SIMD3<Float>(1.0, 0.92, 0.74),
+                        SIMD3<Float>(repeating: tint)
+                    )
+                    col += starColor * (pinpoint * (1.2 + mag * 6.5))
+                }
+                return col
+            } else {
+                // Deep dark nocturnal arctic fjord below horizon
+                let gT = smoothstep(0.0, 0.55, -y)
+                let snowHorizon = SIMD3<Float>(0.010, 0.026, 0.042)
+                let abyssNadir = SIMD3<Float>(0.003, 0.008, 0.016)
+                return simd_mix(snowHorizon, abyssNadir, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }

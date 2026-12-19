@@ -474,7 +474,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -1831,6 +1831,40 @@ internal struct MCPToolRegistry: Sendable {
                     "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (iridescent coated optical front element).")
                 ]
             )
+        ),
+        // V4.5 Classical Luthier & Stringed Instrument Generators (120 Native MCP Tools Milestone!)
+        MCPToolSchema(
+            name: "object_add_violin",
+            description: "Add a watertight 3-slot Stradivarius-style Classical Concert Violin standing upright on Y = 0 facing +Z (slot 0 = flamed amber arched soundbox, neck & spiral scroll; slot 1 = African ebony fingerboard, chinrest, tailpiece, pegs & F-holes; slot 2 = carved bridge, 4 taut metallic strings & fine-tuner bar).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Total violin length along Y in meters (default 1.24)."),
+                    "width": MCPSchemaBuilder.number("Lower bout width along X in meters (default 0.44)."),
+                    "bodyDepth": MCPSchemaBuilder.number("Arched soundbox depth along Z in meters (default 0.095)."),
+                    "segments": MCPSchemaBuilder.integer("Loft contour segments (16..48, default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (varnished flamed maple/spruce body & scroll)."),
+                    "ebonyMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (ebony fingerboard, chinrest, pegs & F-holes)."),
+                    "accentMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (bridge, metallic strings & fine-tuner bar).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_violin_bow",
+            description: "Add a watertight 2-slot Pernambuco Concert Violin Bow resting along +Y (slot 0 = cambered wood stick, swan-head tip & frog; slot 1 = taut horsehair ribbon, silver thumb winding & pearl adjuster).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Bow length along Y in meters (default 1.48)."),
+                    "segments": MCPSchemaBuilder.integer("Camber loft segments (10..32, default 18)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (Pernambuco stick & frog)."),
+                    "hairMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (white horsehair ribbon & silver hardware).")
+                ]
+            )
         )
     ]
 
@@ -2022,6 +2056,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.4 Precision Optical & Industrial Design Generators (118 Tools!)
             case "object_add_vintage_camera": return try await handleObjectAddVintageCamera(arguments)
             case "object_add_camera_lens": return try await handleObjectAddCameraLens(arguments)
+
+            // V4.5 Classical Luthier & Stringed Instrument Generators (120 Native MCP Tools Milestone!)
+            case "object_add_violin": return try await handleObjectAddViolin(arguments)
+            case "object_add_violin_bow": return try await handleObjectAddViolinBow(arguments)
 
             default:
                 return .error(
@@ -3493,7 +3531,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, or transparent."
                 )
             }
             env.preset = preset
@@ -8323,6 +8361,79 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Camera Lens (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddViolin(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try StringInstrumentGenerators.classicalViolin(
+            length: args["length"]?.doubleValue ?? 1.24,
+            width: args["width"]?.doubleValue ?? 0.44,
+            bodyDepth: args["bodyDepth"]?.doubleValue ?? 0.095,
+            segments: Int(args["segments"]?.intValue ?? 36)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "StradivariusViolin", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ebonySlot: MaterialID? = try args["ebonyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let accentSlot: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, ebonySlot, accentSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Classical Violin (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddViolinBow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try StringInstrumentGenerators.violinBow(
+            length: args["length"]?.doubleValue ?? 1.48,
+            segments: Int(args["segments"]?.intValue ?? 18)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ViolinBow", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let hairSlot: MaterialID? = try args["hairMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, hairSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Violin Bow (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

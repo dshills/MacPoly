@@ -467,6 +467,7 @@ public struct StudioRootView: View {
                     ("Daylight", EnvironmentPreset.daylight),
                     ("Sunset", EnvironmentPreset.sunset),
                     ("Courtyard", EnvironmentPreset.courtyard),
+                    ("Aurora Night", EnvironmentPreset.auroraNight),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in

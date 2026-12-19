@@ -1387,6 +1387,72 @@ def build_leica_optical_atelier():
     run_mcp_session("LeicaOpticalAtelier", calls)
 
 
+def build_stradivarius_luthier_atelier():
+    macpoly_path = os.path.join(EXAMPLES, "StradivariusLuthierAtelier.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "StradivariusLuthierAtelier.usdz")
+    png_path = os.path.join(EXAMPLES, "StradivariusLuthierAtelier.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "StradivariusLuthierAtelier"}),
+        # Cremona Luthier Varnish + African Ebony + Spun Brass + Beeswax SSS + Arctic Aurora Night Sky!
+        ("material_create", {"name": "CremonaAmberMaple", "baseColor": [0.56, 0.16, 0.032, 1.0], "metallic": 0.0, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "surfacePattern": "woodGrain", "patternScale": 4.8}),
+        ("material_create", {"name": "AfricanEbony", "baseColor": [0.022, 0.022, 0.026, 1.0], "metallic": 0.05, "roughness": 0.24, "clearcoat": 0.45}),
+        ("material_create", {"name": "ViolinGoldStrings", "baseColor": [0.95, 0.78, 0.36, 1.0], "metallic": 0.94, "roughness": 0.18}),
+        ("material_create", {"name": "PernambucoWood", "baseColor": [0.32, 0.075, 0.035, 1.0], "metallic": 0.0, "roughness": 0.22, "clearcoat": 0.85, "surfacePattern": "woodGrain", "patternScale": 6.0}),
+        ("material_create", {"name": "IvoryHorsehair", "baseColor": [0.92, 0.89, 0.80, 1.0], "metallic": 0.08, "roughness": 0.36}),
+        ("material_create", {"name": "LuthierWalnutBench", "baseColor": [0.16, 0.085, 0.042, 1.0], "metallic": 0.0, "roughness": 0.28, "clearcoat": 0.45, "clearcoatRoughness": 0.12, "surfacePattern": "woodGrain", "patternScale": 2.2}),
+        ("material_create", {"name": "AtelierStoneArch", "baseColor": [0.22, 0.21, 0.22, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "brick", "patternScale": 1.4}),
+        ("material_create", {"name": "CrimsonVelvetStand", "baseColor": [0.34, 0.025, 0.045, 1.0], "metallic": 0.0, "roughness": 0.82, "sheen": 0.85, "sheenRoughness": 0.35, "sheenColor": [0.78, 0.18, 0.25]}),
+        ("material_create", {"name": "HoneyBeeswaxSSS", "baseColor": [0.92, 0.64, 0.20, 1.0], "metallic": 0.0, "roughness": 0.30, "subsurface": 0.90, "subsurfaceColor": [1.0, 0.48, 0.08]}),
+        ("material_create", {"name": "CharredWick", "baseColor": [0.03, 0.025, 0.02, 1.0], "metallic": 0.0, "roughness": 0.92}),
+        ("material_create", {"name": "CandleFlameGlow", "baseColor": [1.0, 0.88, 0.48, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [18.0, 10.5, 2.2]}),
+        ("material_create", {"name": "LeadCrystalGlass", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.01, "clearcoat": 1.0, "transmission": 0.96, "ior": 1.56, "dispersion": 0.75}),
+        ("material_create", {"name": "FjordPeakRock", "baseColor": [0.04, 0.06, 0.10, 1.0], "metallic": 0.0, "roughness": 0.85, "surfacePattern": "marble", "patternScale": 0.6}),
+        ("material_create", {"name": "SpunBrassLamp", "baseColor": [0.92, 0.72, 0.30, 1.0], "metallic": 0.96, "roughness": 0.18, "surfacePattern": "brushedMetal", "patternScale": 5.5}),
+        ("material_create", {"name": "EdisonBulbGlow", "baseColor": [1.0, 0.84, 0.50, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [12.0, 7.6, 2.6]}),
+        # Micro-Bumped Walnut Luthier's Workbench
+        ("object_add_rounded_box", {"name": "WalnutWorkbench", "width": 8.0, "height": 0.22, "depth": 3.4, "bevelRadius": 0.025, "segments": 2, "translation": [0.0, -0.11, 0.35], "material": "LuthierWalnutBench"}),
+        # Distant Arctic Fjord Peaks outside the archway silhouette beneath the dancing Northern Lights!
+        ("object_add_cliff_island", {"name": "ArcticFjordPeak_L", "radius": 11.0, "height": 5.8, "plateauRadius": 1.6, "seed": 401, "segments": 32, "translation": [-5.2, -3.2, -17.5], "material": "FjordPeakRock"}),
+        ("object_add_cliff_island", {"name": "ArcticFjordPeak_R", "radius": 12.0, "height": 6.6, "plateauRadius": 1.8, "seed": 509, "segments": 32, "translation": [5.8, -3.4, -19.0], "material": "FjordPeakRock"}),
+        # Grand Ashlar-Stone Atelier Window Archway framing the Arctic Aurora & Starfield Night Sky!
+        ("object_add_archway", {"name": "AtelierWindowArch", "style": "gothic", "span": 3.1, "openingHeight": 2.45, "thickness": 0.55, "depth": 0.42, "segments": 28, "translation": [0.0, 0.0, -1.65], "material": "AtelierStoneArch"}),
+        ("object_add_rounded_box", {"name": "AtelierWall_L", "width": 3.4, "height": 4.2, "depth": 0.40, "bevelRadius": 0.02, "segments": 2, "translation": [-3.45, 2.0, -1.65], "material": "AtelierStoneArch"}),
+        ("object_add_rounded_box", {"name": "AtelierWall_R", "width": 3.4, "height": 4.2, "depth": 0.40, "bevelRadius": 0.02, "segments": 2, "translation": [3.45, 2.0, -1.65], "material": "AtelierStoneArch"}),
+        # Crimson Velvet Exhibition Cradle supporting the Hero Stradivarius Concert Violin!
+        ("object_add_rounded_box", {"name": "VelvetViolinCradle", "width": 0.58, "height": 0.08, "depth": 0.48, "bevelRadius": 0.025, "segments": 2, "translation": [-0.05, 0.04, 0.15], "material": "CrimsonVelvetStand"}),
+        # HERO: Stradivarius 1715 Concert Violin standing proudly angled toward camera so arched varnish belly, scroll, pegs, F-holes & 4 gold strings shine!
+        ("object_add_violin", {"name": "Stradivarius1715", "length": 1.56, "width": 0.56, "bodyDepth": 0.125, "segments": 40, "translation": [-0.05, 0.08, 0.18], "rotationDegrees": [-24.0, -14.0, -8.0], "woodMaterial": "CremonaAmberMaple", "ebonyMaterial": "AfricanEbony", "accentMaterial": "ViolinGoldStrings"}),
+        # Pernambuco Concert Bow leaning gracefully beside the Stradivarius so its cambered stick, frog & white horsehair ribbon silhouette against the Aurora!
+        ("object_add_violin_bow", {"name": "TourtePernambucoBow", "length": 1.44, "segments": 20, "translation": [0.44, 0.04, 0.14], "rotationDegrees": [-16.0, -28.0, 15.0], "woodMaterial": "PernambucoWood", "hairMaterial": "IvoryHorsehair"}),
+        # Glowing Subsurface-Scattering Honey Beeswax Pillar Candle on the left
+        ("object_add_pillar_candle", {"name": "LuthierBeeswaxCandle", "radius": 0.14, "height": 0.48, "segments": 32, "translation": [-1.05, 0.0, -0.05], "waxMaterial": "HoneyBeeswaxSSS", "wickMaterial": "CharredWick", "flameMaterial": "CandleFlameGlow"}),
+        # Hand-Blown Spectral Crystal Wine Glass on the right catching Aurora reflections!
+        ("object_add_wine_glass", {"name": "CrystalWineGlass", "height": 0.46, "bowlRadius": 0.12, "segments": 32, "translation": [0.98, 0.0, 0.15], "material": "LeadCrystalGlass"}),
+        # Spun-Brass Pendant Lamp suspended in the upper-right studio frame
+        ("object_add_pendant_lamp", {"name": "LuthierBrassLamp", "shadeRadius": 0.32, "shadeHeight": 0.24, "cordLength": 0.95, "segments": 28, "translation": [1.05, 1.52, 0.10], "shadeMaterial": "SpunBrassLamp", "bulbMaterial": "EdisonBulbGlow"}),
+        # V4.5 Arctic Aurora Borealis & Pinpoint Starfield Night Sky HDRI visible straight through the Gothic archway!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.005, 0.012, 0.028],
+            "exposureStops": 0.05,
+            "ambientIntensity": 0.40,
+            "hdriRotationDegrees": 22.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        # Warm Cremona Luthier Candle + Overhead Desk Lamp vs Cool Emerald-Sapphire Aurora Rim!
+        ("object_add_light", {"name": "CandleWarmLight", "kind": "point", "position": [-1.05, 0.62, 0.02], "color": [1.0, 0.66, 0.24], "intensity": 11.5, "range": 5.5, "castsShadows": True}),
+        ("add_area_light", {"name": "LuthierKeyLamp", "position": [1.05, 1.45, 0.55], "target": [-0.05, 0.65, 0.15], "width": 0.85, "height": 0.85, "color": [1.0, 0.86, 0.62], "intensity": 11.5, "castsShadows": True}),
+        ("add_area_light", {"name": "AuroraWindowBounce", "position": [0.0, 2.35, -1.55], "target": [0.0, 0.55, 0.30], "width": 2.2, "height": 1.0, "color": [0.18, 0.95, 0.68], "intensity": 4.2, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx"}),
+        ("object_add_camera", {"name": "LuthierHeroCam", "position": [0.22, 0.92, 3.08], "target": [-0.02, 0.74, -0.10], "focalLengthMM": 34.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "LuthierHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 3.05, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("StradivariusLuthierAtelier", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1414,6 +1480,7 @@ if __name__ == "__main__":
         ("HypercarStudioReveal", build_hypercar_studio_reveal),
         ("HighlandCastleKeep", build_highland_castle_keep),
         ("LeicaOpticalAtelier", build_leica_optical_atelier),
+        ("StradivariusLuthierAtelier", build_stradivarius_luthier_atelier),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1421,4 +1488,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.4 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.5 showcase example(s) successfully!")
