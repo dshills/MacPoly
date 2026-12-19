@@ -1987,6 +1987,63 @@ def build_samurai_dojo_armory():
     run_mcp_session("SamuraiDojoArmory", calls)
 
 
+def build_lunar_crater_outpost():
+    macpoly_path = os.path.join(EXAMPLES, "LunarCraterOutpost.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "LunarCraterOutpost.usdz")
+    png_path = os.path.join(EXAMPLES, "LunarCraterOutpost.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "LunarCraterOutpost"}),
+        # V5.4 34th Flagship Showcase! Artemis Lunar Rover + Gold-Kapton Satellite with V5.4 `circuitTrace` Solar Wings + Habitat Biodome + Earthrise!
+        ("material_create", {"name": "LunarRegolith", "baseColor": [0.22, 0.23, 0.25, 1.0], "metallic": 0.0, "roughness": 0.94, "surfacePattern": "hammeredMetal", "patternScale": 0.42}),
+        ("material_create", {"name": "CraterBasalt", "baseColor": [0.16, 0.17, 0.19, 1.0], "metallic": 0.0, "roughness": 0.94, "surfacePattern": "hammeredMetal", "patternScale": 0.24}),
+        ("material_create", {"name": "GoldKaptonMLI", "baseColor": [0.98, 0.74, 0.22, 1.0], "metallic": 0.97, "roughness": 0.20, "surfacePattern": "hammeredMetal", "patternScale": 4.2}),
+        ("material_create", {"name": "SolarCircuitWings", "baseColor": [0.03, 0.13, 0.36, 1.0], "metallic": 0.65, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "iridescence": 0.32, "surfacePattern": "circuitTrace", "patternScale": 1.55}),
+        ("material_create", {"name": "ArtemisWhiteTitanium", "baseColor": [0.78, 0.80, 0.84, 1.0], "metallic": 0.48, "roughness": 0.26, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
+        ("material_create", {"name": "LunarMeshWheel", "baseColor": [0.28, 0.30, 0.34, 1.0], "metallic": 0.85, "roughness": 0.38, "surfacePattern": "carbonWeave", "patternScale": 5.0}),
+        ("material_create", {"name": "HabitatCrystalDome", "baseColor": [0.58, 0.78, 0.92, 1.0], "metallic": 0.18, "roughness": 0.06, "clearcoat": 1.0, "transmission": 0.72, "ior": 1.48, "surfacePattern": "hexMosaic", "patternScale": 1.35}),
+        ("material_create", {"name": "HabitatWarmInterior", "baseColor": [1.0, 0.76, 0.38, 1.0], "metallic": 0.0, "roughness": 0.25, "emissive": [2.2, 1.35, 0.48]}),
+        ("material_create", {"name": "RoverFloodLED", "baseColor": [0.88, 0.96, 1.0, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [14.0, 18.0, 24.0]}),
+        ("material_create", {"name": "EarthMarbleOrb", "baseColor": [0.06, 0.32, 0.88, 1.0], "metallic": 0.0, "roughness": 0.55, "surfacePattern": "marble", "patternScale": 0.42}),
+        # Cratered Lunar Mare Regolith Surface & Rim Mountains
+        ("object_add_primitive", {"kind": "plane", "name": "LunarMareFloor", "size": 180.0, "translation": [0.0, 0.0, -25.0], "material": "LunarRegolith"}),
+        ("object_add_cliff_island", {"name": "CraterRim_Left", "radius": 18.0, "height": 8.5, "plateauRadius": 3.5, "seed": 211, "segments": 36, "translation": [-19.5, -0.5, -22.0], "material": "CraterBasalt"}),
+        ("object_add_cliff_island", {"name": "CraterRim_Right", "radius": 20.0, "height": 9.8, "plateauRadius": 4.2, "seed": 317, "segments": 36, "translation": [21.0, -0.5, -25.0], "material": "CraterBasalt"}),
+        ("object_add_cliff_island", {"name": "DistantMarePeak", "radius": 26.0, "height": 11.5, "plateauRadius": 6.0, "seed": 433, "segments": 36, "translation": [2.0, -0.6, -52.0], "material": "CraterBasalt"}),
+        # Crescent-Lit Blue Marble Earthrise in the Starry Lunar Sky!
+        ("object_add_primitive", {"kind": "sphere", "name": "BlueMarbleEarth", "radius": 4.6, "segments": 44, "rings": 32, "translation": [-10.8, 13.8, -42.0], "material": "EarthMarbleOrb"}),
+        # V5.4 HERO 1: Artemis Lunar Exploration Rover parked in crisp foreground raking sunlight!
+        ("object_add_lunar_rover", {"name": "ArtemisLunarRover", "length": 3.3, "width": 2.15, "translation": [-1.85, 0.0, 1.2], "rotationDegrees": [0.0, 34.0, 0.0], "chassisMaterial": "ArtemisWhiteTitanium", "wheelMaterial": "LunarMeshWheel", "lightMaterial": "RoverFloodLED"}),
+        # V5.4 HERO 2: Gold-Kapton Orbital Relay Satellite with V5.4 `circuitTrace` Solar Wings hovering cleanly inside frame!
+        ("object_add_satellite", {"name": "GatewayOrbitalRelay", "wingSpan": 7.6, "bodyLength": 1.80, "translation": [1.85, 3.85, -3.8], "rotationDegrees": [14.0, -24.0, -9.0], "foilMaterial": "GoldKaptonMLI", "solarMaterial": "SolarCircuitWings", "sensorMaterial": "RoverFloodLED"}),
+        # Pressurized Hex-Grid Geodesic Lunar Habitat Biodome + Gold Airlock Tunnel
+        ("object_add_primitive", {"kind": "cylinder", "name": "HabitatFoundation", "radius": 3.2, "height": 0.36, "segments": 36, "translation": [3.2, 0.18, -5.4], "material": "ArtemisWhiteTitanium"}),
+        ("object_add_geodesic_dome", {"name": "LunarBiodome", "radius": 3.05, "subdivisions": 2, "hemisphere": True, "wallThickness": 0.06, "translation": [3.2, 0.36, -5.4], "material": "HabitatCrystalDome"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "HabitatCoreGlow", "radius": 1.15, "height": 1.4, "segments": 24, "translation": [3.2, 1.06, -5.4], "material": "HabitatWarmInterior"}),
+        ("object_add_primitive", {"kind": "cube", "name": "HabitatAirlock", "size": 1.0, "translation": [0.45, 0.92, -4.7], "scale": [1.8, 1.15, 1.25], "rotationDegrees": [0.0, -14.0, 0.0], "material": "GoldKaptonMLI"}),
+        # Crisp Vacuum-Space Solar Key + Blue Earthshine Rim + Warm Habitat Glow (sunset IBL for pure gold Kapton foil reflections!)
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.002, 0.003, 0.007],
+            "exposureStops": -0.20,
+            "ambientIntensity": 0.06,
+            "hdriRotationDegrees": 140.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "RakingLunarSun", "kind": "directional", "position": [22.0, 10.5, 14.0], "target": [0.0, 1.5, -2.0], "color": [1.0, 0.96, 0.90], "intensity": 3.6, "castsShadows": True}),
+        ("object_add_light", {"name": "BlueEarthshineRim", "kind": "directional", "position": [-14.0, 14.0, -28.0], "target": [0.0, 1.5, 0.0], "color": [0.24, 0.56, 1.0], "intensity": 0.85, "castsShadows": False}),
+        ("object_add_light", {"name": "HabitatWarmLight", "kind": "point", "position": [3.2, 1.85, -5.4], "color": [1.0, 0.74, 0.36], "intensity": 16.0, "range": 12.0, "castsShadows": True}),
+        ("object_add_light", {"name": "RoverHeadlampSpot", "kind": "spot", "position": [-0.85, 0.95, 2.45], "target": [3.5, 0.4, -2.5], "color": [0.85, 0.96, 1.0], "intensity": 48.0, "range": 14.0, "innerConeDegrees": 14.0, "outerConeDegrees": 34.0, "castsShadows": False}),
+        # AgX Cinema + Kodak 2383 + Crisp Vacuum Space Anamorphic Glare!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.48, "chromaticAberration": 0.12, "vignetteIntensity": 0.24}),
+        ("object_add_camera", {"name": "LunarOutpostHeroCam", "position": [0.85, 2.55, 9.25], "target": [0.55, 2.45, -3.2], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "LunarOutpostHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 11.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("LunarCraterOutpost", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2023,6 +2080,7 @@ if __name__ == "__main__":
         ("VersaillesCrystalBallroom", build_versailles_crystal_ballroom),
         ("DeepSeaBathysphere", build_deep_sea_bathysphere),
         ("SamuraiDojoArmory", build_samurai_dojo_armory),
+        ("LunarCraterOutpost", build_lunar_crater_outpost),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2030,4 +2088,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.3 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.4 showcase example(s) successfully!")

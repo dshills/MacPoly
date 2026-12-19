@@ -1784,4 +1784,50 @@ final class PolyMCPTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 140, "Expected 140+ native MCP tools in V5.3!")
     }
+
+    func testV54_CircuitTraceAndOrbitalAerospace() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let pcbMat = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SolarCircuitPCB"),
+            "baseColor": .array([.double(0.04), .double(0.16), .double(0.32), .double(1.0)]),
+            "metallic": .double(0.55),
+            "roughness": .double(0.18),
+            "surfacePattern": .string("circuitTrace"),
+            "patternScale": .double(2.6)
+        ])
+        XCTAssertFalse(pcbMat.isError, "V5.4 circuitTrace material_create failed: \(pcbMat.parsedText ?? .null)")
+        XCTAssertEqual(pcbMat.parsedText?["surfacePattern"]?.stringValue, "circuitTrace")
+
+        let satRes = try await callTool(server: server, name: "object_add_satellite", arguments: [
+            "name": .string("VoyagerRelay"),
+            "solarMaterial": .string("SolarCircuitPCB")
+        ])
+        XCTAssertFalse(satRes.isError, "object_add_satellite failed: \(satRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(satRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let roverRes = try await callTool(server: server, name: "object_add_lunar_rover", arguments: [
+            "name": .string("ArtemisRover"),
+            "translation": .array([.double(0.0), .double(0.0), .double(3.5)])
+        ])
+        XCTAssertFalse(roverRes.isError, "object_add_lunar_rover failed: \(roverRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(roverRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("LunarCam"),
+            "position": .array([.double(4.0), .double(2.5), .double(8.5)]),
+            "target": .array([.double(0.0), .double(1.2), .double(1.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("LunarCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V5.4 circuitTrace + Orbital Aerospace Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 142, "Expected 142+ native MCP tools in V5.4!")
+    }
 }

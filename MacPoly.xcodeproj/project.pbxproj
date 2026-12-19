@@ -265,6 +265,7 @@
 		EF9CB572CE5207CE27430A30 /* GizmoController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9708A8771AB3871FB4E3D8CC /* GizmoController.swift */; };
 		EFBAF2004850306E78D6E087 /* ShaderLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F33DD2B2FCBF7436A56A851 /* ShaderLibrary.swift */; };
 		F05299ABB4AC080A3E1B9AD7 /* NodeGraphEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA42F3E89D88975537D8F4F5 /* NodeGraphEditorView.swift */; };
+		F1C215BB27B67EBE354A3480 /* OrbitalAerospaceGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F73A64E94089ECEBFF9E12 /* OrbitalAerospaceGenerators.swift */; };
 		F3EB4BA6E3AF8FA31ED40C16 /* ViewportNSView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D8920F667963AFAEAAD09B /* ViewportNSView.swift */; };
 		F4D41DBA9A40DCA69C11BF27 /* pg_primitives.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 6297B2BAA7C76182DD2AD130 /* pg_primitives.cpp */; };
 		F517935FE1D7FCE314E42A33 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
@@ -1027,6 +1028,7 @@
 		A03E4D6583F050CB1A6AE397 /* UserPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPreferences.swift; sourceTree = "<group>"; };
 		A1338883051227BA7F87593D /* pg_sculpt.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_sculpt.cpp; sourceTree = "<group>"; };
 		A1B7640777C9D9D0659072CF /* MacPolyIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacPolyIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1F73A64E94089ECEBFF9E12 /* OrbitalAerospaceGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitalAerospaceGenerators.swift; sourceTree = "<group>"; };
 		A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoastalLighthouseGenerator.swift; sourceTree = "<group>"; };
 		A879DFFC668BE8B70586F3DE /* HelpTutorialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpTutorialView.swift; sourceTree = "<group>"; };
 		A8E39E95E5C30738F646BFEC /* poly_geometry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = poly_geometry.h; sourceTree = "<group>"; };
@@ -1594,6 +1596,7 @@
 				2B867F015D5447C6D3D3F745 /* MeshHandle.swift */,
 				A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */,
 				2D6CFBA33FD31A342FDADF15 /* OpticalEquipmentGenerators.swift */,
+				A1F73A64E94089ECEBFF9E12 /* OrbitalAerospaceGenerators.swift */,
 				79B6DC0CB1C93C62843F9961 /* PalaceAtelierGenerators.swift */,
 				581441B2001DE55512201140 /* ParametricMeshGenerators.swift */,
 				5BFE39023FBD79F431C3A0EE /* PolyCoreBootstrap.swift */,
@@ -2502,6 +2505,7 @@
 				5569663C177CA5D7A77E00C5 /* MeshHandle.swift in Sources */,
 				84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */,
 				8D7153617B7695F6FCAD8694 /* OpticalEquipmentGenerators.swift in Sources */,
+				F1C215BB27B67EBE354A3480 /* OrbitalAerospaceGenerators.swift in Sources */,
 				396F38B4EB7C9197A73C849B /* PalaceAtelierGenerators.swift in Sources */,
 				1F0C826E433479CBF3712D90 /* ParametricMeshGenerators.swift in Sources */,
 				AD9B5FCE3403786B981E8CF0 /* PolyCoreBootstrap.swift in Sources */,

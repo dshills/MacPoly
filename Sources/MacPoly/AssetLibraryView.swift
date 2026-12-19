@@ -242,6 +242,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Antique Brass Globe", subtitle: "Turned walnut tripod, brass meridian & 23.5° tilted sphere", icon: "globe.americas.fill", tint: .brown) {
                 spawnMeshAsset(name: "AntiqueGlobe") { try MasterCraftGenerators.antiqueGlobe() }
             }
+            assetCard(title: "Orbital Satellite", subtitle: "Gold-foil bus, parabolic dish & circuit solar wings", icon: "antenna.radiowaves.left.and.right", tint: .yellow) {
+                spawnMeshAsset(name: "OrbitalSatellite") { try OrbitalAerospaceGenerators.orbitalSatellite() }
+            }
+            assetCard(title: "Lunar Rover", subtitle: "Artemis exploration rover, mesh wheels & umbrella dish", icon: "car.2.fill", tint: .gray) {
+                spawnMeshAsset(name: "LunarRover") { try OrbitalAerospaceGenerators.lunarRover() }
+            }
         }
     }
 
@@ -356,6 +362,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "LunarCraterOutpost": ("Lunar Crater Outpost (V5.4)", "34th Showcase! Artemis lunar rover, gold-foil satellite with circuit solar wings, habitat dome & Earthrise"),
             "SamuraiDojoArmory": ("Samurai Dojo Armory (V5.3)", "33rd Showcase! Hand-forged Damascus steel katana, antique library globe, jade tea & Kodak 2383 moonlight"),
             "DeepSeaBathysphere": ("Deep-Sea Bathysphere (V5.2)", "Abyssal research submersible, bioluminescent coral reefs, sunken stained-glass ruins & turquoise fog"),
             "VersaillesCrystalBallroom": ("Versailles Crystal Ballroom (V5.1)", "Sparkling crystal chandelier, carved marble fireplace, walnut bookshelves, grand piano & Kodak 2383 grade"),
@@ -413,7 +420,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

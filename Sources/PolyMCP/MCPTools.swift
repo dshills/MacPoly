@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2190,6 +2190,39 @@ internal struct MCPToolRegistry: Sendable {
                     "strength": MCPSchemaBuilder.number("Blend strength toward target palette [0..1] (default 0.45).")
                 ]
             )
+        ),
+        // V5.4 Orbital Aerospace & Lunar Exploration Generators (142 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_satellite",
+            description: "Add a watertight 3-slot Deep-Space Telecommunications & Science Satellite with thruster base at Y = 0 (slot 0 = octagonal gold-Kapton MLI bus, parabolic high-gain dish & solar yokes; slot 1 = twin giant articulated photovoltaic solar array wings engineered for V5.4 `circuitTrace`; slot 2 = star-tracker optical lens, RF feed & telemetry beacon).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "wingSpan": MCPSchemaBuilder.number("Total tip-to-tip solar array wingspan along X in meters (2.4..24, default 7.4)."),
+                    "bodyLength": MCPSchemaBuilder.number("Spacecraft bus height along Y in meters (0.8..8, default 1.9)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "foilMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (gold Kapton MLI bus & parabolic dish)."),
+                    "solarMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (photovoltaic solar array wings)."),
+                    "sensorMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (star-tracker lens, RF emitter & ion glow).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_lunar_rover",
+            description: "Add a watertight 3-slot Apollo / Artemis Lunar Exploration Rover resting on 4 wide lunar wire-mesh wheels at Y = 0, facing +Z (slot 0 = tubular titanium chassis, twin crew seats, gold-foil battery bay, steering console & deployed umbrella high-gain dish; slot 1 = 4 wide lunar mesh wheels; slot 2 = twin LED floodlights, stereo nav-cam lenses & glowing telemetry console).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Rover chassis length along Z in meters (1.6..8, default 3.1)."),
+                    "width": MCPSchemaBuilder.number("Rover track width along X in meters (1.1..5, default 2.05)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "chassisMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (titanium chassis, seats, gold foil & high-gain dish)."),
+                    "wheelMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (4 wide lunar mesh wheels)."),
+                    "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (forward LED floodlights & telemetry lenses).")
+                ]
+            )
         )
     ]
 
@@ -2421,6 +2454,10 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_antique_globe": return try await handleObjectAddAntiqueGlobe(arguments)
             case "render_turntable_mp4": return try await handleRenderTurntableMP4(arguments)
             case "scene_palette_harmonize": return try await handleScenePaletteHarmonize(arguments)
+
+            // V5.4 Orbital Aerospace & Lunar Exploration Generators (142 Native MCP Tools!)
+            case "object_add_satellite": return try await handleObjectAddSatellite(arguments)
+            case "object_add_lunar_rover": return try await handleObjectAddLunarRover(arguments)
 
             default:
                 return .error(
@@ -3813,7 +3850,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -9639,6 +9676,78 @@ internal struct MCPToolRegistry: Sendable {
             "colorLook": .string(targetLook.rawValue),
             "materialsHarmonized": .int(Int64(updatedMaterials)),
             "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddSatellite(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try OrbitalAerospaceGenerators.orbitalSatellite(
+            wingSpan: args["wingSpan"]?.doubleValue ?? 7.4,
+            bodyLength: args["bodyLength"]?.doubleValue ?? 1.9
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrbitalSatellite", in: snapshot)
+        let foilSlot: MaterialID? = try args["foilMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let solarSlot: MaterialID? = try args["solarMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let sensorSlot: MaterialID? = try args["sensorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [foilSlot, solarSlot, sensorSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Orbital Satellite (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddLunarRover(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try OrbitalAerospaceGenerators.lunarRover(
+            length: args["length"]?.doubleValue ?? 3.1,
+            width: args["width"]?.doubleValue ?? 2.05
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "LunarRover", in: snapshot)
+        let chassisSlot: MaterialID? = try args["chassisMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let wheelSlot: MaterialID? = try args["wheelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lightSlot: MaterialID? = try args["lightMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [chassisSlot, wheelSlot, lightSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Lunar Rover (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))
     }

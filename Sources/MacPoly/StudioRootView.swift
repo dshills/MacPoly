@@ -551,6 +551,29 @@ public struct StudioRootView: View {
                     .controlSize(.small)
                 }
             }
+
+            Divider()
+
+            let snap = editorState.snapshot
+            let meshCount = snap.objects.values.filter { if case .mesh = $0.kind { return true }; return false }.count
+            let lightCount = snap.objects.values.filter { if case .light = $0.kind { return true }; return false }.count
+            let camCount = snap.objects.values.filter { if case .camera = $0.kind { return true }; return false }.count
+            HStack(spacing: 6) {
+                Image(systemName: (lightCount > 0 && camCount > 0) ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle((lightCount > 0 && camCount > 0) ? .green : .orange)
+                Text("Health: \(meshCount)M · \(lightCount)L · \(camCount)C")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if lightCount == 0 {
+                    Button("Fix Lights") {
+                        let rig = CinemaAutoLightRig.buildRigCommands(for: snap, mood: .goldenCinema, replaceExistingLights: false)
+                        _ = editorState.commit(.batch(commands: rig.commands, label: "Auto-Light Fix"))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                }
+            }
         }
         .padding(14)
         .frame(width: 295)

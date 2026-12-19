@@ -791,6 +791,26 @@ static inline void ptApplyProceduralSurfacePattern(
         float3 brightSteel = saturate(baseColor * float3(1.18f, 1.20f, 1.24f));
         baseColor = mix(etchedSteel, brightSteel, band);
         roughness = clamp(mix(roughness + 0.14f, max(roughness * 0.58f, 0.05f), band), 0.04f, 0.65f);
+    } else if (patternCode == 13u) {
+        // V5.4 Cybernetic Gold-on-Substrate PCB Circuit Traces & Plated Solder Via Pads
+        float2 uvC = float2(p.x + p.y * 0.7071f, p.z + p.y * 0.7071f) * 3.2f;
+        float2 cell = floor(uvC);
+        float2 f = fract(uvC);
+        float h = ptProcHash3(float3(cell.x, cell.y, 19.3f));
+        float h2 = ptProcHash3(float3(cell.x + 7.1f, cell.y - 3.3f, 5.7f));
+        float dLineH = abs(f.y - 0.5f);
+        float dLineV = abs(f.x - 0.5f);
+        float dDiag = abs((f.x - 0.5f) + ((h > 0.5f) ? (f.y - 0.5f) : -(f.y - 0.5f))) * 0.7071f;
+        float traceD = (h < 0.35f) ? min(dLineH, dLineV) : ((h < 0.70f) ? min(dLineH, dDiag) : min(dLineV, dDiag));
+        float traceMask = 1.0f - smoothstep(0.045f, 0.085f, traceD);
+        float padDist = length(f - float2(0.5f, 0.5f));
+        float viaRing = (h2 > 0.55f) ? ((1.0f - smoothstep(0.14f, 0.19f, padDist)) * smoothstep(0.055f, 0.085f, padDist)) : 0.0f;
+        float copperMask = saturate(max(traceMask, viaRing));
+        float subGrid = (1.0f - smoothstep(0.015f, 0.045f, min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y)))) * 0.25f;
+        float3 substrate = baseColor * (0.72f + 0.28f * (1.0f - subGrid));
+        float3 goldTrace = float3(0.95f, 0.76f, 0.30f);
+        baseColor = mix(substrate, goldTrace, copperMask);
+        roughness = clamp(mix(max(roughness, 0.18f), 0.12f, copperMask), 0.05f, 0.90f);
     }
 }
 
@@ -902,6 +922,20 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float w1 = ptProcNoise3(q * 0.65f);
         float folds = sin((q.x * 1.4f + q.y * 2.6f + q.z * 2.1f) + w1 * 7.5f);
         return smoothstep(-0.25f, 0.35f, folds);
+    } else if (patternCode == 13u) {
+        float2 uvC = float2(p.x + p.y * 0.7071f, p.z + p.y * 0.7071f) * 3.2f;
+        float2 cell = floor(uvC);
+        float2 f = fract(uvC);
+        float h = ptProcHash3(float3(cell.x, cell.y, 19.3f));
+        float h2 = ptProcHash3(float3(cell.x + 7.1f, cell.y - 3.3f, 5.7f));
+        float dLineH = abs(f.y - 0.5f);
+        float dLineV = abs(f.x - 0.5f);
+        float dDiag = abs((f.x - 0.5f) + ((h > 0.5f) ? (f.y - 0.5f) : -(f.y - 0.5f))) * 0.7071f;
+        float traceD = (h < 0.35f) ? min(dLineH, dLineV) : ((h < 0.70f) ? min(dLineH, dDiag) : min(dLineV, dDiag));
+        float traceMask = 1.0f - smoothstep(0.045f, 0.085f, traceD);
+        float padDist = length(f - float2(0.5f, 0.5f));
+        float viaRing = (h2 > 0.55f) ? ((1.0f - smoothstep(0.14f, 0.19f, padDist)) * smoothstep(0.055f, 0.085f, padDist)) : 0.0f;
+        return saturate(max(traceMask, viaRing));
     }
     return 0.0f;
 }
@@ -938,6 +972,7 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 10u) ? 0.018f :
                 (patternCode == 11u) ? 0.020f :
                 (patternCode == 12u) ? 0.011f :
+                (patternCode == 13u) ? 0.014f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
