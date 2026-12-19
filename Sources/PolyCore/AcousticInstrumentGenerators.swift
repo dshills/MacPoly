@@ -181,19 +181,19 @@ public enum AcousticInstrumentGenerators {
             allowReadOnlyFallback: false
         ).get()
         var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faces = mesh.faces
-        let smoothIDs = faces.enumerated().compactMap { idx, f in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? f.id : nil
+        let faceIDs = mesh.faces.map(\.id)
+        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
         }
         if !smoothIDs.isEmpty {
-            mesh = (try? mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh) ?? mesh
+            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
         }
         for slotValue: UInt32 in [1, 2] {
-            let slotIDs = faces.enumerated().compactMap { idx, f in
-                (idx < faceSlots.count && faceSlots[idx] == slotValue) ? f.id : nil
+            let slotIDs = faceIDs.enumerated().compactMap { idx, fid in
+                (idx < faceSlots.count && faceSlots[idx] == slotValue) ? fid : nil
             }
             if !slotIDs.isEmpty {
-                mesh = (try? mesh.setFaceAttributes(faceIDs: slotIDs, materialSlot: slotValue).get().mesh) ?? mesh
+                mesh = try mesh.setFaceAttributes(faceIDs: slotIDs, materialSlot: slotValue).get().mesh
             }
         }
         return mesh

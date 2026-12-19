@@ -1326,6 +1326,67 @@ def build_highland_castle_keep():
     run_mcp_session("HighlandCastleKeep", calls)
 
 
+def build_leica_optical_atelier():
+    macpoly_path = os.path.join(EXAMPLES, "LeicaOpticalAtelier.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "LeicaOpticalAtelier.usdz")
+    png_path = os.path.join(EXAMPLES, "LeicaOpticalAtelier.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "LeicaOpticalAtelier"}),
+        # Precision German Optical Atelier PBR 2.0 + Twill Carbon + Iridescent Anti-Reflective Lens Coating!
+        ("material_create", {"name": "SatinTitaniumPlate", "baseColor": [0.80, 0.81, 0.83, 1.0], "metallic": 0.96, "roughness": 0.20, "surfacePattern": "brushedMetal", "patternScale": 7.5}),
+        ("material_create", {"name": "TwillCarbonGrip", "baseColor": [0.055, 0.06, 0.068, 1.0], "metallic": 0.20, "roughness": 0.26, "clearcoat": 0.68, "clearcoatRoughness": 0.08, "surfacePattern": "carbonWeave", "patternScale": 5.5}),
+        ("material_create", {"name": "AnodizedBlackBarrel", "baseColor": [0.04, 0.042, 0.048, 1.0], "metallic": 0.88, "roughness": 0.25, "surfacePattern": "brushedMetal", "patternScale": 9.0}),
+        ("material_create", {"name": "MachinedBrassCollar", "baseColor": [0.94, 0.74, 0.30, 1.0], "metallic": 0.98, "roughness": 0.15, "surfacePattern": "brushedMetal", "patternScale": 6.5}),
+        ("material_create", {"name": "CrimsonDotBadge", "baseColor": [0.80, 0.035, 0.045, 1.0], "metallic": 0.15, "roughness": 0.10, "clearcoat": 1.0}),
+        ("material_create", {"name": "MultiCoatedLensGlass", "baseColor": [0.05, 0.16, 0.26, 1.0], "metallic": 0.48, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "transmission": 0.24, "ior": 1.72, "dispersion": 0.55, "iridescence": 1.0, "iridescenceThicknessNM": 485.0}),
+        ("material_create", {"name": "ViewfinderGlass", "baseColor": [0.04, 0.10, 0.16, 1.0], "metallic": 0.65, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "iridescence": 0.95, "iridescenceThicknessNM": 420.0}),
+        ("material_create", {"name": "ArtisanWalnutDesk", "baseColor": [0.22, 0.12, 0.055, 1.0], "metallic": 0.0, "roughness": 0.24, "clearcoat": 0.55, "clearcoatRoughness": 0.10, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "DarkSlateBackdrop", "baseColor": [0.03, 0.036, 0.046, 1.0], "metallic": 0.0, "roughness": 0.52, "surfacePattern": "marble", "patternScale": 0.9}),
+        ("material_create", {"name": "AmberFilmReel", "baseColor": [0.86, 0.42, 0.06, 1.0], "metallic": 0.0, "roughness": 0.20, "clearcoat": 0.72, "subsurface": 0.82, "subsurfaceColor": [1.0, 0.46, 0.08]}),
+        ("material_create", {"name": "WarmBokehAccent", "baseColor": [1.0, 0.82, 0.46, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [11.0, 6.8, 2.0]}),
+        ("material_create", {"name": "CoolBokehAccent", "baseColor": [0.55, 0.80, 1.0, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [3.2, 6.0, 11.0]}),
+        # Micro-Bumped Walnut Optical Workbench + Dark Marble Studio Backdrop
+        ("object_add_rounded_box", {"name": "WalnutWorkbench", "width": 9.0, "height": 0.20, "depth": 6.5, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, 0.0], "material": "ArtisanWalnutDesk"}),
+        ("object_add_rounded_box", {"name": "AtelierBackdrop", "width": 9.0, "height": 4.6, "depth": 0.16, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, 2.2, -2.9], "material": "DarkSlateBackdrop"}),
+        # Hero Leica-Style Satin-Titanium & 2x2 Twill Carbon Rangefinder Camera Body!
+        ("object_add_vintage_camera", {"name": "RangefinderHero", "width": 1.46, "height": 0.82, "depth": 0.36, "segments": 28, "translation": [-0.22, 0.0, 0.0], "rotationDegrees": [0.0, 18.0, 0.0], "metalMaterial": "SatinTitaniumPlate", "gripMaterial": "TwillCarbonGrip", "glassMaterial": "ViewfinderGlass"}),
+        # Coaxially Mounted 50mm f/1.4 Prime Cinema Lens extending cleanly along camera's rotated +Z axis (Ry=+18 * Rx=+90)!
+        ("object_add_camera_lens", {"name": "Mounted50mmLens", "radius": 0.275, "length": 0.56, "segments": 40, "translation": [-0.162, 0.353, 0.180], "rotationDegrees": [90.0, 18.0, 0.0], "barrelMaterial": "AnodizedBlackBarrel", "ringMaterial": "MachinedBrassCollar", "glassMaterial": "MultiCoatedLensGlass"}),
+        # Iconic Crimson Red Dot Badge flush on front upper-left of camera body
+        ("object_add_primitive", {"kind": "sphere", "name": "SignatureRedDot", "radius": 0.044, "segments": 20, "translation": [-0.605, 0.505, 0.304], "material": "CrimsonDotBadge"}),
+        # Secondary Upright 90mm Telephoto Prime Lens displaying its shimmering iridescent multi-coated front element!
+        ("object_add_camera_lens", {"name": "Telephoto90mmLens", "radius": 0.29, "length": 0.78, "segments": 40, "translation": [1.06, 0.0, 0.02], "barrelMaterial": "AnodizedBlackBarrel", "ringMaterial": "SatinTitaniumPlate", "glassMaterial": "MultiCoatedLensGlass"}),
+        # Vintage 35mm Amber Subsurface-Scattering Film Canister with Machined Brass Cap
+        ("object_add_primitive", {"kind": "cylinder", "name": "FilmCanister35mm", "radius": 0.145, "height": 0.42, "segments": 28, "translation": [-1.32, 0.21, 0.28], "material": "AmberFilmReel"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "FilmCanisterCap", "radius": 0.158, "height": 0.06, "segments": 28, "translation": [-1.32, 0.43, 0.28], "material": "MachinedBrassCollar"}),
+        # Background warm & cool atelier bokeh orbs (create dreamy 7-blade f/2.2 optical bokeh!)
+        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_L", "radius": 0.08, "segments": 16, "translation": [-1.65, 1.15, -2.45], "material": "WarmBokehAccent"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_CL", "radius": 0.06, "segments": 16, "translation": [-0.55, 1.38, -2.55], "material": "CoolBokehAccent"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_C", "radius": 0.075, "segments": 16, "translation": [0.48, 1.25, -2.50], "material": "WarmBokehAccent"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_R", "radius": 0.085, "segments": 16, "translation": [1.72, 1.05, -2.40], "material": "WarmBokehAccent"}),
+        # Dramatic Leica Product-Photography Studio Lighting + V4.2 AgX Cinema Filmic View Transform!
+        ("environment_set", {
+            "preset": "keyFillRim",
+            "backgroundColor": [0.015, 0.018, 0.024],
+            "exposureStops": -0.20,
+            "ambientIntensity": 0.20,
+            "hdriRotationDegrees": 55.0,
+            "hdriBackgroundBlur": 0.35,
+            "hdriVisibleInBackground": False
+        }),
+        ("add_area_light", {"name": "OpticalKeySoftbox", "position": [1.35, 1.95, 2.20], "target": [0.0, 0.42, 0.15], "width": 1.8, "height": 1.2, "color": [1.0, 0.96, 0.90], "intensity": 9.5, "castsShadows": True}),
+        ("add_area_light", {"name": "FrontLensGlintCard", "position": [-0.65, 1.15, 2.35], "target": [0.15, 0.45, 0.35], "width": 1.4, "height": 0.7, "color": [0.82, 0.94, 1.0], "intensity": 4.2, "castsShadows": False}),
+        ("add_area_light", {"name": "CoolTitaniumRim", "position": [-2.4, 1.55, -1.0], "target": [0.0, 0.45, 0.0], "width": 1.8, "height": 1.0, "color": [0.60, 0.80, 1.0], "intensity": 8.0, "castsShadows": False}),
+        ("add_area_light", {"name": "WarmDeskAccent", "position": [2.0, 0.95, -1.4], "target": [0.4, 0.35, -0.1], "width": 1.2, "height": 0.8, "color": [1.0, 0.76, 0.42], "intensity": 5.5, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx"}),
+        ("object_add_camera", {"name": "OpticalMacroCam", "position": [0.36, 1.04, 3.68], "target": [-0.05, 0.44, 0.05], "focalLengthMM": 42.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "OpticalMacroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.2, "focusDistance": 3.68, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("LeicaOpticalAtelier", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1352,6 +1413,7 @@ if __name__ == "__main__":
         ("JadeTeaCeremony", build_jade_tea_ceremony),
         ("HypercarStudioReveal", build_hypercar_studio_reveal),
         ("HighlandCastleKeep", build_highland_castle_keep),
+        ("LeicaOpticalAtelier", build_leica_optical_atelier),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1359,4 +1421,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.3 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.4 showcase example(s) successfully!")

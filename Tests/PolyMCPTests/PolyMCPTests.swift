@@ -1476,5 +1476,17 @@ final class PolyMCPTests: XCTestCase {
             "material": .string("V43_brick")
         ])
         XCTAssertFalse(wallRes.isError, "object_add_battlement_wall failed: \(wallRes.parsedText ?? .null)")
+
+        // V4.4 Leica-style Rangefinder Camera & Prime Cinema Lens (118 Native MCP Tools!)
+        let camBodyRes = try await callTool(server: server, name: "object_add_vintage_camera", arguments: [
+            "name": .string("LeicaM11"),
+            "gripMaterial": .string("V43_carbonWeave")
+        ])
+        XCTAssertFalse(camBodyRes.isError, "object_add_vintage_camera failed: \(camBodyRes.parsedText ?? .null)")
+        let lensRes = try await callTool(server: server, name: "object_add_camera_lens", arguments: [
+            "name": .string("Summilux50mm")
+        ])
+        XCTAssertFalse(lensRes.isError, "object_add_camera_lens failed: \(lensRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 118, "Expected 118+ native MCP tools in V4.4")
     }
 }

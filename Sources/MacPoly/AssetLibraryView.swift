@@ -182,6 +182,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Battlement Wall", subtitle: "Crenelated stone curtain wall + merlons", icon: "rectangle.split.3x1.fill", tint: .gray) {
                 spawnMeshAsset(name: "BattlementWall") { try MedievalArchitectureGenerators.battlementWall() }
             }
+            assetCard(title: "Rangefinder Camera", subtitle: "Leica-style machined plates, dials & viewfinder", icon: "camera.fill", tint: .primary) {
+                spawnMeshAsset(name: "RangefinderCamera") { try OpticalEquipmentGenerators.vintageCamera() }
+            }
+            assetCard(title: "Prime Cinema Lens", subtitle: "Multi-ring barrel + iridescent coated front glass", icon: "camera.aperture", tint: .teal) {
+                spawnMeshAsset(name: "PrimeCinemaLens") { try OpticalEquipmentGenerators.cameraLens() }
+            }
         }
     }
 
@@ -295,6 +301,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "LeicaOpticalAtelier": ("Leica Optical Atelier", "Satin-titanium & 2×2 twill carbon rangefinder camera, iridescent multi-coated cinema lenses & AgX bokeh"),
             "HighlandCastleKeep": ("Highland Castle Keep", "3D ashlar-stone masonry keep, spire turrets, loch causeway bridge & AgX twilight mist"),
             "HypercarStudioReveal": ("Hypercar Studio Reveal (AgX)", "AgX Cinema Filmic tone-mapped clearcoat concept hypercar, forged rims & softbox ribbons"),
             "JadeTeaCeremony": ("Jade Tea Ceremony (SSS)", "Backlit Subsurface Scattering Imperial Jade teapot, beeswax candles & 85mm bokeh"),
@@ -342,7 +349,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

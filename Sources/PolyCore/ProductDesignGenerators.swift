@@ -260,18 +260,18 @@ public enum ProductDesignGenerators {
             allowReadOnlyFallback: false
         ).get()
         var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faces = mesh.faces
-        let smoothIDs = faces.enumerated().compactMap { idx, f in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? f.id : nil
+        let faceIDs = mesh.faces.map(\.id)
+        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
         }
         if !smoothIDs.isEmpty {
-            mesh = (try? mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh) ?? mesh
+            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
         }
-        let slot1IDs = faces.enumerated().compactMap { idx, f in
-            (idx < faceSlots.count && faceSlots[idx] == 1) ? f.id : nil
+        let slot1IDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < faceSlots.count && faceSlots[idx] == 1) ? fid : nil
         }
         if !slot1IDs.isEmpty {
-            mesh = (try? mesh.setFaceAttributes(faceIDs: slot1IDs, materialSlot: 1).get().mesh) ?? mesh
+            mesh = try mesh.setFaceAttributes(faceIDs: slot1IDs, materialSlot: 1).get().mesh
         }
         return mesh
     }

@@ -14,6 +14,7 @@ public struct StudioRootView: View {
     @State private var showingAssetLibraryPopover: Bool = false
     @State private var showingPostFXPopover: Bool = false
     @State private var showingLensPopover: Bool = false
+    @State private var showingSkyPopover: Bool = false
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -371,6 +372,21 @@ public struct StudioRootView: View {
                 }
 
                 Button {
+                    showingSkyPopover.toggle()
+                } label: {
+                    Label("Sky", systemImage: "sun.horizon.fill")
+                }
+                .buttonStyle(.bordered)
+                .tint(editorState.snapshot.environment.hdriVisibleInBackground ? .accentColor : .secondary)
+                .controlSize(.small)
+                .help("1-Click HDRI Environment Dome, Rotation & Exposure Quick-Switcher")
+                .accessibilityLabel("Environment & HDRI Sky")
+                .accessibilityIdentifier("macpoly.toolbar.skyQuickButton")
+                .popover(isPresented: $showingSkyPopover) {
+                    skyQuickPopover
+                }
+
+                Button {
                     editorState.overlayOptions.showWireframeOverlay.toggle()
                 } label: {
                     Label("Wire", systemImage: "square.grid.3x3")
@@ -420,6 +436,80 @@ public struct StudioRootView: View {
             .padding(.vertical, 6)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var skyQuickPopover: some View {
+        let env = editorState.snapshot.environment
+        func updateEnv(_ mutate: (inout EnvironmentSettings) -> Void) {
+            var next = editorState.snapshot.environment
+            mutate(&next)
+            _ = editorState.commit(.updateEnvironment(next))
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("HDRI Studio & Sky", systemImage: "sun.horizon.fill")
+                    .font(.headline)
+                Spacer()
+                Text(env.preset.rawValue.capitalized)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            Text("1-Click Environment Dome")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                ForEach([
+                    ("Studio", EnvironmentPreset.studio),
+                    ("Daylight", EnvironmentPreset.daylight),
+                    ("Sunset", EnvironmentPreset.sunset),
+                    ("Courtyard", EnvironmentPreset.courtyard),
+                    ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
+                    ("Transparent", EnvironmentPreset.transparent)
+                ], id: \.0) { title, preset in
+                    Button(title) {
+                        updateEnv {
+                            $0.preset = preset
+                            $0.hdriVisibleInBackground = (preset != .transparent)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(env.preset == preset ? .accentColor : .secondary)
+                    .controlSize(.small)
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Text("Rotation").font(.caption2).frame(width: 60, alignment: .leading)
+                Slider(value: Binding(
+                    get: { env.hdriRotationDegrees },
+                    set: { deg in updateEnv { $0.hdriRotationDegrees = deg } }
+                ), in: 0...360)
+                Text("\(Int(env.hdriRotationDegrees.rounded()))°").font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+            }
+
+            HStack {
+                Text("Exposure").font(.caption2).frame(width: 60, alignment: .leading)
+                Slider(value: Binding(
+                    get: { env.exposureStops },
+                    set: { ev in updateEnv { $0.exposureStops = ev } }
+                ), in: -3.0...3.0)
+                Text(String(format: "%+.1f", env.exposureStops)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+            }
+
+            Toggle("Visible Skybox Dome", isOn: Binding(
+                get: { env.hdriVisibleInBackground },
+                set: { on in updateEnv { $0.hdriVisibleInBackground = on } }
+            ))
+            .font(.caption)
+        }
+        .padding(14)
+        .frame(width: 280)
     }
 
     private var cinemaLensPopover: some View {

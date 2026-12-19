@@ -1795,6 +1795,42 @@ internal struct MCPToolRegistry: Sendable {
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
                 ]
             )
+        ),
+        // V4.4 Precision Optical & Industrial Design Generators (118 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_vintage_camera",
+            description: "Add a watertight 3-slot Leica-style Classic Rangefinder Camera Body resting on Y = 0 facing +Z (slot 0 = machined titanium/chrome top & base plates, dials & lens mount; slot 1 = textured vulcanite/carbon-fiber body grip; slot 2 = optical viewfinder glass windows).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Camera body width along X in meters (default 1.42)."),
+                    "height": MCPSchemaBuilder.number("Camera body height along Y in meters (default 0.80)."),
+                    "depth": MCPSchemaBuilder.number("Camera body depth along Z in meters (default 0.36)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (12..40, default 24)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "metalMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (satin titanium/chrome plates & dials)."),
+                    "gripMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (vulcanite/carbon-fiber chassis wrap)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (viewfinder optical glass).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_camera_lens",
+            description: "Add a watertight 3-slot Multi-Ring Prime Cinema Camera Lens Barrel resting vertically on Y = 0 (rotate X +90° to mount horizontally onto a camera facing +Z; slot 0 = anodized black barrel & focus rings; slot 1 = machined chrome/brass bayonet & accent collar; slot 2 = curved multi-coated front optical glass element).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Lens barrel radius in meters (default 0.28)."),
+                    "length": MCPSchemaBuilder.number("Lens barrel length along Y in meters (default 0.64)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (16..64, default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "barrelMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (anodized black optical barrel)."),
+                    "ringMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (chrome/brass bayonet & accent collar)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (iridescent coated optical front element).")
+                ]
+            )
         )
     ]
 
@@ -1982,6 +2018,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.3 Medieval Fortress & Castle Generators (116 Tools!)
             case "object_add_castle_tower": return try await handleObjectAddCastleTower(arguments)
             case "object_add_battlement_wall": return try await handleObjectAddBattlementWall(arguments)
+
+            // V4.4 Precision Optical & Industrial Design Generators (118 Tools!)
+            case "object_add_vintage_camera": return try await handleObjectAddVintageCamera(arguments)
+            case "object_add_camera_lens": return try await handleObjectAddCameraLens(arguments)
 
             default:
                 return .error(
@@ -8220,6 +8260,81 @@ internal struct MCPToolRegistry: Sendable {
             snapshot: snapshot,
             actionPrefix: "Add Battlement Wall"
         )
+    }
+
+    private func handleObjectAddVintageCamera(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try OpticalEquipmentGenerators.vintageCamera(
+            width: args["width"]?.doubleValue ?? 1.42,
+            height: args["height"]?.doubleValue ?? 0.80,
+            depth: args["depth"]?.doubleValue ?? 0.36,
+            segments: Int(args["segments"]?.intValue ?? 24)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RangefinderCamera", in: snapshot)
+        let metalSlot: MaterialID? = try args["metalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let gripSlot: MaterialID? = try args["gripMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [metalSlot, gripSlot, glassSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Rangefinder Camera (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddCameraLens(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try OpticalEquipmentGenerators.cameraLens(
+            radius: args["radius"]?.doubleValue ?? 0.28,
+            length: args["length"]?.doubleValue ?? 0.64,
+            segments: Int(args["segments"]?.intValue ?? 36)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PrimeCinemaLens", in: snapshot)
+        let barrelSlot: MaterialID? = try args["barrelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ringSlot: MaterialID? = try args["ringMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [barrelSlot, ringSlot, glassSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Camera Lens (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

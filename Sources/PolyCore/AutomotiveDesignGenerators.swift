@@ -224,16 +224,16 @@ public enum AutomotiveDesignGenerators {
             allowReadOnlyFallback: false
         ).get()
         var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faces = mesh.faces
-        let smoothIDs = faces.enumerated().compactMap { idx, f in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? f.id : nil
+        let faceIDs = mesh.faces.map(\.id)
+        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
+            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
         }
         if !smoothIDs.isEmpty {
             mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
         }
         for sv: UInt32 in [1, 2, 3] {
-            let sIDs = faces.enumerated().compactMap { idx, f in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? f.id : nil
+            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
+                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
             }
             if !sIDs.isEmpty {
                 mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
@@ -404,17 +404,16 @@ public enum AutomotiveDesignGenerators {
             allowReadOnlyFallback: false
         ).get()
         var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faces = mesh.faces
-        let allIDs = faces.map(\.id)
-        if !allIDs.isEmpty {
-            mesh = (try? mesh.setFaceAttributes(faceIDs: allIDs, smooth: true).get().mesh) ?? mesh
+        let faceIDs = mesh.faces.map(\.id)
+        if !faceIDs.isEmpty {
+            mesh = try mesh.setFaceAttributes(faceIDs: faceIDs, smooth: true).get().mesh
         }
         for sv: UInt32 in [1, 2] {
-            let sIDs = faces.enumerated().compactMap { idx, f in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? f.id : nil
+            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
+                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
             }
             if !sIDs.isEmpty {
-                mesh = (try? mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh) ?? mesh
+                mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
             }
         }
         return mesh
