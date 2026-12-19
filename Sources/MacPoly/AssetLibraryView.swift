@@ -110,6 +110,14 @@ public struct AssetLibraryView: View {
                 editorState.addProceduralTree()
                 isPresented = false
             }
+            assetCard(title: "Alpine Terrain", subtitle: "3-biome eroded mountain landscape", icon: "mountain.2.fill", tint: .cyan) {
+                editorState.addProceduralTerrain(style: .alpinePeaks)
+                isPresented = false
+            }
+            assetCard(title: "IK Studio Robot", subtitle: "15-joint DQ-skinned figure + 2-Bone IK", icon: "figure.wave", tint: .blue) {
+                editorState.addArticulatedCharacter(pose: .heroWave)
+                isPresented = false
+            }
         }
     }
 

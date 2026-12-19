@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 81 tools)
+        // tools/list (>= 83 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 81)
+        XCTAssertGreaterThanOrEqual(tools.count, 83)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1038,5 +1038,23 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(treeRes.isError, "object_add_procedural_tree failed: \(treeRes.parsedText ?? .null)")
         XCTAssertGreaterThan(treeRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        // V2.6 Procedural Multi-Biome Terrain & Articulated IK Character Rig via MCP
+        let terrainRes = try await callTool(server: server, name: "object_add_terrain", arguments: [
+            "name": .string("AlpineRange"),
+            "style": .string("alpinePeaks"),
+            "resolution": .int(24),
+            "seed": .int(421)
+        ])
+        XCTAssertFalse(terrainRes.isError, "object_add_terrain failed: \(terrainRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(terrainRes.parsedText?["faceCount"]?.intValue ?? 0, 1000)
+
+        let botRes = try await callTool(server: server, name: "rig_add_articulated_character", arguments: [
+            "name": .string("HeroBot"),
+            "pose": .string("heroWave")
+        ])
+        XCTAssertFalse(botRes.isError, "rig_add_articulated_character failed: \(botRes.parsedText ?? .null)")
+        XCTAssertEqual(botRes.parsedText?["jointCount"]?.intValue, 15)
+        XCTAssertEqual(botRes.parsedText?["ikConstraintCount"]?.intValue, 1)
     }
 }

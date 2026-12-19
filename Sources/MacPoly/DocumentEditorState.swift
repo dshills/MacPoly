@@ -4015,4 +4015,46 @@ public final class DocumentEditorState {
             reportTransientError("Procedural Tree failed: \(error.localizedDescription)")
         }
     }
+
+    // MARK: - V2.6 Procedural Multi-Biome Terrain & Articulated IK Character Rig
+
+    public func addProceduralTerrain(style: TerrainStyle = .alpinePeaks, seed: UInt32 = 421) {
+        do {
+            let meshID = MeshID()
+            let mesh = try TerrainGenerator.generate(id: meshID, style: style, seed: seed)
+            let valleyMat = MaterialResource(name: "AlpineMeadow", baseColorFactor: SIMD4<Double>(0.18, 0.36, 0.16, 1.0), metallicFactor: 0.0, roughnessFactor: 0.85)
+            let rockMat = MaterialResource(name: "GraniteCliff", baseColorFactor: SIMD4<Double>(0.34, 0.33, 0.35, 1.0), metallicFactor: 0.02, roughnessFactor: 0.78)
+            let snowMat = MaterialResource(name: "SummitSnow", baseColorFactor: SIMD4<Double>(0.92, 0.94, 0.98, 1.0), metallicFactor: 0.0, roughnessFactor: 0.42)
+            let name = makeUniqueName("Terrain_\(style.rawValue)")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [valleyMat.id, rockMat.id, snowMat.id]))
+            )
+            _ = commit(.batch(commands: [
+                .createMaterial(material: valleyMat),
+                .createMaterial(material: rockMat),
+                .createMaterial(material: snowMat),
+                .addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh")
+            ], label: "Add Procedural Terrain (\(style.displayName))"))
+        } catch {
+            reportTransientError("Procedural Terrain failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func addArticulatedCharacter(pose: CharacterPosePreset = .heroWave) {
+        do {
+            let (cmd, plan) = try CharacterRigBuilder.makeAtomicCommand(
+                for: snapshot,
+                name: makeUniqueName("StudioRobot"),
+                pose: pose
+            )
+            if commit(cmd) {
+                statusBannerMessage = "Added Articulated IK Robot '\(plan.meshObject.name)' (\(plan.skeleton.joints.count) joints, \(plan.skeleton.ikConstraints.count) IK)"
+                reevaluateScene()
+            }
+        } catch {
+            reportTransientError("Articulated Character failed: \(error.localizedDescription)")
+        }
+    }
 }

@@ -1212,6 +1212,42 @@ internal struct MCPToolRegistry: Sendable {
                     "foliageMaterial": MCPSchemaBuilder.string("Optional foliage material name or UUID (slot 1).")
                 ]
             )
+        ),
+        // V2.6 Procedural Multi-Biome Terrain & One-Click Articulated IK Character Rig
+        MCPToolSchema(
+            name: "object_add_terrain",
+            description: "Add a deterministic multi-biome procedural 3D landscape mesh (slot 0 = valley meadow, slot 1 = cliff rock, slot 2 = summit snow) with optional diorama base skirt.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'Terrain')."),
+                    "style": MCPSchemaBuilder.string("Terrain preset style (default 'alpinePeaks').", enumValues: ["alpinePeaks", "canyonMesa", "rollingHills", "volcanicCrater"]),
+                    "width": MCPSchemaBuilder.number("Terrain width along X in meters (default 14.0)."),
+                    "depth": MCPSchemaBuilder.number("Terrain depth along Z in meters (default 14.0)."),
+                    "maxHeight": MCPSchemaBuilder.number("Peak elevation in meters (default 3.2)."),
+                    "resolution": MCPSchemaBuilder.integer("Grid resolution per axis 8..160 (default 64)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed (default 421)."),
+                    "skirtBase": MCPSchemaBuilder.boolean("Add architectural diorama side skirts (default true)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "valleyMaterial": MCPSchemaBuilder.string("Optional valley material name or UUID (slot 0)."),
+                    "rockMaterial": MCPSchemaBuilder.string("Optional cliff/rock material name or UUID (slot 1)."),
+                    "snowMaterial": MCPSchemaBuilder.string("Optional snow/summit material name or UUID (slot 2).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "rig_add_articulated_character",
+            description: "One-click Articulated IK Character / Studio Robot Rig: atomically creates a sculpted 3-slot PBR character mesh, 15-joint hierarchical SkeletonResource, Dual-Quaternion automatic skin binding, 2-Bone Analytic IK pose constraints, and idle animation clip.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Character object name (default 'StudioRobot')."),
+                    "height": MCPSchemaBuilder.number("Character standing height in meters (default 1.85)."),
+                    "pose": MCPSchemaBuilder.string("Initial IK pose preset (default 'heroWave').", enumValues: ["neutral", "heroWave", "stride"]),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional armor body material name or UUID (slot 0)."),
+                    "accentMaterial": MCPSchemaBuilder.string("Optional joint accent material name or UUID (slot 1)."),
+                    "visorMaterial": MCPSchemaBuilder.string("Optional emissive visor material name or UUID (slot 2).")
+                ]
+            )
         )
     ]
 
@@ -1334,6 +1370,10 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_fluted_column": return try await handleObjectAddFlutedColumn(arguments)
             case "object_add_spiral_staircase": return try await handleObjectAddSpiralStaircase(arguments)
             case "object_add_procedural_tree": return try await handleObjectAddProceduralTree(arguments)
+
+            // V2.6 Procedural Terrain & Articulated IK Character Rig
+            case "object_add_terrain": return try await handleObjectAddTerrain(arguments)
+            case "rig_add_articulated_character": return try await handleRigAddArticulatedCharacter(arguments)
 
             default:
                 return .error(
@@ -6143,6 +6183,99 @@ internal struct MCPToolRegistry: Sendable {
             "faceCount": .int(Int64(mesh.faceCount)),
             "bounds": .from(mesh.bounds),
             "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    // MARK: - V2.6 Procedural Multi-Biome Terrain & Articulated IK Character Rig
+
+    private func handleObjectAddTerrain(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let styleStr = args["style"]?.stringValue ?? "alpinePeaks"
+        guard let style = TerrainStyle(rawValue: styleStr) else {
+            throw MCPToolError(code: "INVALID_TERRAIN_STYLE", message: "Unknown terrain style '\(styleStr)'.", suggestedAction: "Use alpinePeaks, canyonMesa, rollingHills, or volcanicCrater.")
+        }
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 14.0
+        let depth = args["depth"]?.doubleValue ?? 14.0
+        let maxHeight = args["maxHeight"]?.doubleValue ?? 3.2
+        let resolution = args["resolution"]?.intValue ?? 64
+        let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
+        let skirtBase = args["skirtBase"]?.boolValue ?? true
+        let valleyMatID: MaterialID? = try args["valleyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let rockMatID: MaterialID? = try args["rockMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let snowMatID: MaterialID? = try args["snowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try TerrainGenerator.generate(
+            id: meshID,
+            style: style,
+            width: width,
+            depth: depth,
+            maxHeight: maxHeight,
+            resolution: resolution,
+            seed: seed,
+            skirtBase: skirtBase
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "Terrain", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [valleyMatID, rockMatID, snowMatID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Procedural Terrain (\(style.rawValue))"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "style": .string(style.rawValue),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    private func handleRigAddArticulatedCharacter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let poseStr = args["pose"]?.stringValue ?? "heroWave"
+        guard let pose = CharacterPosePreset(rawValue: poseStr) else {
+            throw MCPToolError(code: "INVALID_POSE_PRESET", message: "Unknown pose preset '\(poseStr)'.", suggestedAction: "Use neutral, heroWave, or stride.")
+        }
+        let name = makeUniqueName(base: args["name"]?.stringValue ?? "StudioRobot", in: snapshot)
+        let height = args["height"]?.doubleValue ?? 1.85
+        let translation = args["translation"]?.vec3Value ?? .zero
+        let bodyMatID: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let accentMatID: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let visorMatID: MaterialID? = try args["visorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let (cmd, plan) = try CharacterRigBuilder.makeAtomicCommand(
+            for: snapshot,
+            name: name,
+            height: height,
+            pose: pose,
+            bodyMaterialID: bodyMatID,
+            accentMaterialID: accentMatID,
+            visorMaterialID: visorMatID,
+            translation: translation
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(cmd, label: cmd.undoLabel)
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(plan.meshObject.id.uuidString),
+            "objectName": .string(plan.meshObject.name),
+            "skeletonID": .string(plan.skeleton.id.uuidString),
+            "jointCount": .int(Int64(plan.skeleton.joints.count)),
+            "ikConstraintCount": .int(Int64(plan.skeleton.ikConstraints.count)),
+            "pose": .string(pose.rawValue),
+            "clipID": plan.clip.map { .string($0.id.uuidString) } ?? .null,
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
         ]))
     }
 

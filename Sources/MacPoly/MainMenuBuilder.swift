@@ -165,6 +165,8 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Fluted Column", action: #selector(StudioWindowController.addFlutedColumnAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Spiral Staircase", action: #selector(StudioWindowController.addSpiralStaircaseAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Procedural Tree", action: #selector(StudioWindowController.addProceduralTreeAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Alpine Mountain Terrain", action: #selector(StudioWindowController.addAlpineTerrainAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Articulated IK Studio Robot", action: #selector(StudioWindowController.addArticulatedRobotAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Auto Studio Stage (Bright Product)", action: #selector(StudioWindowController.applyStudioStageBrightAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Auto Studio Stage (Dark Dramatic)", action: #selector(StudioWindowController.applyStudioStageDarkAction(_:)), keyEquivalent: "")

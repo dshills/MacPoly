@@ -742,4 +742,37 @@ final class PolyCoreTests: XCTestCase {
         let slots = Set(tree1.faces.map(\.materialSlot))
         XCTAssertTrue(slots.contains(0) && slots.contains(1), "Procedural tree must assign slot 0 (bark) and slot 1 (foliage)")
     }
+
+    func testV26TerrainGeneratorAndArticulatedIKCharacterRig() throws {
+        // 1. Multi-biome Alpine Terrain determinism + 3 material slots
+        let tID = MeshID()
+        let terrain1 = try TerrainGenerator.generate(id: tID, style: .alpinePeaks, width: 10, depth: 10, maxHeight: 3.0, resolution: 32, seed: 421)
+        let terrain2 = try TerrainGenerator.generate(id: tID, style: .alpinePeaks, width: 10, depth: 10, maxHeight: 3.0, resolution: 32, seed: 421)
+        XCTAssertEqual(terrain1.contentHashHex, terrain2.contentHashHex, "Terrain generator must be bit-for-bit deterministic")
+        let terrainSlots = Set(terrain1.faces.map(\.materialSlot))
+        XCTAssertTrue(terrainSlots.contains(0) && terrainSlots.contains(1), "Terrain must assign valley & rock biome slots")
+
+        // Verify all 4 terrain presets generate valid geometry
+        for style in TerrainStyle.allCases {
+            let m = try TerrainGenerator.generate(style: style, resolution: 20, seed: 99)
+            XCTAssertGreaterThan(m.faceCount, 400)
+        }
+
+        // 2. Articulated 15-joint IK Studio Robot + Dual-Quaternion Skinning + Single-Step Undo
+        let doc = DocumentSnapshot.makeEmpty(name: "RigTest")
+        let history = TransactionHistory(initialSnapshot: doc)
+        let hashBefore = history.currentSnapshot.semanticHash()
+
+        let (cmd, plan) = try CharacterRigBuilder.makeAtomicCommand(for: history.currentSnapshot, name: "HeroBot", height: 1.85, pose: .heroWave)
+        XCTAssertEqual(plan.skeleton.joints.count, 15)
+        XCTAssertEqual(plan.skeleton.ikConstraints.count, 1)
+        XCTAssertTrue(plan.binding.useDualQuaternion)
+        XCTAssertEqual(plan.binding.vertexWeights.count, plan.mesh.vertexCount)
+        XCTAssertTrue(history.commit(command: cmd).isCommitted)
+        XCTAssertEqual(history.undoCount, 1)
+
+        // Single undo restores empty scene bit-for-bit
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
+    }
 }

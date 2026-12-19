@@ -179,10 +179,56 @@ def build_modern_pavilion():
     run_mcp_session("ModernPavilion", calls)
 
 
+def build_alpine_landscape():
+    macpoly_path = os.path.join(EXAMPLES, "AlpineLandscape.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "AlpineLandscape.usdz")
+    png_path = os.path.join(EXAMPLES, "AlpineLandscape.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "AlpineLandscape"}),
+        ("material_create", {"name": "AlpineMeadow", "baseColor": [0.16, 0.34, 0.14, 1.0], "metallic": 0.0, "roughness": 0.88}),
+        ("material_create", {"name": "GraniteRock", "baseColor": [0.30, 0.29, 0.32, 1.0], "metallic": 0.02, "roughness": 0.80}),
+        ("material_create", {"name": "GlacierSnow", "baseColor": [0.92, 0.94, 0.98, 1.0], "metallic": 0.0, "roughness": 0.45}),
+        ("material_create", {"name": "GlacialWater", "baseColor": [0.08, 0.36, 0.56, 1.0], "metallic": 0.0, "roughness": 0.04, "transmission": 0.72, "ior": 1.33}),
+        ("material_create", {"name": "PineBark", "baseColor": [0.24, 0.15, 0.09, 1.0], "metallic": 0.0, "roughness": 0.90}),
+        ("material_create", {"name": "PineNeedles", "baseColor": [0.09, 0.28, 0.13, 1.0], "metallic": 0.0, "roughness": 0.75}),
+        ("object_add_terrain", {"name": "AlpineRange", "style": "alpinePeaks", "width": 12.0, "depth": 12.0, "maxHeight": 3.4, "resolution": 72, "seed": 421, "skirtBase": True, "valleyMaterial": "AlpineMeadow", "rockMaterial": "GraniteRock", "snowMaterial": "GlacierSnow"}),
+        # Reflective glacial lake filling the carved foreground valley
+        ("object_add_rounded_box", {"name": "GlacialLake", "width": 5.2, "height": 0.18, "depth": 4.4, "bevelRadius": 0.04, "segments": 2, "translation": [0.7, 0.22, 2.2], "material": "GlacialWater"}),
+        # Cluster of procedural alpine trees along the shoreline
+        ("object_add_procedural_tree", {"name": "PineA", "height": 1.65, "trunkRadius": 0.07, "branchDepth": 2, "seed": 101, "translation": [-2.6, 0.32, 2.8], "barkMaterial": "PineBark", "foliageMaterial": "PineNeedles"}),
+        ("object_add_procedural_tree", {"name": "PineB", "height": 1.35, "trunkRadius": 0.06, "branchDepth": 2, "seed": 202, "translation": [-1.8, 0.30, 3.6], "barkMaterial": "PineBark", "foliageMaterial": "PineNeedles"}),
+        ("object_add_procedural_tree", {"name": "PineC", "height": 1.50, "trunkRadius": 0.065, "branchDepth": 2, "seed": 303, "translation": [3.2, 0.35, 2.6], "barkMaterial": "PineBark", "foliageMaterial": "PineNeedles"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("AlpineLandscape", calls)
+
+
+def build_articulated_robot():
+    macpoly_path = os.path.join(EXAMPLES, "ArticulatedRobot.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "ArticulatedRobot.usdz")
+    png_path = os.path.join(EXAMPLES, "ArticulatedRobot.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "ArticulatedRobot"}),
+        ("material_create", {"name": "PedestalObsidian", "baseColor": [0.12, 0.13, 0.16, 1.0], "metallic": 0.65, "roughness": 0.22, "clearcoat": 0.8, "clearcoatRoughness": 0.08}),
+        ("object_add_rounded_box", {"name": "StagePedestal", "width": 1.6, "height": 0.18, "depth": 1.6, "bevelRadius": 0.06, "segments": 4, "translation": [0.0, -0.09, 0.0], "material": "PedestalObsidian"}),
+        ("rig_add_articulated_character", {"name": "MacPolyBot", "height": 1.85, "pose": "heroWave"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("ArticulatedRobot", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     build_mechanical_showcase()
     build_sculpted_vase_studio()
     build_physics_domino_drop()
     build_modern_pavilion()
-    print("All 4 MacPoly V2.5 showcase examples generated successfully!")
+    build_alpine_landscape()
+    build_articulated_robot()
+    print("All 6 MacPoly V2.6 showcase examples generated successfully!")
