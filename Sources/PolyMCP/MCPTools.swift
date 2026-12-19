@@ -449,7 +449,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -1954,6 +1954,43 @@ internal struct MCPToolRegistry: Sendable {
                     "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (illuminated portholes & plasma engine core).")
                 ]
             )
+        ),
+        // V4.8 Alpine Railway Heritage Generators (128 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_steam_locomotive",
+            description: "Add a watertight 3-slot 19th-Century 4-6-0 Express Steam Locomotive resting on rail top Y = 0 facing +Z (slot 0 = iron boiler, chimney stack, cab & cowcatcher; slot 1 = brass bands, steam domes, coupling rods & 10 wheels; slot 2 = glowing golden headlamp & firebox cab windows).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Locomotive length along Z in meters (default 9.2)."),
+                    "width": MCPSchemaBuilder.number("Locomotive width along X in meters (default 2.45)."),
+                    "height": MCPSchemaBuilder.number("Height to chimney lip in meters (default 3.75)."),
+                    "segments": MCPSchemaBuilder.integer("Boiler radial segments (16..40, default 28)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (midnight iron boiler & cab)."),
+                    "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (brass domes, boiler bands & driving wheels)."),
+                    "lampMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing headlamp & firebox windows).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_stone_viaduct",
+            description: "Add a watertight 2-slot Multi-Arch Alpine Stone Railway Viaduct resting on Y = 0 aligned along X (slot 0 = battered masonry piers, semicircular arches & parapet; slot 1 = twin steel railway rails & timber sleepers atop Y = height).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "span": MCPSchemaBuilder.number("Total viaduct span along X in meters (default 30.0)."),
+                    "width": MCPSchemaBuilder.number("Viaduct width along Z in meters (default 3.8)."),
+                    "height": MCPSchemaBuilder.number("Deck rail elevation above Y = 0 in meters (default 9.5)."),
+                    "arches": MCPSchemaBuilder.integer("Number of semicircular stone arches (1..12, default 5)."),
+                    "segments": MCPSchemaBuilder.integer("Arch ring segments per bay (8..28, default 18)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (ashlar stone masonry piers & arches)."),
+                    "railMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (steel railway tracks & sleepers).")
+                ]
+            )
         )
     ]
 
@@ -2159,6 +2196,10 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_auto_light": return try await handleSceneAutoLight(arguments)
             case "object_add_art_deco_skyscraper": return try await handleObjectAddArtDecoSkyscraper(arguments)
             case "object_add_retro_rocket": return try await handleObjectAddRetroRocket(arguments)
+
+            // V4.8 Alpine Railway Heritage Generators (128 Native MCP Tools!)
+            case "object_add_steam_locomotive": return try await handleObjectAddSteamLocomotive(arguments)
+            case "object_add_stone_viaduct": return try await handleObjectAddStoneViaduct(arguments)
 
             default:
                 return .error(
@@ -3551,7 +3592,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -8801,6 +8842,82 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Retro Rocket (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddSteamLocomotive(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try RailwayHeritageGenerators.steamLocomotive(
+            length: args["length"]?.doubleValue ?? 9.2,
+            width: args["width"]?.doubleValue ?? 2.45,
+            height: args["height"]?.doubleValue ?? 3.75,
+            segments: Int(args["segments"]?.intValue ?? 28)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SteamLocomotive", in: snapshot)
+        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lampSlot: MaterialID? = try args["lampMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ironSlot, brassSlot, lampSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Steam Locomotive (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddStoneViaduct(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try RailwayHeritageGenerators.stoneViaduct(
+            span: args["span"]?.doubleValue ?? 30.0,
+            width: args["width"]?.doubleValue ?? 3.8,
+            height: args["height"]?.doubleValue ?? 9.5,
+            arches: Int(args["arches"]?.intValue ?? 5),
+            segments: Int(args["segments"]?.intValue ?? 18)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "StoneViaduct", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let railSlot: MaterialID? = try args["railMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, railSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Stone Viaduct (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

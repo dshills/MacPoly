@@ -1175,7 +1175,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             cutoff = 0.5
         }
         // Pack V3.8 procedural surface pattern code (bits 8..10) & fixed-point scale*100 (bits 16..31)
-        let patCode = mat.surfacePattern.shaderCode & 0x7
+        let patCode = mat.surfacePattern.shaderCode & 0xF
         let scaleFixed = UInt32(max(1, min(65535, Int((mat.patternScale * 100.0).rounded()))))
         matFlags |= (patCode << 8) | (scaleFixed << 16)
         return PTMaterial(

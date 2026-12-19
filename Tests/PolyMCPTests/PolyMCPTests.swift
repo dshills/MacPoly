@@ -1385,6 +1385,17 @@ final class PolyMCPTests: XCTestCase {
             "height": .double(0.75)
         ])
         XCTAssertFalse(planterRes.isError, "object_add_planter failed: \(planterRes.parsedText ?? .null)")
+    }
+
+    func testV40_To_V48_CinemaShadersLightingAndGenerators() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("V4HeroCam"),
+            "position": .array([.double(5.0), .double(4.0), .double(8.0)]),
+            "target": .array([.double(0.0), .double(1.0), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
 
         // V4.0 Traditional East-Asian Architectural Generators (110 Native MCP Tools Milestone!)
         let pagodaRes = try await callTool(server: server, name: "object_add_pagoda_roof", arguments: [
@@ -1423,10 +1434,10 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(candleRes.isError, "object_add_pillar_candle failed: \(candleRes.parsedText ?? .null)")
         let sssPT = try await callTool(server: server, name: "render_frame", arguments: [
             "engine": .string("pathtracer"),
-            "camera": .string("MacroHeroCam"),
-            "width": .int(160),
-            "height": .int(120),
-            "spp": .int(8)
+            "camera": .string("V4HeroCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
         ])
         XCTAssertFalse(sssPT.isError, "V4.1 SSS Path Tracer render failed: \(sssPT.parsedText ?? .null)")
 
@@ -1447,10 +1458,10 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(wheelRes.isError, "object_add_alloy_wheel failed: \(wheelRes.parsedText ?? .null)")
         let agxPT = try await callTool(server: server, name: "render_frame", arguments: [
             "engine": .string("pathtracer"),
-            "camera": .string("MacroHeroCam"),
-            "width": .int(160),
-            "height": .int(120),
-            "spp": .int(8)
+            "camera": .string("V4HeroCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
         ])
         XCTAssertFalse(agxPT.isError, "V4.2 AgX Path Tracer render failed: \(agxPT.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 116, "Expected 116+ native MCP tools in V4.3")
@@ -1505,10 +1516,10 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(bowRes.isError, "object_add_violin_bow failed: \(bowRes.parsedText ?? .null)")
         let auroraPT = try await callTool(server: server, name: "render_frame", arguments: [
             "engine": .string("pathtracer"),
-            "camera": .string("MacroHeroCam"),
-            "width": .int(160),
-            "height": .int(120),
-            "spp": .int(8)
+            "camera": .string("V4HeroCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
         ])
         XCTAssertFalse(auroraPT.isError, "V4.5 Aurora Night Path Tracer render failed: \(auroraPT.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 120, "Expected 120+ native MCP tools in V4.5")
@@ -1533,10 +1544,10 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(pierRes.isError, "object_add_harbor_pier failed: \(pierRes.parsedText ?? .null)")
         let anamPT = try await callTool(server: server, name: "render_frame", arguments: [
             "engine": .string("pathtracer"),
-            "camera": .string("MacroHeroCam"),
-            "width": .int(160),
-            "height": .int(120),
-            "spp": .int(8)
+            "camera": .string("V4HeroCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
         ])
         XCTAssertFalse(anamPT.isError, "V4.6 Anamorphic Glare Path Tracer render failed: \(anamPT.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 122, "Expected 122+ native MCP tools in V4.6")
@@ -1560,5 +1571,27 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(autoLightRes.isError, "scene_auto_light failed: \(autoLightRes.parsedText ?? .null)")
         XCTAssertEqual(autoLightRes.parsedText?["mood"]?.stringValue, "neonCyberpunk")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 126, "Expected 126+ native MCP tools in V4.7")
+
+        // V4.8 Water Ripples & Hammered Metal 3D Shaders + Express Steam Locomotive & Stone Viaduct (128 Tools!)
+        for pat in ["waterRipples", "hammeredMetal"] {
+            let pRes = try await callTool(server: server, name: "material_create", arguments: [
+                "name": .string("V48_\(pat)"),
+                "baseColor": .array([.double(0.75), .double(0.45), .double(0.25), .double(1.0)]),
+                "roughness": .double(0.12),
+                "surfacePattern": .string(pat),
+                "patternScale": .double(2.0)
+            ])
+            XCTAssertFalse(pRes.isError, "V4.8 material_create(\(pat)) failed: \(pRes.parsedText ?? .null)")
+        }
+        let locoRes = try await callTool(server: server, name: "object_add_steam_locomotive", arguments: [
+            "name": .string("HighlandExpress"),
+            "brassMaterial": .string("V48_hammeredMetal")
+        ])
+        XCTAssertFalse(locoRes.isError, "object_add_steam_locomotive failed: \(locoRes.parsedText ?? .null)")
+        let viaductRes = try await callTool(server: server, name: "object_add_stone_viaduct", arguments: [
+            "name": .string("GlenfinnanViaduct")
+        ])
+        XCTAssertFalse(viaductRes.isError, "object_add_stone_viaduct failed: \(viaductRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 128, "Expected 128+ native MCP tools in V4.8")
     }
 }

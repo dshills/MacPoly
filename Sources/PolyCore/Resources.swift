@@ -218,6 +218,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case terrazzo
     case brick
     case carbonWeave
+    case waterRipples
+    case hammeredMetal
 
     public var shaderCode: UInt32 {
         switch self {
@@ -229,6 +231,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .terrazzo: return 5
         case .brick: return 6
         case .carbonWeave: return 7
+        case .waterRipples: return 8
+        case .hammeredMetal: return 9
         }
     }
 
@@ -242,6 +246,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .terrazzo: return "Italian Terrazzo"
         case .brick: return "Stone / Brick Masonry"
         case .carbonWeave: return "2×2 Twill Carbon Fiber"
+        case .waterRipples: return "Ocean / Lake Ripples"
+        case .hammeredMetal: return "Hand-Hammered Metal"
         }
     }
 }

@@ -1570,6 +1570,82 @@ def build_art_deco_starport_noir():
     run_mcp_session("ArtDecoStarportNoir", calls)
 
 
+def build_alpine_express_viaduct():
+    macpoly_path = os.path.join(EXAMPLES, "AlpineExpressViaduct.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "AlpineExpressViaduct.usdz")
+    png_path = os.path.join(EXAMPLES, "AlpineExpressViaduct.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "AlpineExpressViaduct"}),
+        # V4.8 Rippled Glacial Lake (`waterRipples`) + Hand-Hammered Brass (`hammeredMetal`) + Ashlar Viaduct (`brick`) + Steam Locomotive!
+        ("material_create", {"name": "RippledGlacialLake", "baseColor": [0.015, 0.042, 0.072, 1.0], "metallic": 0.12, "roughness": 0.020, "clearcoat": 1.0, "clearcoatRoughness": 0.012, "surfacePattern": "waterRipples", "patternScale": 0.65}),
+        ("material_create", {"name": "ViaductAshlarStone", "baseColor": [0.46, 0.42, 0.36, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "brick", "patternScale": 0.65}),
+        ("material_create", {"name": "RailwaySteelTrack", "baseColor": [0.34, 0.35, 0.38, 1.0], "metallic": 0.92, "roughness": 0.28}),
+        ("material_create", {"name": "LocoMidnightIron", "baseColor": [0.045, 0.048, 0.055, 1.0], "metallic": 0.72, "roughness": 0.30, "clearcoat": 0.45}),
+        ("material_create", {"name": "HammeredExpressBrass", "baseColor": [0.95, 0.72, 0.26, 1.0], "metallic": 0.98, "roughness": 0.16, "surfacePattern": "hammeredMetal", "patternScale": 3.4}),
+        ("material_create", {"name": "ExpressCrimsonCoach", "baseColor": [0.58, 0.055, 0.065, 1.0], "metallic": 0.18, "roughness": 0.16, "clearcoat": 0.92}),
+        ("material_create", {"name": "HeadlampBlazeGold", "baseColor": [1.0, 0.88, 0.48, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [22.0, 14.5, 4.0]}),
+        ("material_create", {"name": "CoachWarmWindows", "baseColor": [1.0, 0.80, 0.36, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [3.2, 1.85, 0.48]}),
+        ("material_create", {"name": "AlpineSteamPlume", "baseColor": [0.96, 0.90, 0.84, 1.0], "metallic": 0.0, "roughness": 0.92, "subsurface": 0.90, "subsurfaceColor": [1.0, 0.72, 0.42]}),
+        ("material_create", {"name": "HighlandPeakRock", "baseColor": [0.18, 0.19, 0.21, 1.0], "metallic": 0.0, "roughness": 0.88, "surfacePattern": "marble", "patternScale": 0.40}),
+        ("material_create", {"name": "PineBark", "baseColor": [0.18, 0.12, 0.075, 1.0], "metallic": 0.0, "roughness": 0.85, "surfacePattern": "woodGrain", "patternScale": 2.8}),
+        ("material_create", {"name": "AlpineSpruceFoliage", "baseColor": [0.06, 0.17, 0.09, 1.0], "metallic": 0.0, "roughness": 0.74}),
+        # V4.8 Multi-Octave Rippled Alpine Glacial Lake (shimmering broken sunset reflections!)
+        ("object_add_primitive", {"kind": "plane", "name": "GlacialValleyLake", "size": 140.0, "translation": [0.0, 0.0, -14.0], "material": "RippledGlacialLake"}),
+        # Flanking Alpine Valley Cliffs & Distant Sunset Peaks
+        ("object_add_cliff_island", {"name": "WestValleyRidge", "radius": 18.0, "height": 11.2, "plateauRadius": 6.5, "seed": 113, "segments": 36, "translation": [-26.0, -0.5, -10.5], "material": "HighlandPeakRock"}),
+        ("object_add_cliff_island", {"name": "EastValleyRidge", "radius": 18.0, "height": 11.4, "plateauRadius": 6.5, "seed": 227, "segments": 36, "translation": [26.0, -0.5, -10.5], "material": "HighlandPeakRock"}),
+        ("object_add_cliff_island", {"name": "DistantGlacierPeak_L", "radius": 24.0, "height": 22.0, "plateauRadius": 3.5, "seed": 541, "segments": 36, "translation": [-18.0, -0.8, -46.0], "material": "HighlandPeakRock"}),
+        ("object_add_cliff_island", {"name": "DistantGlacierPeak_R", "radius": 26.0, "height": 24.0, "plateauRadius": 3.8, "seed": 647, "segments": 36, "translation": [22.0, -0.8, -50.0], "material": "HighlandPeakRock"}),
+        # Towering 5-Arch Ashlar-Stone Railway Viaduct spanning the rippled valley lake!
+        ("object_add_stone_viaduct", {"name": "GlenfinnanExpressViaduct", "span": 34.0, "width": 3.8, "height": 9.6, "arches": 5, "segments": 20, "translation": [0.0, 0.0, -8.0], "stoneMaterial": "ViaductAshlarStone", "railMaterial": "RailwaySteelTrack"}),
+        # HERO: Express 4-6-0 Steam Locomotive thundering Eastward (+X, rotated Y +90 deg) across the viaduct with hammered-brass fittings & blazing headlamp!
+        ("object_add_steam_locomotive", {"name": "HighlandExpressEngine", "length": 9.2, "width": 2.45, "height": 3.75, "segments": 28, "translation": [3.6, 9.74, -8.0], "rotationDegrees": [0.0, 90.0, 0.0], "ironMaterial": "LocoMidnightIron", "brassMaterial": "HammeredExpressBrass", "lampMaterial": "HeadlampBlazeGold"}),
+        # Trailing Crimson First-Class Pullmann Passenger Coach with glowing warm dining-car windows!
+        ("object_add_rounded_box", {"name": "CrimsonPullmanCoach", "width": 8.6, "height": 2.95, "depth": 2.45, "bevelRadius": 0.14, "segments": 2, "translation": [-6.2, 11.45, -8.0], "material": "ExpressCrimsonCoach"}),
+        ("object_add_rounded_box", {"name": "PullmanRoof", "width": 8.85, "height": 0.28, "depth": 2.62, "bevelRadius": 0.08, "segments": 2, "translation": [-6.2, 13.0, -8.0], "material": "LocoMidnightIron"}),
+        ("object_add_rounded_box", {"name": "PullmanWindows", "width": 7.4, "height": 0.92, "depth": 2.50, "bevelRadius": 0.03, "segments": 2, "translation": [-6.2, 11.78, -8.0], "material": "CoachWarmWindows"}),
+        # Organic sculpted billowing steam plume (3D fBM noise-displaced cloud clusters trailing cleanly behind stack!)
+        ("object_add_primitive", {"kind": "sphere", "name": "SteamPuff_1", "radius": 0.52, "segments": 24, "translation": [6.3, 14.0, -8.0], "material": "AlpineSteamPlume"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "SteamPuff_2", "radius": 0.82, "segments": 24, "translation": [5.4, 14.55, -8.15], "material": "AlpineSteamPlume"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "SteamPuff_3", "radius": 0.98, "segments": 24, "translation": [4.1, 14.95, -7.85], "material": "AlpineSteamPlume"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "SteamPuff_4", "radius": 1.15, "segments": 24, "translation": [2.5, 15.25, -8.25], "material": "AlpineSteamPlume"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "SteamPuff_5", "radius": 1.05, "segments": 24, "translation": [0.9, 15.45, -7.95], "material": "AlpineSteamPlume"}),
+        ("modifier_add", {"object": "SteamPuff_2", "kind": "displace", "displaceStrength": 0.24, "displaceFrequency": 2.4}),
+        ("modifier_add", {"object": "SteamPuff_3", "kind": "displace", "displaceStrength": 0.30, "displaceFrequency": 2.0}),
+        ("modifier_add", {"object": "SteamPuff_4", "kind": "displace", "displaceStrength": 0.34, "displaceFrequency": 1.8}),
+        ("modifier_add", {"object": "SteamPuff_5", "kind": "displace", "displaceStrength": 0.32, "displaceFrequency": 1.9}),
+        # Foreground Evergreen Alpine Pines on the valley slopes
+        ("object_add_procedural_tree", {"name": "ValleySpruce_L", "height": 6.2, "trunkRadius": 0.16, "branchDepth": 3, "seed": 701, "translation": [-14.5, 5.2, -3.5], "barkMaterial": "PineBark", "foliageMaterial": "AlpineSpruceFoliage"}),
+        ("object_add_procedural_tree", {"name": "ValleySpruce_R", "height": 5.8, "trunkRadius": 0.15, "branchDepth": 3, "seed": 809, "translation": [15.5, 5.4, -3.0], "barkMaterial": "PineBark", "foliageMaterial": "AlpineSpruceFoliage"}),
+        # Golden Alpine Sunset + V4.6 Panavision Anamorphic Glare + AgX Cinema + Exponential Valley Mist!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.16, 0.09, 0.08],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.30,
+            "hdriRotationDegrees": 150.0,
+            "hdriBackgroundBlur": 0.05,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AlpineSunsetKey", "kind": "directional", "position": [-24.0, 14.0, 18.0], "target": [2.0, 10.0, -8.0], "color": [1.0, 0.72, 0.38], "intensity": 3.2, "castsShadows": True}),
+        ("object_add_light", {"name": "HeadlampBeamPoint", "kind": "point", "position": [8.6, 12.2, -8.0], "color": [1.0, 0.84, 0.44], "intensity": 24.0, "range": 14.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "anamorphicGlare": 0.56, "chromaticAberration": 0.16, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.011,
+            "fogColor": [0.46, 0.32, 0.28],
+            "fogHeightFalloff": 0.12,
+            "fogBaseHeight": 1.2,
+            "fogStartDistance": 18.0,
+            "fogMaxOpacity": 0.68
+        }),
+        ("object_add_camera", {"name": "ViaductHeroCam", "position": [16.5, 4.4, 17.5], "target": [0.2, 7.2, -8.0], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ViaductHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 28.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("AlpineExpressViaduct", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1600,6 +1676,7 @@ if __name__ == "__main__":
         ("StradivariusLuthierAtelier", build_stradivarius_luthier_atelier),
         ("MediterraneanSailingSunset", build_mediterranean_sailing_sunset),
         ("ArtDecoStarportNoir", build_art_deco_starport_noir),
+        ("AlpineExpressViaduct", build_alpine_express_viaduct),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1607,4 +1684,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.7 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.8 showcase example(s) successfully!")

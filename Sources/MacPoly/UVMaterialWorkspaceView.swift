@@ -882,6 +882,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case warmBeeswax = "Warm Beeswax"
     case ashlarMasonry = "Ashlar Stone"
     case twillCarbon = "Twill Carbon"
+    case oceanRipples = "Ocean Ripples"
+    case hammeredCopper = "Hammered Copper"
 
     public var id: String { rawValue }
 
@@ -903,6 +905,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .warmBeeswax: return Color(red: 0.96, green: 0.76, blue: 0.38)
         case .ashlarMasonry: return Color(red: 0.56, green: 0.52, blue: 0.46)
         case .twillCarbon: return Color(red: 0.16, green: 0.18, blue: 0.20)
+        case .oceanRipples: return Color(red: 0.08, green: 0.36, blue: 0.56)
+        case .hammeredCopper: return Color(red: 0.84, green: 0.46, blue: 0.26)
         }
     }
 
@@ -1123,6 +1127,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .carbonWeave
             copy.patternScale = 4.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .oceanRipples:
+            copy.baseColorFactor = SIMD4<Double>(0.018, 0.055, 0.095, 1.0)
+            copy.metallicFactor = 0.08
+            copy.roughnessFactor = 0.025
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.015
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.333
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .waterRipples
+            copy.patternScale = 1.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .hammeredCopper:
+            copy.baseColorFactor = SIMD4<Double>(0.88, 0.48, 0.24, 1.0)
+            copy.metallicFactor = 0.98
+            copy.roughnessFactor = 0.18
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.1
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.12
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .hammeredMetal
+            copy.patternScale = 3.6
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

@@ -715,6 +715,37 @@ static inline void applyProceduralSurfacePattern(
         float weaveShade = isWarp ? (0.85f * micro) : (1.28f * micro);
         baseColor = saturate(baseColor * weaveShade);
         roughness = clamp(isWarp ? (roughness + 0.10f) : max(roughness - 0.09f, 0.08f), 0.06f, 0.88f);
+    } else if (patternCode == 8u) {
+        // V4.8 Analytical Ocean / Lake Multi-Directional Capillary Wave Ripples
+        float w1 = sin(p.x * 2.1f + p.z * 1.4f);
+        float w2 = sin(-p.x * 1.3f + p.z * 2.7f + 1.1f);
+        float w3 = sin(p.x * 4.4f - p.z * 3.1f + procNoise3(p * 1.2f) * 2.5f);
+        float crest = saturate(0.5f + 0.25f * w1 + 0.15f * w2 + 0.12f * w3);
+        baseColor = saturate(baseColor * (0.90f + 0.22f * crest));
+        roughness = clamp(roughness + (1.0f - crest) * 0.025f, 0.012f, 0.22f);
+    } else if (patternCode == 9u) {
+        // V4.8 Artisan Hand-Hammered Metal Planishing Dimples (3D cellular Voronoi)
+        float3 cellBase = floor(p * 3.4f);
+        float3 f = fract(p * 3.4f);
+        float minD = 4.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(1.1f, 3.7f, 5.3f)),
+                        procHash3(id + float3(7.3f, 2.9f, 1.7f)),
+                        procHash3(id + float3(4.1f, 8.3f, 6.1f))
+                    );
+                    float d = length(nb + 0.20f + 0.60f * rnd - f);
+                    minD = min(minD, d);
+                }
+            }
+        }
+        float dimple = saturate(minD);
+        baseColor = saturate(baseColor * (0.92f + 0.18f * dimple));
+        roughness = clamp(roughness + (1.0f - dimple) * 0.08f, 0.06f, 0.65f);
     }
 }
 
@@ -760,6 +791,34 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float2 f = fract(uvW);
         bool isWarp = (fmod(abs(cell.x + cell.y), 4.0f) < 2.0f);
         return isWarp ? sin(f.x * 3.14159265f) : (sin(f.y * 3.14159265f) * 0.85f);
+    } else if (patternCode == 8u) {
+        // Multi-octave capillary wave heightfield for shimmering broken sunset/sky reflections
+        float n = procNoise3(p * 1.15f);
+        float h = 0.42f * sin(p.x * 2.1f + p.z * 1.4f + n * 1.4f)
+                + 0.28f * sin(-p.x * 1.3f + p.z * 2.7f + 1.1f)
+                + 0.18f * sin(p.x * 4.4f - p.z * 3.1f + n * 2.4f)
+                + 0.12f * sin(p.x * 7.8f + p.z * 6.5f);
+        return h;
+    } else if (patternCode == 9u) {
+        float3 cellBase = floor(p * 3.4f);
+        float3 f = fract(p * 3.4f);
+        float minD = 4.0f;
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    float3 nb = float3(float(dx), float(dy), float(dz));
+                    float3 id = cellBase + nb;
+                    float3 rnd = float3(
+                        procHash3(id + float3(1.1f, 3.7f, 5.3f)),
+                        procHash3(id + float3(7.3f, 2.9f, 1.7f)),
+                        procHash3(id + float3(4.1f, 8.3f, 6.1f))
+                    );
+                    float d = length(nb + 0.20f + 0.60f * rnd - f);
+                    minD = min(minD, d);
+                }
+            }
+        }
+        return minD * minD;
     }
     return 0.0f;
 }
@@ -790,6 +849,8 @@ static inline float3 applyProceduralSurfaceBump(
     float3 gradWorld = r0 * gradLocal.x + r1 * gradLocal.y + r2 * gradLocal.z;
     float3 gradTangent = gradWorld - N * dot(gradWorld, N);
     float amp = (patternCode == 6u) ? 0.022f :
+                (patternCode == 8u) ? 0.024f :
+                (patternCode == 9u) ? 0.020f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
@@ -931,7 +992,7 @@ fragment float4 pbr_fragment(
     float roughness = saturate(mat.pbrParams.y * mrSample.g);
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
-    uint procPatternCode = (mat.flags >> 8u) & 7u;
+    uint procPatternCode = (mat.flags >> 8u) & 15u;
     if (procPatternCode != 0u) {
         float3 procAlbedo = baseColor.rgb;
         applyProceduralSurfacePattern(procPatternCode, mat.patternScale, in.localPos, procAlbedo, roughness);
