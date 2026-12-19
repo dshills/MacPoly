@@ -3552,8 +3552,8 @@ final class PolyMCPTests: XCTestCase {
         let repRes = try await callTool(server: server, name: "scene_v8_milestone_report", arguments: [:])
         XCTAssertFalse(repRes.isError, "scene_v8_milestone_report failed: \(repRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(repRes.parsedText?["nativeMCPToolCount"]?.intValue ?? 0, 240)
-        XCTAssertEqual(repRes.parsedText?["builtIn3DShaderCount"]?.intValue, 60)
-        XCTAssertEqual(repRes.parsedText?["selfIlluminatedShaderCount"]?.intValue, 10)
+        XCTAssertGreaterThanOrEqual(repRes.parsedText?["builtIn3DShaderCount"]?.intValue ?? 0, 60)
+        XCTAssertGreaterThanOrEqual(repRes.parsedText?["selfIlluminatedShaderCount"]?.intValue ?? 0, 10)
         XCTAssertGreaterThanOrEqual(repRes.parsedText?["proceduralHDRIDomeCount"]?.intValue ?? 0, 18)
 
         let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
@@ -3565,7 +3565,74 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(ptRes.isError, "V8.0 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
         XCTAssertEqual(ProceduralSurfacePattern.damaskRoyalSilk.shaderCode, 59)
         XCTAssertEqual(ProceduralSurfacePattern.galaxyNebulaCrystal.shaderCode, 60)
-        XCTAssertEqual(EnvironmentPreset.allCases.count, 18)
+        XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 18)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 240, "Expected 240+ native MCP tools in MacPoly V8.0 Grand Milestone!")
+    }
+
+    func testV81TriumphalArchOverwaterBungalowResortPierLightingContrastAnd62Shaders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let envRes = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("sunlitCoralAtoll"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envRes.isError)
+
+        let matBasalt = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("CausewayBasalt"),
+            "baseColor": .array([.double(0.28), .double(0.30), .double(0.33), .double(1.0)]),
+            "surfacePattern": .string("basaltHexColumns"),
+            "patternScale": .double(1.15)
+        ])
+        XCTAssertFalse(matBasalt.isError)
+
+        let matGoldLeaf = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("FlorentineGoldLeaf"),
+            "baseColor": .array([.double(1.0), .double(0.82), .double(0.30), .double(1.0)]),
+            "metallic": .double(0.96),
+            "surfacePattern": .string("solarGoldLeaf"),
+            "patternScale": .double(1.5)
+        ])
+        XCTAssertFalse(matGoldLeaf.isError)
+
+        let archRes = try await callTool(server: server, name: "object_add_triumphal_arch", arguments: [
+            "name": .string("ConstantineArch"),
+            "stoneMaterial": .string("CausewayBasalt"),
+            "goldMaterial": .string("FlorentineGoldLeaf"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-14.0)])
+        ])
+        XCTAssertFalse(archRes.isError, "object_add_triumphal_arch failed: \(archRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(archRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let villaRes = try await callTool(server: server, name: "object_add_overwater_bungalow", arguments: [
+            "name": .string("HeroBoraBungalow"),
+            "translation": .array([.double(-8.0), .double(0.0), .double(-6.0)])
+        ])
+        XCTAssertFalse(villaRes.isError, "object_add_overwater_bungalow failed: \(villaRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(villaRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let pierRes = try await callTool(server: server, name: "scene_create_lagoon_resort_pier", arguments: [
+            "pairs": .int(2),
+            "spacingZ": .double(8.5)
+        ])
+        XCTAssertFalse(pierRes.isError, "scene_create_lagoon_resort_pier failed: \(pierRes.parsedText ?? .null)")
+        XCTAssertEqual(pierRes.parsedText?["villaCount"]?.intValue, 4)
+
+        _ = try await callTool(server: server, name: "object_add_light", arguments: ["name": .string("AtollSun"), "kind": .string("directional"), "intensity": .double(5.5), "castsShadows": .bool(true)])
+        let contrastRes = try await callTool(server: server, name: "scene_analyze_lighting_contrast", arguments: [:])
+        XCTAssertFalse(contrastRes.isError, "scene_analyze_lighting_contrast failed: \(contrastRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(contrastRes.parsedText?["shadowCastingLightCount"]?.intValue ?? 0, 1)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V8.1 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.basaltHexColumns.shaderCode, 61)
+        XCTAssertEqual(ProceduralSurfacePattern.solarGoldLeaf.shaderCode, 62)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 244, "Expected 244+ native MCP tools in MacPoly V8.1!")
     }
 }

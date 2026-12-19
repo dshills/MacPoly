@@ -1228,6 +1228,16 @@ public struct StudioRootView: View {
             .help("Automatically frames the scene at a golden-ratio 3/4 establishing angle and enables Cinema AgX + Kodak 2383")
 
             Button {
+                exportCameraStoryboardJSON()
+            } label: {
+                Label("Export Camera Storyboard JSON…", systemImage: "doc.text.magnifyingglass")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Exports all scene cameras, positions, rotations & focal lengths to a JSON storyboard manifest")
+
+            Button {
                 toggleLiveTurntableSpin()
             } label: {
                 Label(turntableSpinActive ? "Stop Live Turntable Spin" : "Live 60 FPS Turntable Spin", systemImage: turntableSpinActive ? "stop.circle.fill" : "arrow.triangle.2.circlepath.camera.fill")
@@ -2018,6 +2028,40 @@ public struct StudioRootView: View {
         env.postProcess = pp
         env.atmosphere = atm
         _ = editorState.commit(.updateEnvironment(env))
+    }
+
+    private func exportCameraStoryboardJSON() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "\(editorState.snapshot.name)_Cameras.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let snap = editorState.snapshot
+        let activeID = snap.renderSettings.activeCameraID
+        var camArr: [[String: Any]] = []
+        for obj in snap.objects.values.sorted(by: { $0.name < $1.name }) {
+            guard case .camera(let cam) = obj.kind else { continue }
+            let pos = obj.transform.translation
+            let q = obj.transform.rotation.xyzw
+            var proj = "perspective"
+            var fl = 36.0
+            if case .perspective(let f) = cam.projection { fl = f }
+            else if case .orthographic = cam.projection { proj = "orthographic"; fl = 0.0 }
+            camArr.append([
+                "objectID": obj.id.uuidString,
+                "name": obj.name,
+                "isActive": obj.id == activeID,
+                "translation": [pos.x, pos.y, pos.z],
+                "rotationXYZW": [q.x, q.y, q.z, q.w],
+                "projection": proj,
+                "focalLengthMM": fl,
+                "nearClip": cam.nearClip,
+                "farClip": cam.farClip
+            ])
+        }
+        let manifest: [String: Any] = ["sceneName": snap.name, "cameraCount": camArr.count, "cameras": camArr]
+        if let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys]) {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     private var sceneStatsBadge: some View {

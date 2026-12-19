@@ -935,6 +935,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case bavarianTudorTimber = "Bavarian Tudor Timber"
     case royalDamaskSilk = "Royal Damask Silk"
     case galaxyNebulaCrystal = "Galaxy Nebula Crystal"
+    case giantsCausewayBasalt = "Causeway Hex Basalt"
+    case florentineGoldLeaf = "Florentine 24k Gold Leaf"
 
     public var id: String { rawValue }
 
@@ -1009,6 +1011,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .bavarianTudorTimber: return Color(red: 0.42, green: 0.30, blue: 0.20)
         case .royalDamaskSilk: return Color(red: 0.56, green: 0.14, blue: 0.22)
         case .galaxyNebulaCrystal: return Color(red: 0.48, green: 0.24, blue: 0.94)
+        case .giantsCausewayBasalt: return Color(red: 0.28, green: 0.30, blue: 0.32)
+        case .florentineGoldLeaf: return Color(red: 0.98, green: 0.78, blue: 0.24)
         }
     }
 
@@ -2083,6 +2087,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .galaxyNebulaCrystal
             copy.patternScale = 1.25
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .giantsCausewayBasalt:
+            copy.baseColorFactor = SIMD4<Double>(0.28, 0.30, 0.33, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.76
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.3
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .basaltHexColumns
+            copy.patternScale = 1.15
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .florentineGoldLeaf:
+            copy.baseColorFactor = SIMD4<Double>(1.0, 0.82, 0.30, 1.0)
+            copy.metallicFactor = 0.96
+            copy.roughnessFactor = 0.18
+            copy.clearcoatFactor = 0.15
+            copy.clearcoatRoughness = 0.12
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .solarGoldLeaf
+            copy.patternScale = 1.5
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

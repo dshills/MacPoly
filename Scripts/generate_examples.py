@@ -4280,6 +4280,94 @@ def build_pandora_floating_crystal_citadel():
     run_mcp_session("PandoraFloatingCrystalCitadel", calls)
 
 
+def build_bora_bora_coral_atoll_bungalows():
+    """61st Flagship Showcase (MacPoly V8.1 — 244 Native MCP Tools · 62 Built-In 3D Metal Shaders · 14-Core Parallel HDRI Engine!):
+    Crystal-clear Polynesian paradise under V8.0 `#18 sunlitCoralAtoll` zenith sky featuring a Bora Bora Overwater Bungalow resort boardwalk
+    (`scene_create_lagoon_resort_pier`), shimmering `#44 crystalWaterCaustics` turquoise shallows, iconic Mount Otemanu volcanic peak clad in V8.1
+    `#61 basaltHexColumns`, gilded `#62 solarGoldLeaf` pier lanterns, tropical yacht & coral reefs!"""
+    macpoly_path = os.path.join(EXAMPLES, "BoraBoraCoralAtollBungalows.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "BoraBoraCoralAtollBungalows.usdz")
+    png_path = os.path.join(EXAMPLES, "BoraBoraCoralAtollBungalows.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "BoraBoraCoralAtollBungalows"}),
+
+        # V8.1 Shaders #61 Giant's Causeway Basalt & #62 Florentine 24k Gold Leaf + Polynesian Lagoon Palette
+        ("material_create", {"name": "OtemanuHexBasalt", "baseColor": [0.22, 0.28, 0.22, 1.0], "metallic": 0.0, "roughness": 0.78, "surfacePattern": "basaltHexColumns", "patternScale": 0.45}),
+        ("material_create", {"name": "FlorentineGoldLeaf", "baseColor": [1.0, 0.82, 0.30, 1.0], "metallic": 0.96, "roughness": 0.16, "surfacePattern": "solarGoldLeaf", "patternScale": 1.6}),
+        ("material_create", {"name": "TurquoiseLagoonCaustics", "baseColor": [0.06, 0.72, 0.82, 1.0], "metallic": 0.04, "roughness": 0.035, "clearcoat": 0.94, "surfacePattern": "crystalWaterCaustics", "patternScale": 0.55}),
+        ("material_create", {"name": "SunBleachedTeak", "baseColor": [0.58, 0.38, 0.22, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "stainedOakPlanks", "patternScale": 1.5}),
+        ("material_create", {"name": "WovenPalmThatch", "baseColor": [0.84, 0.65, 0.32, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "wovenRattan", "patternScale": 2.6}),
+        ("material_create", {"name": "VillaWarmGlass", "baseColor": [0.16, 0.38, 0.46, 1.0], "metallic": 0.12, "roughness": 0.06, "clearcoat": 0.96, "surfacePattern": "shojiPaperLattice", "patternScale": 0.95}),
+        ("material_create", {"name": "YachtGlossWhite", "baseColor": [0.96, 0.97, 0.99, 1.0], "metallic": 0.05, "roughness": 0.12, "clearcoat": 0.90}),
+        ("material_create", {"name": "YachtCanvasSail", "baseColor": [0.98, 0.96, 0.92, 1.0], "metallic": 0.0, "roughness": 0.62}),
+        ("material_create", {"name": "TropicalCoralSand", "baseColor": [0.94, 0.88, 0.72, 1.0], "metallic": 0.0, "roughness": 0.80, "surfacePattern": "desertSandRipples", "patternScale": 1.2}),
+        ("material_create", {"name": "LushAtollMoss", "baseColor": [0.12, 0.44, 0.18, 1.0], "metallic": 0.0, "roughness": 0.76, "surfacePattern": "emeraldMoss", "patternScale": 1.4}),
+
+        # Shimmering crystal-turquoise Bora Bora coral lagoon floor!
+        ("object_add_primitive", {"name": "BoraBoraLagoonSea", "kind": "plane", "size": 140.0, "translation": [0.0, 0.0, -25.0], "material": "TurquoiseLagoonCaustics"}),
+
+        # HERO: V8.1 Overwater Bungalow Resort Pier (`scene_create_lagoon_resort_pier`)!
+        ("scene_create_lagoon_resort_pier", {
+            "pairs": 3,
+            "spacingZ": 8.6,
+            "pierHalfOffset": 7.1,
+            "startZ": 6.0,
+            "timberMaterial": "SunBleachedTeak",
+            "thatchMaterial": "WovenPalmThatch",
+            "glowMaterial": "VillaWarmGlass"
+        }),
+
+        # Gilded Florentine 24k Gold Leaf (`#62 solarGoldLeaf`) Pier Entrance Bollard Lanterns!
+        ("object_add_lantern_post", {"name": "PierLanternLeft", "height": 2.5, "ironMaterial": "FlorentineGoldLeaf", "glassMaterial": "VillaWarmGlass", "translation": [-1.25, 1.32, 3.2]}),
+        ("object_add_lantern_post", {"name": "PierLanternRight", "height": 2.5, "ironMaterial": "FlorentineGoldLeaf", "glassMaterial": "VillaWarmGlass", "translation": [1.25, 1.32, 3.2]}),
+        ("object_add_lantern_post", {"name": "PierLanternMidL", "height": 2.5, "ironMaterial": "FlorentineGoldLeaf", "glassMaterial": "VillaWarmGlass", "translation": [-1.25, 1.32, -5.2]}),
+        ("object_add_lantern_post", {"name": "PierLanternMidR", "height": 2.5, "ironMaterial": "FlorentineGoldLeaf", "glassMaterial": "VillaWarmGlass", "translation": [1.25, 1.32, -5.2]}),
+
+        # Iconic Volcanic Mount Otemanu Spire Peak rising majestically behind the lagoon in V8.1 `#61 basaltHexColumns`!
+        ("object_add_terrain", {"name": "MountOtemanuVolcano", "style": "alpinePeaks", "width": 54.0, "depth": 38.0, "maxHeight": 19.0, "resolution": 56, "seed": 811, "skirtBase": False, "translation": [4.5, -0.5, -48.0], "valleyMaterial": "LushAtollMoss", "rockMaterial": "OtemanuHexBasalt", "snowMaterial": "OtemanuHexBasalt"}),
+        ("object_add_terrain", {"name": "MountPahiaFlank", "style": "alpinePeaks", "width": 42.0, "depth": 34.0, "maxHeight": 13.5, "resolution": 48, "seed": 814, "skirtBase": False, "translation": [-22.0, -0.5, -46.0], "valleyMaterial": "LushAtollMoss", "rockMaterial": "OtemanuHexBasalt", "snowMaterial": "OtemanuHexBasalt"}),
+        ("object_add_terrain", {"name": "AtollMotuIsletLeft", "style": "rollingHills", "width": 22.0, "depth": 18.0, "maxHeight": 2.4, "resolution": 36, "seed": 812, "skirtBase": False, "translation": [-22.0, -0.35, -30.0], "valleyMaterial": "TropicalCoralSand", "rockMaterial": "LushAtollMoss", "snowMaterial": "LushAtollMoss"}),
+        ("object_add_terrain", {"name": "AtollMotuIsletRight", "style": "rollingHills", "width": 24.0, "depth": 18.0, "maxHeight": 2.6, "resolution": 36, "seed": 813, "skirtBase": False, "translation": [24.0, -0.35, -32.0], "valleyMaterial": "TropicalCoralSand", "rockMaterial": "LushAtollMoss", "snowMaterial": "LushAtollMoss"}),
+
+        # Sleek White Luxury Sailing Yacht gliding across the open turquoise channel at the end of the pier!
+        ("object_add_sailing_yacht", {
+            "name": "LagoonCatamaranYacht",
+            "hullMaterial": "YachtGlossWhite",
+            "mastMaterial": "FlorentineGoldLeaf",
+            "sailMaterial": "YachtCanvasSail",
+            "translation": [-1.8, 0.05, -24.5],
+            "rotationDegrees": [0.0, 56.0, 0.0]
+        }),
+
+        # V8.0 #18 `sunlitCoralAtoll` 1024x512 FP16 Zenith Sky + Bright Equatorial Sun & Fuji Velvia Tropical Color!
+        ("environment_set", {
+            "preset": "sunlitCoralAtoll",
+            "backgroundColor": [0.22, 0.68, 1.0],
+            "exposureStops": -0.42,
+            "ambientIntensity": 0.40,
+            "hdriRotationDegrees": 15.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "PolynesianEquatorialSun", "kind": "directional", "position": [22.0, 24.0, 14.0], "target": [0.0, 2.0, -14.0], "color": [1.0, 0.96, 0.88], "intensity": 6.4, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "fujiVelvia", "filmGrain": 0.05, "anamorphicGlare": 0.28, "chromaticAberration": 0.04, "vignetteIntensity": 0.14}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.0038,
+            "fogColor": [0.58, 0.88, 0.96],
+            "fogHeightFalloff": 0.06,
+            "fogBaseHeight": 2.5,
+            "fogStartDistance": 22.0,
+            "fogMaxOpacity": 0.34
+        }),
+        ("object_add_camera", {"name": "BoraBoraResortCam", "position": [0.0, 4.35, 11.4], "target": [0.0, 4.2, -22.0], "focalLengthMM": 23.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "BoraBoraResortCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 8.0, "focusDistance": 16.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("BoraBoraCoralAtollBungalows", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -4343,6 +4431,7 @@ if __name__ == "__main__":
         ("KyotoSakuraTeahouseKoiBridge", build_kyoto_sakura_teahouse_koi_bridge),
         ("NeuschwansteinWinterFairytale", build_neuschwanstein_winter_fairytale),
         ("PandoraFloatingCrystalCitadel", build_pandora_floating_crystal_citadel),
+        ("BoraBoraCoralAtollBungalows", build_bora_bora_coral_atoll_bungalows),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -4350,4 +4439,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V8.0 Grand Milestone showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V8.1 showcase example(s) successfully!")

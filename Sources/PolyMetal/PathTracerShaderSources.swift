@@ -1647,6 +1647,42 @@ static inline float3 ptApplyProceduralSurfacePattern(
         baseColor = saturate(mix(deepCosmos, cloud, coreBand * 0.85f) + nebulaGold * (plasmaVein * 0.55f + stars * 0.85f));
         roughness = clamp(0.10f + (1.0f - coreBand) * 0.12f, 0.04f, 0.34f);
         return cloud * (coreBand * 2.4f + plasmaVein * 3.8f) + nebulaGold * (stars * 6.5f + plasmaVein * 1.8f);
+    } else if (patternCode == 61u) {
+        // V8.1 61st Built-In 3D Shader: Giant's Causeway / Icelandic Hexagonal Columnar Basalt & Volcanic Lichen!
+        float2 uvH = float2(p.x, p.z) * 1.95f;
+        float2 r = float2(1.0f, 1.7320508f);
+        float2 h = r * 0.5f;
+        float2 a = uvH - r * floor(uvH / r) - h;
+        float2 b = (uvH - h) - r * floor((uvH - h) / r) - h;
+        float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+        float2 cellID = floor((uvH - gv) * 2.0f + 0.5f);
+        float edgeDist = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
+        float joint = 1.0f - smoothstep(0.020f, 0.068f, edgeDist);
+        float colSeed = ptProcHash3(float3(cellID.x, cellID.y, 17.3f));
+        float stepBand = 1.0f - smoothstep(0.03f, 0.08f, min(fract(p.y * 1.4f + colSeed * 3.0f), 1.0f - fract(p.y * 1.4f + colSeed * 3.0f)));
+        float fracture = saturate(max(joint, stepBand * 0.72f));
+        float basaltGrain = 0.80f + 0.34f * ptProcFBM3(p * 5.2f);
+        float mossPatch = smoothstep(0.68f, 0.86f, ptProcNoise3(p * 2.1f + float3(colSeed * 4.0f)));
+        float3 rock = saturate(baseColor * (0.76f + 0.42f * colSeed) * basaltGrain);
+        float3 lichen = float3(0.24f, 0.34f, 0.20f);
+        float3 crevice = baseColor * 0.22f;
+        baseColor = mix(mix(rock, lichen, mossPatch * 0.45f), crevice, fracture);
+        roughness = clamp(mix(0.74f + (colSeed - 0.5f) * 0.14f, 0.94f, fracture), 0.46f, 0.96f);
+    } else if (patternCode == 62u) {
+        // V8.1 62nd Built-In 3D Shader: Hand-Laid Florentine 24k Gold Leaf Gilding with Square Leaf Seams & Crimson Bole Underlayer!
+        float2 uvG = float2((p.x + p.z * 0.7071f) * 2.8f, (p.y + p.z * 0.5f) * 2.8f);
+        float2 cell = floor(uvG);
+        float2 f = fract(uvG);
+        float seam = 1.0f - smoothstep(0.015f, 0.045f, min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y)));
+        float leafTone = ptProcHash3(float3(cell.x, cell.y, 41.7f));
+        float crackle = smoothstep(0.76f, 0.92f, ptProcFBM3(p * 9.5f));
+        float burnish = 0.90f + 0.18f * ptProcNoise3(p * float3(18.0f, 4.0f, 18.0f));
+        float3 goldA = float3(1.0f, 0.83f, 0.32f);
+        float3 goldB = float3(0.95f, 0.72f, 0.22f);
+        float3 leafCol = mix(goldA, goldB, leafTone) * burnish;
+        float3 boleRed = float3(0.46f, 0.12f, 0.07f);
+        baseColor = saturate(mix(leafCol, boleRed, crackle * 0.38f + seam * 0.24f));
+        roughness = clamp(0.14f + leafTone * 0.10f + crackle * 0.28f + seam * 0.14f, 0.08f, 0.65f);
     }
     return float3(0.0f);
 }
@@ -2083,6 +2119,19 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         return (1.0f - smoothstep(petal - 0.045f, petal + 0.035f, r)) * 0.80f + (0.5f + 0.5f * sin(uvD.x * 38.0f) * sin(uvD.y * 38.0f)) * 0.20f;
     } else if (patternCode == 60u) {
         return ptProcFBM3(p * 2.2f) * 0.65f + ptProcNoise3(p * 8.5f) * 0.35f;
+    } else if (patternCode == 61u) {
+        float2 uvH = float2(p.x, p.z) * 1.95f;
+        float2 r = float2(1.0f, 1.7320508f);
+        float2 h = r * 0.5f;
+        float2 a = uvH - r * floor(uvH / r) - h;
+        float2 b = (uvH - h) - r * floor((uvH - h) / r) - h;
+        float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+        float edgeD = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
+        return smoothstep(0.020f, 0.072f, edgeD) * (0.76f + 0.24f * ptProcNoise3(p * 6.5f));
+    } else if (patternCode == 62u) {
+        float2 f = fract(float2((p.x + p.z * 0.7071f) * 2.8f, (p.y + p.z * 0.5f) * 2.8f));
+        float seam = smoothstep(0.015f, 0.045f, min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y)));
+        return seam * 0.72f + ptProcNoise3(p * 12.0f) * 0.28f;
     }
     return 0.0f;
 }
@@ -2167,6 +2216,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 58u) ? 0.022f :
                 (patternCode == 59u) ? 0.015f :
                 (patternCode == 60u) ? 0.010f :
+                (patternCode == 61u) ? 0.026f :
+                (patternCode == 62u) ? 0.012f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

@@ -3665,6 +3665,61 @@ internal struct MCPToolRegistry: Sendable {
             name: "scene_v8_milestone_report",
             description: "Return the live MacPoly V8.0 Grand Milestone capability telemetry & scene readiness report (native MCP tool count, 60 built-in 3D Metal shaders, 18 procedural HDRI domes, self-illuminated shader list, live object/material/light/camera counts & bounds).",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+        // V8.1 Parallel 14-Core HDRI Synthesis, Roman Triumphal Arch, Polynesian Overwater Bungalow, Lagoon Resort Pier, Lighting Contrast QA & 62-Shader Suite (244 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_triumphal_arch",
+            description: "Create a monumental triple-bay Roman Triumphal Arch (Arch of Constantine / Arc de Triomphe) with engaged Corinthian columns, carved attic inscription & gilded quadriga chariot crown (3 material slots: 0=marble masonry, 1=gilded gold-leaf accents, 2=warm portal sconces).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default TriumphalArch)."),
+                    "width": MCPSchemaBuilder.number("Total arch width in meters (6.0..28.0, default 11.5)."),
+                    "height": MCPSchemaBuilder.number("Total arch height in meters (5.0..22.0, default 9.2)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (marble/travertine piers & attic)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 1 (gilded bronze plaque, medallions & quadriga)."),
+                    "lanternMaterial": MCPSchemaBuilder.string("Material for slot 2 (warm central portal sconces)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_overwater_bungalow",
+            description: "Create a Bora Bora / Maldives crystal-lagoon Overwater Bungalow villa raised on hardwood pilings with cantilevered sun deck, loungers, steep woven palm-thatch hipped roof & glowing warm interior (3 material slots: 0=teak timber, 1=woven palm thatch, 2=warm interior glass).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default OverwaterBungalow)."),
+                    "width": MCPSchemaBuilder.number("Bungalow deck width in meters (3.4..12.0, default 5.4)."),
+                    "depth": MCPSchemaBuilder.number("Bungalow deck depth in meters (3.8..14.0, default 6.2)."),
+                    "timberMaterial": MCPSchemaBuilder.string("Material for slot 0 (teak pilings, deck & cabin walls)."),
+                    "thatchMaterial": MCPSchemaBuilder.string("Material for slot 1 (woven palm-thatch roof & sun loungers)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing panoramic villa windows)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_lagoon_resort_pier",
+            description: "Build a Bora Bora crystal-lagoon timber boardwalk pier flanked symmetrically on left and right by instanced Overwater Bungalows facing the turquoise lagoon in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "pairs": MCPSchemaBuilder.integer("Number of left/right bungalow pairs along the pier (1..6, default 3)."),
+                    "spacingZ": MCPSchemaBuilder.number("Distance along -Z between bungalow pairs in meters (default 8.8)."),
+                    "pierHalfOffset": MCPSchemaBuilder.number("Lateral offset of bungalows from pier centerline in meters (default 5.6)."),
+                    "startZ": MCPSchemaBuilder.number("Starting Z coordinate of the pier (default 6.0)."),
+                    "timberMaterial": MCPSchemaBuilder.string("Optional teak timber material."),
+                    "thatchMaterial": MCPSchemaBuilder.string("Optional woven palm-thatch material."),
+                    "glowMaterial": MCPSchemaBuilder.string("Optional warm villa window material.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_analyze_lighting_contrast",
+            description: "Audit scene lighting energy, key-to-ambient contrast ratio, shadow-casting light count, emissive surface count, HDRI exposure & tone-mapping configuration, returning actionable cinema lighting recommendations.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
         )
     ]
 
@@ -4050,6 +4105,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_floating_citadel": return try await handleObjectAddFloatingCitadel(arguments)
             case "scene_create_floating_islands": return try await handleSceneCreateFloatingIslands(arguments)
             case "scene_v8_milestone_report": return await handleSceneV8MilestoneReport()
+
+            // V8.1 Parallel 14-Core HDRI Synthesis, Roman Triumphal Arch, Overwater Bungalow, Lagoon Resort Pier, Lighting Contrast QA & 62-Shader Suite (244 Native MCP Tools!)
+            case "object_add_triumphal_arch": return try await handleObjectAddTriumphalArch(arguments)
+            case "object_add_overwater_bungalow": return try await handleObjectAddOverwaterBungalow(arguments)
+            case "scene_create_lagoon_resort_pier": return try await handleSceneCreateLagoonResortPier(arguments)
+            case "scene_analyze_lighting_contrast": return await handleSceneAnalyzeLightingContrast()
 
             default:
                 return .error(
@@ -15313,6 +15374,212 @@ internal struct MCPToolRegistry: Sendable {
             "activeHDRIPreset": .string(snapshot.environment.preset.rawValue),
             "toneMapper": .string(snapshot.environment.postProcess.toneMapper.rawValue),
             "readyForPathTracing": .bool(meshCount > 0 && cameraCount > 0)
+        ]))
+    }
+
+    // MARK: - V8.1 Triumphal Arch, Overwater Bungalow, Lagoon Resort Pier & Lighting Contrast QA
+
+    private func handleObjectAddTriumphalArch(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 11.5
+        let height = args["height"]?.doubleValue ?? 9.2
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try TropicalClassicalGenerators.romanTriumphalArch(width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TriumphalArch", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, goldMat, lanMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Roman Triumphal Arch"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddOverwaterBungalow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 5.4
+        let depth = args["depth"]?.doubleValue ?? 6.2
+        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let thatchMat: MaterialID? = try args["thatchMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try TropicalClassicalGenerators.polynesianOverwaterBungalow(width: width, depth: depth)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OverwaterBungalow", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timberMat, thatchMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Overwater Bungalow"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateLagoonResortPier(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let pairs = max(1, min(6, Int(args["pairs"]?.intValue ?? 3)))
+        let spacingZ = max(6.0, args["spacingZ"]?.doubleValue ?? 8.8)
+        let halfOffset = max(3.5, args["pierHalfOffset"]?.doubleValue ?? 5.6)
+        let startZ = args["startZ"]?.doubleValue ?? 6.0
+
+        var cmds: [DocumentCommand] = []
+        let timberID: MaterialID
+        if let m = args["timberMaterial"]?.stringValue {
+            timberID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "LagoonTeakTimber")
+            mat.baseColorFactor = SIMD4(0.56, 0.36, 0.20, 1.0)
+            mat.roughnessFactor = 0.68
+            mat.surfacePattern = .stainedOakPlanks
+            mat.patternScale = 1.6
+            cmds.append(.createMaterial(material: mat))
+            timberID = mat.id
+        }
+        let thatchID: MaterialID
+        if let m = args["thatchMaterial"]?.stringValue {
+            thatchID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "PolynesianPalmThatch")
+            mat.baseColorFactor = SIMD4(0.76, 0.62, 0.38, 1.0)
+            mat.roughnessFactor = 0.86
+            mat.surfacePattern = .wovenRattan
+            mat.patternScale = 1.8
+            cmds.append(.createMaterial(material: mat))
+            thatchID = mat.id
+        }
+        let glowID: MaterialID
+        if let m = args["glowMaterial"]?.stringValue {
+            glowID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "BungalowWarmInterior")
+            mat.baseColorFactor = SIMD4(1.0, 0.86, 0.56, 1.0)
+            mat.roughnessFactor = 0.16
+            mat.emissiveFactor = SIMD3(2.8, 1.9, 0.8)
+            cmds.append(.createMaterial(material: mat))
+            glowID = mat.id
+        }
+
+        // Central timber boardwalk pier deck
+        let pierLen = Double(pairs) * spacingZ + 4.0
+        let pierCenterZ = startZ - pierLen * 0.5
+        let deckMesh = MeshHandle.cube(size: SIMD3<Double>(1.0, 1.0, 1.0))
+        let deckObj = SceneObject(
+            id: ObjectID(),
+            name: makeUniqueName(base: "LagoonBoardwalkDeck", in: snapshot),
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3(0, 1.28, pierCenterZ), scale: SIMD3(2.4, 0.18, pierLen)),
+            kind: .mesh(MeshObjectData(meshID: deckMesh.meshID, materialSlots: [timberID]))
+        )
+        cmds.append(.addObject(object: deckObj, mesh: deckMesh, meshName: "LagoonBoardwalkMesh"))
+
+        // Instanced overwater bungalows flanking left & right facing outward over the turquoise coral lagoon!
+        let villaMesh = try TropicalClassicalGenerators.polynesianOverwaterBungalow(width: 5.2, depth: 5.8)
+        var createdNames: [JSONValue] = [ .string(deckObj.name) ]
+        var meshAdded = false
+        for i in 0..<pairs {
+            let pz = startZ - 3.0 - Double(i) * spacingZ
+            for (sideTag, sx, yawDeg) in [("L", -halfOffset, -78.0), ("R", halfOffset, 78.0)] {
+                let yaw = yawDeg * .pi / 180.0
+                let vName = makeUniqueName(base: "OverwaterVilla_\(i + 1)\(sideTag)", in: snapshot)
+                let vObj = SceneObject(
+                    id: ObjectID(),
+                    name: vName,
+                    collectionID: snapshot.rootCollectionID,
+                    transform: Transform(
+                        translation: SIMD3(sx, 0.0, pz),
+                        rotation: Quatd(xyzw: SIMD4<Double>(0, sin(yaw * 0.5), 0, cos(yaw * 0.5)))
+                    ),
+                    kind: .mesh(MeshObjectData(meshID: villaMesh.meshID, materialSlots: [timberID, thatchID, glowID]))
+                )
+                cmds.append(.addObject(object: vObj, mesh: meshAdded ? nil : villaMesh, meshName: meshAdded ? nil : "OverwaterVillaSharedMesh"))
+                meshAdded = true
+                createdNames.append(.string(vName))
+            }
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Lagoon Resort Pier"), label: "Create Lagoon Resort Pier")
+        return .json(.object([
+            "pairCount": .int(Int64(pairs)),
+            "villaCount": .int(Int64(pairs * 2)),
+            "createdObjects": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneAnalyzeLightingContrast() async -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var directionalCount = 0
+        var shadowCasters = 0
+        var totalLightIntensity = 0.0
+        var maxLightIntensity = 0.0
+        for obj in snapshot.objects.values {
+            if case .light(let ld) = obj.kind {
+                if ld.kind == .directional { directionalCount += 1 }
+                if ld.castsShadows { shadowCasters += 1 }
+                totalLightIntensity += ld.intensity
+                maxLightIntensity = max(maxLightIntensity, ld.intensity)
+            }
+        }
+        let emissiveMatCount = snapshot.materials.values.filter {
+            ($0.emissiveFactor.x + $0.emissiveFactor.y + $0.emissiveFactor.z) > 0.05 ||
+            [.obsidianLava, .bioluminescentCircuit, .bioluminescentRunes, .bioluminescentCoral, .celestialStarfield, .crystalWaterCaustics, .neonRainStreaks, .auroraPlasmaCore, .shojiPaperLattice, .galaxyNebulaCrystal].contains($0.surfacePattern)
+        }.count
+        let ambient = max(0.01, snapshot.environment.ambientIntensity)
+        let contrastRatio = maxLightIntensity / ambient
+        var recommendations: [JSONValue] = []
+        if shadowCasters == 0 {
+            recommendations.append(.string("Add at least one shadow-casting directional or area key light for crisp spatial grounding."))
+        }
+        if contrastRatio < 3.0 && maxLightIntensity > 0 {
+            recommendations.append(.string("Scene lighting is fairly flat (key/ambient ratio < 3:1); consider lowering ambientIntensity or boosting key light."))
+        }
+        if snapshot.environment.postProcess.toneMapper == .aces {
+            recommendations.append(.string("Tip: Try toneMapper 'agx' for smoother highlight desaturation on bright emissives and skies."))
+        }
+        if recommendations.isEmpty {
+            recommendations.append(.string("Lighting contrast, shadow key, and cinema tone mapping look well balanced!"))
+        }
+        return .json(.object([
+            "directionalLightCount": .int(Int64(directionalCount)),
+            "shadowCastingLightCount": .int(Int64(shadowCasters)),
+            "emissiveMaterialCount": .int(Int64(emissiveMatCount)),
+            "totalLightIntensity": .double(totalLightIntensity),
+            "ambientIntensity": .double(snapshot.environment.ambientIntensity),
+            "keyToAmbientRatio": .double(contrastRatio),
+            "exposureStops": .double(snapshot.environment.exposureStops),
+            "hdriPreset": .string(snapshot.environment.preset.rawValue),
+            "toneMapper": .string(snapshot.environment.postProcess.toneMapper.rawValue),
+            "recommendations": .array(recommendations)
         ]))
     }
 
