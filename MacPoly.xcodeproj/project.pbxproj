@@ -224,6 +224,7 @@
 		D7D50BAB2DFF544B09141C96 /* pg_mesh_core.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 294C5257FA17B31AEFF4BF33 /* pg_mesh_core.cpp */; };
 		D9F59338D54472A6903340B4 /* UserPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = A03E4D6583F050CB1A6AE397 /* UserPreferences.swift */; };
 		DAA9D4F07A45FE422D822952 /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
+		DB2AE0BE008A2F9EDE222CB9 /* MedievalArchitectureGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = D09F2193B32391A6951F5AB7 /* MedievalArchitectureGenerators.swift */; };
 		DB8A35CEE18B0D025A0C10D7 /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3DA1AD2D4A5F4A1CA018B0D1 /* ImageIO.framework */; };
 		DC23B70909D009168344BD90 /* RenderJobRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE417533A65D48E6581BB157 /* RenderJobRunner.swift */; };
 		DD93443F41F5E4696A2817E1 /* StudioWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EB30557FD03E79874DB196B /* StudioWindowController.swift */; };
@@ -1036,6 +1037,7 @@
 		CCA2D1F9A7262628ADBDA206 /* PolyCoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyCoreTests.swift; sourceTree = "<group>"; };
 		CCAE9A85D25B282E339B6CD6 /* RenderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderSettings.swift; sourceTree = "<group>"; };
 		CFE7B50C4992AF1006A8B9D3 /* UVMaterialWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVMaterialWorkspaceView.swift; sourceTree = "<group>"; };
+		D09F2193B32391A6951F5AB7 /* MedievalArchitectureGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedievalArchitectureGenerators.swift; sourceTree = "<group>"; };
 		D11E7FA923808C1E5C734042 /* PolyMetalTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PolyMetalTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D4B7E25ED57BBA864E7F7654 /* CanonicalJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanonicalJSON.swift; sourceTree = "<group>"; };
 		D9872099C7B1EA7D7D727025 /* SkinningEvaluator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinningEvaluator.swift; sourceTree = "<group>"; };
@@ -1563,6 +1565,7 @@
 				967B881D73DF50964236076F /* Identifiers.swift */,
 				0572EDB812631C4E6F8E017E /* JapaneseArchitectureGenerators.swift */,
 				F633EF74119227AEA3F5F786 /* MathTypes.swift */,
+				D09F2193B32391A6951F5AB7 /* MedievalArchitectureGenerators.swift */,
 				2B867F015D5447C6D3D3F745 /* MeshHandle.swift */,
 				A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */,
 				581441B2001DE55512201140 /* ParametricMeshGenerators.swift */,
@@ -2460,6 +2463,7 @@
 				EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */,
 				150C81E2A0AA3B38E7DCEE12 /* JapaneseArchitectureGenerators.swift in Sources */,
 				4A50327FCD9688939AE9DC50 /* MathTypes.swift in Sources */,
+				DB2AE0BE008A2F9EDE222CB9 /* MedievalArchitectureGenerators.swift in Sources */,
 				5569663C177CA5D7A77E00C5 /* MeshHandle.swift in Sources */,
 				84FEBD9E562341B54B615E7D /* NodeGraphTypes.swift in Sources */,
 				1F0C826E433479CBF3712D90 /* ParametricMeshGenerators.swift in Sources */,

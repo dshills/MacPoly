@@ -1453,6 +1453,28 @@ final class PolyMCPTests: XCTestCase {
             "spp": .int(8)
         ])
         XCTAssertFalse(agxPT.isError, "V4.2 AgX Path Tracer render failed: \(agxPT.parsedText ?? .null)")
-        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 114, "Expected 114+ native MCP tools in V4.2")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 116, "Expected 116+ native MCP tools in V4.3")
+
+        // V4.3 Ashlar Brick Masonry & 2x2 Twill Carbon Weave + Castle Keep & Battlement Wall (116 Tools!)
+        for pat in ["brick", "carbonWeave"] {
+            let pRes = try await callTool(server: server, name: "material_create", arguments: [
+                "name": .string("V43_\(pat)"),
+                "baseColor": .array([.double(0.45), .double(0.42), .double(0.38), .double(1.0)]),
+                "roughness": .double(0.65),
+                "surfacePattern": .string(pat),
+                "patternScale": .double(1.8)
+            ])
+            XCTAssertFalse(pRes.isError, "V4.3 material_create(\(pat)) failed: \(pRes.parsedText ?? .null)")
+        }
+        let towerRes = try await callTool(server: server, name: "object_add_castle_tower", arguments: [
+            "name": .string("HighlandKeep"),
+            "stoneMaterial": .string("V43_brick")
+        ])
+        XCTAssertFalse(towerRes.isError, "object_add_castle_tower failed: \(towerRes.parsedText ?? .null)")
+        let wallRes = try await callTool(server: server, name: "object_add_battlement_wall", arguments: [
+            "name": .string("CurtainWall"),
+            "material": .string("V43_brick")
+        ])
+        XCTAssertFalse(wallRes.isError, "object_add_battlement_wall failed: \(wallRes.parsedText ?? .null)")
     }
 }

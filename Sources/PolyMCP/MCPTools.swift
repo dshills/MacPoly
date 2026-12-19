@@ -448,8 +448,8 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescence": MCPSchemaBuilder.number("V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
-                    "V3.8 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo"]
+                    "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -1760,6 +1760,41 @@ internal struct MCPToolRegistry: Sendable {
                     "brakeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (brake rotor & painted caliper).")
                 ]
             )
+        ),
+        // V4.3 Medieval Fortress & Highland Castle Architectural Generators (116 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_castle_tower",
+            description: "Add a watertight 2-slot Medieval Cylindrical Castle Keep / Turret Tower resting on Y = 0 (slot 0 = battered masonry shaft, corbel collar & crenelated merlons; slot 1 = steep conical slate roof & finial).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Tower shaft radius in meters (default 2.1)."),
+                    "height": MCPSchemaBuilder.number("Stone masonry height in meters (default 8.4)."),
+                    "merlons": MCPSchemaBuilder.integer("Number of crenelated merlon battlements (6..20, default 10)."),
+                    "hasSpireRoof": MCPSchemaBuilder.boolean("Include conical slate spire roof & finial (default true)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (14..48, default 28)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (ashlar stone masonry)."),
+                    "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (conical slate roof).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_battlement_wall",
+            description: "Add a watertight Crenelated Stone Castle Curtain Wall Segment resting on Y = 0 aligned along X with battered foundation plinth, corbel cornice, and dual rows of merlons.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Wall span along X in meters (default 7.5)."),
+                    "height": MCPSchemaBuilder.number("Wall height in meters (default 4.6)."),
+                    "thickness": MCPSchemaBuilder.number("Wall thickness along Z in meters (default 1.15)."),
+                    "merlons": MCPSchemaBuilder.integer("Number of merlon pairs along the parapet (2..18, default 6)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
         )
     ]
 
@@ -1943,6 +1978,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.2 Automotive Industrial Design Generators (114 Tools!)
             case "object_add_concept_supercar": return try await handleObjectAddConceptSupercar(arguments)
             case "object_add_alloy_wheel": return try await handleObjectAddAlloyWheel(arguments)
+
+            // V4.3 Medieval Fortress & Castle Generators (116 Tools!)
+            case "object_add_castle_tower": return try await handleObjectAddCastleTower(arguments)
+            case "object_add_battlement_wall": return try await handleObjectAddBattlementWall(arguments)
 
             default:
                 return .error(
@@ -3335,7 +3374,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -8126,6 +8165,61 @@ internal struct MCPToolRegistry: Sendable {
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))
+    }
+
+    private func handleObjectAddCastleTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MedievalArchitectureGenerators.castleTower(
+            radius: args["radius"]?.doubleValue ?? 2.1,
+            height: args["height"]?.doubleValue ?? 8.4,
+            merlons: Int(args["merlons"]?.intValue ?? 10),
+            hasSpireRoof: args["hasSpireRoof"]?.boolValue ?? true,
+            segments: Int(args["segments"]?.intValue ?? 28)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CastleTower", in: snapshot)
+        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let roofSlot: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, roofSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Castle Tower (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddBattlementWall(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MedievalArchitectureGenerators.battlementWall(
+            length: args["length"]?.doubleValue ?? 7.5,
+            height: args["height"]?.doubleValue ?? 4.6,
+            thickness: args["thickness"]?.doubleValue ?? 1.15,
+            merlons: Int(args["merlons"]?.intValue ?? 6)
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: "BattlementWall",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Battlement Wall"
+        )
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

@@ -657,10 +657,41 @@ static inline void ptApplyProceduralSurfacePattern(
         float matrixSpeckle = 0.94f + 0.12f * ptProcNoise3(tp * 5.0f);
         baseColor = mix(baseColor * matrixSpeckle, chipPalette, isChip * 0.88f);
         roughness = clamp(mix(roughness + 0.08f, max(roughness - 0.10f, 0.06f), isChip), 0.04f, 0.96f);
+    } else if (patternCode == 6u) {
+        // V4.3 Architectural Running-Bond Ashlar Stone / Brick Masonry
+        float courseY = p.y * 2.2f;
+        float row = floor(courseY);
+        float rowFrac = fract(courseY);
+        float stagger = fmod(abs(row), 2.0f) * 0.5f;
+        float horiz = (p.x + p.z) * 1.05f + stagger;
+        float col = floor(horiz);
+        float colFrac = fract(horiz);
+        float mortarY = 1.0f - smoothstep(0.035f, 0.075f, min(rowFrac, 1.0f - rowFrac));
+        float mortarX = 1.0f - smoothstep(0.025f, 0.058f, min(colFrac, 1.0f - colFrac));
+        float mortar = saturate(max(mortarY, mortarX));
+        float blockHash = ptProcHash3(float3(col, row, floor(p.x - p.z) * 0.25f));
+        float stoneGrain = 0.86f + 0.28f * ptProcFBM3(p * 3.8f);
+        float3 tintVar = mix(float3(0.82f, 0.80f, 0.77f), float3(1.16f, 1.12f, 1.05f), blockHash);
+        float3 stoneCol = saturate(baseColor * tintVar * stoneGrain);
+        float3 mortarCol = baseColor * 0.36f + float3(0.035f, 0.034f, 0.032f);
+        baseColor = mix(stoneCol, mortarCol, mortar);
+        roughness = clamp(mix(roughness + (blockHash - 0.5f) * 0.12f, 0.92f, mortar), 0.15f, 0.98f);
+    } else if (patternCode == 7u) {
+        // V4.3 High-Tech 2x2 Twill Woven Carbon Fiber
+        float2 uvW = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 4.5f;
+        float2 cell = floor(uvW);
+        float2 f = fract(uvW);
+        float twill = fmod(abs(cell.x + cell.y), 4.0f);
+        bool isWarp = (twill < 2.0f);
+        float strand = isWarp ? sin(f.x * 3.14159265f) : sin(f.y * 3.14159265f);
+        float micro = 0.78f + 0.36f * strand;
+        float weaveShade = isWarp ? (0.85f * micro) : (1.28f * micro);
+        baseColor = saturate(baseColor * weaveShade);
+        roughness = clamp(isWarp ? (roughness + 0.10f) : max(roughness - 0.09f, 0.08f), 0.06f, 0.88f);
     }
 }
 
-// V3.9 Analytical 3D Procedural Micro-Bump Height & Normal Perturbation (Path Tracer parity)
+// V3.9 / V4.3 Analytical 3D Procedural Micro-Bump Height & Normal Perturbation (Path Tracer parity)
 static inline float ptProcPatternHeight(uint patternCode, float3 p) {
     if (patternCode == 1u) {
         float n = ptProcNoise3(p * 1.15f);
@@ -687,6 +718,21 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
              + ptProcNoise3(p * float3(2.1f, 52.0f, 52.0f) + float3(3.1f, 7.4f, 1.9f)) * 0.35f;
     } else if (patternCode == 5u) {
         return 0.45f * ptProcNoise3(p * 6.5f) + 0.25f * ptProcNoise3(p * 13.0f);
+    } else if (patternCode == 6u) {
+        float courseY = p.y * 2.2f;
+        float row = floor(courseY);
+        float rowFrac = fract(courseY);
+        float horiz = (p.x + p.z) * 1.05f + fmod(abs(row), 2.0f) * 0.5f;
+        float colFrac = fract(horiz);
+        float mY = smoothstep(0.025f, 0.095f, min(rowFrac, 1.0f - rowFrac));
+        float mX = smoothstep(0.018f, 0.075f, min(colFrac, 1.0f - colFrac));
+        return (mY * mX) * (0.78f + 0.22f * ptProcNoise3(p * 5.2f));
+    } else if (patternCode == 7u) {
+        float2 uvW = float2(p.x + p.y * 0.5f, p.z + p.y * 0.5f) * 4.5f;
+        float2 cell = floor(uvW);
+        float2 f = fract(uvW);
+        bool isWarp = (fmod(abs(cell.x + cell.y), 4.0f) < 2.0f);
+        return isWarp ? sin(f.x * 3.14159265f) : (sin(f.y * 3.14159265f) * 0.85f);
     }
     return 0.0f;
 }
@@ -717,8 +763,10 @@ static inline float3 ptApplyProceduralSurfaceBump(
     float3 r2 = ptSafeNormalize(modelMatrix[2].xyz, float3(0.0f, 0.0f, 1.0f));
     float3 gradWorld = r0 * gradLocal.x + r1 * gradLocal.y + r2 * gradLocal.z;
     float3 gradTangent = gradWorld - N * dot(gradWorld, N);
-    float amp = (patternCode == 3u) ? 0.014f :
+    float amp = (patternCode == 6u) ? 0.022f :
+                (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
+                (patternCode == 7u) ? 0.010f :
                 (patternCode == 4u) ? 0.006f :
                 (patternCode == 5u) ? 0.009f : 0.007f;
     float3 bumped = ptSafeNormalize(N - gradTangent * amp, N);

@@ -880,6 +880,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case venetianTerrazzo = "Venetian Terrazzo"
     case imperialJade = "Imperial Jade"
     case warmBeeswax = "Warm Beeswax"
+    case ashlarMasonry = "Ashlar Stone"
+    case twillCarbon = "Twill Carbon"
 
     public var id: String { rawValue }
 
@@ -899,6 +901,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .venetianTerrazzo: return Color(red: 0.78, green: 0.68, blue: 0.58)
         case .imperialJade: return Color(red: 0.14, green: 0.64, blue: 0.38)
         case .warmBeeswax: return Color(red: 0.96, green: 0.76, blue: 0.38)
+        case .ashlarMasonry: return Color(red: 0.56, green: 0.52, blue: 0.46)
+        case .twillCarbon: return Color(red: 0.16, green: 0.18, blue: 0.20)
         }
     }
 
@@ -1090,6 +1094,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
+        case .ashlarMasonry:
+            copy.baseColorFactor = SIMD4<Double>(0.52, 0.48, 0.43, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.76
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.2
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .brick
+            copy.patternScale = 1.25
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .twillCarbon:
+            copy.baseColorFactor = SIMD4<Double>(0.055, 0.06, 0.068, 1.0)
+            copy.metallicFactor = 0.22
+            copy.roughnessFactor = 0.24
+            copy.clearcoatFactor = 0.85
+            copy.clearcoatRoughness = 0.05
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .carbonWeave
+            copy.patternScale = 4.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
         }
         return copy
     }
@@ -1243,6 +1279,8 @@ public struct AdvancedPBRMaterialSectionView: View {
                         Text("Checker Tile").tag(ProceduralSurfacePattern.checker)
                         Text("Brushed Metal").tag(ProceduralSurfacePattern.brushedMetal)
                         Text("Terrazzo").tag(ProceduralSurfacePattern.terrazzo)
+                        Text("Stone / Brick").tag(ProceduralSurfacePattern.brick)
+                        Text("Twill Carbon").tag(ProceduralSurfacePattern.carbonWeave)
                     }
                     .labelsHidden()
                     .controlSize(.small)

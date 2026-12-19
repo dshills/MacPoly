@@ -1253,6 +1253,79 @@ def build_hypercar_studio_reveal():
     run_mcp_session("HypercarStudioReveal", calls)
 
 
+def build_highland_castle_keep():
+    macpoly_path = os.path.join(EXAMPLES, "HighlandCastleKeep.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "HighlandCastleKeep.usdz")
+    png_path = os.path.join(EXAMPLES, "HighlandCastleKeep.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "HighlandCastleKeep"}),
+        # Scottish Highland Fortress PBR 2.0 + V4.3 3D Running-Bond Ashlar Stone Masonry (`brick`)!
+        ("material_create", {"name": "HighlandLochWater", "baseColor": [0.015, 0.032, 0.052, 1.0], "metallic": 0.06, "roughness": 0.025, "clearcoat": 1.0, "clearcoatRoughness": 0.018}),
+        ("material_create", {"name": "CastleAshlarStone", "baseColor": [0.46, 0.43, 0.38, 1.0], "metallic": 0.0, "roughness": 0.76, "surfacePattern": "brick", "patternScale": 0.78}),
+        ("material_create", {"name": "KeepSlateSpire", "baseColor": [0.10, 0.13, 0.19, 1.0], "metallic": 0.10, "roughness": 0.42, "clearcoat": 0.30, "surfacePattern": "checker", "patternScale": 3.2}),
+        ("material_create", {"name": "CragBasaltRock", "baseColor": [0.16, 0.17, 0.16, 1.0], "metallic": 0.0, "roughness": 0.88, "surfacePattern": "marble", "patternScale": 0.55}),
+        ("material_create", {"name": "TorchlitWindow", "baseColor": [1.0, 0.76, 0.30, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [8.5, 4.2, 0.95]}),
+        ("material_create", {"name": "HighlandPineBark", "baseColor": [0.18, 0.12, 0.075, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "woodGrain", "patternScale": 2.8}),
+        ("material_create", {"name": "HighlandPineGreen", "baseColor": [0.07, 0.19, 0.10, 1.0], "metallic": 0.0, "roughness": 0.72}),
+        ("material_create", {"name": "IronBrazier", "baseColor": [0.06, 0.065, 0.072, 1.0], "metallic": 0.86, "roughness": 0.42}),
+        # Mirror-calm Scottish Highland Loch
+        ("object_add_primitive", {"kind": "plane", "name": "HighlandLoch", "size": 110.0, "translation": [0.0, 0.0, -14.0], "material": "HighlandLochWater"}),
+        # Rugged Basalt Fortress Crag Island + Distant Misty Highland Munros
+        ("object_add_cliff_island", {"name": "CastleCragIsland", "radius": 10.5, "height": 3.2, "plateauRadius": 7.6, "seed": 777, "segments": 40, "translation": [0.0, -0.35, -7.5], "material": "CragBasaltRock"}),
+        ("object_add_cliff_island", {"name": "HighlandMunro_L", "radius": 18.0, "height": 14.5, "plateauRadius": 3.2, "seed": 223, "segments": 36, "translation": [-22.0, -0.5, -34.0], "material": "CragBasaltRock"}),
+        ("object_add_cliff_island", {"name": "HighlandMunro_R", "radius": 20.0, "height": 16.0, "plateauRadius": 3.6, "seed": 337, "segments": 36, "translation": [21.0, -0.5, -38.0], "material": "CragBasaltRock"}),
+        # Grand Central Highland Stone Keep + Flanking Conical-Spire Turret Towers!
+        ("object_add_castle_tower", {"name": "GrandCentralKeep", "radius": 2.75, "height": 10.2, "merlons": 12, "hasSpireRoof": True, "segments": 32, "translation": [0.0, 2.75, -9.2], "stoneMaterial": "CastleAshlarStone", "roofMaterial": "KeepSlateSpire"}),
+        ("object_add_castle_tower", {"name": "WestWatchTurret", "radius": 1.65, "height": 7.2, "merlons": 9, "hasSpireRoof": True, "segments": 28, "translation": [-4.8, 2.75, -6.2], "stoneMaterial": "CastleAshlarStone", "roofMaterial": "KeepSlateSpire"}),
+        ("object_add_castle_tower", {"name": "EastWatchTurret", "radius": 1.65, "height": 7.2, "merlons": 9, "hasSpireRoof": True, "segments": 28, "translation": [4.8, 2.75, -6.2], "stoneMaterial": "CastleAshlarStone", "roofMaterial": "KeepSlateSpire"}),
+        ("object_add_castle_tower", {"name": "RearRampartTower", "radius": 1.45, "height": 8.4, "merlons": 8, "hasSpireRoof": False, "segments": 24, "translation": [-3.4, 2.75, -11.4], "stoneMaterial": "CastleAshlarStone", "roofMaterial": "KeepSlateSpire"}),
+        # Crenelated Stone Curtain Walls linking the towers + Central Gothic Gatehouse Arch!
+        ("object_add_battlement_wall", {"name": "CurtainWall_FL", "length": 3.8, "height": 4.2, "thickness": 1.05, "merlons": 4, "translation": [-2.75, 2.75, -5.8], "material": "CastleAshlarStone"}),
+        ("object_add_battlement_wall", {"name": "CurtainWall_FR", "length": 3.8, "height": 4.2, "thickness": 1.05, "merlons": 4, "translation": [2.75, 2.75, -5.8], "material": "CastleAshlarStone"}),
+        ("object_add_archway", {"name": "GatehouseArch", "style": "gothic", "span": 2.6, "openingHeight": 3.4, "thickness": 0.65, "depth": 1.35, "segments": 24, "translation": [0.0, 2.75, -5.65], "material": "CastleAshlarStone"}),
+        # Warm Torchlit Arrow-Slit & Keep Hall Windows!
+        ("object_add_rounded_box", {"name": "KeepWindow_Main", "width": 0.85, "height": 1.45, "depth": 0.40, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 9.2, -6.62], "material": "TorchlitWindow"}),
+        ("object_add_rounded_box", {"name": "KeepWindow_LowL", "width": 0.55, "height": 1.05, "depth": 0.40, "bevelRadius": 0.03, "segments": 2, "translation": [-1.25, 6.8, -6.92], "rotationDegrees": [0.0, -25.0, 0.0], "material": "TorchlitWindow"}),
+        ("object_add_rounded_box", {"name": "KeepWindow_LowR", "width": 0.55, "height": 1.05, "depth": 0.40, "bevelRadius": 0.03, "segments": 2, "translation": [1.25, 6.8, -6.92], "rotationDegrees": [0.0, 25.0, 0.0], "material": "TorchlitWindow"}),
+        ("object_add_rounded_box", {"name": "TurretWindow_W", "width": 0.48, "height": 0.92, "depth": 0.35, "bevelRadius": 0.02, "segments": 2, "translation": [-4.8, 7.2, -4.65], "material": "TorchlitWindow"}),
+        ("object_add_rounded_box", {"name": "TurretWindow_E", "width": 0.48, "height": 0.92, "depth": 0.35, "bevelRadius": 0.02, "segments": 2, "translation": [4.8, 7.2, -4.65], "material": "TorchlitWindow"}),
+        # Iconic Arched Stone Loch Causeway Bridge leading straight into the castle gatehouse!
+        ("object_add_arched_bridge", {"name": "LochCausewayBridge", "span": 9.8, "width": 2.4, "archRise": 1.75, "deckThickness": 0.32, "parapetHeight": 0.78, "segments": 32, "translation": [0.0, 0.0, 4.4], "rotationDegrees": [0.0, 90.0, 0.0], "material": "CastleAshlarStone"}),
+        # Twin Burning Gatehouse Torches & Highland Pine Cluster on the crag edge
+        ("object_add_lantern_post", {"name": "GateTorch_L", "height": 2.6, "baseRadius": 0.14, "armReach": 0.30, "translation": [-1.85, 2.75, -4.45], "ironMaterial": "IronBrazier", "glassMaterial": "TorchlitWindow"}),
+        ("object_add_lantern_post", {"name": "GateTorch_R", "height": 2.6, "baseRadius": 0.14, "armReach": 0.30, "translation": [1.85, 2.75, -4.45], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "IronBrazier", "glassMaterial": "TorchlitWindow"}),
+        ("object_add_procedural_tree", {"name": "HighlandPine_L", "height": 3.8, "trunkRadius": 0.12, "branchDepth": 3, "seed": 811, "translation": [-7.4, 2.4, -5.2], "barkMaterial": "HighlandPineBark", "foliageMaterial": "HighlandPineGreen"}),
+        ("object_add_procedural_tree", {"name": "HighlandPine_R", "height": 3.4, "trunkRadius": 0.11, "branchDepth": 3, "seed": 919, "translation": [7.2, 2.4, -5.5], "barkMaterial": "HighlandPineBark", "foliageMaterial": "HighlandPineGreen"}),
+        # Dramatic Scottish Highland Golden-Blue Twilight + AgX Cinema Filmic View Transform!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.04, 0.06, 0.11],
+            "exposureStops": -0.30,
+            "ambientIntensity": 0.24,
+            "hdriRotationDegrees": 135.0,
+            "hdriBackgroundBlur": 0.20,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "HighlandSunsetKey", "kind": "directional", "position": [-20.0, 12.0, 14.0], "target": [0.0, 6.0, -8.0], "color": [1.0, 0.74, 0.44], "intensity": 2.6, "castsShadows": True}),
+        ("object_add_light", {"name": "GateTorchWarmth", "kind": "point", "position": [0.0, 5.0, -4.0], "color": [1.0, 0.65, 0.24], "intensity": 34.0, "range": 16.0, "castsShadows": True}),
+        ("object_add_light", {"name": "KeepHallGlow", "kind": "point", "position": [0.0, 9.2, -5.8], "color": [1.0, 0.70, 0.28], "intensity": 22.0, "range": 14.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.024,
+            "fogColor": [0.16, 0.20, 0.30],
+            "fogHeightFalloff": 0.12,
+            "fogBaseHeight": 0.6,
+            "fogStartDistance": 9.0,
+            "fogMaxOpacity": 0.82
+        }),
+        ("object_add_camera", {"name": "HighlandHeroCam", "position": [8.6, 5.4, 17.8], "target": [-0.3, 6.8, -7.8], "focalLengthMM": 30.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "HighlandHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 25.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("HighlandCastleKeep", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1278,6 +1351,7 @@ if __name__ == "__main__":
         ("KyotoAutumnTemple", build_kyoto_autumn_temple),
         ("JadeTeaCeremony", build_jade_tea_ceremony),
         ("HypercarStudioReveal", build_hypercar_studio_reveal),
+        ("HighlandCastleKeep", build_highland_castle_keep),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1285,4 +1359,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.2 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.3 showcase example(s) successfully!")
