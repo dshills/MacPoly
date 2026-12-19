@@ -876,6 +876,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case roseGold = "18k Rose Gold"
     case anodizedTitanium = "Anodized Titanium"
     case iridescentPearl = "Iridescent Pearl"
+    case carraraMarble = "Carrara Marble"
+    case venetianTerrazzo = "Venetian Terrazzo"
 
     public var id: String { rawValue }
 
@@ -891,6 +893,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .roseGold: return Color(red: 0.95, green: 0.70, blue: 0.56)
         case .anodizedTitanium: return Color(red: 0.44, green: 0.64, blue: 0.94)
         case .iridescentPearl: return Color(red: 0.94, green: 0.86, blue: 0.96)
+        case .carraraMarble: return Color(red: 0.92, green: 0.91, blue: 0.89)
+        case .venetianTerrazzo: return Color(red: 0.78, green: 0.68, blue: 0.58)
         }
     }
 
@@ -1016,6 +1020,37 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.iridescenceThicknessNM = 540.0
             copy.sheenColor = SIMD3<Double>(0.95, 0.88, 1.0)
             copy.sheenRoughness = 0.25
+            copy.surfacePattern = .none
+            copy.doubleSided = false
+        case .carraraMarble:
+            copy.baseColorFactor = SIMD4<Double>(0.90, 0.89, 0.86, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.14
+            copy.clearcoatFactor = 0.55
+            copy.clearcoatRoughness = 0.08
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.52
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.surfacePattern = .marble
+            copy.patternScale = 2.2
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .venetianTerrazzo:
+            copy.baseColorFactor = SIMD4<Double>(0.84, 0.80, 0.74, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.24
+            copy.clearcoatFactor = 0.40
+            copy.clearcoatRoughness = 0.12
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.surfacePattern = .terrazzo
+            copy.patternScale = 2.6
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
             copy.doubleSided = false
         }
         return copy
@@ -1113,6 +1148,42 @@ public struct AdvancedPBRMaterialSectionView: View {
                 if material.iridescenceFactor > 1e-3 {
                     pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM") { v in
                         var copy = material; copy.iridescenceThicknessNM = v; onUpdate(copy)
+                    }
+                }
+
+                Divider().padding(.vertical, 1)
+
+                HStack {
+                    Text("3D Pattern")
+                        .font(.caption)
+                        .frame(width: 72, alignment: .leading)
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { material.surfacePattern },
+                            set: { newPat in
+                                MainActor.assumeIsolated {
+                                    var copy = material
+                                    copy.surfacePattern = newPat
+                                    onUpdate(copy)
+                                }
+                            }
+                        )
+                    ) {
+                        Text("None").tag(ProceduralSurfacePattern.none)
+                        Text("Marble").tag(ProceduralSurfacePattern.marble)
+                        Text("Wood Grain").tag(ProceduralSurfacePattern.woodGrain)
+                        Text("Checker Tile").tag(ProceduralSurfacePattern.checker)
+                        Text("Brushed Metal").tag(ProceduralSurfacePattern.brushedMetal)
+                        Text("Terrazzo").tag(ProceduralSurfacePattern.terrazzo)
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("macpoly.material.surfacePattern")
+                }
+                if material.surfacePattern != .none {
+                    pbrSlider("Pattern Scale", value: material.patternScale, range: 0.2...20.0, id: "patternScale") { v in
+                        var copy = material; copy.patternScale = v; onUpdate(copy)
                     }
                 }
 

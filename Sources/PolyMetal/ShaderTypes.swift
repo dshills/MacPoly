@@ -506,7 +506,8 @@ public struct MaterialUniforms: Sendable {
     public var iridescenceFactor: Float
     /// V3.4 physical thin-film thickness in nanometers [100..1200].
     public var iridescenceThicknessNM: Float
-    public var pad2: UInt32
+    /// V3.8 procedural surface pattern spatial scale.
+    public var patternScale: Float
 
     public static let flagHasBaseColorTex: UInt32 = 1 << 0
     public static let flagHasMetallicRoughnessTex: UInt32 = 1 << 1
@@ -533,6 +534,7 @@ public struct MaterialUniforms: Sendable {
         ior: Float = 1.5,
         iridescenceFactor: Float = 0.0,
         iridescenceThicknessNM: Float = 420.0,
+        patternScale: Float = 2.5,
         flags: UInt32 = 0
     ) {
         self.baseColorFactor = baseColorFactor
@@ -543,7 +545,7 @@ public struct MaterialUniforms: Sendable {
         self.flags = flags
         self.iridescenceFactor = iridescenceFactor
         self.iridescenceThicknessNM = iridescenceThicknessNM
-        self.pad2 = 0
+        self.patternScale = patternScale
     }
 }
 

@@ -208,6 +208,38 @@ public struct TextureBinding: Sendable, Hashable, Codable {
     }
 }
 
+/// V3.8 Zero-texture infinite-resolution 3D procedural surface patterns evaluated natively in Metal (Raster + Path Tracer 2.0).
+public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, Hashable {
+    case none
+    case marble
+    case woodGrain
+    case checker
+    case brushedMetal
+    case terrazzo
+
+    public var shaderCode: UInt32 {
+        switch self {
+        case .none: return 0
+        case .marble: return 1
+        case .woodGrain: return 2
+        case .checker: return 3
+        case .brushedMetal: return 4
+        case .terrazzo: return 5
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .none: return "None (Solid)"
+        case .marble: return "Carrara Marble Veins"
+        case .woodGrain: return "Natural Wood Grain"
+        case .checker: return "Architectural Checker"
+        case .brushedMetal: return "Brushed Micro-Grain"
+        case .terrazzo: return "Italian Terrazzo"
+        }
+    }
+}
+
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public let id: MaterialID
     public var name: String
@@ -240,6 +272,10 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var iridescenceFactor: Double
     /// V3.4 Thin-film optical layer thickness in nanometers (100..1200 nm, default 420 nm).
     public var iridescenceThicknessNM: Double
+    /// V3.8 Infinite-resolution 3D procedural surface pattern evaluated natively in Metal.
+    public var surfacePattern: ProceduralSurfacePattern
+    /// V3.8 Spatial frequency multiplier for `surfacePattern` (default 2.5).
+    public var patternScale: Double
     /// Optional procedural shader node graph (V1.6 / Track C).
     public var shaderGraph: ShaderNodeGraph?
 
@@ -268,6 +304,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         dispersion: Double = 0.0,
         iridescenceFactor: Double = 0.0,
         iridescenceThicknessNM: Double = 420.0,
+        surfacePattern: ProceduralSurfacePattern = .none,
+        patternScale: Double = 2.5,
         shaderGraph: ShaderNodeGraph? = nil
     ) {
         self.id = id
@@ -294,12 +332,14 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         self.dispersion = min(max(dispersion, 0.0), 1.0)
         self.iridescenceFactor = min(max(iridescenceFactor, 0.0), 1.0)
         self.iridescenceThicknessNM = min(max(iridescenceThicknessNM, 100.0), 1200.0)
+        self.surfacePattern = surfacePattern
+        self.patternScale = max(0.05, min(100.0, patternScale))
         self.shaderGraph = shaderGraph
     }
 
     public var usesExtendedPBR: Bool {
         clearcoatFactor > 1e-6 || transmissionFactor > 1e-6 || abs(ior - 1.5) > 1e-6 ||
-        dispersion > 1e-6 || iridescenceFactor > 1e-6 ||
+        dispersion > 1e-6 || iridescenceFactor > 1e-6 || surfacePattern != .none ||
         sheenColor.x > 1e-6 || sheenColor.y > 1e-6 || sheenColor.z > 1e-6
     }
 
@@ -308,7 +348,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
-        case iridescenceFactor, iridescenceThicknessNM, shaderGraph
+        case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale, shaderGraph
     }
 
     public init(from decoder: any Decoder) throws {
@@ -337,6 +377,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         dispersion = try c.decodeIfPresent(Double.self, forKey: .dispersion) ?? 0.0
         iridescenceFactor = try c.decodeIfPresent(Double.self, forKey: .iridescenceFactor) ?? 0.0
         iridescenceThicknessNM = try c.decodeIfPresent(Double.self, forKey: .iridescenceThicknessNM) ?? 420.0
+        surfacePattern = try c.decodeIfPresent(ProceduralSurfacePattern.self, forKey: .surfacePattern) ?? .none
+        patternScale = try c.decodeIfPresent(Double.self, forKey: .patternScale) ?? 2.5
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
     }
 

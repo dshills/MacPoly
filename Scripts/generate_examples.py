@@ -862,6 +862,99 @@ def build_coastal_lighthouse_storm():
     run_mcp_session("CoastalLighthouseStorm", calls)
 
 
+def build_renaissance_cathedral():
+    macpoly_path = os.path.join(EXAMPLES, "RenaissanceCathedral.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "RenaissanceCathedral.usdz")
+    png_path = os.path.join(EXAMPLES, "RenaissanceCathedral.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "RenaissanceCathedral"}),
+        # All 5 V3.8 Zero-Texture 3D Procedural Surface Shaders in one monumental nave!
+        ("material_create", {"name": "NaveCheckerMarble", "baseColor": [0.90, 0.88, 0.84, 1.0], "metallic": 0.0, "roughness": 0.06, "clearcoat": 0.95, "clearcoatRoughness": 0.03, "surfacePattern": "checker", "patternScale": 0.95}),
+        ("material_create", {"name": "CarraraMarble", "baseColor": [0.92, 0.90, 0.86, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.45, "clearcoatRoughness": 0.08, "surfacePattern": "marble", "patternScale": 0.85}),
+        ("material_create", {"name": "NeroMarquina", "baseColor": [0.055, 0.06, 0.072, 1.0], "metallic": 0.0, "roughness": 0.14, "clearcoat": 0.72, "clearcoatRoughness": 0.05, "surfacePattern": "marble", "patternScale": 0.95}),
+        ("material_create", {"name": "SanctuaryTerrazzo", "baseColor": [0.84, 0.79, 0.72, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.55, "clearcoatRoughness": 0.07, "surfacePattern": "terrazzo", "patternScale": 1.65}),
+        ("material_create", {"name": "ChoirWalnut", "baseColor": [0.30, 0.16, 0.075, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.50, "clearcoatRoughness": 0.12, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "BrushedAltarGold", "baseColor": [0.96, 0.78, 0.34, 1.0], "metallic": 0.98, "roughness": 0.18, "surfacePattern": "brushedMetal", "patternScale": 4.2}),
+        ("material_create", {"name": "ReliquaryDiamond", "baseColor": [0.97, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 2.417, "dispersion": 0.92}),
+        # Richly saturated glowing stained glass (avoid clipping to white!)
+        ("material_create", {"name": "RoseGlassGold", "baseColor": [1.0, 0.74, 0.20, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [2.8, 1.65, 0.25]}),
+        ("material_create", {"name": "RoseGlassRuby", "baseColor": [0.88, 0.08, 0.12, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [2.4, 0.14, 0.18]}),
+        ("material_create", {"name": "RoseGlassSapphire", "baseColor": [0.08, 0.26, 0.92, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [0.18, 0.62, 2.8]}),
+        ("material_create", {"name": "CandleFlame", "baseColor": [1.0, 0.80, 0.36, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.5, 2.4, 0.55]}),
+        # Polished checkerboard Italian marble nave floor + enclosing side nave walls
+        ("object_add_rounded_box", {"name": "NaveFloor", "width": 16.0, "height": 0.20, "depth": 26.0, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, -2.0], "material": "NaveCheckerMarble"}),
+        ("object_add_rounded_box", {"name": "NaveWall_L", "width": 0.45, "height": 10.5, "depth": 22.0, "bevelRadius": 0.03, "segments": 2, "translation": [-6.2, 5.25, -1.0], "material": "NeroMarquina"}),
+        ("object_add_rounded_box", {"name": "NaveWall_R", "width": 0.45, "height": 10.5, "depth": 22.0, "bevelRadius": 0.03, "segments": 2, "translation": [6.2, 5.25, -1.0], "material": "NeroMarquina"}),
+        ("object_add_rounded_box", {"name": "NaveVaultCeiling", "width": 13.5, "height": 0.40, "depth": 22.0, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 9.6, -1.0], "material": "NeroMarquina"}),
+        # Stepped Venetian Terrazzo sanctuary dais
+        ("object_add_rounded_box", {"name": "ChancelStep1", "width": 8.4, "height": 0.24, "depth": 6.4, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 0.12, -5.6], "material": "SanctuaryTerrazzo"}),
+        ("object_add_rounded_box", {"name": "ChancelStep2", "width": 6.2, "height": 0.24, "depth": 4.4, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 0.36, -6.0], "material": "SanctuaryTerrazzo"}),
+        # Soaring Gothic pointed Carrara marble nave arches elevated onto vaulted piers
+        ("object_add_archway", {"name": "NaveArch_Front", "style": "gothic", "span": 7.6, "openingHeight": 6.6, "thickness": 0.70, "depth": 0.85, "segments": 32, "translation": [0.0, 0.0, 2.0], "material": "CarraraMarble"}),
+        ("object_add_archway", {"name": "NaveArch_Mid", "style": "gothic", "span": 7.6, "openingHeight": 6.6, "thickness": 0.70, "depth": 0.85, "segments": 32, "translation": [0.0, 0.0, -2.6], "material": "CarraraMarble"}),
+        ("object_add_archway", {"name": "NaveArch_Apse", "style": "gothic", "span": 7.6, "openingHeight": 6.6, "thickness": 0.70, "depth": 0.90, "segments": 32, "translation": [0.0, 0.0, -7.2], "material": "CarraraMarble"}),
+        # Flanking Carrara fluted nave colonnade
+        ("object_add_fluted_column", {"name": "NaveCol_L1", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [-4.25, 0.0, -0.3], "material": "CarraraMarble"}),
+        ("object_add_fluted_column", {"name": "NaveCol_R1", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [4.25, 0.0, -0.3], "material": "CarraraMarble"}),
+        ("object_add_fluted_column", {"name": "NaveCol_L2", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [-4.25, 0.0, -4.9], "material": "CarraraMarble"}),
+        ("object_add_fluted_column", {"name": "NaveCol_R2", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [4.25, 0.0, -4.9], "material": "CarraraMarble"}),
+        # Dark gold-veined Nero Marquina apse wall housing the stained-glass rose window with gold tracery spokes
+        ("object_add_rounded_box", {"name": "ApseWall", "width": 13.5, "height": 10.5, "depth": 0.55, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 5.25, -9.8], "material": "NeroMarquina"}),
+        ("object_add_primitive", {"kind": "torus", "name": "RoseFrameOuter", "majorRadius": 1.88, "minorRadius": 0.14, "segments": 40, "translation": [0.0, 4.15, -9.45], "rotationDegrees": [90.0, 0.0, 0.0], "material": "CarraraMarble"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RoseGlassDiscOuter", "radius": 1.78, "height": 0.08, "segments": 36, "translation": [0.0, 4.15, -9.49], "rotationDegrees": [90.0, 0.0, 0.0], "material": "RoseGlassSapphire"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RoseGlassDiscMid", "radius": 1.18, "height": 0.10, "segments": 32, "translation": [0.0, 4.15, -9.47], "rotationDegrees": [90.0, 0.0, 0.0], "material": "RoseGlassRuby"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "RoseGlassDiscCore", "radius": 0.56, "height": 0.12, "segments": 28, "translation": [0.0, 4.15, -9.45], "rotationDegrees": [90.0, 0.0, 0.0], "material": "RoseGlassGold"}),
+        ("object_add_primitive", {"kind": "torus", "name": "RoseTraceryRing1", "majorRadius": 1.18, "minorRadius": 0.06, "segments": 32, "translation": [0.0, 4.15, -9.38], "rotationDegrees": [90.0, 0.0, 0.0], "material": "BrushedAltarGold"}),
+        ("object_add_primitive", {"kind": "torus", "name": "RoseTraceryRing2", "majorRadius": 0.56, "minorRadius": 0.05, "segments": 28, "translation": [0.0, 4.15, -9.36], "rotationDegrees": [90.0, 0.0, 0.0], "material": "BrushedAltarGold"}),
+        ("object_add_rounded_box", {"name": "RoseMullionV", "width": 0.08, "height": 3.55, "depth": 0.08, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "material": "BrushedAltarGold"}),
+        ("object_add_rounded_box", {"name": "RoseMullionH", "width": 3.55, "height": 0.08, "depth": 0.08, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "material": "BrushedAltarGold"}),
+        ("object_add_rounded_box", {"name": "RoseMullionD1", "width": 3.55, "height": 0.07, "depth": 0.07, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "rotationDegrees": [0.0, 0.0, 45.0], "material": "BrushedAltarGold"}),
+        ("object_add_rounded_box", {"name": "RoseMullionD2", "width": 3.55, "height": 0.07, "depth": 0.07, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "rotationDegrees": [0.0, 0.0, -45.0], "material": "BrushedAltarGold"}),
+        # Carved Walnut High Altar Table & Flanking Sanctuary Choir Pews
+        ("object_add_rounded_box", {"name": "AltarBase", "width": 2.9, "height": 0.92, "depth": 1.18, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 0.94, -5.85], "material": "ChoirWalnut"}),
+        ("object_add_rounded_box", {"name": "AltarMensa", "width": 3.25, "height": 0.13, "depth": 1.38, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 1.46, -5.85], "material": "CarraraMarble"}),
+        ("object_add_rounded_box", {"name": "Pew_L1", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [-2.45, 0.36, 0.2], "material": "ChoirWalnut"}),
+        ("object_add_rounded_box", {"name": "Pew_R1", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [2.45, 0.36, 0.2], "material": "ChoirWalnut"}),
+        ("object_add_rounded_box", {"name": "Pew_L2", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [-2.45, 0.36, -1.6], "material": "ChoirWalnut"}),
+        ("object_add_rounded_box", {"name": "Pew_R2", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [2.45, 0.36, -1.6], "material": "ChoirWalnut"}),
+        # Brushed-Gold Reliquary Pedestal + Brilliant Spectral Diamond Crown + Symmetrical Gold Sanctuary Candelabras
+        ("object_add_primitive", {"kind": "cylinder", "name": "ReliquaryPedestal", "radius": 0.22, "height": 0.26, "segments": 32, "translation": [0.0, 1.65, -5.85], "material": "BrushedAltarGold"}),
+        ("object_add_gemstone", {"name": "SanctuaryRelicGem", "cut": "brilliant", "radius": 0.34, "crownHeight": 0.17, "pavilionDepth": 0.32, "translation": [0.0, 1.80, -5.85], "material": "ReliquaryDiamond"}),
+        ("object_add_primitive", {"kind": "torus", "name": "RelicHalo", "majorRadius": 0.58, "minorRadius": 0.04, "segments": 36, "translation": [0.0, 2.22, -5.85], "rotationDegrees": [90.0, 0.0, 0.0], "material": "BrushedAltarGold"}),
+        ("object_add_lantern_post", {"name": "SanctuaryCandelabra_L", "height": 2.55, "baseRadius": 0.15, "armReach": 0.36, "translation": [-2.35, 0.48, -5.6], "ironMaterial": "BrushedAltarGold", "glassMaterial": "CandleFlame"}),
+        ("object_add_lantern_post", {"name": "SanctuaryCandelabra_R", "height": 2.55, "baseRadius": 0.15, "armReach": 0.36, "translation": [2.35, 0.48, -5.6], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "BrushedAltarGold", "glassMaterial": "CandleFlame"}),
+        # Dramatic Chiaroscuro Cathedral Lighting + Subtle Golden Incense Mist
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.015, 0.014, 0.022],
+            "exposureStops": -0.45,
+            "ambientIntensity": 0.12,
+            "hdriRotationDegrees": 45.0,
+            "hdriBackgroundBlur": 0.30,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "AltarSanctuarySpot", "kind": "spot", "position": [0.0, 6.2, -3.2], "target": [0.0, 1.5, -5.85], "color": [1.0, 0.86, 0.58], "intensity": 165.0, "range": 18.0, "innerConeDegrees": 18.0, "outerConeDegrees": 42.0, "castsShadows": True}),
+        ("add_area_light", {"name": "ClerestoryKey_L", "position": [-4.8, 5.8, -0.5], "target": [0.6, 1.2, -4.5], "width": 2.4, "height": 1.6, "color": [1.0, 0.88, 0.66], "intensity": 10.5, "castsShadows": True}),
+        ("add_area_light", {"name": "ClerestoryFill_R", "position": [4.8, 4.8, 1.8], "target": [-0.6, 1.2, -3.5], "width": 2.2, "height": 1.6, "color": [0.45, 0.66, 1.0], "intensity": 4.2, "castsShadows": False}),
+        ("object_add_light", {"name": "CandleGlow_L", "kind": "point", "position": [-2.0, 2.75, -5.5], "color": [1.0, 0.72, 0.30], "intensity": 8.5, "range": 9.0, "castsShadows": False}),
+        ("object_add_light", {"name": "CandleGlow_R", "kind": "point", "position": [2.0, 2.75, -5.5], "color": [1.0, 0.72, 0.30], "intensity": 8.5, "range": 9.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.020,
+            "fogColor": [0.14, 0.10, 0.07],
+            "fogHeightFalloff": 0.16,
+            "fogBaseHeight": 0.6,
+            "fogStartDistance": 4.2,
+            "fogMaxOpacity": 0.42
+        }),
+        ("object_add_camera", {"name": "CathedralNaveCam", "position": [0.35, 1.68, 5.2], "target": [0.0, 2.45, -6.5], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CathedralNaveCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 11.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("RenaissanceCathedral", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -882,6 +975,7 @@ if __name__ == "__main__":
         ("GrandChessAtelier", build_grand_chess_atelier),
         ("ConcertGrandPiano", build_concert_grand_piano),
         ("CoastalLighthouseStorm", build_coastal_lighthouse_storm),
+        ("RenaissanceCathedral", build_renaissance_cathedral),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -889,4 +983,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.7 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.8 showcase example(s) successfully!")

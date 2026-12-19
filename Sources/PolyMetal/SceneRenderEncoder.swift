@@ -1040,6 +1040,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if anyMissing {
             flags |= MaterialUniforms.flagHasMissingTexture
         }
+        flags |= ((material.surfacePattern.shaderCode & 0x7) << 8)
 
         return MaterialUniforms(
             baseColorFactor: SIMD4<Float>(
@@ -1070,6 +1071,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             ior: Float(material.ior),
             iridescenceFactor: Float(min(max(material.iridescenceFactor, 0.0), 1.0)),
             iridescenceThicknessNM: Float(min(max(material.iridescenceThicknessNM, 100.0), 1200.0)),
+            patternScale: Float(max(0.05, min(100.0, material.patternScale))),
             flags: flags
         )
     }

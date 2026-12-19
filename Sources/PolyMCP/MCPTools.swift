@@ -447,6 +447,11 @@ internal struct MCPToolRegistry: Sendable {
                 "dispersion": MCPSchemaBuilder.number("V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0)."),
                 "iridescence": MCPSchemaBuilder.number("V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
+                "surfacePattern": MCPSchemaBuilder.string(
+                    "V3.8 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo"]
+                ),
+                "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "emissive": MCPSchemaBuilder.vec3("Linear RGB emissive radiance [r,g,b]."),
                 "doubleSided": MCPSchemaBuilder.boolean("Render both sides of faces (default false).")
             ])
@@ -2045,6 +2050,8 @@ internal struct MCPToolRegistry: Sendable {
                 "dispersion": .double(mat.dispersion),
                 "iridescence": .double(mat.iridescenceFactor),
                 "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
+                "surfacePattern": .string(mat.surfacePattern.rawValue),
+                "patternScale": .double(mat.patternScale),
                 "emissive": .from(mat.emissiveFactor)
             ])
         }
@@ -3160,6 +3167,19 @@ internal struct MCPToolRegistry: Sendable {
         if let iridNM = args["iridescenceThicknessNM"]?.doubleValue {
             mat.iridescenceThicknessNM = min(max(iridNM, 100.0), 1200.0)
         }
+        if let patStr = args["surfacePattern"]?.stringValue {
+            guard let parsedPat = ProceduralSurfacePattern(rawValue: patStr) else {
+                throw MCPToolError(
+                    code: "INVALID_SURFACE_PATTERN",
+                    message: "Unsupported surfacePattern '\(patStr)'.",
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo."
+                )
+            }
+            mat.surfacePattern = parsedPat
+        }
+        if let patScale = args["patternScale"]?.doubleValue {
+            mat.patternScale = min(max(patScale, 0.05), 100.0)
+        }
         if let em = args["emissive"]?.vec3Value {
             mat.emissiveFactor = em
         }
@@ -3181,6 +3201,8 @@ internal struct MCPToolRegistry: Sendable {
             "dispersion": .double(mat.dispersion),
             "iridescence": .double(mat.iridescenceFactor),
             "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
+            "surfacePattern": .string(mat.surfacePattern.rawValue),
+            "patternScale": .double(mat.patternScale),
             "emissive": .from(mat.emissiveFactor)
         ]))
     }

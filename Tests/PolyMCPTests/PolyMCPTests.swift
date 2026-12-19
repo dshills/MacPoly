@@ -1336,5 +1336,39 @@ final class PolyMCPTests: XCTestCase {
             "spp": .int(32)
         ])
         XCTAssertFalse(adaptivePT.isError, "V3.7 adaptive variance Path Tracer render failed: \(adaptivePT.parsedText ?? .null)")
+
+        // V3.8 Zero-Texture 3D Procedural Surface Shaders (marble/woodGrain/checker/brushedMetal/terrazzo)
+        for (patName, scaleVal) in [("marble", 2.0), ("woodGrain", 3.2), ("checker", 1.5), ("brushedMetal", 5.0), ("terrazzo", 2.8)] {
+            let patMat = try await callTool(server: server, name: "material_create", arguments: [
+                "name": .string("Proc_\(patName)"),
+                "baseColor": .array([.double(0.88), .double(0.85), .double(0.80), .double(1.0)]),
+                "metallic": .double(patName == "brushedMetal" ? 0.95 : 0.0),
+                "roughness": .double(0.22),
+                "surfacePattern": .string(patName),
+                "patternScale": .double(scaleVal)
+            ])
+            XCTAssertFalse(patMat.isError, "V3.8 material_create(\(patName)) failed: \(patMat.parsedText ?? .null)")
+            XCTAssertEqual(patMat.parsedText?["surfacePattern"]?.stringValue, patName)
+            XCTAssertEqual(patMat.parsedText?["patternScale"]?.doubleValue ?? 0.0, scaleVal, accuracy: 1e-6)
+        }
+        _ = try await callTool(server: server, name: "material_assign", arguments: [
+            "object": .string("CapeBeacon"),
+            "material": .string("Proc_marble")
+        ])
+        let procRaster = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("raster"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120)
+        ])
+        XCTAssertFalse(procRaster.isError, "V3.8 procedural surface raster render failed: \(procRaster.parsedText ?? .null)")
+        let procPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(procPT.isError, "V3.8 procedural surface Path Tracer render failed: \(procPT.parsedText ?? .null)")
     }
 }

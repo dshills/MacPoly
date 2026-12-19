@@ -554,7 +554,8 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM", "shaderGraph"
+        "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
+        "surfacePattern", "patternScale", "shaderGraph"
     ]
 
     public static func encodeMaterial(
@@ -637,6 +638,10 @@ public enum PackageCodec {
         if abs(material.iridescenceFactor - 0.0) > 1e-12 {
             obj["iridescenceFactor"] = .double(material.iridescenceFactor)
             obj["iridescenceThicknessNM"] = .double(material.iridescenceThicknessNM)
+        }
+        if material.surfacePattern != .none {
+            obj["surfacePattern"] = .string(material.surfacePattern.rawValue)
+            obj["patternScale"] = .double(material.patternScale)
         }
         if let shaderGraph = material.shaderGraph {
             obj["shaderGraph"] = encodeShaderNodeGraph(shaderGraph)
@@ -864,6 +869,26 @@ public enum PackageCodec {
             iridescenceThicknessNM = 420.0
         }
 
+        let surfacePattern: ProceduralSurfacePattern
+        if let val = dict["surfacePattern"], !val.isNull {
+            guard let s = val.stringValue, let parsed = ProceduralSurfacePattern(rawValue: s) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'surfacePattern'.")
+            }
+            surfacePattern = parsed
+        } else {
+            surfacePattern = .none
+        }
+
+        let patternScale: Double
+        if let val = dict["patternScale"], !val.isNull {
+            guard let v = val.doubleValue, v > 0.0 else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'patternScale'.")
+            }
+            patternScale = v
+        } else {
+            patternScale = 2.5
+        }
+
         let shaderGraph: ShaderNodeGraph?
         if let sgVal = dict["shaderGraph"], !sgVal.isNull {
             shaderGraph = try decodeShaderNodeGraph(sgVal, member: member)
@@ -904,6 +929,8 @@ public enum PackageCodec {
             dispersion: dispersion,
             iridescenceFactor: iridescenceFactor,
             iridescenceThicknessNM: iridescenceThicknessNM,
+            surfacePattern: surfacePattern,
+            patternScale: patternScale,
             shaderGraph: shaderGraph
         )
         return (material, lossless)

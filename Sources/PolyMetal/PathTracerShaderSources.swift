@@ -461,6 +461,147 @@ inline float2 ptInterpolateHitUV(
     return uv0 * w0 + uv1 * w1 + uv2 * w2;
 }
 
+// V3.8 Built-in 3D procedural surface patterns (exact parity with real-time Metal shader)
+static inline float ptProcHash3(float3 p) {
+    p = fract(p * 0.1031f);
+    p += dot(p, p.yzx + 33.33f);
+    return fract((p.x + p.y) * p.z);
+}
+
+static inline float ptProcNoise3(float3 p) {
+    float3 i = floor(p);
+    float3 f = fract(p);
+    f = f * f * (3.0f - 2.0f * f);
+    float n000 = ptProcHash3(i + float3(0.0f, 0.0f, 0.0f));
+    float n100 = ptProcHash3(i + float3(1.0f, 0.0f, 0.0f));
+    float n010 = ptProcHash3(i + float3(0.0f, 1.0f, 0.0f));
+    float n110 = ptProcHash3(i + float3(1.0f, 1.0f, 0.0f));
+    float n001 = ptProcHash3(i + float3(0.0f, 0.0f, 1.0f));
+    float n101 = ptProcHash3(i + float3(1.0f, 0.0f, 1.0f));
+    float n011 = ptProcHash3(i + float3(0.0f, 1.0f, 1.0f));
+    float n111 = ptProcHash3(i + float3(1.0f, 1.0f, 1.0f));
+    float nx00 = mix(n000, n100, f.x);
+    float nx10 = mix(n010, n110, f.x);
+    float nx01 = mix(n001, n101, f.x);
+    float nx11 = mix(n011, n111, f.x);
+    float nxy0 = mix(nx00, nx10, f.y);
+    float nxy1 = mix(nx01, nx11, f.y);
+    return mix(nxy0, nxy1, f.z);
+}
+
+static inline float ptProcFBM3(float3 p) {
+    float sum = 0.0f;
+    float amp = 0.5f;
+    for (int i = 0; i < 4; ++i) {
+        sum += amp * ptProcNoise3(p);
+        p = p * 2.03f + float3(17.1f, 31.7f, 11.3f);
+        amp *= 0.5f;
+    }
+    return sum;
+}
+
+static inline void ptApplyProceduralSurfacePattern(
+    uint patternCode,
+    float scale,
+    float3 metricLocalPos,
+    thread float3& baseColor,
+    thread float& roughness
+) {
+    if (patternCode == 0u) {
+        return;
+    }
+    float s = clamp(scale, 0.05f, 100.0f);
+    float3 p = metricLocalPos * s + float3(0.0017f, 0.0031f, 0.0023f);
+
+    if (patternCode == 1u) {
+        float n = ptProcFBM3(p * 1.15f);
+        float nFine = ptProcFBM3(p * 3.6f + float3(5.2f, 1.3f, 2.7f));
+        float veinPhase = sin((p.x * 1.85f + p.y * 0.85f + p.z * 1.35f) + n * 5.4f);
+        float vein = pow(1.0f - abs(veinPhase), 5.0f);
+        float microVein = pow(1.0f - abs(sin((p.x * 3.1f - p.z * 2.3f) + nFine * 4.2f)), 9.0f);
+        float veinMask = saturate(vein * 0.82f + microVein * 0.45f);
+        float lum = dot(baseColor, float3(0.2126f, 0.7152f, 0.0722f));
+        float3 veinColor = (lum > 0.18f)
+            ? (baseColor * float3(0.38f, 0.40f, 0.45f))
+            : mix(baseColor, float3(0.76f, 0.67f, 0.50f), 0.75f);
+        baseColor = mix(baseColor * (0.93f + 0.14f * nFine), veinColor, veinMask);
+        roughness = clamp(roughness + veinMask * 0.12f - (nFine - 0.5f) * 0.04f, 0.03f, 0.96f);
+    } else if (patternCode == 2u) {
+        float warp = ptProcFBM3(p * float3(0.65f, 1.5f, 1.5f));
+        float ringCoord = length(p.yz + float2(warp * 0.48f, ptProcNoise3(p * 0.9f) * 0.32f)) * 4.0f + warp * 2.5f;
+        float rFrac = fract(ringCoord);
+        float grain = smoothstep(0.0f, 0.22f, rFrac) * (1.0f - smoothstep(0.72f, 1.0f, rFrac));
+        float fiber = ptProcNoise3(p * float3(1.8f, 18.0f, 18.0f));
+        float3 darkWood = baseColor * float3(0.44f, 0.39f, 0.34f);
+        float3 lightWood = baseColor * float3(1.16f, 1.12f, 1.04f);
+        baseColor = mix(darkWood, lightWood, grain) * (0.90f + 0.20f * fiber);
+        roughness = clamp(roughness + (1.0f - grain) * 0.14f + (fiber - 0.5f) * 0.06f, 0.05f, 0.96f);
+    } else if (patternCode == 3u) {
+        float3 cell = floor(p);
+        float3 f = fract(p);
+        float parity = fmod(abs(cell.x + cell.y + cell.z), 2.0f);
+        float marbleMicro = 0.92f + 0.16f * ptProcFBM3(p * 2.2f);
+        float3 lightTile = baseColor * marbleMicro;
+        float3 darkTile = (baseColor * 0.11f + float3(0.012f, 0.013f, 0.016f)) * marbleMicro;
+        float3 tileCol = (parity < 0.5f) ? lightTile : darkTile;
+        float edgeX = min(f.x, 1.0f - f.x);
+        float edgeZ = min(f.z, 1.0f - f.z);
+        float edgeY = min(f.y, 1.0f - f.y);
+        float eMin1 = min(edgeX, min(edgeY, edgeZ));
+        float eMax = max(edgeX, max(edgeY, edgeZ));
+        float eMid = edgeX + edgeY + edgeZ - eMin1 - eMax;
+        float groutDist = (eMin1 < 0.008f) ? eMid : eMin1;
+        float grout = 1.0f - smoothstep(0.014f, 0.028f, groutDist);
+        float3 groutCol = baseColor * 0.28f + float3(0.04f);
+        baseColor = mix(tileCol, groutCol, grout);
+        roughness = clamp(mix(roughness + ((parity >= 0.5f) ? 0.04f : 0.0f), 0.78f, grout), 0.03f, 0.96f);
+    } else if (patternCode == 4u) {
+        float streak1 = ptProcNoise3(p * float3(0.7f, 24.0f, 24.0f));
+        float streak2 = ptProcNoise3(p * float3(2.1f, 52.0f, 52.0f) + float3(3.1f, 7.4f, 1.9f));
+        float brush = streak1 * 0.65f + streak2 * 0.35f;
+        baseColor = saturate(baseColor * (0.85f + 0.26f * brush));
+        roughness = clamp(roughness + (brush - 0.5f) * 0.18f, 0.04f, 0.92f);
+    } else if (patternCode == 5u) {
+        float3 tp = p * 2.4f;
+        float3 baseCell = floor(tp - 0.5f);
+        float minDist = 10.0f;
+        float bestHash = 0.0f;
+        for (int dz = 0; dz <= 1; ++dz) {
+            for (int dy = 0; dy <= 1; ++dy) {
+                for (int dx = 0; dx <= 1; ++dx) {
+                    float3 c = baseCell + float3(float(dx), float(dy), float(dz));
+                    float h1 = ptProcHash3(c);
+                    float h2 = ptProcHash3(c + float3(19.3f, 7.1f, 3.7f));
+                    float h3 = ptProcHash3(c + float3(41.7f, 13.9f, 29.1f));
+                    float3 jitterPos = c + float3(0.18f + 0.64f * h1, 0.18f + 0.64f * h2, 0.18f + 0.64f * h3);
+                    float d = length(tp - jitterPos);
+                    if (d < minDist) {
+                        minDist = d;
+                        bestHash = h1;
+                    }
+                }
+            }
+        }
+        float chipEdge = 0.34f + 0.08f * ptProcNoise3(tp * 2.8f);
+        float isChip = 1.0f - smoothstep(chipEdge - 0.04f, chipEdge + 0.02f, minDist);
+        float3 chipPalette;
+        if (bestHash < 0.22f) {
+            chipPalette = float3(0.58f, 0.22f, 0.14f);
+        } else if (bestHash < 0.44f) {
+            chipPalette = float3(0.11f, 0.12f, 0.14f);
+        } else if (bestHash < 0.66f) {
+            chipPalette = float3(0.76f, 0.62f, 0.34f);
+        } else if (bestHash < 0.84f) {
+            chipPalette = float3(0.28f, 0.38f, 0.32f);
+        } else {
+            chipPalette = float3(0.86f, 0.84f, 0.80f);
+        }
+        float matrixSpeckle = 0.94f + 0.12f * ptProcNoise3(tp * 5.0f);
+        baseColor = mix(baseColor * matrixSpeckle, chipPalette, isChip * 0.88f);
+        roughness = clamp(mix(roughness + 0.08f, max(roughness - 0.10f, 0.06f), isChip), 0.04f, 0.96f);
+    }
+}
+
 // ============================================================================
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_kernel`)
 // ============================================================================
@@ -740,6 +881,17 @@ kernel void pathtrace_kernel(
         float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);
         float iridFactor = saturate(mat.iridescenceFactor);
         float iridThicknessNM = clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f);
+
+        uint ptPatternCode = (mat.materialFlags >> 8u) & 7u;
+        if (ptPatternCode != 0u) {
+            float ptPatternScale = float(mat.materialFlags >> 16u) * 0.01f;
+            float3 objScale = float3(
+                length(inst.modelMatrix[0].xyz),
+                length(inst.modelMatrix[1].xyz),
+                length(inst.modelMatrix[2].xyz)
+            );
+            ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, localPos * objScale, baseColor, roughness);
+        }
 
         // Primary hit AOV recording
         if (bounce == 0u) {
