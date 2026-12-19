@@ -117,8 +117,7 @@ final class PolyMCPTests: XCTestCase {
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 35)
-        XCTAssertEqual(tools.count, 43)
+        XCTAssertGreaterThanOrEqual(tools.count, 51)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)

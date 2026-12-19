@@ -28,6 +28,7 @@ public final class ViewportMTKView: MTKView {
         case modalDrag(start: NSPoint)
         case gizmoDrag
         case sculpt
+        case texturePaint
     }
 
     private var dragMode: DragMode = .none
@@ -176,6 +177,17 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // V1.3 3D Texture Paint stroke initiation
+        if editorState.isTexturePaintModeEnabled {
+            if let ray = worldRayForViewportPoint(pt),
+               editorState.beginTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction) {
+                dragMode = .texturePaint
+            } else {
+                dragMode = .none
+            }
+            return
+        }
+
         // Sculpt stroke initiation (GEO-04)
         if editorState.selection.mode == .sculpt {
             if let hit = pickSurfaceForSculpt(at: pt) {
@@ -256,6 +268,11 @@ public final class ViewportMTKView: MTKView {
                 editorState.continueSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure)
             }
 
+        case .texturePaint:
+            if let ray = worldRayForViewportPoint(pt) {
+                editorState.continueTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction)
+            }
+
         case .none:
             break
         }
@@ -285,6 +302,9 @@ public final class ViewportMTKView: MTKView {
 
         case .sculpt:
             editorState.endSculptStroke()
+
+        case .texturePaint:
+            editorState.endTexturePaintStroke()
 
         case .orbit, .pan:
             editorState.syncLockedCameraIfNeeded()
@@ -441,7 +461,12 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
-        // Escape during active sculpt stroke cancels stroke cleanly
+        // Escape during active sculpt or texture paint stroke cancels cleanly
+        if keyCode == 53 && editorState.isTexturePaintModeEnabled {
+            editorState.cancelTexturePaintStroke()
+            dragMode = .none
+            return
+        }
         if keyCode == 53 && editorState.selection.mode == .sculpt {
             editorState.cancelSculptStroke()
             return
@@ -687,6 +712,18 @@ public final class ViewportMTKView: MTKView {
             return hit
         }
         return nil
+    }
+
+    private func worldRayForViewportPoint(_ pt: NSPoint) -> (origin: SIMD3<Double>, direction: SIMD3<Double>)? {
+        guard let cam = editorState.currentPacket?.activeCamera,
+              bounds.width > 1.0, bounds.height > 1.0 else {
+            return nil
+        }
+        return CameraMath.screenRay(
+            screenPoint: SIMD2<Double>(Double(pt.x), Double(pt.y)),
+            inverseViewProjection: cam.viewProjMatrix.inverse,
+            viewportSize: SIMD2<Double>(Double(bounds.width), Double(bounds.height))
+        )
     }
 
     private func updateSculptHoverCursor(at pt: NSPoint) {

@@ -986,4 +986,562 @@ final class PolyGeometryTests: XCTestCase {
         // 7. Truncated payload
         XCTAssertEqual(pg_mesh_decode_mpmesh(rawBytes, rawBytes.count - 12, false, &badMesh, nil), PG_ERR_MALFORMED_BINARY)
     }
+
+    // =========================================================================
+    // V1.3: Booleans & Bisect
+    // =========================================================================
+
+    func testV13BooleansAndBisect() {
+        var uuid = testUUID
+        guard let cube2 = pg_mesh_create_cube(&uuid, 2.0, 2.0, 2.0),
+              let cube1 = pg_mesh_create_cube(&uuid, 1.0, 1.0, 1.0) else {
+            return XCTFail("Failed to create test cubes")
+        }
+        defer {
+            pg_mesh_release(cube2)
+            pg_mesh_release(cube1)
+        }
+
+        // Offset 1m cube to +X face of 2m cube -> overlap box is [0.5, 1.0] x [-0.5, 0.5]^2 => vol = 0.5 m^3
+        let offsetX = makeTranslation(1.0, 0.0, 0.0)
+
+        // 1. Difference: 2m cube minus offset 1m cube -> recess carved into +X face, volume = 8.0 - 0.5 = 7.5 m^3
+        var diffMesh: PGMeshRef?
+        var diffDiag = PGDiagnosticList()
+        XCTAssertEqual(pg_mesh_boolean(cube2, cube1, offsetX, PG_BOOL_DIFFERENCE, &diffMesh, &diffDiag), PG_OK)
+        pg_diagnostic_list_free(&diffDiag)
+        assertValid(diffMesh)
+        if let diffMesh {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(diffMesh, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Boolean Difference must be watertight")
+            XCTAssertEqual(rep.signedVolume, 7.5, accuracy: 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(diffMesh)
+        }
+
+        // 2. Union: 8.0 + 1.0 - 0.5 = 8.5 m^3
+        var unionMesh: PGMeshRef?
+        var unionDiag = PGDiagnosticList()
+        XCTAssertEqual(pg_mesh_boolean(cube2, cube1, offsetX, PG_BOOL_UNION, &unionMesh, &unionDiag), PG_OK)
+        pg_diagnostic_list_free(&unionDiag)
+        assertValid(unionMesh)
+        if let unionMesh {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(unionMesh, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Boolean Union must be watertight")
+            XCTAssertEqual(rep.signedVolume, 8.5, accuracy: 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(unionMesh)
+        }
+
+        // 3. Intersection: 0.5 m^3
+        var interMesh: PGMeshRef?
+        var interDiag = PGDiagnosticList()
+        XCTAssertEqual(pg_mesh_boolean(cube2, cube1, offsetX, PG_BOOL_INTERSECTION, &interMesh, &interDiag), PG_OK)
+        pg_diagnostic_list_free(&interDiag)
+        assertValid(interMesh)
+        if let interMesh {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(interMesh, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Boolean Intersection must be watertight")
+            XCTAssertEqual(rep.signedVolume, 0.5, accuracy: 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(interMesh)
+        }
+
+        // 4. Coplanar-face stress test: two overlapping 2m cubes offset by (1, 0, 0) sharing y=+-1 and z=+-1 faces
+        var coplUnion: PGMeshRef?
+        XCTAssertEqual(pg_mesh_boolean(cube2, cube2, offsetX, PG_BOOL_UNION, &coplUnion, nil), PG_OK)
+        assertValid(coplUnion)
+        if let coplUnion {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(coplUnion, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Coplanar Boolean Union must be watertight")
+            XCTAssertEqual(rep.signedVolume, 12.0, accuracy: 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(coplUnion)
+        }
+        var coplDiff: PGMeshRef?
+        XCTAssertEqual(pg_mesh_boolean(cube2, cube2, offsetX, PG_BOOL_DIFFERENCE, &coplDiff, nil), PG_OK)
+        assertValid(coplDiff)
+        if let coplDiff {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(coplDiff, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Coplanar Boolean Difference must be watertight")
+            XCTAssertEqual(rep.signedVolume, 4.0, accuracy: 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(coplDiff)
+        }
+        var coplInter: PGMeshRef?
+        XCTAssertEqual(pg_mesh_boolean(cube2, cube2, offsetX, PG_BOOL_INTERSECTION, &coplInter, nil), PG_OK)
+        assertValid(coplInter)
+        if let coplInter {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(coplInter, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Coplanar Boolean Intersection must be watertight")
+            XCTAssertEqual(rep.signedVolume, 4.0, accuracy: 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(coplInter)
+        }
+
+        // Cube minus UV sphere (curved non-planar intersection)
+        if let cutterSphere = pg_mesh_create_uv_sphere(&uuid, 0.75, 16, 8) {
+            defer { pg_mesh_release(cutterSphere) }
+            var carvedCube: PGMeshRef?
+            XCTAssertEqual(pg_mesh_boolean(cube2, cutterSphere, makeTranslation(0.9, 0.0, 0.0), PG_BOOL_DIFFERENCE, &carvedCube, nil), PG_OK)
+            assertValid(carvedCube)
+            if let carvedCube {
+                var rep = PGInspectionReport()
+                XCTAssertEqual(pg_mesh_inspect(carvedCube, &rep), PG_OK)
+                XCTAssertTrue(rep.isWatertight, "Cube minus sphere must be watertight")
+                XCTAssertLessThan(rep.signedVolume, 7.6)
+                XCTAssertGreaterThan(rep.signedVolume, 6.5)
+                pg_inspection_report_free(&rep)
+                pg_mesh_release(carvedCube)
+            }
+        }
+
+        // 5. Bisect: cut 2m cube in half along x = 0 with fillCap = true -> exact 4.0 m^3 signed volume
+        var halfCube: PGMeshRef?
+        var bisectDiag = PGDiagnosticList()
+        XCTAssertEqual(
+            pg_mesh_bisect(
+                cube2,
+                PGVec3d(x: 0, y: 0, z: 0),
+                PGVec3d(x: 1, y: 0, z: 0),
+                true,   // clearInner (x < 0)
+                false,  // clearOuter (keep x >= 0)
+                true,   // fillCap
+                &halfCube,
+                &bisectDiag
+            ),
+            PG_OK
+        )
+        pg_diagnostic_list_free(&bisectDiag)
+        assertValid(halfCube)
+        if let halfCube {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(halfCube, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Capped bisected cube must be watertight")
+            XCTAssertEqual(rep.signedVolume, 4.0, accuracy: 1e-4)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(halfCube)
+        }
+
+        // 6. Bisect knife-only (keep both sides, no clear) -> preserves 8.0 m^3 volume & adds split faces
+        var knifedCube: PGMeshRef?
+        XCTAssertEqual(
+            pg_mesh_bisect(
+                cube2,
+                PGVec3d(x: 0, y: 0, z: 0),
+                PGVec3d(x: 0, y: 1, z: 0),
+                false,
+                false,
+                false,
+                &knifedCube,
+                nil
+            ),
+            PG_OK
+        )
+        assertValid(knifedCube)
+        if let knifedCube {
+            XCTAssertGreaterThan(pg_mesh_face_count(knifedCube), pg_mesh_face_count(cube2))
+            XCTAssertEqual(pg_mesh_signed_volume(knifedCube), 8.0, accuracy: 1e-4)
+            pg_mesh_release(knifedCube)
+        }
+    }
+
+    // =========================================================================
+    // V1.3: Curve Sweep, Lathe & 2D Polygon Extrusion
+    // =========================================================================
+
+    func testV13CurvesLatheAnd2DExtrude() {
+        var uuid = testUUID
+
+        // 1. Curve Sweep along a 3D S-curve with circular profile & capped ends
+        var sCurve: [PGVec3d] = []
+        for i in 0...16 {
+            let t = Double(i) / 16.0
+            let x = (t - 0.5) * 4.0
+            let y = sin(t * 2.0 * Double.pi) * 0.6
+            let z = cos(t * Double.pi) * 0.4
+            sCurve.append(PGVec3d(x: x, y: y, z: z))
+        }
+        guard let sweepMesh = pg_mesh_create_curve_sweep(&uuid, sCurve, sCurve.count, false, nil, 0, 0.15, 12, true) else {
+            return XCTFail("Curve sweep failed")
+        }
+        defer { pg_mesh_release(sweepMesh) }
+        assertValid(sweepMesh)
+        var sweepRep = PGInspectionReport()
+        XCTAssertEqual(pg_mesh_inspect(sweepMesh, &sweepRep), PG_OK)
+        XCTAssertTrue(sweepRep.isWatertight, "Capped curve sweep must be watertight")
+        XCTAssertGreaterThan(sweepRep.signedVolume, 0.1)
+        pg_inspection_report_free(&sweepRep)
+
+        // Closed curve sweep with custom square profile
+        var loopPath: [PGVec3d] = []
+        for i in 0..<24 {
+            let a = Double(i) * 2.0 * Double.pi / 24.0
+            loopPath.append(PGVec3d(x: cos(a) * 1.2, y: sin(a * 2.0) * 0.15, z: sin(a) * 1.2))
+        }
+        let sqProfile: [PGVec2f] = [
+            PGVec2f(x: -0.1, y: -0.1), PGVec2f(x: 0.1, y: -0.1),
+            PGVec2f(x: 0.1, y: 0.1),  PGVec2f(x: -0.1, y: 0.1)
+        ]
+        guard let closedSweep = pg_mesh_create_curve_sweep(&uuid, loopPath, loopPath.count, true, sqProfile, sqProfile.count, 0.1, 8, false) else {
+            return XCTFail("Closed curve sweep failed")
+        }
+        defer { pg_mesh_release(closedSweep) }
+        assertValid(closedSweep)
+        XCTAssertGreaterThan(pg_mesh_signed_volume(closedSweep), 0.1)
+
+        // 2. Rotational Lathe chalice / vase with r=0 pole closure at bottom & top
+        let vaseProfile: [PGVec2f] = [
+            PGVec2f(x: 0.0,  y: 0.0),
+            PGVec2f(x: 0.45, y: 0.0),
+            PGVec2f(x: 0.18, y: 0.35),
+            PGVec2f(x: 0.55, y: 0.95),
+            PGVec2f(x: 0.40, y: 1.5),
+            PGVec2f(x: 0.0,  y: 1.5)
+        ]
+        guard let latheMesh = pg_mesh_create_lathe(&uuid, vaseProfile, vaseProfile.count, 24, 2.0 * Double.pi, true) else {
+            return XCTFail("Lathe failed")
+        }
+        defer { pg_mesh_release(latheMesh) }
+        assertValid(latheMesh)
+        var latheRep = PGInspectionReport()
+        XCTAssertEqual(pg_mesh_inspect(latheMesh, &latheRep), PG_OK)
+        XCTAssertTrue(latheRep.isWatertight, "Closed pole lathe must be watertight")
+        let fullLatheVol = latheRep.signedVolume
+        XCTAssertGreaterThan(fullLatheVol, 0.2)
+        pg_inspection_report_free(&latheRep)
+
+        // Partial lathe (180 degrees with caps)
+        guard let partialLathe = pg_mesh_create_lathe(&uuid, vaseProfile, vaseProfile.count, 16, Double.pi, true) else {
+            return XCTFail("Partial lathe failed")
+        }
+        defer { pg_mesh_release(partialLathe) }
+        assertValid(partialLathe)
+        XCTAssertEqual(pg_mesh_signed_volume(partialLathe), fullLatheVol * 0.5, accuracy: 0.05)
+
+        // 3. 2D Polygon Extrusion with Bevel (letter 'L' + letter 'O' with hole)
+        let letterL: [PGVec2f] = [
+            PGVec2f(x: 0.0, y: 0.0), PGVec2f(x: 1.0, y: 0.0),
+            PGVec2f(x: 1.0, y: 0.3), PGVec2f(x: 0.3, y: 0.3),
+            PGVec2f(x: 0.3, y: 1.4), PGVec2f(x: 0.0, y: 1.4)
+        ]
+        let lCounts: [UInt32] = [UInt32(letterL.count)]
+        var extrudedL: PGMeshRef?
+        var extDiag = PGDiagnosticList()
+        XCTAssertEqual(pg_mesh_extrude_2d_polygons(&uuid, letterL, letterL.count, lCounts, 1, 0.4, 0.05, &extrudedL, &extDiag), PG_OK)
+        pg_diagnostic_list_free(&extDiag)
+        assertValid(extrudedL)
+        if let extrudedL {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(extrudedL, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Extruded beveled letter must be watertight")
+            XCTAssertGreaterThan(rep.signedVolume, 0.15)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(extrudedL)
+        }
+
+        // Letter 'O' (outer CCW square + inner CW hole square) with bevel
+        let letterO: [PGVec2f] = [
+            // Outer
+            PGVec2f(x: 0.0, y: 0.0), PGVec2f(x: 1.2, y: 0.0),
+            PGVec2f(x: 1.2, y: 1.2), PGVec2f(x: 0.0, y: 1.2),
+            // Inner hole
+            PGVec2f(x: 0.35, y: 0.35), PGVec2f(x: 0.35, y: 0.85),
+            PGVec2f(x: 0.85, y: 0.85), PGVec2f(x: 0.85, y: 0.35)
+        ]
+        let oCounts: [UInt32] = [4, 4]
+        var extrudedO: PGMeshRef?
+        XCTAssertEqual(pg_mesh_extrude_2d_polygons(&uuid, letterO, letterO.count, oCounts, 2, 0.5, 0.04, &extrudedO, nil), PG_OK)
+        assertValid(extrudedO)
+        if let extrudedO {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(extrudedO, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Extruded holed glyph must be watertight")
+            // Expected area ~ (1.44 - 0.25) = 1.19, depth 0.5 -> ~0.55..0.60 with bevel
+            XCTAssertGreaterThan(rep.signedVolume, 0.45)
+            XCTAssertLessThan(rep.signedVolume, 0.65)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(extrudedO)
+        }
+    }
+
+    // =========================================================================
+    // V1.3: SDF Voxel Remesh & Garland-Heckbert QEM Decimation
+    // =========================================================================
+
+    func testV13VoxelRemeshAndQEMDecimate() {
+        var uuid = testUUID
+
+        // 1. Voxel Remesh of a 2m cube -> watertight manifold Surface Nets mesh with accurate volume
+        guard let cube = pg_mesh_create_cube(&uuid, 2.0, 2.0, 2.0) else {
+            return XCTFail("Cube failed")
+        }
+        defer { pg_mesh_release(cube) }
+
+        var remeshedCube: PGMeshRef?
+        var remeshDiag = PGDiagnosticList()
+        XCTAssertEqual(pg_mesh_voxel_remesh(cube, 0.15, 64, &remeshedCube, &remeshDiag), PG_OK)
+        pg_diagnostic_list_free(&remeshDiag)
+        assertValid(remeshedCube)
+        if let remeshedCube {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(remeshedCube, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Voxel-remeshed cube must be watertight")
+            XCTAssertGreaterThan(pg_mesh_face_count(remeshedCube), 50)
+            XCTAssertEqual(rep.signedVolume, 8.0, accuracy: 0.6)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(remeshedCube)
+        }
+
+        // Voxel Remesh of a UV sphere
+        guard let sphere = pg_mesh_create_uv_sphere(&uuid, 1.0, 32, 16) else {
+            return XCTFail("Sphere failed")
+        }
+        defer { pg_mesh_release(sphere) }
+        let origSphereVol = pg_mesh_signed_volume(sphere)
+
+        var remeshedSphere: PGMeshRef?
+        XCTAssertEqual(pg_mesh_voxel_remesh(sphere, 0.14, 64, &remeshedSphere, nil), PG_OK)
+        assertValid(remeshedSphere)
+        if let remeshedSphere {
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(remeshedSphere, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Voxel-remeshed sphere must be watertight")
+            XCTAssertEqual(rep.signedVolume, origSphereVol, accuracy: origSphereVol * 0.12)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(remeshedSphere)
+        }
+
+        // 2. QEM Decimation of 32x16 UV sphere at targetRatio = 0.25
+        // Original UV sphere has 32*16 = 512 polygons -> 960 triangles
+        let origDisp = pg_mesh_triangulate_display(sphere, nil)
+        let origTriCount = pg_display_mesh_index_count(origDisp) / 3
+        pg_display_mesh_release(origDisp)
+
+        var decimated: PGMeshRef?
+        var decDiag = PGDiagnosticList()
+        XCTAssertEqual(pg_mesh_decimate_qem(sphere, 0.25, true, &decimated, &decDiag), PG_OK)
+        pg_diagnostic_list_free(&decDiag)
+        assertValid(decimated)
+        if let decimated {
+            let decFaceCount = pg_mesh_face_count(decimated)
+            // Face count reduced by ~75%
+            XCTAssertLessThanOrEqual(decFaceCount, Int(Double(origTriCount) * 0.30))
+            XCTAssertGreaterThanOrEqual(decFaceCount, Int(Double(origTriCount) * 0.20))
+
+            var rep = PGInspectionReport()
+            XCTAssertEqual(pg_mesh_inspect(decimated, &rep), PG_OK)
+            XCTAssertTrue(rep.isWatertight, "Decimated closed sphere must remain watertight")
+            XCTAssertEqual(rep.signedVolume, origSphereVol, accuracy: origSphereVol * 0.05)
+            pg_inspection_report_free(&rep)
+            pg_mesh_release(decimated)
+        }
+
+        // QEM Decimation on open subdivided plane with preserveBoundaries = true
+        guard let plane = pg_mesh_create_plane(&uuid, 4.0, 4.0, 12, 12) else {
+            return XCTFail("Plane failed")
+        }
+        defer { pg_mesh_release(plane) }
+        var decPlane: PGMeshRef?
+        XCTAssertEqual(pg_mesh_decimate_qem(plane, 0.30, true, &decPlane, nil), PG_OK)
+        assertValid(decPlane)
+        if let decPlane {
+            XCTAssertLessThan(pg_mesh_face_count(decPlane), 120)
+            let b = pg_mesh_bounds(decPlane)
+            XCTAssertEqual(b.max.x - b.min.x, 4.0, accuracy: 1e-4)
+            XCTAssertEqual(b.max.z - b.min.z, 4.0, accuracy: 1e-4)
+            pg_mesh_release(decPlane)
+        }
+    }
+
+    // =========================================================================
+    // V1.3: High-to-Low Texture Baking (Normal, AO, Curvature, Height)
+    // =========================================================================
+
+    func testV13HighToLowBakeMaps() {
+        var uuid = testUUID
+
+        // Low-poly target: clean UV sphere (16x8) of radius 1.0
+        guard let lowSphere = pg_mesh_create_uv_sphere(&uuid, 1.0, 16, 8) else {
+            return XCTFail("Low sphere failed")
+        }
+        defer { pg_mesh_release(lowSphere) }
+
+        // High-poly source: 48x24 UV sphere with sinusoidal radial bumps/crevices!
+        guard let baseHigh = pg_mesh_create_uv_sphere(&uuid, 1.0, 48, 24) else {
+            return XCTFail("High sphere failed")
+        }
+        defer { pg_mesh_release(baseHigh) }
+
+        // Displace high-poly vertices into bumps/grooves by building from raw
+        let hvCount = pg_mesh_vertex_count(baseHigh)
+        let hvPtr = pg_mesh_vertices(baseHigh)!
+        var vIDToIdx: [UInt64: UInt32] = [:]
+        vIDToIdx.reserveCapacity(hvCount)
+        var bumpedPos: [PGVec3d] = []
+        bumpedPos.reserveCapacity(hvCount)
+        for i in 0..<hvCount {
+            let v = hvPtr[i]
+            vIDToIdx[v.id] = UInt32(i)
+            let p = v.position
+            let len = max(1e-9, sqrt(p.x * p.x + p.y * p.y + p.z * p.z))
+            let nx = p.x / len, ny = p.y / len, nz = p.z / len
+            let bump = 0.12 * sin(nx * 10.0) * cos(ny * 10.0) + 0.06 * sin(nz * 12.0)
+            let r = 1.0 + bump
+            bumpedPos.append(PGVec3d(x: nx * r, y: ny * r, z: nz * r))
+        }
+        let hfCount = pg_mesh_face_count(baseHigh)
+        let hfPtr = pg_mesh_faces(baseHigh)!
+        let hcPtr = pg_mesh_corners(baseHigh)!
+        var faceCounts: [UInt32] = []
+        var faceIndices: [UInt32] = []
+        faceCounts.reserveCapacity(hfCount)
+        for fi in 0..<hfCount {
+            let f = hfPtr[fi]
+            faceCounts.append(f.cornerCount)
+            for k in 0..<Int(f.cornerCount) {
+                let c = hcPtr[Int(f.cornerStart) + k]
+                faceIndices.append(vIDToIdx[c.vertexID]!)
+            }
+        }
+        var highBumped: PGMeshRef?
+        XCTAssertEqual(
+            pg_mesh_build_from_raw(
+                &uuid, bumpedPos, bumpedPos.count, faceCounts, faceCounts.count,
+                faceIndices, faceIndices.count, nil, nil, nil, false, &highBumped, nil
+            ),
+            PG_OK
+        )
+        assertValid(highBumped)
+        guard let highBumped else { return }
+        defer { pg_mesh_release(highBumped) }
+
+        let identity = makeTranslation(0, 0, 0)
+        let width: UInt32 = 256
+        let height: UInt32 = 256
+        let expectedBytes = Int(width * height * 4)
+
+        // 1. Tangent-Space Normal Map
+        var normalBuf = PGByteBuffer()
+        XCTAssertEqual(
+            pg_bake_high_to_low(lowSphere, highBumped, identity, PG_BAKE_TANGENT_NORMAL, width, height, 0.5, 16, 8, &normalBuf, nil),
+            PG_OK
+        )
+        defer { pg_byte_buffer_free(&normalBuf) }
+        XCTAssertEqual(normalBuf.size, expectedBytes)
+        if let px = normalBuf.data {
+            var minR: UInt8 = 255, maxR: UInt8 = 0
+            var minG: UInt8 = 255, maxG: UInt8 = 0
+            var blueAbove128Count = 0
+            let totalPx = Int(width * height)
+            for i in 0..<totalPx {
+                let r = px[i * 4 + 0]
+                let g = px[i * 4 + 1]
+                let b = px[i * 4 + 2]
+                let a = px[i * 4 + 3]
+                XCTAssertEqual(a, 255)
+                if r < minR { minR = r }
+                if r > maxR { maxR = r }
+                if g < minG { minG = g }
+                if g > maxG { maxG = g }
+                if b > 128 { blueAbove128Count += 1 }
+            }
+            XCTAssertGreaterThan(Int(maxR) - Int(minR), 25, "Normal map R channel must capture bumped detail")
+            XCTAssertGreaterThan(Int(maxG) - Int(minG), 25, "Normal map G channel must capture bumped detail")
+            XCTAssertGreaterThan(blueAbove128Count, Int(Double(totalPx) * 0.90), "Tangent-space normals must point mostly +Z (B > 128)")
+        }
+
+        // 2. Ambient Occlusion Map
+        var aoBuf = PGByteBuffer()
+        XCTAssertEqual(
+            pg_bake_high_to_low(lowSphere, highBumped, identity, PG_BAKE_AMBIENT_OCCLUSION, width, height, 0.5, 16, 8, &aoBuf, nil),
+            PG_OK
+        )
+        defer { pg_byte_buffer_free(&aoBuf) }
+        XCTAssertEqual(aoBuf.size, expectedBytes)
+        if let px = aoBuf.data {
+            var minAO: UInt8 = 255, maxAO: UInt8 = 0
+            for i in 0..<Int(width * height) {
+                let v = px[i * 4 + 0]
+                if v < minAO { minAO = v }
+                if v > maxAO { maxAO = v }
+            }
+            XCTAssertLessThan(minAO, 240, "AO map should show occlusion in bumped crevices")
+            XCTAssertGreaterThan(maxAO, 240, "AO map should be bright on exposed peaks")
+        }
+
+        // 3. Curvature Map
+        var curvBuf = PGByteBuffer()
+        XCTAssertEqual(
+            pg_bake_high_to_low(lowSphere, highBumped, identity, PG_BAKE_CURVATURE, width, height, 0.5, 16, 8, &curvBuf, nil),
+            PG_OK
+        )
+        defer { pg_byte_buffer_free(&curvBuf) }
+        XCTAssertEqual(curvBuf.size, expectedBytes)
+        if let px = curvBuf.data {
+            var minC: UInt8 = 255, maxC: UInt8 = 0
+            for i in 0..<Int(width * height) {
+                let v = px[i * 4 + 0]
+                if v < minC { minC = v }
+                if v > maxC { maxC = v }
+            }
+            XCTAssertGreaterThan(Int(maxC) - Int(minC), 30, "Curvature map must show bump/valley contrast")
+        }
+
+        // 4. Height Map + Margin Dilation check (bake onto cube with small packed UV island so margins exist!)
+        guard let lowPlane = pg_mesh_create_plane(&uuid, 1.0, 1.0, 2, 2) else {
+            return XCTFail("Low plane failed")
+        }
+        defer { pg_mesh_release(lowPlane) }
+        // Shrink plane UVs to [0.25, 0.75]^2 so border pixels rely on margin dilation
+        let cCount = pg_mesh_corner_count(lowPlane)
+        let cPtr = pg_mesh_corners(lowPlane)!
+        var allCorners: [UInt64] = (0..<cCount).map { cPtr[$0].id }
+        var shrunkPlane: PGMeshRef?
+        XCTAssertEqual(
+            pg_uv_transform_corners(lowPlane, &allCorners, allCorners.count, PGVec2f(x: 0, y: 0), 0, PGVec2f(x: 0.5, y: 0.5), PGVec2f(x: 0.5, y: 0.5), &shrunkPlane, nil),
+            PG_OK
+        )
+        guard let shrunkPlane else { return }
+        defer { pg_mesh_release(shrunkPlane) }
+
+        var heightBuf = PGByteBuffer()
+        XCTAssertEqual(
+            pg_bake_high_to_low(lowSphere, highBumped, identity, PG_BAKE_HEIGHT, width, height, 0.5, 16, 8, &heightBuf, nil),
+            PG_OK
+        )
+        defer { pg_byte_buffer_free(&heightBuf) }
+        XCTAssertEqual(heightBuf.size, expectedBytes)
+        if let px = heightBuf.data {
+            var minH: UInt8 = 255, maxH: UInt8 = 0
+            for i in 0..<Int(width * height) {
+                let v = px[i * 4 + 0]
+                if v < minH { minH = v }
+                if v > maxH { maxH = v }
+            }
+            XCTAssertGreaterThan(Int(maxH) - Int(minH), 25, "Height map must capture radial bump displacement")
+        }
+
+        // Verify margin dilation spreads baked height pixels outside the [0.25, 0.75] UV island!
+        var dilateBuf = PGByteBuffer()
+        XCTAssertEqual(
+            pg_bake_high_to_low(shrunkPlane, highBumped, makeTranslation(0, -0.8, 0), PG_BAKE_HEIGHT, 128, 128, 0.5, 8, 8, &dilateBuf, nil),
+            PG_OK
+        )
+        defer { pg_byte_buffer_free(&dilateBuf) }
+        if let px = dilateBuf.data {
+            // Pixel (30, 64) is 2px outside UV=0.25 (px=32) -> must be dilated away from neutral 128!
+            let dilatedVal = px[(64 * 128 + 30) * 4 + 0]
+            // Pixel (4, 64) is 28px outside -> must remain neutral background 128!
+            let bgVal = px[(64 * 128 + 4) * 4 + 0]
+            XCTAssertEqual(bgVal, 128)
+            XCTAssertNotEqual(dilatedVal, 128, "Margin dilation must extend island edge colors outward")
+        }
+    }
 }

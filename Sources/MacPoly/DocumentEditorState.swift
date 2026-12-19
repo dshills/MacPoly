@@ -176,6 +176,19 @@ public final class DocumentEditorState {
     private var lastSculptWorldPos: SIMD3<Double>?
     private var sculptPreviewMeshOverride: (meshID: MeshID, mesh: MeshHandle)?
 
+    // V1.3 3D Texture Paint state
+    public var isTexturePaintModeEnabled: Bool = false
+    public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
+    private var activePaintCanvas: TexturePaintCanvas?
+    private var activePaintObjectID: ObjectID?
+    private var activePaintImageID: ImageID?
+    private var activePaintImageName: String = "Painted BaseColor.png"
+    private var activePaintMesh: MeshHandle?
+    private var lastPaintUV: SIMD2<Float>?
+    private var paintDidModifyCanvas: Bool = false
+    private var paintPreviewImageOverride: (objectID: ObjectID, image: PolyCore.ImageResource)?
+    private var lastPaintPreviewRefreshTime: CFAbsoluteTime = 0.0
+
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
         didSet {
@@ -391,6 +404,34 @@ public final class DocumentEditorState {
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
+        }
+        if let paintOverride = paintPreviewImageOverride {
+            evalSnapshot.images[paintOverride.image.id] = paintOverride.image
+            if var obj = evalSnapshot.objects[paintOverride.objectID],
+               case .mesh(var mData) = obj.kind {
+                if mData.materialSlots.isEmpty {
+                    mData.materialSlots.append(nil)
+                }
+                if let matID = mData.materialSlots[0], var mat = evalSnapshot.materials[matID] {
+                    if mat.baseColorTexture?.imageID != paintOverride.image.id {
+                        if mat.baseColorTexture == nil {
+                            mat.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
+                        }
+                        mat.baseColorTexture = TextureBinding(imageID: paintOverride.image.id)
+                        evalSnapshot.materials[matID] = mat
+                    }
+                } else {
+                    let previewMat = MaterialResource(
+                        name: "\(obj.name) Paint Preview",
+                        baseColorFactor: SIMD4<Double>(1.0, 1.0, 1.0, 1.0),
+                        baseColorTexture: TextureBinding(imageID: paintOverride.image.id)
+                    )
+                    evalSnapshot.materials[previewMat.id] = previewMat
+                    mData.materialSlots[0] = previewMat.id
+                    obj.kind = .mesh(mData)
+                    evalSnapshot.objects[paintOverride.objectID] = obj
+                }
+            }
         }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
@@ -840,6 +881,7 @@ public final class DocumentEditorState {
         cancelGizmoPreview()
         cancelModalSession()
         cancelSculptStroke()
+        cancelTexturePaintStroke()
         stopTurntable()
         closePieMenu()
         // Re-sync TransactionHistory by replacing via new state? Since history is `let`,
@@ -2426,6 +2468,482 @@ public final class DocumentEditorState {
         }
         runDirectMeshOp(label: pinned ? "Pin UV Corners" : "Unpin UV Corners") {
             $0.uvSetPins(cornerIDs: cornerIDs, pinned: pinned)
+        }
+    }
+
+    // MARK: - V1.3 Advanced Modeling, Curves, 3D Text, Remeshing, Decimation & Baking
+
+    public func add3DText(
+        text: String,
+        fontName: String = "Helvetica Neue Bold",
+        heightMeters: Double = 1.0,
+        depth: Double = 0.2,
+        bevelSize: Double = 0.02
+    ) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        let meshID = MeshID()
+        switch Text3DGenerator.generateMesh(
+            id: meshID,
+            text: text,
+            fontName: fontName,
+            heightMeters: heightMeters,
+            depth: depth,
+            bevelSize: bevelSize
+        ) {
+        case .success(let mesh):
+            let defaultMat = snapshot.materials.keys.sorted().first
+            let cleanLabel = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseName = cleanLabel.isEmpty ? "3D Text" : "Text \(cleanLabel.prefix(16))"
+            let objName = makeUniqueName(baseName)
+            let obj = SceneObject(
+                name: objName,
+                collectionID: snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [defaultMat]))
+            )
+            _ = commit(.addObject(object: obj, mesh: mesh, meshName: objName))
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func addDefaultCurveSweep() {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        let path: [SIMD3<Double>] = [
+            SIMD3<Double>(-1.2, 0.0, 0.0),
+            SIMD3<Double>(-0.8, 0.7, 0.25),
+            SIMD3<Double>(0.0, 0.95, 0.0),
+            SIMD3<Double>(0.8, 0.7, -0.25),
+            SIMD3<Double>(1.2, 0.0, 0.0)
+        ]
+        let meshID = MeshID()
+        let mesh = MeshHandle.curveSweep(
+            id: meshID,
+            pathPoints: path,
+            closedPath: false,
+            profilePoints: nil,
+            defaultRadius: 0.12,
+            defaultProfileSegments: 20,
+            capEnds: true
+        )
+        guard mesh.faceCount > 0 else {
+            reportTransientError("Curve Sweep generated empty geometry.")
+            return
+        }
+        let defaultMat = snapshot.materials.keys.sorted().first
+        let objName = makeUniqueName("Curve Pipe")
+        let obj = SceneObject(
+            name: objName,
+            collectionID: snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [defaultMat]))
+        )
+        _ = commit(.addObject(object: obj, mesh: mesh, meshName: objName))
+    }
+
+    public func addDefaultLatheVase() {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        let profile: [SIMD2<Float>] = [
+            SIMD2<Float>(0.0, 0.0),
+            SIMD2<Float>(0.42, 0.0),
+            SIMD2<Float>(0.48, 0.12),
+            SIMD2<Float>(0.68, 0.55),
+            SIMD2<Float>(0.64, 0.95),
+            SIMD2<Float>(0.34, 1.35),
+            SIMD2<Float>(0.30, 1.65),
+            SIMD2<Float>(0.42, 1.95),
+            SIMD2<Float>(0.36, 1.98),
+            SIMD2<Float>(0.24, 1.65),
+            SIMD2<Float>(0.24, 0.15),
+            SIMD2<Float>(0.0, 0.12)
+        ]
+        let meshID = MeshID()
+        let mesh = MeshHandle.lathe(
+            id: meshID,
+            profileRY: profile,
+            radialSegments: 36,
+            sweepRadians: 2.0 * .pi,
+            capEnds: true
+        )
+        guard mesh.faceCount > 0 else {
+            reportTransientError("Lathe Vase generated empty geometry.")
+            return
+        }
+        let defaultMat = snapshot.materials.keys.sorted().first
+        let objName = makeUniqueName("Lathe Vase")
+        let obj = SceneObject(
+            name: objName,
+            collectionID: snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [defaultMat]))
+        )
+        _ = commit(.addObject(object: obj, mesh: mesh, meshName: objName))
+    }
+
+    public func applyBoolean(
+        secondaryObjectID: ObjectID,
+        operation: BooleanOperation,
+        deleteSecondary: Bool = false
+    ) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              activeID != secondaryObjectID,
+              let objA = snapshot.objects[activeID],
+              case .mesh(let mDataA) = objA.kind,
+              let meshA = snapshot.meshes[mDataA.meshID],
+              let objB = snapshot.objects[secondaryObjectID],
+              case .mesh(let mDataB) = objB.kind,
+              let meshB = snapshot.meshes[mDataB.meshID] else {
+            reportTransientError("Select a primary mesh and choose a different secondary mesh for Boolean.")
+            return
+        }
+
+        let bToA = snapshot.worldMatrix(objectID: activeID).inverse * snapshot.worldMatrix(objectID: secondaryObjectID)
+        switch meshA.boolean(with: meshB, otherToSelf: bToA, op: operation) {
+        case .success(let resultMesh):
+            if commit(.replaceMesh(meshID: mDataA.meshID, newMesh: resultMesh, label: "Boolean \(operation.displayName)")) {
+                if deleteSecondary {
+                    _ = commit(.deleteObjects(objectIDs: [secondaryObjectID], keepChildren: false))
+                }
+                statusBannerMessage = "Boolean \(operation.displayName) complete (\(resultMesh.faceCount) faces)."
+            }
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func applyBisect(
+        axis: Axis3D,
+        clearInner: Bool,
+        clearOuter: Bool,
+        fillCap: Bool
+    ) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object to bisect.")
+            return
+        }
+        let origin = mesh.bounds.isValid ? mesh.bounds.center : .zero
+        let normal = axis.unitVector
+        switch mesh.bisect(
+            planeOrigin: origin,
+            planeNormal: normal,
+            clearInner: clearInner,
+            clearOuter: clearOuter,
+            fillCap: fillCap
+        ) {
+        case .success(let resultMesh):
+            if commit(.replaceMesh(meshID: mData.meshID, newMesh: resultMesh, label: "Plane Bisect (\(axis.rawValue.uppercased()))")) {
+                statusBannerMessage = "Bisect complete (\(resultMesh.faceCount) faces)."
+            }
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func applyVoxelRemesh(voxelSize: Double, maxResolution: UInt32 = 128) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object to voxel remesh.")
+            return
+        }
+        switch mesh.voxelRemesh(voxelSize: voxelSize, maxResolution: maxResolution) {
+        case .success(let resultMesh):
+            if commit(.replaceMesh(meshID: mData.meshID, newMesh: resultMesh, label: "Voxel Remesh")) {
+                statusBannerMessage = "Voxel Remesh complete (\(resultMesh.vertexCount) verts, \(resultMesh.faceCount) faces)."
+            }
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func applyDecimateQEM(targetRatio: Double, preserveBoundaries: Bool = true) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object to decimate.")
+            return
+        }
+        switch mesh.decimateQEM(targetRatio: targetRatio, preserveBoundaries: preserveBoundaries) {
+        case .success(let resultMesh):
+            if commit(.replaceMesh(meshID: mData.meshID, newMesh: resultMesh, label: "QEM Decimate")) {
+                statusBannerMessage = "Decimate complete (\(resultMesh.faceCount) faces)."
+            }
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func bakeHighToLowAndAssign(
+        highPolyObjectID: ObjectID,
+        mapType: BakeMapType,
+        resolution: Int = 1024,
+        cageDistance: Double = 0.15,
+        aoSamples: Int = 32
+    ) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let lowID = selection.activeObjectID,
+              let lowObj = snapshot.objects[lowID],
+              case .mesh(let lowData) = lowObj.kind,
+              let lowMesh = snapshot.meshes[lowData.meshID],
+              let highObj = snapshot.objects[highPolyObjectID],
+              case .mesh(let highData) = highObj.kind,
+              let highMesh = snapshot.meshes[highData.meshID] else {
+            reportTransientError("Select a low-poly target mesh and pick a high-poly source mesh to bake.")
+            return
+        }
+
+        let highToLow = snapshot.worldMatrix(objectID: lowID).inverse * snapshot.worldMatrix(objectID: highPolyObjectID)
+        switch lowMesh.bakeMapPNG(
+            from: highMesh,
+            highToLow: highToLow,
+            mapType: mapType,
+            width: resolution,
+            height: resolution,
+            cageDistance: cageDistance,
+            aoSamples: aoSamples,
+            marginPixels: 8
+        ) {
+        case .success(let pngData):
+            let slot: TextureMapSlot
+            switch mapType {
+            case .tangentNormal: slot = .normal
+            case .ambientOcclusion: slot = .occlusion
+            case .curvature, .height: slot = .baseColor
+            }
+            let image = PolyCore.ImageResource(
+                name: "\(lowObj.name)_\(mapType.displayName.replacingOccurrences(of: " ", with: "")).png",
+                format: .png,
+                width: resolution,
+                height: resolution,
+                encodedBytes: pngData
+            )
+            if commit(.applyMaterialTexture(
+                objectID: lowID,
+                slotIndex: 0,
+                channel: slot,
+                image: image,
+                label: "Bake \(mapType.displayName) Map"
+            )) {
+                if shadingMode == .solid || shadingMode == .wireframe {
+                    shadingMode = .materialPreview
+                    reevaluateScene()
+                }
+                statusBannerMessage = "Baked \(resolution)×\(resolution) \(mapType.displayName) map and assigned to material."
+            }
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    // MARK: - V1.3 3D Texture Paint Stroke Lifecycle
+
+    public func setTexturePaintMode(_ enabled: Bool) {
+        if !enabled {
+            cancelTexturePaintStroke()
+        }
+        isTexturePaintModeEnabled = enabled
+        if enabled && (shadingMode == .solid || shadingMode == .wireframe) {
+            shadingMode = .materialPreview
+            reevaluateScene()
+        }
+    }
+
+    @discardableResult
+    public func beginTexturePaintStroke(
+        rayOriginWorld: SIMD3<Double>,
+        rayDirectionWorld: SIMD3<Double>
+    ) -> Bool {
+        guard isTexturePaintModeEnabled,
+              isMetalAvailable,
+              !hasActivePreview,
+              let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            return false
+        }
+
+        // Resolve or initialize the RGBA8 texture canvas from slot 0 baseColor image
+        var canvas: TexturePaintCanvas
+        let targetImageID: ImageID
+        let targetImageName: String
+
+        if let matID = mData.materialSlots.first ?? nil,
+           let mat = snapshot.materials[matID],
+           let binding = mat.baseColorTexture,
+           let existingImage = snapshot.images[binding.imageID],
+           let decoded = try? TexturePaintCanvas(decoding: existingImage) {
+            canvas = decoded
+            targetImageID = existingImage.id
+            targetImageName = existingImage.name
+        } else {
+            var baseFill = SIMD4<Float>(0.78, 0.78, 0.78, 1.0)
+            if let matID = mData.materialSlots.first ?? nil,
+               let mat = snapshot.materials[matID] {
+                baseFill = SIMD4<Float>(
+                    Float(min(1.0, max(0.0, pow(mat.baseColorFactor.x, 1.0 / 2.2)))),
+                    Float(min(1.0, max(0.0, pow(mat.baseColorFactor.y, 1.0 / 2.2)))),
+                    Float(min(1.0, max(0.0, pow(mat.baseColorFactor.z, 1.0 / 2.2)))),
+                    1.0
+                )
+            }
+            canvas = TexturePaintCanvas(width: 1024, height: 1024, fillColor: baseFill)
+            targetImageID = ImageID()
+            targetImageName = "\(obj.name)_BaseColor.png"
+        }
+
+        let invWorld = snapshot.worldMatrix(objectID: activeID).inverse
+        let localOrigin = invWorld.transformPoint(rayOriginWorld)
+        guard let localDir = invWorld.transformDirection(rayDirectionWorld).normalized() else {
+            return false
+        }
+
+        guard let hit = canvas.paintRay(
+            mesh: mesh,
+            localOrigin: localOrigin,
+            localDirection: localDir,
+            settings: paintBrushSettings,
+            previousUV: nil
+        ) else {
+            return false
+        }
+
+        activePaintCanvas = canvas
+        activePaintObjectID = activeID
+        activePaintImageID = targetImageID
+        activePaintImageName = targetImageName
+        activePaintMesh = mesh
+        lastPaintUV = hit.uv
+        paintDidModifyCanvas = true
+        lastPaintPreviewRefreshTime = 0.0
+        refreshTexturePaintPreview(force: true)
+        return true
+    }
+
+    public func continueTexturePaintStroke(
+        rayOriginWorld: SIMD3<Double>,
+        rayDirectionWorld: SIMD3<Double>
+    ) {
+        guard var canvas = activePaintCanvas,
+              let oid = activePaintObjectID,
+              let mesh = activePaintMesh else { return }
+
+        let invWorld = snapshot.worldMatrix(objectID: oid).inverse
+        let localOrigin = invWorld.transformPoint(rayOriginWorld)
+        guard let localDir = invWorld.transformDirection(rayDirectionWorld).normalized() else { return }
+
+        if let hit = canvas.paintRay(
+            mesh: mesh,
+            localOrigin: localOrigin,
+            localDirection: localDir,
+            settings: paintBrushSettings,
+            previousUV: lastPaintUV
+        ) {
+            activePaintCanvas = canvas
+            lastPaintUV = hit.uv
+            paintDidModifyCanvas = true
+            refreshTexturePaintPreview(force: false)
+        } else {
+            lastPaintUV = nil
+        }
+    }
+
+    public func endTexturePaintStroke() {
+        guard var canvas = activePaintCanvas,
+              let oid = activePaintObjectID,
+              let imageID = activePaintImageID,
+              let mesh = activePaintMesh else {
+            cancelTexturePaintStroke()
+            return
+        }
+        let imageName = activePaintImageName
+        let didModify = paintDidModifyCanvas
+
+        activePaintCanvas = nil
+        activePaintObjectID = nil
+        activePaintImageID = nil
+        activePaintMesh = nil
+        lastPaintUV = nil
+        paintDidModifyCanvas = false
+        paintPreviewImageOverride = nil
+
+        guard didModify else {
+            reevaluateScene()
+            return
+        }
+
+        canvas.applyUVSeamBleed(for: mesh, marginPixels: 2)
+        switch canvas.makeImageResource(id: imageID, name: imageName, isSRGB: true) {
+        case .success(let imgResource):
+            _ = commit(.applyMaterialTexture(
+                objectID: oid,
+                slotIndex: 0,
+                channel: .baseColor,
+                image: imgResource,
+                label: "Paint Texture"
+            ))
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+            reevaluateScene()
+        }
+    }
+
+    public func cancelTexturePaintStroke() {
+        let hadPreview = (paintPreviewImageOverride != nil)
+        activePaintCanvas = nil
+        activePaintObjectID = nil
+        activePaintImageID = nil
+        activePaintMesh = nil
+        lastPaintUV = nil
+        paintDidModifyCanvas = false
+        paintPreviewImageOverride = nil
+        if hadPreview {
+            reevaluateScene()
+        }
+    }
+
+    private func refreshTexturePaintPreview(force: Bool) {
+        guard let canvas = activePaintCanvas,
+              let oid = activePaintObjectID,
+              let imageID = activePaintImageID else { return }
+        let now = CFAbsoluteTimeGetCurrent()
+        if !force && (now - lastPaintPreviewRefreshTime) < 0.033 {
+            return
+        }
+        lastPaintPreviewRefreshTime = now
+        if case .success(let previewImg) = canvas.makeImageResource(id: imageID, name: activePaintImageName, isSRGB: true) {
+            paintPreviewImageOverride = (oid, previewImg)
+            reevaluateScene()
         }
     }
 

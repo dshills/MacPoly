@@ -151,6 +151,68 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func addConeAction(_ sender: Any?) { addPrimitive(.cone()) }
     @objc public func addTorusAction(_ sender: Any?) { addPrimitive(.torus()) }
 
+    @objc public func add3DTextAction(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = "Add 3D Text"
+        alert.informativeText = "Enter text to extrude into beveled 3D typography using CoreText."
+        alert.addButton(withTitle: "Create")
+        alert.addButton(withTitle: "Cancel")
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 6
+        stack.frame = NSRect(x: 0, y: 0, width: 280, height: 112)
+
+        let textField = NSTextField(string: "MacPoly")
+        textField.placeholderString = "Text"
+        textField.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
+
+        let fontField = NSTextField(string: "Helvetica Neue Bold")
+        fontField.placeholderString = "Font Name"
+        fontField.frame = NSRect(x: 0, y: 0, width: 280, height: 22)
+
+        let metricsRow = NSStackView()
+        metricsRow.orientation = .horizontal
+        metricsRow.spacing = 6
+        let heightField = NSTextField(string: "1.0")
+        heightField.placeholderString = "Height (m)"
+        let depthField = NSTextField(string: "0.2")
+        depthField.placeholderString = "Depth (m)"
+        let bevelField = NSTextField(string: "0.02")
+        bevelField.placeholderString = "Bevel (m)"
+        metricsRow.addArrangedSubview(NSTextField(labelWithString: "H:"))
+        metricsRow.addArrangedSubview(heightField)
+        metricsRow.addArrangedSubview(NSTextField(labelWithString: "D:"))
+        metricsRow.addArrangedSubview(depthField)
+        metricsRow.addArrangedSubview(NSTextField(labelWithString: "B:"))
+        metricsRow.addArrangedSubview(bevelField)
+
+        stack.addArrangedSubview(NSTextField(labelWithString: "Text:"))
+        stack.addArrangedSubview(textField)
+        stack.addArrangedSubview(NSTextField(labelWithString: "Font:"))
+        stack.addArrangedSubview(fontField)
+        stack.addArrangedSubview(metricsRow)
+        alert.accessoryView = stack
+
+        let resp = alert.runModal()
+        guard resp == .alertFirstButtonReturn else { return }
+        let text = textField.stringValue
+        let fontName = fontField.stringValue.isEmpty ? "Helvetica Neue Bold" : fontField.stringValue
+        let heightM = Double(heightField.stringValue) ?? 1.0
+        let depthM = Double(depthField.stringValue) ?? 0.2
+        let bevelM = Double(bevelField.stringValue) ?? 0.02
+        state.add3DText(text: text, fontName: fontName, heightMeters: heightM, depth: depthM, bevelSize: bevelM)
+    }
+
+    @objc public func addCurveSweepAction(_ sender: Any?) {
+        state.addDefaultCurveSweep()
+    }
+
+    @objc public func addLatheVaseAction(_ sender: Any?) {
+        state.addDefaultLatheVase()
+    }
+
     @objc public func addEmptyAction(_ sender: Any?) {
         let obj = SceneObject(name: state.makeUniqueName("Empty"), collectionID: state.snapshot.rootCollectionID, kind: .empty)
         _ = state.commit(.addObject(object: obj))

@@ -569,4 +569,92 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertFalse(extrudeAvail.isEnabled)
         XCTAssertTrue(extrudeAvail.disabledReason?.contains("face") == true)
     }
+
+    // MARK: - V1.3 3D Texture Painting Engine
+
+    func testTexturePaintEngineStrokeAndUndoablePNG() throws {
+        // Set up a scene with a standard 2m cube centered at the origin
+        let doc = DocumentSnapshot.makeDefault(name: "PaintTest")
+        let history = TransactionHistory(initialSnapshot: doc)
+        let cubeID = try XCTUnwrap(doc.objectOrder.first { doc.objects[$0]?.kind.meshData != nil })
+        let meshID = try XCTUnwrap(doc.objects[cubeID]?.kind.meshData?.meshID)
+        let cubeMesh = try XCTUnwrap(doc.meshes[meshID])
+
+        // Start with a blank neutral gray 256x256 RGBA8 paint canvas
+        var canvas = TexturePaintCanvas(
+            width: 256,
+            height: 256,
+            fillColor: SIMD4<Float>(0.20, 0.20, 0.20, 1.0)
+        )
+        let brush = PaintBrushSettings(
+            color: SIMD4<Float>(0.95, 0.10, 0.10, 1.0),
+            radiusPixels: 14.0,
+            strength: 1.0,
+            hardness: 0.85,
+            erase: false
+        )
+
+        // Raycast onto the cube's +Z face and paint a continuous stroke across two points
+        let hit1 = try XCTUnwrap(canvas.paintRay(
+            mesh: cubeMesh,
+            localOrigin: SIMD3<Double>(-0.2, 0.0, 5.0),
+            localDirection: SIMD3<Double>(0.0, 0.0, -1.0),
+            settings: brush,
+            previousUV: nil
+        ))
+        let hit2 = try XCTUnwrap(canvas.paintRay(
+            mesh: cubeMesh,
+            localOrigin: SIMD3<Double>(0.2, 0.1, 5.0),
+            localDirection: SIMD3<Double>(0.0, 0.0, -1.0),
+            settings: brush,
+            previousUV: hit1.uv
+        ))
+
+        // Verify painted pixels at both hit UVs reflect bright red brush color
+        let px1 = canvas.pixel(atUV: hit1.uv)
+        let px2 = canvas.pixel(atUV: hit2.uv)
+        XCTAssertGreaterThan(px1.x, 210, "Expected high red channel at stroke start UV")
+        XCTAssertLessThan(px1.y, 60, "Expected low green channel at stroke start UV")
+        XCTAssertLessThan(px1.z, 60, "Expected low blue channel at stroke start UV")
+        XCTAssertGreaterThan(px2.x, 210, "Expected high red channel at stroke end UV")
+
+        // Apply UV-seam edge bleed and encode to color-tagged PNG
+        canvas.applyUVSeamBleed(for: cubeMesh, marginPixels: 2)
+        let imageResource = try canvas.makeImageResource(name: "CubePaint.png", isSRGB: true).get()
+
+        // Verify valid PNG magic header bytes
+        let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        XCTAssertGreaterThan(imageResource.encodedBytes.count, pngSignature.count)
+        XCTAssertEqual(Array(imageResource.encodedBytes.prefix(8)), pngSignature)
+        XCTAssertEqual(imageResource.width, 256)
+        XCTAssertEqual(imageResource.height, 256)
+
+        // Verify round-trip decode preserves painted pixel
+        let reloaded = try TexturePaintCanvas(decoding: imageResource)
+        let reloadedPx = reloaded.pixel(atUV: hit1.uv)
+        XCTAssertGreaterThan(reloadedPx.x, 210)
+        XCTAssertLessThan(reloadedPx.y, 60)
+
+        // Commit as ONE undoable DocumentCommand and verify single-step undo restores previous state
+        let hashBefore = history.currentSnapshot.semanticHash()
+        let commitResult = history.commit(command: .applyMaterialTexture(
+            objectID: cubeID,
+            slotIndex: 0,
+            channel: .baseColor,
+            image: imageResource,
+            label: "Paint Texture"
+        ))
+        XCTAssertTrue(commitResult.isCommitted)
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertEqual(history.undoLabel, "Paint Texture")
+        XCTAssertNotNil(history.currentSnapshot.images[imageResource.id])
+
+        let assignedMatID = try XCTUnwrap(history.currentSnapshot.objects[cubeID]?.kind.meshData?.materialSlots.first ?? nil)
+        XCTAssertEqual(history.currentSnapshot.materials[assignedMatID]?.baseColorTexture?.imageID, imageResource.id)
+
+        // Single Undo reverts the entire paint stroke + material texture binding cleanly
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
+        XCTAssertNil(history.currentSnapshot.images[imageResource.id])
+    }
 }

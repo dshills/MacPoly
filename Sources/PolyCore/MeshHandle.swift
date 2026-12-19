@@ -1,4 +1,7 @@
 import Foundation
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import os
 import simd
 import PolyGeometry
@@ -49,6 +52,62 @@ public enum MeshStatus: Int32, Sendable, Hashable, Codable, CustomStringConverti
         case .outOfMemory: return "Out of memory"
         case .unsupportedJunction: return "Unsupported bevel junction"
         case .emptyResult: return "Empty geometry result"
+        }
+    }
+}
+
+public enum BooleanOperation: Int32, Sendable, CaseIterable, Codable, Hashable {
+    case union = 0
+    case difference = 1
+    case intersection = 2
+
+    public var pgOp: PGBooleanOp {
+        switch self {
+        case .union: return PG_BOOL_UNION
+        case .difference: return PG_BOOL_DIFFERENCE
+        case .intersection: return PG_BOOL_INTERSECTION
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .union: return "Union"
+        case .difference: return "Difference"
+        case .intersection: return "Intersection"
+        }
+    }
+}
+
+public enum BakeMapType: Int32, Sendable, CaseIterable, Codable, Hashable {
+    case tangentNormal = 0
+    case ambientOcclusion = 1
+    case curvature = 2
+    case height = 3
+
+    public var pgMapType: PGBakeMapType {
+        switch self {
+        case .tangentNormal: return PG_BAKE_TANGENT_NORMAL
+        case .ambientOcclusion: return PG_BAKE_AMBIENT_OCCLUSION
+        case .curvature: return PG_BAKE_CURVATURE
+        case .height: return PG_BAKE_HEIGHT
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .tangentNormal: return "Tangent Normal"
+        case .ambientOcclusion: return "Ambient Occlusion"
+        case .curvature: return "Curvature"
+        case .height: return "Height"
+        }
+    }
+
+    public var prefersSRGBEncoding: Bool {
+        switch self {
+        case .tangentNormal, .height, .ambientOcclusion:
+            return false
+        case .curvature:
+            return true
         }
     }
 }
@@ -1647,5 +1706,333 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
             return .failure(makeGeometryError(st, diagnostics: [], fallback: "Clear mask failed"))
         }
         return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    // MARK: - V1.3 Advanced Modeling, Curves, Remeshing, Decimation & High-to-Low Baking
+
+    public func boolean(
+        with other: MeshHandle,
+        otherToSelf: simd_double4x4 = matrix_identity_double4x4,
+        op: BooleanOperation
+    ) -> Result<MeshHandle, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_boolean(rawRef, other.rawRef, otherToSelf.pgMat4d, op.pgOp, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Boolean \(op.displayName.lowercased()) failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    public func bisect(
+        planeOrigin: SIMD3<Double>,
+        planeNormal: SIMD3<Double>,
+        clearInner: Bool = false,
+        clearOuter: Bool = false,
+        fillCap: Bool = true
+    ) -> Result<MeshHandle, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_bisect(
+            rawRef,
+            planeOrigin.pgVec3d,
+            planeNormal.pgVec3d,
+            clearInner,
+            clearOuter,
+            fillCap,
+            &outMesh,
+            &diagList
+        )
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Mesh bisect failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    public static func curveSweep(
+        id: MeshID = MeshID(),
+        pathPoints: [SIMD3<Double>],
+        closedPath: Bool = false,
+        profilePoints: [SIMD2<Float>]? = nil,
+        defaultRadius: Double = 0.1,
+        defaultProfileSegments: UInt32 = 16,
+        capEnds: Bool = true
+    ) -> MeshHandle {
+        let pgPath = pathPoints.map(\.pgVec3d)
+        let pgProfile = profilePoints?.map { PGVec2f(x: $0.x, y: $0.y) }
+        let ref: PGMeshRef? = id.withUUIDBytes { uuidPtr in
+            pgPath.withUnsafeBufferPointer { pathBuf in
+                if let prof = pgProfile {
+                    return prof.withUnsafeBufferPointer { profBuf in
+                        pg_mesh_create_curve_sweep(
+                            uuidPtr,
+                            pathBuf.baseAddress,
+                            pgPath.count,
+                            closedPath,
+                            profBuf.baseAddress,
+                            prof.count,
+                            defaultRadius,
+                            defaultProfileSegments,
+                            capEnds
+                        )
+                    }
+                } else {
+                    return pg_mesh_create_curve_sweep(
+                        uuidPtr,
+                        pathBuf.baseAddress,
+                        pgPath.count,
+                        closedPath,
+                        nil,
+                        0,
+                        defaultRadius,
+                        defaultProfileSegments,
+                        capEnds
+                    )
+                }
+            }
+        }
+        if let ref {
+            return MeshHandle(takingOwnership: ref)
+        }
+        return MeshHandle.empty(id: id)
+    }
+
+    public static func lathe(
+        id: MeshID = MeshID(),
+        profileRY: [SIMD2<Float>],
+        radialSegments: UInt32 = 32,
+        sweepRadians: Double = 2.0 * .pi,
+        capEnds: Bool = true
+    ) -> MeshHandle {
+        let pgProfile = profileRY.map { PGVec2f(x: $0.x, y: $0.y) }
+        let ref: PGMeshRef? = id.withUUIDBytes { uuidPtr in
+            pgProfile.withUnsafeBufferPointer { profBuf in
+                pg_mesh_create_lathe(
+                    uuidPtr,
+                    profBuf.baseAddress,
+                    pgProfile.count,
+                    radialSegments,
+                    sweepRadians,
+                    capEnds
+                )
+            }
+        }
+        if let ref {
+            return MeshHandle(takingOwnership: ref)
+        }
+        return MeshHandle.empty(id: id)
+    }
+
+    public static func extrude2DPolygons(
+        id: MeshID = MeshID(),
+        polygons: [[SIMD2<Float>]],
+        depth: Double,
+        bevelSize: Double = 0.0
+    ) -> Result<MeshHandle, PolyCoreError> {
+        let validPolys = polygons.filter { $0.count >= 3 }
+        guard !validPolys.isEmpty else {
+            return .failure(.invalidOperation("At least one 2D polygon with >= 3 vertices is required for extrusion."))
+        }
+        var flatPoints: [PGVec2f] = []
+        var counts: [UInt32] = []
+        counts.reserveCapacity(validPolys.count)
+        for poly in validPolys {
+            counts.append(UInt32(poly.count))
+            for pt in poly {
+                flatPoints.append(PGVec2f(x: pt.x, y: pt.y))
+            }
+        }
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = id.withUUIDBytes { uuidPtr in
+            flatPoints.withUnsafeBufferPointer { ptsBuf in
+                counts.withUnsafeBufferPointer { cntBuf in
+                    pg_mesh_extrude_2d_polygons(
+                        uuidPtr,
+                        ptsBuf.baseAddress,
+                        flatPoints.count,
+                        cntBuf.baseAddress,
+                        counts.count,
+                        depth,
+                        bevelSize,
+                        &outMesh,
+                        &diagList
+                    )
+                }
+            }
+        }
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "2D polygon extrusion failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    public func voxelRemesh(
+        voxelSize: Double,
+        maxResolution: UInt32 = 128
+    ) -> Result<MeshHandle, PolyCoreError> {
+        guard voxelSize.isFinite && voxelSize > 1e-6 else {
+            return .failure(.invalidOperation("Voxel size must be finite and greater than 1e-6 m."))
+        }
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_voxel_remesh(rawRef, voxelSize, maxResolution, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Voxel remesh failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    public func decimateQEM(
+        targetRatio: Double,
+        preserveBoundaries: Bool = true
+    ) -> Result<MeshHandle, PolyCoreError> {
+        guard targetRatio.isFinite && targetRatio > 0.01 && targetRatio < 1.0 else {
+            return .failure(.invalidOperation("Decimation targetRatio must be strictly between 0.01 and 1.0."))
+        }
+        var outMesh: PGMeshRef?
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer { pg_diagnostic_list_free(&diagList) }
+        let st = pg_mesh_decimate_qem(rawRef, targetRatio, preserveBoundaries, &outMesh, &diagList)
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "QEM decimation failed"))
+        }
+        return .success(MeshHandle(takingOwnership: ref))
+    }
+
+    public func bakeMaps(
+        from highPoly: MeshHandle,
+        highToLow: simd_double4x4 = matrix_identity_double4x4,
+        mapType: BakeMapType,
+        width: Int,
+        height: Int,
+        cageDistance: Double = 0.15,
+        aoSamples: Int = 32,
+        marginPixels: Int = 8
+    ) -> Result<Data, PolyCoreError> {
+        guard width >= 16 && width <= 8192 && height >= 16 && height <= 8192 else {
+            return .failure(.invalidOperation("Bake map dimensions must be in 16...8192."))
+        }
+        guard cageDistance.isFinite && cageDistance > 0 else {
+            return .failure(.invalidOperation("Bake cageDistance must be finite and positive."))
+        }
+        var outBuf = PGByteBuffer(data: nil, size: 0)
+        var diagList = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_byte_buffer_free(&outBuf)
+            pg_diagnostic_list_free(&diagList)
+        }
+        let st = pg_bake_high_to_low(
+            rawRef,
+            highPoly.rawRef,
+            highToLow.pgMat4d,
+            mapType.pgMapType,
+            UInt32(width),
+            UInt32(height),
+            cageDistance,
+            UInt32(max(1, aoSamples)),
+            UInt32(max(0, marginPixels)),
+            &outBuf,
+            &diagList
+        )
+        let diags = extractDiagnostics(diagList)
+        guard st == PG_OK, let ptr = outBuf.data, outBuf.size == width * height * 4 else {
+            return .failure(makeGeometryError(st, diagnostics: diags, fallback: "High-to-low map baking failed"))
+        }
+        return .success(Data(bytes: ptr, count: outBuf.size))
+    }
+
+    public func bakeMapPNG(
+        from highPoly: MeshHandle,
+        highToLow: simd_double4x4 = matrix_identity_double4x4,
+        mapType: BakeMapType,
+        width: Int,
+        height: Int,
+        cageDistance: Double = 0.15,
+        aoSamples: Int = 32,
+        marginPixels: Int = 8,
+        isSRGB: Bool? = nil
+    ) -> Result<Data, PolyCoreError> {
+        switch bakeMaps(
+            from: highPoly,
+            highToLow: highToLow,
+            mapType: mapType,
+            width: width,
+            height: height,
+            cageDistance: cageDistance,
+            aoSamples: aoSamples,
+            marginPixels: marginPixels
+        ) {
+        case .success(let rgba8):
+            return Self.encodeRGBA8ToPNG(
+                rgba8: rgba8,
+                width: width,
+                height: height,
+                isSRGB: isSRGB ?? mapType.prefersSRGBEncoding,
+                preserveAlpha: false
+            )
+        case .failure(let err):
+            return .failure(err)
+        }
+    }
+
+    /// Encodes tightly packed 8-bit RGBA pixels (`width * height * 4`) to a color-tagged sRGB or linear-sRGB PNG via CoreGraphics + ImageIO.
+    public static func encodeRGBA8ToPNG(
+        rgba8: Data,
+        width: Int,
+        height: Int,
+        isSRGB: Bool = true,
+        preserveAlpha: Bool = true
+    ) -> Result<Data, PolyCoreError> {
+        guard width > 0, height > 0, rgba8.count == width * height * 4 else {
+            return .failure(.invalidOperation("RGBA8 pixel buffer size mismatch for \(width)x\(height)."))
+        }
+        let colorSpaceName: CFString = isSRGB ? CGColorSpace.sRGB : CGColorSpace.linearSRGB
+        guard let colorSpace = CGColorSpace(name: colorSpaceName) else {
+            return .failure(.invalidOperation("Failed to create CGColorSpace for PNG encoding."))
+        }
+        let alphaInfo: CGImageAlphaInfo = preserveAlpha ? .last : .noneSkipLast
+        let bitmapInfo = CGBitmapInfo(rawValue: alphaInfo.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+
+        guard let provider = CGDataProvider(data: rgba8 as CFData),
+              let cgImage = CGImage(
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bitsPerPixel: 32,
+                  bytesPerRow: width * 4,
+                  space: colorSpace,
+                  bitmapInfo: bitmapInfo,
+                  provider: provider,
+                  decode: nil,
+                  shouldInterpolate: false,
+                  intent: .defaultIntent
+              ) else {
+            return .failure(.invalidOperation("Failed to construct CGImage from RGBA8 pixel buffer."))
+        }
+
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            mutableData as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return .failure(.invalidOperation("Failed to create PNG CGImageDestination."))
+        }
+        CGImageDestinationAddImage(destination, cgImage, nil)
+        guard CGImageDestinationFinalize(destination) else {
+            return .failure(.invalidOperation("Failed to finalize PNG image encoding."))
+        }
+        return .success(mutableData as Data)
     }
 }

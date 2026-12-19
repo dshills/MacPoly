@@ -32,6 +32,21 @@ public struct InspectorView: View {
     @State private var primRings: Int = 16
     @State private var primCapEnds: Bool = true
 
+    // V1.3 Advanced Modeling Card state
+    @State private var isAdvancedModelingExpanded: Bool = false
+    @State private var booleanSecondaryID: ObjectID? = nil
+    @State private var booleanDeleteSecondary: Bool = false
+    @State private var bisectAxis: Axis3D = .y
+    @State private var bisectClearInner: Bool = false
+    @State private var bisectClearOuter: Bool = true
+    @State private var bisectFillCap: Bool = true
+    @State private var remeshVoxelSize: Double = 0.08
+    @State private var decimateRatio: Double = 0.5
+    @State private var decimatePreserveBoundaries: Bool = true
+    @State private var bakeHighPolyID: ObjectID? = nil
+    @State private var bakeMapType: BakeMapType = .tangentNormal
+    @State private var bakeResolution: Int = 1024
+
     public init(editorState: DocumentEditorState) {
         self.editorState = editorState
     }
@@ -53,6 +68,7 @@ public struct InspectorView: View {
                     case .mesh(let mData):
                         sharedMeshSection(obj: obj, meshData: mData)
                         modifierStackSection(obj: obj, meshData: mData)
+                        advancedModelingSection(obj: obj)
                         materialSlotsSection(obj: obj, meshData: mData)
                     case .camera(let cam):
                         cameraSection(obj: obj, camera: cam)
@@ -618,6 +634,210 @@ public struct InspectorView: View {
             ), in: 0...3)
             .font(.caption)
         }
+    }
+
+    // MARK: - V1.3 Advanced Modeling Card (Boolean, Bisect, Remesh, Decimate, Bake)
+
+    private func advancedModelingSection(obj: SceneObject) -> some View {
+        let otherMeshes: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
+            guard oid != obj.id,
+                  let candidate = editorState.snapshot.objects[oid],
+                  candidate.kind.meshData != nil else { return nil }
+            return candidate
+        }
+        let effectiveBoolTarget = booleanSecondaryID.flatMap { id in otherMeshes.contains(where: { $0.id == id }) ? id : nil } ?? otherMeshes.first?.id
+        let effectiveHighPoly = bakeHighPolyID.flatMap { id in otherMeshes.contains(where: { $0.id == id }) ? id : nil } ?? otherMeshes.first?.id
+
+        return GroupBox {
+            DisclosureGroup("Advanced Modeling", isExpanded: $isAdvancedModelingExpanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    // 1. CSG Boolean
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("CSG Boolean")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("Operand B", selection: Binding<ObjectID?>(
+                            get: { effectiveBoolTarget },
+                            set: { booleanSecondaryID = $0 }
+                        )) {
+                            if otherMeshes.isEmpty {
+                                Text("No other mesh").tag(ObjectID?.none)
+                            }
+                            ForEach(otherMeshes, id: \.id) { m in
+                                Text(m.name).tag(ObjectID?.some(m.id))
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(otherMeshes.isEmpty)
+
+                        Toggle("Delete Operand B", isOn: $booleanDeleteSecondary)
+                            .font(.caption2)
+
+                        HStack(spacing: 4) {
+                            Button("Union") {
+                                if let targetID = effectiveBoolTarget {
+                                    editorState.applyBoolean(secondaryObjectID: targetID, operation: .union, deleteSecondary: booleanDeleteSecondary)
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(effectiveBoolTarget == nil)
+
+                            Button("Difference") {
+                                if let targetID = effectiveBoolTarget {
+                                    editorState.applyBoolean(secondaryObjectID: targetID, operation: .difference, deleteSecondary: booleanDeleteSecondary)
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(effectiveBoolTarget == nil)
+
+                            Button("Intersect") {
+                                if let targetID = effectiveBoolTarget {
+                                    editorState.applyBoolean(secondaryObjectID: targetID, operation: .intersection, deleteSecondary: booleanDeleteSecondary)
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(effectiveBoolTarget == nil)
+                        }
+                    }
+
+                    Divider()
+
+                    // 2. Plane Bisect
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Plane Bisect")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("Axis", selection: $bisectAxis) {
+                            ForEach(Axis3D.allCases, id: \.self) { axis in
+                                Text(axis.rawValue.uppercased()).tag(axis)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+
+                        HStack(spacing: 8) {
+                            Toggle("Clear Inner", isOn: $bisectClearInner).font(.caption2)
+                            Toggle("Clear Outer", isOn: $bisectClearOuter).font(.caption2)
+                        }
+                        HStack {
+                            Toggle("Fill Cap", isOn: $bisectFillCap).font(.caption2)
+                            Spacer()
+                            Button("Bisect") {
+                                editorState.applyBisect(
+                                    axis: bisectAxis,
+                                    clearInner: bisectClearInner,
+                                    clearOuter: bisectClearOuter,
+                                    fillCap: bisectFillCap
+                                )
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                        }
+                    }
+
+                    Divider()
+
+                    // 3. Voxel Remesh
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Voxel Remesh (SDF)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text("Voxel").font(.caption2)
+                            Slider(value: $remeshVoxelSize, in: 0.02...0.40)
+                            Text(String(format: "%.2fm", remeshVoxelSize))
+                                .font(.caption2.monospacedDigit())
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                        Button("Voxel Remesh") {
+                            editorState.applyVoxelRemesh(voxelSize: remeshVoxelSize)
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.bordered)
+                    }
+
+                    Divider()
+
+                    // 4. QEM Decimate
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("QEM Decimate")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text("Keep").font(.caption2)
+                            Slider(value: $decimateRatio, in: 0.10...0.90)
+                            Text(String(format: "%.0f%%", decimateRatio * 100.0))
+                                .font(.caption2.monospacedDigit())
+                                .frame(width: 34, alignment: .trailing)
+                        }
+                        HStack {
+                            Toggle("Preserve Bounds", isOn: $decimatePreserveBoundaries).font(.caption2)
+                            Spacer()
+                            Button("Decimate") {
+                                editorState.applyDecimateQEM(targetRatio: decimateRatio, preserveBoundaries: decimatePreserveBoundaries)
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                        }
+                    }
+
+                    Divider()
+
+                    // 5. High-to-Low Map Baker
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("High-to-Low Map Baker")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Picker("High-Poly", selection: Binding<ObjectID?>(
+                            get: { effectiveHighPoly },
+                            set: { bakeHighPolyID = $0 }
+                        )) {
+                            if otherMeshes.isEmpty {
+                                Text("No high-poly mesh").tag(ObjectID?.none)
+                            }
+                            ForEach(otherMeshes, id: \.id) { m in
+                                Text(m.name).tag(ObjectID?.some(m.id))
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(otherMeshes.isEmpty)
+
+                        Picker("Map Type", selection: $bakeMapType) {
+                            Text("Normal").tag(BakeMapType.tangentNormal)
+                            Text("AO").tag(BakeMapType.ambientOcclusion)
+                            Text("Curvature").tag(BakeMapType.curvature)
+                            Text("Height").tag(BakeMapType.height)
+                        }
+                        .controlSize(.small)
+
+                        Picker("Resolution", selection: $bakeResolution) {
+                            Text("512²").tag(512)
+                            Text("1024²").tag(1024)
+                            Text("2048²").tag(2048)
+                        }
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+
+                        Button("Bake & Assign to Material") {
+                            if let highID = effectiveHighPoly {
+                                editorState.bakeHighToLowAndAssign(
+                                    highPolyObjectID: highID,
+                                    mapType: bakeMapType,
+                                    resolution: bakeResolution
+                                )
+                            }
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(effectiveHighPoly == nil)
+                        .accessibilityIdentifier("macpoly.inspector.bakeAndAssign")
+                    }
+                }
+                .padding(.top, 6)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .accessibilityIdentifier("macpoly.inspector.advancedModeling")
     }
 
     // MARK: - Material Slots (SURF-02)

@@ -8,7 +8,7 @@ import PolyJobs
 import PolyMetal
 import PolyStorage
 
-// MARK: - MCP Tool Registry & Executor (43 Tools)
+// MARK: - MCP Tool Registry & Executor (51 Tools)
 
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
@@ -582,6 +582,145 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputPath"]
             )
+        ),
+
+        // 44-51: V1.3 Advanced Modeling, Curves, 3D Text, Remeshing, Decimation & High-to-Low Baking
+        MCPToolSchema(
+            name: "mesh_boolean",
+            description: "Run exact CSG Boolean (union, difference, or intersection) between objectA and objectB, storing the result into objectA.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objectA": MCPSchemaBuilder.string("Primary target mesh object name or UUID (modified in place)."),
+                    "objectB": MCPSchemaBuilder.string("Secondary operand/cutter mesh object name or UUID."),
+                    "operation": MCPSchemaBuilder.string("Boolean operation to perform.", enumValues: ["union", "difference", "intersection"]),
+                    "deleteB": MCPSchemaBuilder.boolean("Delete objectB after Boolean completes (default false).")
+                ],
+                required: ["objectA", "objectB", "operation"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_bisect",
+            description: "Slice a mesh along a 3D plane (dot(p - planeOrigin, planeNormal) == 0), optionally clearing inner/outer half-space and capping the cut.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "planeOrigin": MCPSchemaBuilder.vec3("Point on cutting plane [x,y,z] (default [0,0,0])."),
+                    "planeNormal": MCPSchemaBuilder.vec3("Cutting plane normal [nx,ny,nz] (default [0,1,0])."),
+                    "clearInner": MCPSchemaBuilder.boolean("Remove geometry on the negative normal side (default false)."),
+                    "clearOuter": MCPSchemaBuilder.boolean("Remove geometry on the positive normal side (default false)."),
+                    "fillCap": MCPSchemaBuilder.boolean("Cap the planar cut cross-section when clearing a half-space (default true)."),
+                    "space": MCPSchemaBuilder.string("Coordinate space of planeOrigin/planeNormal: 'world' (default) or 'local'.", enumValues: ["world", "local"])
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_voxel_remesh",
+            description: "Rebuild a mesh into a clean watertight manifold using SDF Surface Nets voxel remeshing.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "voxelSize": MCPSchemaBuilder.number("Voxel edge size in meters (default 0.1)."),
+                    "maxResolution": MCPSchemaBuilder.integer("Maximum grid resolution per axis safety cap (default 128, range 16...256).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_decimate",
+            description: "Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "targetRatio": MCPSchemaBuilder.number("Target face retention ratio strictly in (0.01, 1.0), e.g. 0.5 keeps ~50%."),
+                    "preserveBoundaries": MCPSchemaBuilder.boolean("Preserve open mesh boundary edges during collapse (default true).")
+                ],
+                required: ["object", "targetRatio"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_curve_sweep",
+            description: "Create a 3D mesh by sweeping a circular profile along a 3D polyline/curve path (pipes, handles, moldings).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "points": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D path point [x,y,z]."), description: "Ordered 3D path vertices [[x,y,z], ...] (minimum 2 points)."),
+                    "closed": MCPSchemaBuilder.boolean("Close path into a loop (default false)."),
+                    "radius": MCPSchemaBuilder.number("Tube cross-section radius in meters (default 0.1)."),
+                    "segments": MCPSchemaBuilder.integer("Radial profile segments (default 16, min 3)."),
+                    "capEnds": MCPSchemaBuilder.boolean("Cap open start/end faces (default true)."),
+                    "translation": MCPSchemaBuilder.vec3("Optional object translation [x,y,z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Optional Euler XYZ rotation [rx,ry,rz] in degrees."),
+                    "scale": .object(["description": .string("Optional scale [sx,sy,sz] or uniform scalar.")]),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
+                ],
+                required: ["points"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_lathe",
+            description: "Create a rotationally symmetric 3D mesh by revolving a 2D [radius, heightY] profile around the +Y axis (vases, cups, spindles).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "profile": MCPSchemaBuilder.array(
+                        items: .object([
+                            "type": .string("array"),
+                            "items": .object(["type": .string("number")]),
+                            "minItems": .int(2),
+                            "maxItems": .int(2)
+                        ]),
+                        description: "2D profile points [[radius, y], ...] (minimum 2 points, radius >= 0)."
+                    ),
+                    "radialSegments": MCPSchemaBuilder.integer("Number of rotational segments around +Y (default 32, min 3)."),
+                    "sweepDegrees": MCPSchemaBuilder.number("Sweep angle in degrees (default 360 for full closed revolution)."),
+                    "capEnds": MCPSchemaBuilder.boolean("Cap open ends (default true)."),
+                    "translation": MCPSchemaBuilder.vec3("Optional object translation [x,y,z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Optional Euler XYZ rotation [rx,ry,rz] in degrees."),
+                    "scale": .object(["description": .string("Optional scale [sx,sy,sz] or uniform scalar.")]),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
+                ],
+                required: ["profile"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_3d_text",
+            description: "Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "text": MCPSchemaBuilder.string("Text string to extrude into 3D geometry."),
+                    "fontName": MCPSchemaBuilder.string("PostScript or display font name (default 'Helvetica Neue Bold')."),
+                    "heightMeters": MCPSchemaBuilder.number("Normalized overall text height in meters (default 1.0)."),
+                    "depth": MCPSchemaBuilder.number("Extrusion thickness along Z in meters (default 0.2)."),
+                    "bevelSize": MCPSchemaBuilder.number("Front/back bevel size in meters (default 0.02)."),
+                    "translation": MCPSchemaBuilder.vec3("Optional object translation [x,y,z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Optional Euler XYZ rotation [rx,ry,rz] in degrees."),
+                    "scale": .object(["description": .string("Optional scale [sx,sy,sz] or uniform scalar.")]),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign to slot 0.")
+                ],
+                required: ["text"]
+            )
+        ),
+        MCPToolSchema(
+            name: "bake_maps",
+            description: "Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "lowPolyObject": MCPSchemaBuilder.string("Target low-poly mesh object name or UUID (must have UVs)."),
+                    "highPolyObject": MCPSchemaBuilder.string("Source high-poly mesh object name or UUID."),
+                    "mapType": MCPSchemaBuilder.string("Baked map type.", enumValues: ["tangentNormal", "ambientOcclusion", "curvature", "height"]),
+                    "width": MCPSchemaBuilder.integer("Texture width in pixels (default 1024, range 16...8192)."),
+                    "height": MCPSchemaBuilder.integer("Texture height in pixels (default 1024, range 16...8192)."),
+                    "cageDistance": MCPSchemaBuilder.number("Ray projection cage offset distance in meters (default 0.15)."),
+                    "aoSamples": MCPSchemaBuilder.integer("Cosine-hemisphere ray count for ambientOcclusion (default 32)."),
+                    "marginPixels": MCPSchemaBuilder.integer("UV seam bleed dilation margin in pixels (default 8)."),
+                    "assignToMaterial": MCPSchemaBuilder.boolean("Embed and assign baked PNG to lowPolyObject's slot 0 material (default true)."),
+                    "outputPath": MCPSchemaBuilder.string("Optional file path to save the baked PNG on disk."),
+                    "includeBase64Image": MCPSchemaBuilder.boolean("Include inline MCP image content block (default false).")
+                ],
+                required: ["lowPolyObject", "highPolyObject", "mapType"]
+            )
         )
     ]
 
@@ -646,6 +785,16 @@ internal struct MCPToolRegistry: Sendable {
             case "render_movie": return try await handleRenderMovie(arguments)
             case "export_glb": return try await handleExportGLB(arguments)
             case "export_obj": return try await handleExportOBJ(arguments)
+
+            // V1.3 Advanced Modeling, Curves, 3D Text, Remeshing, Decimation & High-to-Low Baking
+            case "mesh_boolean": return try await handleMeshBoolean(arguments)
+            case "mesh_bisect": return try await handleMeshBisect(arguments)
+            case "mesh_voxel_remesh": return try await handleMeshVoxelRemesh(arguments)
+            case "mesh_decimate": return try await handleMeshDecimate(arguments)
+            case "object_add_curve_sweep": return try await handleObjectAddCurveSweep(arguments)
+            case "object_add_lathe": return try await handleObjectAddLathe(arguments)
+            case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
+            case "bake_maps": return try await handleBakeMaps(arguments)
 
             default:
                 return .error(
@@ -2427,6 +2576,451 @@ internal struct MCPToolRegistry: Sendable {
             "notes": .array(report.informationalNotes.map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]))
+    }
+
+    // MARK: - 44-51: V1.3 Advanced Modeling, Curves, 3D Text, Remeshing, Decimation & Baking Handlers
+
+    private func handleMeshBoolean(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (objA, meshIDA, meshA) = try resolveMeshObject(try requireString("objectA", in: args), in: snapshot)
+        let (objB, _, meshB) = try resolveMeshObject(try requireString("objectB", in: args), in: snapshot)
+        guard objA.id != objB.id else {
+            throw MCPToolError(code: "SAME_OBJECT", message: "objectA and objectB must be two distinct mesh objects.")
+        }
+
+        let opStr = try requireString("operation", in: args).lowercased()
+        let op: BooleanOperation
+        switch opStr {
+        case "union": op = .union
+        case "difference", "subtract": op = .difference
+        case "intersection", "intersect": op = .intersection
+        default:
+            throw MCPToolError(
+                code: "INVALID_BOOLEAN_OP",
+                message: "Unknown Boolean operation '\(opStr)'.",
+                suggestedAction: "Use union, difference, or intersection."
+            )
+        }
+        let deleteB = args["deleteB"]?.boolValue ?? false
+
+        let worldA = snapshot.worldMatrix(objectID: objA.id)
+        let worldB = snapshot.worldMatrix(objectID: objB.id)
+        let bToA = worldA.inverse * worldB
+
+        let resultMesh = try meshA.boolean(with: meshB, otherToSelf: bToA, op: op).get()
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshIDA, newMesh: resultMesh, label: "Boolean \(op.displayName)"),
+            label: "Boolean \(op.displayName)"
+        )
+        if deleteB {
+            _ = try await host.applyCommand(
+                .deleteObjects(objectIDs: [objB.id], keepChildren: false),
+                label: "Delete Boolean Operand"
+            )
+        }
+
+        return .json(.object([
+            "objectID": .string(objA.id.uuidString),
+            "name": .string(objA.name),
+            "meshID": .string(meshIDA.uuidString),
+            "operation": .string(opStr),
+            "deletedB": .bool(deleteB),
+            "vertexCount": .int(Int64(resultMesh.vertexCount)),
+            "edgeCount": .int(Int64(resultMesh.edgeCount)),
+            "faceCount": .int(Int64(resultMesh.faceCount)),
+            "bounds": .from(resultMesh.bounds)
+        ]))
+    }
+
+    private func handleMeshBisect(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let rawOrigin = args["planeOrigin"]?.vec3Value ?? .zero
+        let rawNormal = args["planeNormal"]?.vec3Value ?? SIMD3<Double>(0, 1, 0)
+        let clearInner = args["clearInner"]?.boolValue ?? false
+        let clearOuter = args["clearOuter"]?.boolValue ?? false
+        let fillCap = args["fillCap"]?.boolValue ?? true
+        let space = (args["space"]?.stringValue ?? "world").lowercased()
+
+        let localOrigin: SIMD3<Double>
+        let localNormal: SIMD3<Double>
+        if space == "local" {
+            localOrigin = rawOrigin
+            guard let n = rawNormal.normalized() else {
+                throw MCPToolError(code: "INVALID_NORMAL", message: "planeNormal cannot be zero-length.")
+            }
+            localNormal = n
+        } else {
+            let invWorld = snapshot.worldMatrix(objectID: obj.id).inverse
+            localOrigin = invWorld.transformPoint(rawOrigin)
+            guard let n = invWorld.transformNormal(rawNormal).normalized() else {
+                throw MCPToolError(code: "INVALID_NORMAL", message: "planeNormal cannot be zero-length.")
+            }
+            localNormal = n
+        }
+
+        let resultMesh = try mesh.bisect(
+            planeOrigin: localOrigin,
+            planeNormal: localNormal,
+            clearInner: clearInner,
+            clearOuter: clearOuter,
+            fillCap: fillCap
+        ).get()
+
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: resultMesh, label: "Bisect Mesh"),
+            label: "Bisect Mesh"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "planeOrigin": .from(localOrigin),
+            "planeNormal": .from(localNormal),
+            "clearInner": .bool(clearInner),
+            "clearOuter": .bool(clearOuter),
+            "fillCap": .bool(fillCap),
+            "vertexCount": .int(Int64(resultMesh.vertexCount)),
+            "edgeCount": .int(Int64(resultMesh.edgeCount)),
+            "faceCount": .int(Int64(resultMesh.faceCount)),
+            "bounds": .from(resultMesh.bounds)
+        ]))
+    }
+
+    private func handleMeshVoxelRemesh(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let voxelSize = args["voxelSize"]?.doubleValue ?? 0.1
+        let maxResolution = UInt32(max(16, min(256, args["maxResolution"]?.intValue ?? 128)))
+
+        let resultMesh = try mesh.voxelRemesh(voxelSize: voxelSize, maxResolution: maxResolution).get()
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: resultMesh, label: "Voxel Remesh"),
+            label: "Voxel Remesh"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "voxelSize": .double(voxelSize),
+            "maxResolution": .int(Int64(maxResolution)),
+            "vertexCount": .int(Int64(resultMesh.vertexCount)),
+            "edgeCount": .int(Int64(resultMesh.edgeCount)),
+            "faceCount": .int(Int64(resultMesh.faceCount)),
+            "bounds": .from(resultMesh.bounds)
+        ]))
+    }
+
+    private func handleMeshDecimate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let targetRatio = try requireDouble("targetRatio", in: args)
+        let preserveBoundaries = args["preserveBoundaries"]?.boolValue ?? true
+        let originalFaceCount = mesh.faceCount
+
+        let resultMesh = try mesh.decimateQEM(targetRatio: targetRatio, preserveBoundaries: preserveBoundaries).get()
+        _ = try await host.applyCommand(
+            .replaceMesh(meshID: meshID, newMesh: resultMesh, label: "Decimate Mesh"),
+            label: "Decimate Mesh"
+        )
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "targetRatio": .double(targetRatio),
+            "preserveBoundaries": .bool(preserveBoundaries),
+            "originalFaceCount": .int(Int64(originalFaceCount)),
+            "vertexCount": .int(Int64(resultMesh.vertexCount)),
+            "edgeCount": .int(Int64(resultMesh.edgeCount)),
+            "faceCount": .int(Int64(resultMesh.faceCount))
+        ]))
+    }
+
+    private func handleObjectAddCurveSweep(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        guard let rawPoints = args["points"]?.arrayValue, rawPoints.count >= 2 else {
+            throw MCPToolError(code: "INVALID_POINTS", message: "object_add_curve_sweep requires 'points' with at least 2 [x,y,z] coordinates.")
+        }
+        let pathPoints: [SIMD3<Double>] = try rawPoints.map { val in
+            guard let v = val.vec3Value else {
+                throw MCPToolError(code: "INVALID_POINT", message: "Each curve sweep point must be a [x,y,z] array of numbers.")
+            }
+            return v
+        }
+        let closed = args["closed"]?.boolValue ?? false
+        let radius = args["radius"]?.doubleValue ?? 0.1
+        guard radius.isFinite && radius > 1e-6 else {
+            throw MCPToolError(code: "INVALID_RADIUS", message: "Curve sweep radius must be finite and greater than 1e-6 m.")
+        }
+        let segments = UInt32(max(3, min(128, args["segments"]?.intValue ?? 16)))
+        let capEnds = args["capEnds"]?.boolValue ?? true
+        let transform = try parseTransform(from: args)
+
+        let matID: MaterialID?
+        if let matRef = args["material"]?.stringValue {
+            matID = try resolveMaterial(matRef, in: snapshot).id
+        } else {
+            matID = snapshot.materials.keys.sorted().first
+        }
+
+        let meshID = MeshID()
+        let mesh = MeshHandle.curveSweep(
+            id: meshID,
+            pathPoints: pathPoints,
+            closedPath: closed,
+            profilePoints: nil,
+            defaultRadius: radius,
+            defaultProfileSegments: segments,
+            capEnds: capEnds
+        )
+        guard mesh.faceCount > 0 else {
+            throw MCPToolError(code: "EMPTY_CURVE_SWEEP", message: "Curve sweep generated an empty mesh. Check that path points are non-degenerate.")
+        }
+
+        let objName = args["name"]?.stringValue ?? makeUniqueName(base: "Curve Sweep", in: snapshot)
+        let obj = SceneObject(
+            name: objName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [matID]))
+        )
+        _ = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: objName), label: "Add Curve Sweep")
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "pointCount": .int(Int64(pathPoints.count)),
+            "closed": .bool(closed),
+            "radius": .double(radius),
+            "segments": .int(Int64(segments)),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds)
+        ]))
+    }
+
+    private func handleObjectAddLathe(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        guard let rawProfile = args["profile"]?.arrayValue, rawProfile.count >= 2 else {
+            throw MCPToolError(code: "INVALID_PROFILE", message: "object_add_lathe requires 'profile' with at least 2 [radius, y] pairs.")
+        }
+        let profileRY: [SIMD2<Float>] = try rawProfile.map { val in
+            guard let pair = val.arrayValue, pair.count == 2,
+                  let r = pair[0].doubleValue, let y = pair[1].doubleValue,
+                  r.isFinite, y.isFinite, r >= 0.0 else {
+                throw MCPToolError(code: "INVALID_PROFILE_POINT", message: "Each lathe profile point must be [radius >= 0, y].")
+            }
+            return SIMD2<Float>(Float(r), Float(y))
+        }
+        let radialSegments = UInt32(max(3, min(256, args["radialSegments"]?.intValue ?? 32)))
+        let sweepDegrees = args["sweepDegrees"]?.doubleValue ?? 360.0
+        guard sweepDegrees.isFinite && sweepDegrees > 1.0 && sweepDegrees <= 360.0 else {
+            throw MCPToolError(code: "INVALID_SWEEP", message: "sweepDegrees must be in (1, 360].")
+        }
+        let capEnds = args["capEnds"]?.boolValue ?? true
+        let transform = try parseTransform(from: args)
+
+        let matID: MaterialID?
+        if let matRef = args["material"]?.stringValue {
+            matID = try resolveMaterial(matRef, in: snapshot).id
+        } else {
+            matID = snapshot.materials.keys.sorted().first
+        }
+
+        let meshID = MeshID()
+        let mesh = MeshHandle.lathe(
+            id: meshID,
+            profileRY: profileRY,
+            radialSegments: radialSegments,
+            sweepRadians: sweepDegrees * .pi / 180.0,
+            capEnds: capEnds
+        )
+        guard mesh.faceCount > 0 else {
+            throw MCPToolError(code: "EMPTY_LATHE", message: "Lathe generated an empty mesh. Check that profile points are non-degenerate.")
+        }
+
+        let objName = args["name"]?.stringValue ?? makeUniqueName(base: "Lathe", in: snapshot)
+        let obj = SceneObject(
+            name: objName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [matID]))
+        )
+        _ = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: objName), label: "Add Lathe")
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "profilePointCount": .int(Int64(profileRY.count)),
+            "radialSegments": .int(Int64(radialSegments)),
+            "sweepDegrees": .double(sweepDegrees),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds)
+        ]))
+    }
+
+    private func handleObjectAdd3DText(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let text = try requireString("text", in: args)
+        let fontName = args["fontName"]?.stringValue ?? "Helvetica Neue Bold"
+        let heightMeters = args["heightMeters"]?.doubleValue ?? 1.0
+        let depth = args["depth"]?.doubleValue ?? 0.2
+        let bevelSize = args["bevelSize"]?.doubleValue ?? 0.02
+        let transform = try parseTransform(from: args)
+
+        let matID: MaterialID?
+        if let matRef = args["material"]?.stringValue {
+            matID = try resolveMaterial(matRef, in: snapshot).id
+        } else {
+            matID = snapshot.materials.keys.sorted().first
+        }
+
+        let meshID = MeshID()
+        let mesh = try Text3DGenerator.generateMesh(
+            id: meshID,
+            text: text,
+            fontName: fontName,
+            heightMeters: heightMeters,
+            depth: depth,
+            bevelSize: bevelSize
+        ).get()
+
+        let objName = args["name"]?.stringValue ?? makeUniqueName(base: "3D Text", in: snapshot)
+        let obj = SceneObject(
+            name: objName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [matID]))
+        )
+        _ = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: objName), label: "Add 3D Text")
+
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "meshID": .string(meshID.uuidString),
+            "text": .string(text),
+            "fontName": .string(fontName),
+            "heightMeters": .double(heightMeters),
+            "depth": .double(depth),
+            "bevelSize": .double(bevelSize),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds)
+        ]))
+    }
+
+    private func handleBakeMaps(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (lowObj, _, lowMesh) = try resolveMeshObject(try requireString("lowPolyObject", in: args), in: snapshot)
+        let (highObj, _, highMesh) = try resolveMeshObject(try requireString("highPolyObject", in: args), in: snapshot)
+
+        let mapTypeStr = try requireString("mapType", in: args)
+        let mapType: BakeMapType
+        let targetSlot: TextureMapSlot
+        switch mapTypeStr {
+        case "tangentNormal":
+            mapType = .tangentNormal
+            targetSlot = .normal
+        case "ambientOcclusion":
+            mapType = .ambientOcclusion
+            targetSlot = .occlusion
+        case "curvature":
+            mapType = .curvature
+            targetSlot = .baseColor
+        case "height":
+            mapType = .height
+            targetSlot = .baseColor
+        default:
+            throw MCPToolError(
+                code: "INVALID_BAKE_MAP_TYPE",
+                message: "Unknown mapType '\(mapTypeStr)'.",
+                suggestedAction: "Use tangentNormal, ambientOcclusion, curvature, or height."
+            )
+        }
+
+        let width = max(16, min(8192, args["width"]?.intValue ?? 1024))
+        let height = max(16, min(8192, args["height"]?.intValue ?? 1024))
+        let cageDistance = args["cageDistance"]?.doubleValue ?? 0.15
+        let aoSamples = max(1, min(512, args["aoSamples"]?.intValue ?? 32))
+        let marginPixels = max(0, min(64, args["marginPixels"]?.intValue ?? 8))
+        let assignToMaterial = args["assignToMaterial"]?.boolValue ?? true
+        let includeBase64 = args["includeBase64Image"]?.boolValue ?? false
+
+        let lowWorld = snapshot.worldMatrix(objectID: lowObj.id)
+        let highWorld = snapshot.worldMatrix(objectID: highObj.id)
+        let highToLow = lowWorld.inverse * highWorld
+
+        let pngData = try lowMesh.bakeMapPNG(
+            from: highMesh,
+            highToLow: highToLow,
+            mapType: mapType,
+            width: width,
+            height: height,
+            cageDistance: cageDistance,
+            aoSamples: aoSamples,
+            marginPixels: marginPixels
+        ).get()
+
+        var savedPath: String? = nil
+        if let outPath = args["outputPath"]?.stringValue, !outPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let outURL = resolvePathURL(outPath)
+            try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try pngData.write(to: outURL, options: .atomic)
+            savedPath = outURL.path
+        }
+
+        var assignedImageID: ImageID? = nil
+        if assignToMaterial {
+            let imgResource = ImageResource(
+                name: "\(lowObj.name)_\(mapTypeStr).png",
+                format: .png,
+                width: width,
+                height: height,
+                encodedBytes: pngData
+            )
+            _ = try await host.applyCommand(
+                .applyMaterialTexture(
+                    objectID: lowObj.id,
+                    slotIndex: 0,
+                    channel: targetSlot,
+                    image: imgResource,
+                    label: "Bake \(mapType.displayName) Map"
+                ),
+                label: "Bake \(mapType.displayName) Map"
+            )
+            assignedImageID = imgResource.id
+        }
+
+        var meta: [String: JSONValue] = [
+            "lowPolyObjectID": .string(lowObj.id.uuidString),
+            "highPolyObjectID": .string(highObj.id.uuidString),
+            "mapType": .string(mapTypeStr),
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "cageDistance": .double(cageDistance),
+            "aoSamples": .int(Int64(aoSamples)),
+            "byteCount": .int(Int64(pngData.count)),
+            "assignedToMaterial": .bool(assignToMaterial)
+        ]
+        if let assignedImageID {
+            meta["assignedImageID"] = .string(assignedImageID.uuidString)
+            meta["assignedSlot"] = .string(targetSlot.rawValue)
+        }
+        if let savedPath {
+            meta["outputPath"] = .string(savedPath)
+        }
+
+        var extra: [MCPContent] = []
+        if includeBase64 {
+            extra.append(.image(base64Data: pngData.base64EncodedString(), mimeType: "image/png"))
+        }
+        return .json(.object(meta), extraContent: extra)
     }
 
     // MARK: - Resolution & Parsing Helpers

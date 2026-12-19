@@ -56,6 +56,16 @@ public struct UVCanvasView: View {
                         .controlSize(.small)
                     Toggle("Flipped", isOn: $editorState.uvOptions.showFlipped)
                         .controlSize(.small)
+                    Divider().frame(height: 16)
+                    Toggle(isOn: Binding(
+                        get: { editorState.isTexturePaintModeEnabled },
+                        set: { editorState.setTexturePaintMode($0) }
+                    )) {
+                        Label("Paint on 3D Mesh", systemImage: "paintbrush.fill")
+                    }
+                    .toggleStyle(.button)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("macpoly.uv.texturePaintToggle")
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
@@ -316,6 +326,8 @@ public struct MaterialEditorPanelView: View {
                 }
 
                 Divider()
+                texturePaintSection
+                Divider()
                 imageWellSection
             }
             .padding(10)
@@ -569,6 +581,108 @@ public struct MaterialEditorPanelView: View {
             .controlSize(.mini)
             .frame(maxWidth: 130)
         }
+    }
+
+    // MARK: - V1.3 3D Texture Paint Controls
+
+    private var texturePaintSection: some View {
+        let brushColorBinding = Binding<Color>(
+            get: {
+                let c = editorState.paintBrushSettings.color
+                return Color(.sRGB, red: Double(c.x), green: Double(c.y), blue: Double(c.z), opacity: Double(c.w))
+            },
+            set: { newColor in
+                if let nsColor = NSColor(newColor).usingColorSpace(.sRGB) {
+                    editorState.paintBrushSettings.color = SIMD4<Float>(
+                        Float(nsColor.redComponent),
+                        Float(nsColor.greenComponent),
+                        Float(nsColor.blueComponent),
+                        Float(nsColor.alphaComponent)
+                    )
+                }
+            }
+        )
+
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Label("3D Texture Paint", systemImage: "paintbrush.pointed.fill")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Toggle("Paint on 3D Mesh", isOn: Binding(
+                        get: { editorState.isTexturePaintModeEnabled },
+                        set: { editorState.setTexturePaintMode($0) }
+                    ))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("macpoly.materials.paintOn3DMeshToggle")
+                }
+
+                if editorState.isTexturePaintModeEnabled {
+                    Text("Drag directly on the active 3D mesh in the viewport to paint onto its Base Color texture. Option-drag to orbit.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack {
+                    ColorPicker("Brush Color", selection: brushColorBinding, supportsOpacity: true)
+                        .font(.caption)
+                    Spacer()
+                    Toggle("Eraser", isOn: $editorState.paintBrushSettings.erase)
+                        .controlSize(.small)
+                        .font(.caption)
+                }
+
+                HStack {
+                    Text("Radius")
+                        .font(.caption)
+                        .frame(width: 58, alignment: .leading)
+                    Slider(
+                        value: Binding(
+                            get: { Double(editorState.paintBrushSettings.radiusPixels) },
+                            set: { editorState.paintBrushSettings.radiusPixels = Float($0) }
+                        ),
+                        in: 2.0...128.0
+                    )
+                    Text("\(Int(editorState.paintBrushSettings.radiusPixels.rounded())) px")
+                        .font(.caption2.monospacedDigit())
+                        .frame(width: 40, alignment: .trailing)
+                }
+
+                HStack {
+                    Text("Strength")
+                        .font(.caption)
+                        .frame(width: 58, alignment: .leading)
+                    Slider(
+                        value: Binding(
+                            get: { Double(editorState.paintBrushSettings.strength) },
+                            set: { editorState.paintBrushSettings.strength = Float($0) }
+                        ),
+                        in: 0.05...1.0
+                    )
+                    Text(String(format: "%.0f%%", editorState.paintBrushSettings.strength * 100.0))
+                        .font(.caption2.monospacedDigit())
+                        .frame(width: 40, alignment: .trailing)
+                }
+
+                HStack {
+                    Text("Hardness")
+                        .font(.caption)
+                        .frame(width: 58, alignment: .leading)
+                    Slider(
+                        value: Binding(
+                            get: { Double(editorState.paintBrushSettings.hardness) },
+                            set: { editorState.paintBrushSettings.hardness = Float($0) }
+                        ),
+                        in: 0.0...0.98
+                    )
+                    Text(String(format: "%.0f%%", editorState.paintBrushSettings.hardness * 100.0))
+                        .font(.caption2.monospacedDigit())
+                        .frame(width: 40, alignment: .trailing)
+                }
+            }
+        }
+        .accessibilityIdentifier("macpoly.materials.texturePaint")
     }
 
     // MARK: - Embedded Image Well & Repair Controls (SURF-02 / DOC-02)

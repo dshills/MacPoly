@@ -721,6 +721,116 @@ PGStatus pg_mesh_decode_mpmesh(
     PGDiagnosticList* outDiagnostics
 );
 
+// ============================================================================
+// V1.3 Advanced Modeling, Curves, Remeshing, Decimation & High-to-Low Baking
+// ============================================================================
+
+typedef enum PGBooleanOp {
+    PG_BOOL_UNION = 0,
+    PG_BOOL_DIFFERENCE = 1,
+    PG_BOOL_INTERSECTION = 2
+} PGBooleanOp;
+
+typedef enum PGBakeMapType {
+    PG_BAKE_TANGENT_NORMAL = 0,
+    PG_BAKE_AMBIENT_OCCLUSION = 1,
+    PG_BAKE_CURVATURE = 2,
+    PG_BAKE_HEIGHT = 3
+} PGBakeMapType;
+
+// Exact triangle-splitting CSG Boolean (Union / Difference / Intersection) on closed meshes.
+// bToATransform maps mesh B into mesh A's local coordinate frame.
+PGStatus pg_mesh_boolean(
+    PGMeshRef meshA,
+    PGMeshRef meshB,
+    PGMat4d bToATransform,
+    PGBooleanOp op,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// Plane Bisect / Knife cut along plane (dot(p - planeOrigin, planeNormal) == 0).
+PGStatus pg_mesh_bisect(
+    PGMeshRef mesh,
+    PGVec3d planeOrigin,
+    PGVec3d planeNormal,
+    bool clearInner,
+    bool clearOuter,
+    bool fillCap,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// Sweep a 2D closed profile along a 3D polyline / Bezier curve (handles, pipes, moldings).
+PGMeshRef pg_mesh_create_curve_sweep(
+    const uint8_t uuid[16],
+    const PGVec3d* pathPoints,
+    size_t pathCount,
+    bool closedPath,
+    const PGVec2f* profilePoints, // nullable -> circular profile of radius
+    size_t profileCount,
+    double defaultRadius,
+    uint32_t defaultProfileSegments,
+    bool capEnds
+);
+
+// Rotational Lathe around +Y axis from 2D (radius >= 0, height Y) profile points.
+PGMeshRef pg_mesh_create_lathe(
+    const uint8_t uuid[16],
+    const PGVec2f* profileRY,
+    size_t profileCount,
+    uint32_t radialSegments,
+    double sweepRadians, // 2*PI for full closed lathe
+    bool capEnds
+);
+
+// Extrude a 2D polygon outline (e.g. CoreText 3D text glyph contours) along Z with optional bevel.
+PGStatus pg_mesh_extrude_2d_polygons(
+    const uint8_t uuid[16],
+    const PGVec2f* points,
+    size_t totalPoints,
+    const uint32_t* polygonCounts,
+    size_t polygonCount,
+    double depth,
+    double bevelSize,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// SDF Voxel Remesh (Surface Nets / Dual-Grid SDF remesher producing clean watertight manifold quads/tris).
+PGStatus pg_mesh_voxel_remesh(
+    PGMeshRef mesh,
+    double voxelSize,
+    uint32_t maxResolution, // safety cap e.g. 160
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// Garland-Heckbert Quadric Error Metrics (QEM) topology-preserving mesh decimation.
+PGStatus pg_mesh_decimate_qem(
+    PGMeshRef mesh,
+    double targetRatio, // in (0.01, 1.0)
+    bool preserveBoundaries,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+);
+
+// High-to-Low Texture Baking (Tangent-Space Normal, Cosine-Hemisphere AO, Curvature, Height).
+// Writes RGBA8 pixels (width * height * 4 bytes) into outRGBA8 (freed via pg_byte_buffer_free).
+PGStatus pg_bake_high_to_low(
+    PGMeshRef lowPolyMesh,
+    PGMeshRef highPolyMesh,
+    PGMat4d highToLowTransform,
+    PGBakeMapType mapType,
+    uint32_t width,
+    uint32_t height,
+    double cageDistance,
+    uint32_t aoSampleCount,
+    uint32_t marginPixels,
+    PGByteBuffer* outRGBA8,
+    PGDiagnosticList* outDiagnostics
+);
+
 #ifdef __cplusplus
 }
 #endif

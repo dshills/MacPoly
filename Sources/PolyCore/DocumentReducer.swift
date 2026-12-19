@@ -58,6 +58,14 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
     }
 }
 
+public enum TextureMapSlot: String, CaseIterable, Codable, Sendable, Hashable {
+    case baseColor
+    case normal
+    case occlusion
+    case metallicRoughness
+    case emissive
+}
+
 public enum DocumentCommand: Sendable {
     // Object / Scene
     case addObject(object: SceneObject, mesh: MeshHandle? = nil, meshName: String? = nil)
@@ -96,6 +104,13 @@ public enum DocumentCommand: Sendable {
     case assignMaterial(objectID: ObjectID, slotIndex: Int, materialID: MaterialID?)
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
+    case applyMaterialTexture(
+        objectID: ObjectID,
+        slotIndex: Int = 0,
+        channel: TextureMapSlot,
+        image: ImageResource,
+        label: String = "Update Material Texture"
+    )
     case removeUnusedResources
 
     // Modifiers
@@ -167,6 +182,7 @@ public enum DocumentCommand: Sendable {
         case .assignMaterial: return "Assign Material"
         case .addImage: return "Add Image"
         case .relinkImage: return "Relink Image"
+        case .applyMaterialTexture(_, _, _, _, let label): return label
         case .removeUnusedResources: return "Remove Unused Resources"
         case .addModifier(_, let mod, _): return "Add \(mod.name) Modifier"
         case .updateModifier(_, let mod): return "Edit \(mod.name) Modifier"
@@ -848,6 +864,59 @@ public enum DocumentReducer {
                 )
                 next.images[imageID] = updated
                 next.repairIssues.removeAll { $0.targetEntity == imageID.uuidString }
+
+            case .applyMaterialTexture(let objectID, let slotIndex, let channel, let image, _):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Material textures can only be applied to mesh objects.")
+                }
+                guard slotIndex >= 0 else {
+                    throw PolyCoreError.invalidOperation("Material slot index must be non-negative.")
+                }
+                // Upsert the image resource atomically
+                next.images[image.id] = image
+                next.repairIssues.removeAll { $0.targetEntity == image.id.uuidString }
+
+                while mData.materialSlots.count <= slotIndex {
+                    mData.materialSlots.append(nil)
+                }
+
+                let binding = TextureBinding(imageID: image.id)
+                var material: MaterialResource
+                var hadExistingBaseColorTexture = false
+                if let existingMatID = mData.materialSlots[slotIndex], let existingMat = next.materials[existingMatID] {
+                    material = existingMat
+                    hadExistingBaseColorTexture = (existingMat.baseColorTexture != nil)
+                } else {
+                    material = MaterialResource(
+                        name: "\(obj.name) Material",
+                        baseColorFactor: SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
+                    )
+                    mData.materialSlots[slotIndex] = material.id
+                }
+
+                switch channel {
+                case .baseColor:
+                    material.baseColorTexture = binding
+                    if !hadExistingBaseColorTexture {
+                        material.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
+                    }
+                case .normal:
+                    material.normalTexture = binding
+                case .occlusion:
+                    material.occlusionTexture = binding
+                case .metallicRoughness:
+                    material.metallicRoughnessTexture = binding
+                case .emissive:
+                    material.emissiveTexture = binding
+                }
+
+                try validateMaterial(material, in: next)
+                next.materials[material.id] = material
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
 
             case .removeUnusedResources:
                 let usedMeshes = next.referencedMeshes()
