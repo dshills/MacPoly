@@ -1189,6 +1189,100 @@ public enum HDRILoader {
                 let deepPacific = SIMD3<Float>(0.03, 0.16, 0.34)
                 return simd_mix(coralShallows, deepPacific, SIMD3<Float>(repeating: gT))
             }
+
+        case .snowyMountainPeak:
+            // V8.3 Crisp Himalayan / Swiss Bluebird Snowy Mountain Peak Zenith & Ice-Crystal Sun Halo (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.55, 0.52, -0.65))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            let ridgeH = 0.04 + 0.065 * abs(sin(az * 3.0 + 0.4)) + 0.035 * sin(az * 7.0 + 1.2) + 0.018 * cos(az * 15.0)
+            if y >= ridgeH {
+                let skyT = smoothstep(ridgeH, 0.78, y)
+                let iceHorizon = SIMD3<Float>(0.92, 1.04, 1.22)
+                let alpineBlue = SIMD3<Float>(0.16, 0.46, 0.96)
+                let cobaltZenith = SIMD3<Float>(0.025, 0.11, 0.42)
+                var col = simd_mix(iceHorizon, alpineBlue, SIMD3<Float>(repeating: smoothstep(0.0, 0.30, skyT)))
+                col = simd_mix(col, cobaltZenith, SIMD3<Float>(repeating: smoothstep(0.28, 0.92, skyT)))
+                // 22-degree ice-crystal sun dog halo ring (cos(22 deg) ~ 0.927)
+                let haloRing = exp(-pow((cosSun - 0.927) * 32.0, 2.0))
+                col += SIMD3<Float>(0.85, 0.92, 1.15) * (haloRing * 0.42)
+                col += SIMD3<Float>(1.55, 1.48, 1.32) * (pow(cosSun, 18.0) * 1.15)
+                col += SIMD3<Float>(30.0, 28.5, 25.0) * smoothstep(0.9978, 0.9994, cosSun)
+                return col
+            } else if y >= 0.0 {
+                // Sunlit snow-capped distant alpine range
+                let ridgeShade = 0.65 + 0.35 * max(0.0, sin(az * 5.0 + 0.8))
+                let sunlitSnow = SIMD3<Float>(1.18, 1.24, 1.38) * ridgeShade
+                let shadowBlue = SIMD3<Float>(0.42, 0.56, 0.84)
+                return simd_mix(shadowBlue, sunlitSnow, SIMD3<Float>(repeating: smoothstep(0.0, max(0.02, ridgeH), y)))
+            } else {
+                let gT = smoothstep(0.0, 0.60, -y)
+                let snowGlare = SIMD3<Float>(0.82, 0.88, 0.98)
+                let glacierShadow = SIMD3<Float>(0.28, 0.38, 0.56)
+                return simd_mix(snowGlare, glacierShadow, SIMD3<Float>(repeating: gT))
+            }
+
+        case .enchantedBiolumForest:
+            // V8.3 20TH PROCEDURAL HDRI DOME MILESTONE: Enchanted Twilight Bioluminescent Forest Canopy & Smooth Firefly Bokeh Orbs (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let moonDir = simd_normalize(SIMD3<Float>(-0.32, 0.56, -0.76))
+            let cosMoon = max(simd_dot(dir, moonDir), 0.0)
+            if y >= 0.0 {
+                let mistTeal = SIMD3<Float>(0.025, 0.16, 0.21)
+                let canopyIndigo = SIMD3<Float>(0.012, 0.045, 0.13)
+                let zenithNight = SIMD3<Float>(0.005, 0.014, 0.052)
+                var col = simd_mix(mistTeal, canopyIndigo, SIMD3<Float>(repeating: smoothstep(0.0, 0.34, y)))
+                col = simd_mix(col, zenithNight, SIMD3<Float>(repeating: smoothstep(0.28, 0.85, y)))
+                // Ethereal emerald-cyan aurora-like forest mist shafts rising from the horizon
+                let shaft = pow(0.5 + 0.5 * sin(az * 6.0 + sin(az * 11.0) * 0.45), 4.0)
+                let shaftMask = smoothstep(0.0, 0.12, y) * (1.0 - smoothstep(0.24, 0.65, y))
+                col += SIMD3<Float>(0.04, 0.42, 0.44) * (shaft * shaftMask * 0.68)
+                // Soft silver-cyan moon glow & crisp crescent disc
+                col += SIMD3<Float>(0.24, 0.58, 0.78) * (pow(cosMoon, 12.0) * 0.85)
+                col += SIMD3<Float>(5.5, 6.8, 7.6) * smoothstep(0.9972, 0.9992, cosMoon)
+                // Smooth circular Gaussian bokeh firefly orbs in spherical (az, elev) space (zero blocky squares!)
+                let uCell = (az + Float.pi) * (24.0 / (2.0 * Float.pi))
+                let vCell = y * 16.0
+                let ci = floor(uCell)
+                let cj = floor(vCell)
+                let fu = uCell - ci
+                let fv = vCell - cj
+                let rawH1: Float = sin(ci * 127.1 + cj * 311.7) * Float(43758.5453)
+                let h1: Float = rawH1 - floor(rawH1)
+                let rawH2: Float = sin(ci * 269.5 + cj * 183.3) * Float(43758.5453)
+                let h2: Float = rawH2 - floor(rawH2)
+                let rawH3: Float = sin(ci * 419.2 + cj * 371.9) * Float(43758.5453)
+                let h3: Float = rawH3 - floor(rawH3)
+                if y < 0.55 && h1 > 0.62 {
+                    let ox = 0.25 + 0.50 * h2
+                    let oy = 0.25 + 0.50 * h3
+                    let du = fu - ox
+                    let dv = fv - oy
+                    let d2 = du * du + dv * dv
+                    let bokeh = exp(-d2 * 140.0)
+                    let isGold = h1 > 0.80
+                    let orbColor = isGold ? SIMD3<Float>(1.65, 1.05, 0.26) : SIMD3<Float>(0.14, 1.38, 1.24)
+                    col += orbColor * (bokeh * 2.2)
+                }
+                // Pinpoint upper twilight stars (smooth circular falloff)
+                let su = (az + Float.pi) * (120.0 / (2.0 * Float.pi))
+                let sv = y * 80.0
+                let sci = floor(su), scj = floor(sv)
+                let rawSH: Float = sin(sci * 12.9898 + scj * 78.233) * Float(43758.5453)
+                let sh: Float = rawSH - floor(rawSH)
+                if y > 0.16 && sh > 0.94 {
+                    let dsu = (su - sci) - 0.5
+                    let dsv = (sv - scj) - 0.5
+                    let star = exp(-(dsu * dsu + dsv * dsv) * 90.0)
+                    col += SIMD3<Float>(0.82, 0.94, 1.0) * (star * 2.8)
+                }
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.50, -y)
+                let mossFloor = SIMD3<Float>(0.02, 0.14, 0.14)
+                let deepRoot = SIMD3<Float>(0.006, 0.022, 0.032)
+                return simd_mix(mossFloor, deepRoot, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }

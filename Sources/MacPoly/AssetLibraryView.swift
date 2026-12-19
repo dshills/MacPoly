@@ -554,6 +554,8 @@ public struct AssetLibraryView: View {
                 studioCard(title: "Sahara Dunes", subtitle: "Radiant golden-hour amber-copper desert horizon", preset: .goldenSaharaDunes, bg: SIMD3<Double>(0.78, 0.44, 0.20), showSky: true, tint: .orange)
                 studioCard(title: "Pandora Twilight", subtitle: "Bioluminescent violet-teal sky & giant gas moon", preset: .bioluminescentTwilight, bg: SIMD3<Double>(0.08, 0.14, 0.30), showSky: true, tint: .purple)
                 studioCard(title: "Coral Atoll", subtitle: "Crystal-clear Polynesian turquoise lagoon zenith", preset: .sunlitCoralAtoll, bg: SIMD3<Double>(0.18, 0.62, 0.94), showSky: true, tint: .cyan)
+                studioCard(title: "Snowy Mountain Peak", subtitle: "Crisp Himalayan bluebird zenith & 22° ice halo", preset: .snowyMountainPeak, bg: SIMD3<Double>(0.36, 0.58, 0.92), showSky: true, tint: .blue)
+                studioCard(title: "Enchanted Biolum Forest", subtitle: "Twilight forest canopy, cyan mist & firefly orbs", preset: .enchantedBiolumForest, bg: SIMD3<Double>(0.02, 0.10, 0.14), showSky: true, tint: .mint)
                 studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
             }
         }
@@ -571,6 +573,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "SamarkandSilkRoadMoonPalace": ("Samarkand Silk Road Moon Palace (V8.3)", "62nd Showcase (248 Native MCP Tools · 64 3D Shaders · 20 HDRI Domes Milestone!): Enchanted Biolum Forest Sky, Timurid Turquoise-Domed Iwan Palace, Hand-Knotted Persian Silk Carpets, Catenary Festoon Lantern Garlands & Bioluminescent Mycelium Mushroom Grove!"),
             "BoraBoraCoralAtollBungalows": ("Bora Bora Coral Atoll Resort (V8.1)", "61st Showcase (244 Native MCP Tools · 62 3D Shaders · 14-Core Parallel HDRI Engine!): Sunlit Coral Atoll Sky, Overwater Thatch Bungalow Pier, Crystal Lagoon Caustics, Columnar Basalt Peak & Florentine 24k Gold Leaf"),
             "PandoraFloatingCrystalCitadel": ("Pandora Floating Crystal Citadel (V8.0)", "60TH GRAND MILESTONE SHOWCASE (240 Native MCP Tools · 60 3D Metal Shaders · 18 HDRI Domes!): Bioluminescent Twilight Sky & Giant Moon, Levitating Crystal Citadel with 60th Shader Galaxy Nebula Crystal, Sky Island Archipelago & Royal Damask Silk!"),
             "NeuschwansteinWinterFairytale": ("Neuschwanstein Winter Castle (V7.9)", "59th Showcase (236 Native MCP Tools · 58 3D Shaders · 1-Click Master Light Scaler!): Alpine Fairytale Castle Spires, Frosted Snow Sparkle, Bavarian Tudor Timber Gatehouse & Snowy Pine Forest"),

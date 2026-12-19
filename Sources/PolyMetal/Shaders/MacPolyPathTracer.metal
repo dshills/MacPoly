@@ -1678,6 +1678,46 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float3 boleRed = float3(0.46f, 0.12f, 0.07f);
         baseColor = saturate(mix(leafCol, boleRed, crackle * 0.38f + seam * 0.24f));
         roughness = clamp(0.14f + leafTone * 0.10f + crackle * 0.28f + seam * 0.14f, 0.08f, 0.65f);
+    } else if (patternCode == 63u) {
+        // V8.3 63rd Built-In 3D Shader (11th Self-Illuminated 3D Shader!): Enchanted Bioluminescent Mycelium Vein Network!
+        float3 w = float3(ptProcFBM3(p * 1.9f), ptProcFBM3(p * 1.9f + float3(4.3f, 7.1f, 2.9f)), ptProcFBM3(p * 1.9f + float3(8.7f, 1.6f, 5.4f)));
+        float3 pw = p * 2.6f + w * 1.85f;
+        float veinA = pow(saturate(1.0f - abs(sin(pw.x * 2.4f + cos(pw.z * 2.1f) * 1.4f + pw.y * 1.6f))), 7.0f);
+        float veinB = pow(saturate(1.0f - abs(sin(pw.z * 2.8f - cos(pw.x * 1.9f) * 1.5f + pw.y * 2.2f))), 7.5f);
+        float web = saturate(max(veinA, veinB * 0.90f));
+        float sporeNode = pow(saturate(veinA * veinB * 3.8f), 1.6f);
+        float mossTex = 0.75f + 0.35f * ptProcFBM3(p * 7.5f);
+        float3 darkMoss = float3(0.035f, 0.065f, 0.085f) * mossTex;
+        float3 cyanGlow = float3(0.06f, 0.95f, 0.88f);
+        float3 violetGlow = float3(0.56f, 0.22f, 1.0f);
+        float3 goldSpore = float3(0.86f, 1.0f, 0.42f);
+        float3 glowTint = mix(cyanGlow, violetGlow, smoothstep(0.28f, 0.72f, w.y));
+        baseColor = saturate(mix(darkMoss, glowTint, web * 0.88f) + goldSpore * sporeNode * 0.65f);
+        roughness = clamp(mix(0.82f, 0.16f, saturate(web + sporeNode)), 0.10f, 0.92f);
+        return glowTint * (web * 3.4f) + goldSpore * (sporeNode * 6.0f);
+    } else if (patternCode == 64u) {
+        // V8.3 64th Built-In 3D Shader: Hand-Knotted Silk Road Persian / Isfahan Medallion Carpet Weave!
+        float2 uvC = float2(p.x + p.y * 0.25f, p.z + p.y * 0.25f) * 1.35f;
+        float2 f = fract(uvC);
+        float2 c = abs(f - 0.5f) * 2.0f;
+        float diamond = c.x + c.y;
+        float borderOuter = step(0.84f, max(c.x, c.y));
+        float borderInner = step(0.74f, max(c.x, c.y)) * (1.0f - borderOuter);
+        float medallion = 1.0f - smoothstep(0.42f, 0.48f, diamond);
+        float innerStar = 1.0f - smoothstep(0.20f, 0.25f, max(c.x, c.y) * 0.72f + diamond * 0.38f);
+        float floralMotif = smoothstep(0.55f, 0.72f, 0.5f + 0.5f * sin(f.x * 25.1327f) * sin(f.y * 25.1327f));
+        float knot = 0.86f + 0.14f * sin(uvC.x * 160.0f) * sin(uvC.y * 160.0f);
+        float3 crimson = float3(0.54f, 0.06f, 0.09f);
+        float3 indigo  = float3(0.05f, 0.13f, 0.34f);
+        float3 gold    = float3(0.88f, 0.68f, 0.22f);
+        float3 ivory   = float3(0.92f, 0.86f, 0.72f);
+        float3 col = crimson;
+        col = mix(col, indigo, medallion * 0.92f);
+        col = mix(col, gold, innerStar * 0.88f + borderInner * (0.45f + 0.55f * floralMotif));
+        col = mix(col, indigo, borderOuter * 0.88f);
+        col = mix(col, ivory, saturate(floralMotif * (0.36f * (1.0f - borderOuter) + 0.60f * borderOuter)));
+        baseColor = saturate(col * knot);
+        roughness = clamp(0.78f - innerStar * 0.16f - floralMotif * 0.08f, 0.45f, 0.92f);
     }
     return float3(0.0f);
 }
@@ -2127,6 +2167,13 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float2 f = fract(float2((p.x + p.z * 0.7071f) * 2.8f, (p.y + p.z * 0.5f) * 2.8f));
         float seam = smoothstep(0.015f, 0.045f, min(min(f.x, 1.0f - f.x), min(f.y, 1.0f - f.y)));
         return seam * 0.72f + ptProcNoise3(p * 12.0f) * 0.28f;
+    } else if (patternCode == 63u) {
+        float3 pw = p * 2.6f + ptProcFBM3(p * 1.9f) * 1.85f;
+        float vA = pow(saturate(1.0f - abs(sin(pw.x * 2.4f + cos(pw.z * 2.1f) * 1.4f + pw.y * 1.6f))), 7.0f);
+        return vA * 0.65f + ptProcNoise3(p * 8.0f) * 0.35f;
+    } else if (patternCode == 64u) {
+        float2 uvC = float2(p.x + p.y * 0.25f, p.z + p.y * 0.25f) * 1.35f;
+        return 0.5f + 0.32f * sin(uvC.x * 120.0f) * sin(uvC.y * 120.0f) + 0.18f * ptProcNoise3(p * 14.0f);
     }
     return 0.0f;
 }
@@ -2213,6 +2260,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 60u) ? 0.010f :
                 (patternCode == 61u) ? 0.026f :
                 (patternCode == 62u) ? 0.012f :
+                (patternCode == 63u) ? 0.018f :
+                (patternCode == 64u) ? 0.016f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

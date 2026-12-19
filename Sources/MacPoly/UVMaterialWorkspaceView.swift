@@ -938,6 +938,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case galaxyNebulaCrystal = "Galaxy Nebula Crystal"
     case giantsCausewayBasalt = "Causeway Hex Basalt"
     case florentineGoldLeaf = "Florentine 24k Gold Leaf"
+    case bioluminescentMycelium = "Bioluminescent Mycelium"
+    case persianSilkCarpet = "Persian Silk Carpet"
 
     public var id: String { rawValue }
 
@@ -1014,6 +1016,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .galaxyNebulaCrystal: return Color(red: 0.48, green: 0.24, blue: 0.94)
         case .giantsCausewayBasalt: return Color(red: 0.28, green: 0.30, blue: 0.32)
         case .florentineGoldLeaf: return Color(red: 0.98, green: 0.78, blue: 0.24)
+        case .bioluminescentMycelium: return Color(red: 0.08, green: 0.92, blue: 0.86)
+        case .persianSilkCarpet: return Color(red: 0.60, green: 0.10, blue: 0.14)
         }
     }
 
@@ -2122,6 +2126,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.patternScale = 1.5
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .bioluminescentMycelium:
+            copy.baseColorFactor = SIMD4<Double>(0.06, 0.14, 0.18, 1.0)
+            copy.metallicFactor = 0.05
+            copy.roughnessFactor = 0.42
+            copy.clearcoatFactor = 0.25
+            copy.clearcoatRoughness = 0.16
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.48
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.35
+            copy.subsurfaceFactor = 0.25
+            copy.surfacePattern = .bioluminescentMycelium
+            copy.patternScale = 1.35
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.4
+            copy.doubleSided = false
+        case .persianSilkCarpet:
+            copy.baseColorFactor = SIMD4<Double>(0.58, 0.08, 0.12, 1.0)
+            copy.metallicFactor = 0.04
+            copy.roughnessFactor = 0.78
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.3
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .persianCarpetWeave
+            copy.patternScale = 1.25
+            copy.sheenColor = SIMD3<Double>(0.92, 0.72, 0.34)
+            copy.sheenRoughness = 0.45
             copy.doubleSided = false
         }
         return copy

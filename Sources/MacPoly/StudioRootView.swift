@@ -24,6 +24,9 @@ public struct StudioRootView: View {
     @State private var showingQuickMatPopover: Bool = false
     @State private var showingBeautySnapPopover: Bool = false
     @State private var showingPrecisionPopover: Bool = false
+    @State private var showingQuickAddPopover: Bool = false
+    @State private var showingRenderCompareSheet: Bool = false
+    @State private var quickAddSearch: String = ""
     @State private var beautySnapSamples: Int = 64
     @State private var beautySnapResPreset: Int = 1 // 0=1280x720, 1=1920x1080, 2=3840x2160 4K UHD
     @State private var beautySnapStatus: String? = nil
@@ -166,6 +169,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.activeExchangeSheet) { sheetKind in
             ExchangeSheetContainerView(editorState: editorState, kind: sheetKind)
         }
+        .sheet(isPresented: $showingRenderCompareSheet) {
+            RenderCompareSheetView(editorState: editorState)
+        }
         .accessibilityIdentifier("macpoly.studio.root")
     }
 
@@ -223,7 +229,7 @@ public struct StudioRootView: View {
                     }
                 }
 
-                // Curated Visual Library & 61-Showcase Browser Button
+                // Curated Visual Library & 62-Showcase Browser Button
                 StudioDirectorPillButton(
                     "Library",
                     systemImage: "square.grid.2x2.fill",
@@ -231,11 +237,27 @@ public struct StudioRootView: View {
                 ) {
                     showingAssetLibraryPopover.toggle()
                 }
-                .help("Open Curated 61-Showcase Gallery, Parametric Generators, Materials & Studios")
+                .help("Open Curated 62-Showcase Gallery, Parametric Generators, Materials & Studios")
                 .accessibilityLabel("Asset & Material Library")
                 .accessibilityIdentifier("macpoly.toolbar.assetLibraryButton")
                 .popover(isPresented: $showingAssetLibraryPopover) {
                     AssetLibraryView(editorState: editorState, isPresented: $showingAssetLibraryPopover)
+                }
+
+                // Instant Searchable Quick-Add Studio Object Popover
+                StudioDirectorPillButton(
+                    "Add",
+                    systemImage: "plus.circle.fill",
+                    isActive: showingQuickAddPopover,
+                    tint: .accentColor
+                ) {
+                    showingQuickAddPopover.toggle()
+                }
+                .help("Quick-Add Primitives, Lights, Cameras & Procedural Landmarks")
+                .accessibilityLabel("Quick Add Object")
+                .accessibilityIdentifier("macpoly.toolbar.quickAddButton")
+                .popover(isPresented: $showingQuickAddPopover, arrowEdge: .bottom) {
+                    quickAddStudioPopover
                 }
 
                 Spacer(minLength: 12)
@@ -588,6 +610,18 @@ public struct StudioRootView: View {
                 cinemaLensPopover
             }
 
+            StudioDirectorPillButton(
+                "Compare",
+                systemImage: "rectangle.split.2x1",
+                isActive: showingRenderCompareSheet,
+                tint: .orange
+            ) {
+                showingRenderCompareSheet = true
+            }
+            .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
+            .help("Interactive Split-Wipe Render Comparator: Metal Raster vs Hardware Path Tracer 2.0")
+            .accessibilityIdentifier("macpoly.toolbar.compareRenderButton")
+
             StudioHairlineDivider(vertical: true, length: 16)
                 .padding(.horizontal, 4)
 
@@ -671,6 +705,8 @@ public struct StudioRootView: View {
                     ("Sahara Dunes", EnvironmentPreset.goldenSaharaDunes),
                     ("Pandora Twilight", EnvironmentPreset.bioluminescentTwilight),
                     ("Coral Atoll", EnvironmentPreset.sunlitCoralAtoll),
+                    ("Snowy Peak", EnvironmentPreset.snowyMountainPeak),
+                    ("Enchanted Forest", EnvironmentPreset.enchantedBiolumForest),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in
@@ -1398,11 +1434,192 @@ public struct StudioRootView: View {
         .frame(width: 310)
     }
 
+    private struct QuickAddEntry: Identifiable {
+        let id: String
+        let title: String
+        let category: String
+        let icon: String
+        let tint: Color
+        let action: @MainActor () -> Void
+    }
+
+    private var quickAddStudioPopover: some View {
+        let entries: [QuickAddEntry] = [
+            // Primitives
+            QuickAddEntry(id: "cube", title: "Cube", category: "Primitives", icon: "cube.fill", tint: .blue) {
+                insertQuickAddMesh(name: "Cube", mesh: MeshHandle.cube(), liftY: 1.0)
+            },
+            QuickAddEntry(id: "sphere", title: "UV Sphere", category: "Primitives", icon: "globe", tint: .blue) {
+                insertQuickAddMesh(name: "Sphere", mesh: MeshHandle.uvSphere(), liftY: 1.0)
+            },
+            QuickAddEntry(id: "cylinder", title: "Cylinder", category: "Primitives", icon: "cylinder.fill", tint: .blue) {
+                insertQuickAddMesh(name: "Cylinder", mesh: MeshHandle.cylinder(), liftY: 1.0)
+            },
+            QuickAddEntry(id: "torus", title: "Torus", category: "Primitives", icon: "circle.circle.fill", tint: .blue) {
+                insertQuickAddMesh(name: "Torus", mesh: MeshHandle.torus(), liftY: 0.25)
+            },
+            QuickAddEntry(id: "cone", title: "Cone", category: "Primitives", icon: "cone.fill", tint: .blue) {
+                insertQuickAddMesh(name: "Cone", mesh: MeshHandle.cone(), liftY: 1.0)
+            },
+            QuickAddEntry(id: "plane", title: "Ground Plane", category: "Primitives", icon: "square.fill", tint: .blue) {
+                insertQuickAddMesh(name: "Plane", mesh: MeshHandle.plane(width: 12.0, depth: 12.0), liftY: 0.0)
+            },
+            // Lighting & Cameras
+            QuickAddEntry(id: "areaLight", title: "Studio Area Light", category: "Lights & Camera", icon: "light.panel.fill", tint: .orange) {
+                let obj = SceneObject(
+                    id: ObjectID(),
+                    name: uniqueQuickName("AreaLight"),
+                    collectionID: editorState.snapshot.rootCollectionID,
+                    transform: Transform(translation: SIMD3(3.0, 5.0, 3.0)),
+                    kind: .light(LightData(kind: .area(width: 2.4, height: 2.4), color: SIMD3(1.0, 0.96, 0.90), intensity: 8.0, range: 25.0, castsShadows: true))
+                )
+                _ = editorState.commit(.addObject(object: obj, mesh: nil, meshName: nil))
+            },
+            QuickAddEntry(id: "sunLight", title: "Directional Sun", category: "Lights & Camera", icon: "sun.max.fill", tint: .yellow) {
+                let obj = SceneObject(
+                    id: ObjectID(),
+                    name: uniqueQuickName("SunLight"),
+                    collectionID: editorState.snapshot.rootCollectionID,
+                    transform: Transform(translation: SIMD3(0, 10, 0), rotation: Quatd(xyzw: SIMD4<Double>(-0.35, 0.24, 0.09, 0.90)).normalized() ?? .identity),
+                    kind: .light(LightData(kind: .directional, color: SIMD3(1.0, 0.94, 0.84), intensity: 4.5, castsShadows: true))
+                )
+                _ = editorState.commit(.addObject(object: obj, mesh: nil, meshName: nil))
+            },
+            QuickAddEntry(id: "pointLight", title: "Warm Point Light", category: "Lights & Camera", icon: "lightbulb.fill", tint: .orange) {
+                let obj = SceneObject(
+                    id: ObjectID(),
+                    name: uniqueQuickName("PointLight"),
+                    collectionID: editorState.snapshot.rootCollectionID,
+                    transform: Transform(translation: SIMD3(0.0, 3.0, 2.0)),
+                    kind: .light(LightData(kind: .point, color: SIMD3(1.0, 0.82, 0.55), intensity: 10.0, range: 16.0, castsShadows: true))
+                )
+                _ = editorState.commit(.addObject(object: obj, mesh: nil, meshName: nil))
+            },
+            QuickAddEntry(id: "camera", title: "Cinema Camera", category: "Lights & Camera", icon: "video.fill", tint: .purple) {
+                let obj = SceneObject(
+                    id: ObjectID(),
+                    name: uniqueQuickName("Camera"),
+                    collectionID: editorState.snapshot.rootCollectionID,
+                    transform: Transform(translation: SIMD3(6.0, 4.0, 8.0)),
+                    kind: .camera(CameraData())
+                )
+                _ = editorState.commit(.addObject(object: obj, mesh: nil, meshName: nil))
+            },
+            // Procedural Wonders & Architecture
+            QuickAddEntry(id: "palace", title: "Samarkand Palace", category: "Wonders", icon: "building.columns.fill", tint: .teal) {
+                if let mesh = try? SilkRoadFantasyGenerators.orientalPalace() {
+                    insertQuickAddMesh(name: "OrientalPalace", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "mushroom", title: "Biolum Mushroom Tree", category: "Wonders", icon: "sparkles", tint: .mint) {
+                if let mesh = try? SilkRoadFantasyGenerators.fantasyMushroomTree() {
+                    insertQuickAddMesh(name: "BiolumMushroomTree", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "bungalow", title: "Overwater Bungalow", category: "Wonders", icon: "house.lodge.fill", tint: .cyan) {
+                if let mesh = try? TropicalClassicalGenerators.polynesianOverwaterBungalow() {
+                    insertQuickAddMesh(name: "OverwaterBungalow", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "citadel", title: "Floating Crystal Citadel", category: "Wonders", icon: "diamond.fill", tint: .indigo) {
+                if let mesh = try? GrandV8WondersGenerators.floatingCrystalCitadel() {
+                    insertQuickAddMesh(name: "FloatingCitadel", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "terrain", title: "Alpine Terrain", category: "Wonders", icon: "mountain.2.fill", tint: .green) {
+                editorState.addProceduralTerrain(style: .alpinePeaks)
+            },
+            QuickAddEntry(id: "character", title: "IK Rigged Character", category: "Wonders", icon: "figure.stand", tint: .pink) {
+                editorState.addArticulatedCharacter(pose: .heroWave)
+            }
+        ]
+        let query = quickAddSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = query.isEmpty ? entries : entries.filter {
+            $0.title.lowercased().contains(query) || $0.category.lowercased().contains(query)
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Quick Add to Scene", systemImage: "plus.circle.fill")
+                    .font(.headline)
+                Spacer()
+                Text("\(filtered.count) items")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Search primitives, lights, landmarks…", text: $quickAddSearch)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(filtered) { item in
+                        Button {
+                            item.action()
+                            showingQuickAddPopover = false
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(item.tint)
+                                    .frame(width: 22, height: 22)
+                                    .background(item.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.title)
+                                        .font(.caption.weight(.medium))
+                                        .lineLimit(1)
+                                    Text(item.category)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 310)
+        }
+        .padding(14)
+        .frame(width: 370)
+    }
+
+    private func uniqueQuickName(_ base: String) -> String {
+        let existing = Set(editorState.snapshot.objects.values.map(\.name))
+        if !existing.contains(base) { return base }
+        var idx = 1
+        while existing.contains("\(base).\(String(format: "%03d", idx))") { idx += 1 }
+        return "\(base).\(String(format: "%03d", idx))"
+    }
+
+    private func insertQuickAddMesh(name: String, mesh: MeshHandle, liftY: Double) {
+        let unique = uniqueQuickName(name)
+        let obj = SceneObject(
+            id: ObjectID(),
+            name: unique,
+            collectionID: editorState.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0, liftY, 0)),
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: []))
+        )
+        _ = editorState.commit(.addObject(object: obj, mesh: mesh, meshName: "\(unique)Mesh"))
+    }
+
     private var quickMaterialSwatchPopover: some View {
         let curated: [StudioMaterialPreset] = [
             .roseGold, .brushedAluminum, .diamondFire, .carraraMarble,
             .imperialJade, .twillCarbon, .verdigrisPatinaCopper, .edoSeigaihaBrocade,
-            .cyberNeonMatrix, .neonRainGlass, .aerospaceTitaniumHex, .lagoonCausticWater,
+            .cyberNeonMatrix, .bioluminescentMycelium, .persianSilkCarpet, .lagoonCausticWater,
             .petraCarvedSandstone, .kintsugiGoldPorcelain, .celestialLapisVault, .volcanicMagmaBasalt
         ]
         return VStack(alignment: .leading, spacing: 8) {

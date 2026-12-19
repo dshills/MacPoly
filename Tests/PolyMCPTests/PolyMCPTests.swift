@@ -3635,4 +3635,86 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.solarGoldLeaf.shaderCode, 62)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 244, "Expected 244+ native MCP tools in MacPoly V8.1!")
     }
+
+    func testV83OrientalPalaceMushroomGarlandTurntableManifest64Shaders20HDRIs248Tools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let envSnow = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("snowyMountainPeak"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envSnow.isError)
+
+        let envForest = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("enchantedBiolumForest"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envForest.isError)
+
+        let matMycelium = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("GlowMycelium"),
+            "baseColor": .array([.double(0.06), .double(0.14), .double(0.18), .double(1.0)]),
+            "surfacePattern": .string("bioluminescentMycelium"),
+            "patternScale": .double(1.35)
+        ])
+        XCTAssertFalse(matMycelium.isError)
+
+        let matCarpet = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("SamarkandSilkRug"),
+            "baseColor": .array([.double(0.58), .double(0.08), .double(0.12), .double(1.0)]),
+            "surfacePattern": .string("persianCarpetWeave"),
+            "patternScale": .double(1.25)
+        ])
+        XCTAssertFalse(matCarpet.isError)
+
+        let palaceRes = try await callTool(server: server, name: "object_add_oriental_palace", arguments: [
+            "name": .string("RegistanPalace"),
+            "masonryMaterial": .string("SamarkandSilkRug"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-14.0)])
+        ])
+        XCTAssertFalse(palaceRes.isError, "object_add_oriental_palace failed: \(palaceRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(palaceRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let mushRes = try await callTool(server: server, name: "object_add_fantasy_mushroom_tree", arguments: [
+            "name": .string("CanopyMushroom"),
+            "capMaterial": .string("GlowMycelium"),
+            "translation": .array([.double(-7.0), .double(0.0), .double(-4.0)])
+        ])
+        XCTAssertFalse(mushRes.isError, "object_add_fantasy_mushroom_tree failed: \(mushRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(mushRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let garlandRes = try await callTool(server: server, name: "scene_create_lantern_garland", arguments: [
+            "namePrefix": .string("CourtyardGarland"),
+            "start": .array([.double(-6.5), .double(5.5), .double(-4.0)]),
+            "end": .array([.double(6.5), .double(5.5), .double(-4.0)]),
+            "lanternCount": .int(7),
+            "sag": .double(1.1)
+        ])
+        XCTAssertFalse(garlandRes.isError, "scene_create_lantern_garland failed: \(garlandRes.parsedText ?? .null)")
+        XCTAssertEqual(garlandRes.parsedText?["lanternCount"]?.intValue, 7)
+
+        let tmpManifest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macpoly_v83_turntable_\(UUID().uuidString).json").path
+        defer { try? FileManager.default.removeItem(atPath: tmpManifest) }
+        let manifestRes = try await callTool(server: server, name: "scene_export_turntable_frames_manifest", arguments: [
+            "path": .string(tmpManifest),
+            "frameCount": .int(12),
+            "elevationDegrees": .double(24.0)
+        ])
+        XCTAssertFalse(manifestRes.isError, "scene_export_turntable_frames_manifest failed: \(manifestRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpManifest))
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V8.3 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.bioluminescentMycelium.shaderCode, 63)
+        XCTAssertEqual(ProceduralSurfacePattern.persianCarpetWeave.shaderCode, 64)
+        XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 20, "Expected 20+ procedural HDRI sky domes in MacPoly V8.3!")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 248, "Expected 248+ native MCP tools in MacPoly V8.3!")
+    }
 }

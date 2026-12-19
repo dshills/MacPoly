@@ -2161,6 +2161,8 @@ public struct InspectorView: View {
                     Text("Golden Sahara Dunes").tag(EnvironmentPreset.goldenSaharaDunes)
                     Text("Bioluminescent Twilight").tag(EnvironmentPreset.bioluminescentTwilight)
                     Text("Sunlit Coral Atoll").tag(EnvironmentPreset.sunlitCoralAtoll)
+                    Text("Snowy Mountain Peak").tag(EnvironmentPreset.snowyMountainPeak)
+                    Text("Enchanted Biolum Forest").tag(EnvironmentPreset.enchantedBiolumForest)
                     Text("Transparent").tag(EnvironmentPreset.transparent)
                 }
                 .controlSize(.small)

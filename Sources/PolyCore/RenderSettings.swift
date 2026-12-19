@@ -117,6 +117,10 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case bioluminescentTwilight
     /// V8.0 Crystal-Clear Polynesian Sunlit Coral Atoll Zenith Sky with Shimmering Turquoise Horizon & Equatorial Sun (1024x512 FP16).
     case sunlitCoralAtoll
+    /// V8.3 Crisp Himalayan / Swiss Bluebird Snowy Mountain Peak Zenith with Ice-Crystal Halo & Snow-Albedo Bounce (1024x512 FP16).
+    case snowyMountainPeak
+    /// V8.3 Enchanted Twilight Bioluminescent Forest Canopy with Floating Golden-Cyan Firefly Orbs & Emerald Mist (1024x512 FP16 — 20th Procedural HDRI Dome!).
+    case enchantedBiolumForest
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

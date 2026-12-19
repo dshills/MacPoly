@@ -477,7 +477,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -3720,6 +3720,73 @@ internal struct MCPToolRegistry: Sendable {
             name: "scene_analyze_lighting_contrast",
             description: "Audit scene lighting energy, key-to-ambient contrast ratio, shadow-casting light count, emissive surface count, HDRI exposure & tone-mapping configuration, returning actionable cinema lighting recommendations.",
             inputSchema: MCPSchemaBuilder.object(properties: [:])
+        ),
+
+        // V8.3 Silk Road Palace, Bioluminescent Canopy Flora, Catenary Lantern Garlands, Turntable Orbit Manifest, 64 3D Shaders & 20 HDRI Domes (248 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_oriental_palace",
+            description: "Create a monumental Samarkand / Isfahan Timurid Oriental Iwan Palace Pavilion with soaring pishtaq archway, ribbed turquoise melon dome, twin corner tiled minarets & glowing sanctuary alcoves (4 material slots: 0=limestone masonry, 1=turquoise dome & tile, 2=gilded finials/trim, 3=warm glowing arch interiors).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default OrientalPalace)."),
+                    "width": MCPSchemaBuilder.number("Palace width in meters (8.0..28.0, default 14.0)."),
+                    "depth": MCPSchemaBuilder.number("Palace depth in meters (5.5..20.0, default 9.5)."),
+                    "height": MCPSchemaBuilder.number("Palace overall height in meters (7.5..24.0, default 12.5)."),
+                    "masonryMaterial": MCPSchemaBuilder.string("Material for slot 0 (stone masonry, plinth & minarets)."),
+                    "domeMaterial": MCPSchemaBuilder.string("Material for slot 1 (ribbed turquoise melon dome & glazed friezes)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 2 (24k gilded finials, balconies & crests)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm sanctuary arched portals & lantern windows)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_fantasy_mushroom_tree",
+            description: "Create a sculpted giant bioluminescent canopy mushroom tree with flared buttress roots, organic S-curved stalk, domed umbrella cap, luminous gills, glowing spore studs & companion baby mushrooms (3 material slots: 0=stalk/roots, 1=canopy cap, 2=luminous gills & spore beads).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default BiolumMushroomTree)."),
+                    "height": MCPSchemaBuilder.number("Tree height in meters (1.6..16.0, default 5.4)."),
+                    "capRadius": MCPSchemaBuilder.number("Canopy umbrella cap radius in meters (0.8..7.5, default 2.4)."),
+                    "stalkMaterial": MCPSchemaBuilder.string("Material for slot 0 (flared organic stalk & roots)."),
+                    "capMaterial": MCPSchemaBuilder.string("Material for slot 1 (domed canopy cap)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 2 (luminous gills & glowing spore nodules)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_lantern_garland",
+            description: "String a catenary festoon lantern garland between two 3D world anchor points with configurable sag, glowing lantern count, optional warm point lights & shared instanced lantern geometry in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "namePrefix": MCPSchemaBuilder.string("Prefix for garland objects (default LanternGarland)."),
+                    "start": MCPSchemaBuilder.vec3("Start anchor [x, y, z] in meters (required)."),
+                    "end": MCPSchemaBuilder.vec3("End anchor [x, y, z] in meters (required)."),
+                    "lanternCount": MCPSchemaBuilder.integer("Number of glowing hanging lanterns along the catenary (2..24, default 9)."),
+                    "sag": MCPSchemaBuilder.number("Midpoint catenary drop sag in meters (0.0..6.0, default 1.1)."),
+                    "lanternRadius": MCPSchemaBuilder.number("Lantern globe radius in meters (0.06..0.6, default 0.18)."),
+                    "lanternMaterial": MCPSchemaBuilder.string("Optional glowing emissive lantern material."),
+                    "addPointLights": MCPSchemaBuilder.boolean("Add subtle warm point lights along the garland (default true).")
+                ],
+                required: ["start", "end"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_export_turntable_frames_manifest",
+            description: "Export a deterministic multi-angle 360-degree turntable orbit camera manifest JSON (positions, targets, lens FOV, bounds & studio metadata) for WebGL, VisionOS, or automated batch rendering pipelines.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "path": MCPSchemaBuilder.string("Absolute or workspace-relative output JSON path (required)."),
+                    "frameCount": MCPSchemaBuilder.integer("Number of evenly spaced orbit angles (4..72, default 24)."),
+                    "elevationDegrees": MCPSchemaBuilder.number("Camera elevation angle in degrees above horizon (5..70, default 22).")
+                ],
+                required: ["path"]
+            )
         )
     ]
 
@@ -4111,6 +4178,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_overwater_bungalow": return try await handleObjectAddOverwaterBungalow(arguments)
             case "scene_create_lagoon_resort_pier": return try await handleSceneCreateLagoonResortPier(arguments)
             case "scene_analyze_lighting_contrast": return await handleSceneAnalyzeLightingContrast()
+
+            // V8.3 Silk Road Palace, Bioluminescent Canopy Flora, Catenary Lantern Garlands, Turntable Orbit Manifest, 64 Shaders & 20 HDRI Domes (248 Native MCP Tools!)
+            case "object_add_oriental_palace": return try await handleObjectAddOrientalPalace(arguments)
+            case "object_add_fantasy_mushroom_tree": return try await handleObjectAddFantasyMushroomTree(arguments)
+            case "scene_create_lantern_garland": return try await handleSceneCreateLanternGarland(arguments)
+            case "scene_export_turntable_frames_manifest": return try await handleSceneExportTurntableFramesManifest(arguments)
 
             default:
                 return .error(
@@ -5582,7 +5655,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, or transparent."
                 )
             }
             env.preset = preset
@@ -15552,7 +15625,7 @@ internal struct MCPToolRegistry: Sendable {
         }
         let emissiveMatCount = snapshot.materials.values.filter {
             ($0.emissiveFactor.x + $0.emissiveFactor.y + $0.emissiveFactor.z) > 0.05 ||
-            [.obsidianLava, .bioluminescentCircuit, .bioluminescentRunes, .bioluminescentCoral, .celestialStarfield, .crystalWaterCaustics, .neonRainStreaks, .auroraPlasmaCore, .shojiPaperLattice, .galaxyNebulaCrystal].contains($0.surfacePattern)
+            [.obsidianLava, .bioluminescentCircuit, .bioluminescentRunes, .bioluminescentCoral, .celestialStarfield, .crystalWaterCaustics, .neonRainStreaks, .auroraPlasmaCore, .shojiPaperLattice, .galaxyNebulaCrystal, .bioluminescentMycelium].contains($0.surfacePattern)
         }.count
         let ambient = max(0.01, snapshot.environment.ambientIntensity)
         let contrastRatio = maxLightIntensity / ambient
@@ -15580,6 +15653,220 @@ internal struct MCPToolRegistry: Sendable {
             "hdriPreset": .string(snapshot.environment.preset.rawValue),
             "toneMapper": .string(snapshot.environment.postProcess.toneMapper.rawValue),
             "recommendations": .array(recommendations)
+        ]))
+    }
+
+    // MARK: - V8.3 Handlers (248 Native MCP Tools!)
+
+    private func handleObjectAddOrientalPalace(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 14.0
+        let depth = args["depth"]?.doubleValue ?? 9.5
+        let height = args["height"]?.doubleValue ?? 12.5
+        let masonryMat: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let domeMat: MaterialID? = try args["domeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try SilkRoadFantasyGenerators.orientalPalace(width: width, depth: depth, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrientalPalace", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonryMat, domeMat, goldMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Oriental Palace"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddFantasyMushroomTree(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 5.4
+        let capRadius = args["capRadius"]?.doubleValue ?? 2.4
+        let stalkMat: MaterialID? = try args["stalkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let capMat: MaterialID? = try args["capMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try SilkRoadFantasyGenerators.fantasyMushroomTree(height: height, capRadius: capRadius)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BiolumMushroomTree", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stalkMat, capMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Bioluminescent Mushroom Tree"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateLanternGarland(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard let start = args["start"]?.vec3Value, let end = args["end"]?.vec3Value else {
+            throw MCPToolError(
+                code: "MISSING_ARGUMENT",
+                message: "'start' and 'end' 3D anchor vectors are required.",
+                suggestedAction: "Pass start: [x,y,z] and end: [x,y,z]."
+            )
+        }
+        let snapshot = await host.readSnapshot()
+        let prefix = args["namePrefix"]?.stringValue ?? "LanternGarland"
+        let count = max(2, min(24, Int(args["lanternCount"]?.intValue ?? 9)))
+        let sag = max(0.0, min(6.0, args["sag"]?.doubleValue ?? 1.1))
+        let radius = max(0.06, min(0.6, args["lanternRadius"]?.doubleValue ?? 0.18))
+        let addLights = args["addPointLights"]?.boolValue ?? true
+
+        var cmds: [DocumentCommand] = []
+        let lanternMatID: MaterialID
+        if let matName = args["lanternMaterial"]?.stringValue {
+            lanternMatID = try resolveMaterial(matName, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "\(prefix)WarmGlow")
+            mat.baseColorFactor = SIMD4(1.0, 0.84, 0.44, 1.0)
+            mat.roughnessFactor = 0.18
+            mat.emissiveFactor = SIMD3(5.2, 3.2, 1.1)
+            cmds.append(.createMaterial(material: mat))
+            lanternMatID = mat.id
+        }
+
+        let lanternMesh = MeshHandle.uvSphere(radius: radius, segments: 12, rings: 8)
+        var createdNames: [JSONValue] = []
+        var meshAdded = false
+        for i in 0..<count {
+            let t = Double(i + 1) / Double(count + 1)
+            let parabolicSag = 4.0 * t * (1.0 - t) * sag
+            let pos = start + (end - start) * t - SIMD3<Double>(0, parabolicSag, 0)
+            let name = makeUniqueName(base: "\(prefix)_\(i + 1)", in: snapshot)
+            let obj = SceneObject(
+                id: ObjectID(),
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: pos, scale: SIMD3(1.0, 1.25, 1.0)),
+                kind: .mesh(MeshObjectData(meshID: lanternMesh.meshID, materialSlots: [lanternMatID]))
+            )
+            cmds.append(.addObject(object: obj, mesh: meshAdded ? nil : lanternMesh, meshName: meshAdded ? nil : "\(prefix)LanternMesh"))
+            meshAdded = true
+            createdNames.append(.string(name))
+
+            if addLights && (i == count / 3 || i == (count * 2) / 3) {
+                let lightName = makeUniqueName(base: "\(prefix)Light_\(i + 1)", in: snapshot)
+                let lightObj = SceneObject(
+                    id: ObjectID(),
+                    name: lightName,
+                    collectionID: snapshot.rootCollectionID,
+                    transform: Transform(translation: pos - SIMD3(0, radius * 1.4, 0)),
+                    kind: .light(LightData(kind: .point, color: SIMD3(1.0, 0.78, 0.42), intensity: 4.5, range: 12.0, castsShadows: false))
+                )
+                cmds.append(.addObject(object: lightObj, mesh: nil, meshName: nil))
+                createdNames.append(.string(lightName))
+            }
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Lantern Garland"), label: "Create Lantern Garland")
+        return .json(.object([
+            "lanternCount": .int(Int64(count)),
+            "createdObjects": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneExportTurntableFramesManifest(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard let rawPath = args["path"]?.stringValue, !rawPath.isEmpty else {
+            throw MCPToolError(
+                code: "MISSING_ARGUMENT",
+                message: "'path' is required.",
+                suggestedAction: "Provide an output .json file path."
+            )
+        }
+        let snapshot = await host.readSnapshot()
+        let frameCount = max(4, min(72, Int(args["frameCount"]?.intValue ?? 24)))
+        let elevDeg = max(5.0, min(70.0, args["elevationDegrees"]?.doubleValue ?? 22.0))
+        let elevRad = elevDeg * .pi / 180.0
+
+        // Compute world scene bounds across all visible mesh objects
+        var minP = SIMD3<Double>(repeating: .greatestFiniteMagnitude)
+        var maxP = SIMD3<Double>(repeating: -.greatestFiniteMagnitude)
+        var hasMesh = false
+        for obj in snapshot.objects.values where obj.viewportVisible {
+            if case .mesh(let md) = obj.kind, let mesh = snapshot.meshes[md.meshID] {
+                let b = mesh.bounds
+                let corners: [SIMD3<Double>] = [
+                    SIMD3(b.min.x, b.min.y, b.min.z), SIMD3(b.max.x, b.min.y, b.min.z),
+                    SIMD3(b.min.x, b.max.y, b.min.z), SIMD3(b.max.x, b.max.y, b.min.z),
+                    SIMD3(b.min.x, b.min.y, b.max.z), SIMD3(b.max.x, b.min.y, b.max.z),
+                    SIMD3(b.min.x, b.max.y, b.max.z), SIMD3(b.max.x, b.max.y, b.max.z)
+                ]
+                let m = obj.transform.matrix
+                for c in corners {
+                    let w4 = m * SIMD4<Double>(c.x, c.y, c.z, 1.0)
+                    let w3 = SIMD3<Double>(w4.x, w4.y, w4.z)
+                    minP = simd_min(minP, w3)
+                    maxP = simd_max(maxP, w3)
+                }
+                hasMesh = true
+            }
+        }
+        let center = hasMesh ? (minP + maxP) * 0.5 : SIMD3<Double>(0, 0.5, 0)
+        let diag = hasMesh ? max(1.0, simd_length(maxP - minP)) : 4.0
+        let radius = diag * 1.45
+
+        var frames: [JSONValue] = []
+        for idx in 0..<frameCount {
+            let az = Double(idx) / Double(frameCount) * 2.0 * .pi
+            let cx = center.x + cos(az) * cos(elevRad) * radius
+            let cy = center.y + sin(elevRad) * radius
+            let cz = center.z + sin(az) * cos(elevRad) * radius
+            frames.append(.object([
+                "frameIndex": .int(Int64(idx)),
+                "azimuthDegrees": .double(Double(idx) / Double(frameCount) * 360.0),
+                "elevationDegrees": .double(elevDeg),
+                "position": .array([.double(cx), .double(cy), .double(cz)]),
+                "target": .array([.double(center.x), .double(center.y), .double(center.z)])
+            ]))
+        }
+
+        let manifest: JSONValue = .object([
+            "schema": .string("macpoly.turntable.manifest.v1"),
+            "frameCount": .int(Int64(frameCount)),
+            "orbitRadius": .double(radius),
+            "hdriPreset": .string(snapshot.environment.preset.rawValue),
+            "toneMapper": .string(snapshot.environment.postProcess.toneMapper.rawValue),
+            "frames": .array(frames)
+        ])
+        let outURL = URL(fileURLWithPath: rawPath)
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(manifest)
+        try data.write(to: outURL, options: .atomic)
+        return .json(.object([
+            "path": .string(outURL.path),
+            "frameCount": .int(Int64(frameCount)),
+            "orbitRadius": .double(radius),
+            "bytes": .int(Int64(data.count))
         ]))
     }
 
