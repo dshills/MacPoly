@@ -13,6 +13,7 @@ public struct StudioRootView: View {
     @State private var showingDiagnosticsPopover: Bool = false
     @State private var showingAssetLibraryPopover: Bool = false
     @State private var showingPostFXPopover: Bool = false
+    @State private var showingLensPopover: Bool = false
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -355,6 +356,21 @@ public struct StudioRootView: View {
                 }
 
                 Button {
+                    showingLensPopover.toggle()
+                } label: {
+                    Label("\(Int(editorState.editorCamera.focalLengthMM.rounded()))mm", systemImage: "camera.aperture")
+                }
+                .buttonStyle(.bordered)
+                .tint(editorState.editorCamera.isOrthographic ? .accentColor : .secondary)
+                .controlSize(.small)
+                .help("Cinema Lens Presets, Projection & Auto-Framing Rig")
+                .accessibilityLabel("Cinema Lens Rig")
+                .accessibilityIdentifier("macpoly.toolbar.lensRigButton")
+                .popover(isPresented: $showingLensPopover) {
+                    cinemaLensPopover
+                }
+
+                Button {
                     editorState.overlayOptions.showWireframeOverlay.toggle()
                 } label: {
                     Label("Wire", systemImage: "square.grid.3x3")
@@ -404,6 +420,103 @@ public struct StudioRootView: View {
             .padding(.vertical, 6)
         }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var cinemaLensPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Cinema Lens & Camera Rig", systemImage: "camera.aperture")
+                    .font(.headline)
+                Spacer()
+                Text(editorState.editorCamera.isOrthographic ? "Ortho" : "\(Int(editorState.editorCamera.focalLengthMM.rounded())) mm")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            Text("Optical Focal Length")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                ForEach([("24mm", 24.0), ("35mm", 35.0), ("50mm", 50.0), ("85mm", 85.0), ("135mm", 135.0)], id: \.0) { label, mm in
+                    let active = !editorState.editorCamera.isOrthographic && abs(editorState.editorCamera.focalLengthMM - mm) < 1.0
+                    Button(label) {
+                        editorState.editorCamera.isOrthographic = false
+                        editorState.editorCamera.focalLengthMM = mm
+                        editorState.editorCamera.activeSceneCameraID = nil
+                        editorState.persistEditorCamera()
+                        editorState.reevaluateScene()
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(active ? .accentColor : .secondary)
+                    .controlSize(.small)
+                }
+            }
+
+            Toggle("Orthographic Projection", isOn: Binding(
+                get: { editorState.editorCamera.isOrthographic },
+                set: { isOrtho in
+                    editorState.editorCamera.isOrthographic = isOrtho
+                    editorState.editorCamera.activeSceneCameraID = nil
+                    editorState.persistEditorCamera()
+                    editorState.reevaluateScene()
+                }
+            ))
+            .font(.caption)
+
+            Divider()
+
+            Text("Studio Camera Angles & Framing")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Button("Hero 3/4") {
+                    editorState.editorCamera.activeSceneCameraID = nil
+                    editorState.editorCamera.isOrthographic = false
+                    editorState.editorCamera.yaw = 0.62
+                    editorState.editorCamera.pitch = 0.36
+                    editorState.frameVisibleScene()
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                Button("Low Hero") {
+                    editorState.editorCamera.activeSceneCameraID = nil
+                    editorState.editorCamera.isOrthographic = false
+                    editorState.editorCamera.yaw = 0.42
+                    editorState.editorCamera.pitch = 0.10
+                    editorState.frameVisibleScene()
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                Button("Top Plan") {
+                    editorState.alignCamera(to: .top)
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+                Button("Front") {
+                    editorState.alignCamera(to: .front)
+                }
+                .buttonStyle(.bordered).controlSize(.small)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    editorState.frameSelection()
+                } label: {
+                    Label("Frame Selection", systemImage: "viewfinder")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button {
+                    editorState.frameVisibleScene()
+                } label: {
+                    Label("Frame Scene", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(14)
+        .frame(width: 310)
     }
 
     private func toolButton(_ tool: StudioTool, help: String, action: (() -> Void)? = nil) -> some View {

@@ -1040,6 +1040,98 @@ def build_botanical_conservatory():
     run_mcp_session("BotanicalConservatory", calls)
 
 
+def build_kyoto_autumn_temple():
+    macpoly_path = os.path.join(EXAMPLES, "KyotoAutumnTemple.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "KyotoAutumnTemple.usdz")
+    png_path = os.path.join(EXAMPLES, "KyotoAutumnTemple.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "KyotoAutumnTemple"}),
+        # Kyoto Golden-Hour Autumn Temple PBR 2.0 + 3D Procedural Micro-Bump Materials
+        ("material_create", {"name": "MirrorPondWater", "baseColor": [0.02, 0.045, 0.055, 1.0], "metallic": 0.06, "roughness": 0.02, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
+        ("material_create", {"name": "KyotoSlateTile", "baseColor": [0.11, 0.13, 0.16, 1.0], "metallic": 0.12, "roughness": 0.36, "clearcoat": 0.35, "surfacePattern": "checker", "patternScale": 4.2}),
+        ("material_create", {"name": "TempleCedarWood", "baseColor": [0.28, 0.14, 0.065, 1.0], "metallic": 0.0, "roughness": 0.44, "clearcoat": 0.30, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "VermilionLacquer", "baseColor": [0.76, 0.09, 0.045, 1.0], "metallic": 0.04, "roughness": 0.22, "clearcoat": 0.78, "clearcoatRoughness": 0.06}),
+        ("material_create", {"name": "ObsidianCap", "baseColor": [0.025, 0.026, 0.030, 1.0], "metallic": 0.08, "roughness": 0.34, "clearcoat": 0.22}),
+        ("material_create", {"name": "TempleGranite", "baseColor": [0.34, 0.33, 0.31, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "marble", "patternScale": 1.5}),
+        ("material_create", {"name": "WarmShojiGlow", "baseColor": [1.0, 0.76, 0.34, 1.0], "metallic": 0.0, "roughness": 0.22, "emissive": [2.2, 1.05, 0.22]}),
+        ("material_create", {"name": "GildedFinialGold", "baseColor": [0.96, 0.78, 0.30, 1.0], "metallic": 0.98, "roughness": 0.18, "surfacePattern": "brushedMetal", "patternScale": 4.0}),
+        ("material_create", {"name": "MapleBark", "baseColor": [0.18, 0.12, 0.08, 1.0], "metallic": 0.0, "roughness": 0.85, "surfacePattern": "woodGrain", "patternScale": 3.0}),
+        ("material_create", {"name": "CrimsonMaple", "baseColor": [0.74, 0.08, 0.04, 1.0], "metallic": 0.0, "roughness": 0.58}),
+        ("material_create", {"name": "AmberMaple", "baseColor": [0.88, 0.42, 0.05, 1.0], "metallic": 0.0, "roughness": 0.56}),
+        ("material_create", {"name": "MistyMountainRock", "baseColor": [0.16, 0.18, 0.22, 1.0], "metallic": 0.0, "roughness": 0.88}),
+        # Mirror-calm Kyoto temple pond
+        ("object_add_primitive", {"kind": "plane", "name": "TempleMirrorPond", "size": 90.0, "translation": [0.0, 0.0, -8.0], "material": "MirrorPondWater"}),
+        # Distant misty Kyoto mountain ridge silhouette
+        ("object_add_cliff_island", {"name": "ArashiyamaPeak_L", "radius": 11.0, "height": 8.5, "plateauRadius": 2.4, "seed": 211, "segments": 32, "translation": [-13.5, -0.5, -24.0], "material": "MistyMountainRock"}),
+        ("object_add_cliff_island", {"name": "ArashiyamaPeak_R", "radius": 12.5, "height": 9.8, "plateauRadius": 2.6, "seed": 313, "segments": 32, "translation": [12.0, -0.5, -26.0], "material": "MistyMountainRock"}),
+        # Granite Temple Sanctuary Island Platform rising gently out of the pond
+        ("object_add_rounded_box", {"name": "TempleGraniteBase", "width": 8.6, "height": 0.85, "depth": 7.6, "bevelRadius": 0.08, "segments": 2, "translation": [-0.5, 0.35, -5.8], "material": "TempleGranite"}),
+        ("object_add_rounded_box", {"name": "TempleVerandaDeck", "width": 6.4, "height": 0.24, "depth": 6.0, "bevelRadius": 0.04, "segments": 2, "translation": [-0.5, 0.88, -5.8], "material": "TempleCedarWood"}),
+        # 3-Tiered Kyoto Autumn Pagoda: dark timber walls + warm glowing amber shoji lattice windows!
+        # Tier 1
+        ("object_add_rounded_box", {"name": "PagodaCore_T1", "width": 4.2, "height": 2.05, "depth": 4.2, "bevelRadius": 0.04, "segments": 2, "translation": [-0.5, 2.02, -5.8], "material": "TempleCedarWood"}),
+        ("object_add_rounded_box", {"name": "PagodaShoji_T1_L", "width": 1.15, "height": 1.35, "depth": 4.30, "bevelRadius": 0.02, "segments": 2, "translation": [-1.50, 2.02, -5.8], "material": "WarmShojiGlow"}),
+        ("object_add_rounded_box", {"name": "PagodaShoji_T1_C", "width": 1.05, "height": 1.35, "depth": 4.30, "bevelRadius": 0.02, "segments": 2, "translation": [-0.50, 2.02, -5.8], "material": "WarmShojiGlow"}),
+        ("object_add_rounded_box", {"name": "PagodaShoji_T1_R", "width": 1.15, "height": 1.35, "depth": 4.30, "bevelRadius": 0.02, "segments": 2, "translation": [0.50, 2.02, -5.8], "material": "WarmShojiGlow"}),
+        ("object_add_rounded_box", {"name": "PagodaFrame_T1A", "width": 4.45, "height": 0.14, "depth": 4.45, "bevelRadius": 0.02, "segments": 2, "translation": [-0.5, 2.02, -5.8], "material": "TempleCedarWood"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "PagodaCol_FL", "radius": 0.13, "height": 2.15, "segments": 16, "translation": [-2.75, 2.05, -3.55], "material": "VermilionLacquer"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "PagodaCol_FR", "radius": 0.13, "height": 2.15, "segments": 16, "translation": [1.75, 2.05, -3.55], "material": "VermilionLacquer"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "PagodaCol_BL", "radius": 0.13, "height": 2.15, "segments": 16, "translation": [-2.75, 2.05, -8.05], "material": "VermilionLacquer"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "PagodaCol_BR", "radius": 0.13, "height": 2.15, "segments": 16, "translation": [1.75, 2.05, -8.05], "material": "VermilionLacquer"}),
+        ("object_add_pagoda_roof", {"name": "PagodaRoof_T1", "width": 6.8, "depth": 6.8, "height": 1.35, "eaveFlare": 0.36, "segments": 14, "translation": [-0.5, 2.95, -5.8], "tileMaterial": "KyotoSlateTile", "soffitMaterial": "TempleCedarWood"}),
+        # Tier 2
+        ("object_add_rounded_box", {"name": "PagodaCore_T2", "width": 3.2, "height": 1.65, "depth": 3.2, "bevelRadius": 0.04, "segments": 2, "translation": [-0.5, 4.95, -5.8], "material": "TempleCedarWood"}),
+        ("object_add_rounded_box", {"name": "PagodaShoji_T2_L", "width": 0.95, "height": 1.05, "depth": 3.30, "bevelRadius": 0.02, "segments": 2, "translation": [-1.20, 4.95, -5.8], "material": "WarmShojiGlow"}),
+        ("object_add_rounded_box", {"name": "PagodaShoji_T2_R", "width": 0.95, "height": 1.05, "depth": 3.30, "bevelRadius": 0.02, "segments": 2, "translation": [0.20, 4.95, -5.8], "material": "WarmShojiGlow"}),
+        ("object_add_rounded_box", {"name": "PagodaTrim_T2", "width": 3.45, "height": 0.14, "depth": 3.45, "bevelRadius": 0.02, "segments": 2, "translation": [-0.5, 4.95, -5.8], "material": "VermilionLacquer"}),
+        ("object_add_pagoda_roof", {"name": "PagodaRoof_T2", "width": 5.4, "depth": 5.4, "height": 1.25, "eaveFlare": 0.40, "segments": 14, "translation": [-0.5, 5.65, -5.8], "tileMaterial": "KyotoSlateTile", "soffitMaterial": "TempleCedarWood"}),
+        # Tier 3
+        ("object_add_rounded_box", {"name": "PagodaCore_T3", "width": 2.2, "height": 1.35, "depth": 2.2, "bevelRadius": 0.04, "segments": 2, "translation": [-0.5, 7.35, -5.8], "material": "TempleCedarWood"}),
+        ("object_add_rounded_box", {"name": "PagodaShoji_T3", "width": 1.25, "height": 0.82, "depth": 2.30, "bevelRadius": 0.02, "segments": 2, "translation": [-0.5, 7.35, -5.8], "material": "WarmShojiGlow"}),
+        ("object_add_pagoda_roof", {"name": "PagodaRoof_T3", "width": 4.2, "depth": 4.2, "height": 1.20, "eaveFlare": 0.44, "segments": 14, "translation": [-0.5, 7.95, -5.8], "tileMaterial": "KyotoSlateTile", "soffitMaterial": "TempleCedarWood"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "SorinGoldSpire", "radius": 0.07, "height": 1.75, "segments": 16, "translation": [-0.5, 10.18, -5.8], "material": "GildedFinialGold"}),
+        ("object_add_primitive", {"kind": "sphere", "name": "SorinGoldOrb", "radius": 0.18, "segments": 20, "translation": [-0.5, 9.52, -5.8], "material": "GildedFinialGold"}),
+        # Iconic Vermilion & Obsidian Shinto Torii Gate standing in the mirror pond!
+        ("object_add_torii_gate", {"name": "LakeShintoTorii", "span": 3.6, "height": 4.5, "pillarRadius": 0.19, "segments": 24, "translation": [4.1, -0.05, 0.2], "rotationDegrees": [0.0, -28.0, 0.0], "vermilionMaterial": "VermilionLacquer", "capMaterial": "ObsidianCap"}),
+        # Graceful Wooden Arched Temple Footbridge leading to the sanctuary island
+        ("object_add_arched_bridge", {"name": "TemplePondBridge", "span": 5.2, "width": 1.65, "archRise": 0.85, "deckThickness": 0.18, "parapetHeight": 0.62, "segments": 28, "translation": [-2.8, 0.0, 0.8], "rotationDegrees": [0.0, 72.0, 0.0], "material": "VermilionLacquer"}),
+        # Blazing Crimson & Amber Japanese Autumn Maples flanking the temple island!
+        ("object_add_procedural_tree", {"name": "AutumnMaple_L", "height": 4.4, "trunkRadius": 0.15, "branchDepth": 3, "seed": 401, "translation": [-5.2, 0.65, -4.4], "barkMaterial": "MapleBark", "foliageMaterial": "CrimsonMaple"}),
+        ("object_add_procedural_tree", {"name": "AutumnMaple_R", "height": 4.1, "trunkRadius": 0.14, "branchDepth": 3, "seed": 509, "translation": [4.3, 0.65, -6.2], "barkMaterial": "MapleBark", "foliageMaterial": "AmberMaple"}),
+        ("object_add_procedural_tree", {"name": "AutumnMaple_FG", "height": 3.5, "trunkRadius": 0.12, "branchDepth": 3, "seed": 617, "translation": [-6.2, 0.0, 2.2], "barkMaterial": "MapleBark", "foliageMaterial": "AmberMaple"}),
+        # Warm glowing temple entrance lanterns
+        ("object_add_lantern_post", {"name": "ShrineLamp_L", "height": 2.4, "baseRadius": 0.14, "armReach": 0.30, "translation": [-2.2, 0.78, -2.3], "ironMaterial": "ObsidianCap", "glassMaterial": "WarmShojiGlow"}),
+        ("object_add_lantern_post", {"name": "ShrineLamp_R", "height": 2.4, "baseRadius": 0.14, "armReach": 0.30, "translation": [1.4, 0.78, -2.3], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "ObsidianCap", "glassMaterial": "WarmShojiGlow"}),
+        # Golden Sunset Atmosphere + Warm Reflections & Kyoto Evening Mist!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.16, 0.10, 0.14],
+            "exposureStops": -0.40,
+            "ambientIntensity": 0.24,
+            "hdriRotationDegrees": 155.0,
+            "hdriBackgroundBlur": 0.20,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "KyotoSunsetSun", "kind": "directional", "position": [-16.0, 7.5, 10.0], "target": [0.0, 3.0, -5.0], "color": [1.0, 0.68, 0.36], "intensity": 2.8, "castsShadows": True}),
+        ("object_add_light", {"name": "ShojiSanctuaryWarmth", "kind": "point", "position": [-0.5, 2.6, -2.6], "color": [1.0, 0.74, 0.34], "intensity": 22.0, "range": 14.0, "castsShadows": True}),
+        ("object_add_light", {"name": "ToriiRimGlow", "kind": "point", "position": [4.1, 3.4, 1.4], "color": [1.0, 0.65, 0.32], "intensity": 12.0, "range": 10.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.022,
+            "fogColor": [0.42, 0.22, 0.19],
+            "fogHeightFalloff": 0.14,
+            "fogBaseHeight": 0.4,
+            "fogStartDistance": 8.0,
+            "fogMaxOpacity": 0.76
+        }),
+        ("object_add_camera", {"name": "KyotoHeroCam", "position": [2.8, 2.65, 13.4], "target": [0.3, 4.15, -4.6], "focalLengthMM": 28.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "KyotoHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 17.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("KyotoAutumnTemple", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1062,6 +1154,7 @@ if __name__ == "__main__":
         ("CoastalLighthouseStorm", build_coastal_lighthouse_storm),
         ("RenaissanceCathedral", build_renaissance_cathedral),
         ("BotanicalConservatory", build_botanical_conservatory),
+        ("KyotoAutumnTemple", build_kyoto_autumn_temple),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1069,4 +1162,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.9 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.0 showcase example(s) successfully!")

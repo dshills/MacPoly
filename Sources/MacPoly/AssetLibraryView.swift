@@ -158,6 +158,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Botanical Urn Planter", subtitle: "Neoclassical rolled-lip urn + soil bed", icon: "leaf.circle.fill", tint: .green) {
                 spawnMeshAsset(name: "OrnatePlanter") { try BotanicalConservatoryGenerators.ornatePlanter() }
             }
+            assetCard(title: "Curved Pagoda Roof", subtitle: "Swept upturned Japanese eaves + ridge beam", icon: "house.lodge.fill", tint: .indigo) {
+                spawnMeshAsset(name: "PagodaRoof") { try JapaneseArchitectureGenerators.pagodaRoof() }
+            }
+            assetCard(title: "Shinto Torii Gate", subtitle: "Vermilion pillars, curved kasagi lintel & stone bases", icon: "archway", tint: .red) {
+                spawnMeshAsset(name: "ToriiGate") { try JapaneseArchitectureGenerators.toriiGate() }
+            }
         }
     }
 
@@ -271,6 +277,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "KyotoAutumnTemple": ("Kyoto Autumn Pagoda", "3-tier curved pagoda, lakeside Shinto torii gate, crimson maples & golden mist"),
             "BotanicalConservatory": ("Botanical Conservatory", "Sunlit glass geodesic dome, marble tiered fountain, urn trees & terrazzo floor"),
             "RenaissanceCathedral": ("Renaissance Cathedral", "3D procedural Carrara marble arches, checkered nave, walnut altar & spectral reliquary"),
             "CoastalLighthouseStorm": ("Coastal Lighthouse Twilight", "Striped beacon tower on basalt cliff, keeper cottage & blue-hour ocean mist"),
@@ -314,7 +321,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

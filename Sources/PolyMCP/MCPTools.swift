@@ -1649,6 +1649,42 @@ internal struct MCPToolRegistry: Sendable {
                     "soilMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (potting soil).")
                 ]
             )
+        ),
+        // V4.0 Traditional East-Asian Architectural Generators (110 Native MCP Tools Milestone!)
+        MCPToolSchema(
+            name: "object_add_pagoda_roof",
+            description: "Add a watertight 2-slot curved swept-eave Japanese Pagoda Roof (`Irimoya` upturned corners + ridge beam & finials) resting on Y = 0 (slot 0 = roof tiles & ridge, slot 1 = timber soffit underside).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Roof eave width along X in meters (default 4.6)."),
+                    "depth": MCPSchemaBuilder.number("Roof eave depth along Z in meters (default 4.6)."),
+                    "height": MCPSchemaBuilder.number("Roof slope rise in meters (default 1.45)."),
+                    "eaveFlare": MCPSchemaBuilder.number("Corner upward sweep strength [0..0.85] (default 0.34)."),
+                    "segments": MCPSchemaBuilder.integer("Grid subdivision per axis (4..24, default 12)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "tileMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (slate/ceramic roof tiles)."),
+                    "soffitMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cedar timber underside).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_torii_gate",
+            description: "Add a watertight 2-slot Traditional Japanese Shinto Torii Gate resting on Y = 0 with inward-leaning pillars, curved upturned kasagi lintel, tie-beam, plaque & granite bases (slot 0 = vermilion lacquer, slot 1 = obsidian cap & granite bases).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "span": MCPSchemaBuilder.number("Center-to-center pillar span in meters (default 3.2)."),
+                    "height": MCPSchemaBuilder.number("Total gate height in meters (default 4.2)."),
+                    "pillarRadius": MCPSchemaBuilder.number("Main pillar radius in meters (default 0.18)."),
+                    "segments": MCPSchemaBuilder.integer("Pillar radial segments (10..36, default 20)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "vermilionMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (vermilion lacquer pillars & beams)."),
+                    "capMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (black kasagi cap, plaque & stone bases).")
+                ]
+            )
         )
     ]
 
@@ -1820,6 +1856,10 @@ internal struct MCPToolRegistry: Sendable {
             // V3.9 Watertight Botanical Conservatory Courtyard Generators (108 Tools!)
             case "object_add_fountain": return try await handleObjectAddFountain(arguments)
             case "object_add_planter": return try await handleObjectAddPlanter(arguments)
+
+            // V4.0 Traditional East-Asian Architectural Generators (110 Tools!)
+            case "object_add_pagoda_roof": return try await handleObjectAddPagodaRoof(arguments)
+            case "object_add_torii_gate": return try await handleObjectAddToriiGate(arguments)
 
             default:
                 return .error(
@@ -7749,6 +7789,81 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Planter (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddPagodaRoof(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try JapaneseArchitectureGenerators.pagodaRoof(
+            width: args["width"]?.doubleValue ?? 4.6,
+            depth: args["depth"]?.doubleValue ?? 4.6,
+            height: args["height"]?.doubleValue ?? 1.45,
+            eaveFlare: args["eaveFlare"]?.doubleValue ?? 0.34,
+            segments: Int(args["segments"]?.intValue ?? 12)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PagodaRoof", in: snapshot)
+        let tileSlot: MaterialID? = try args["tileMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let soffitSlot: MaterialID? = try args["soffitMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [tileSlot, soffitSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Pagoda Roof (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddToriiGate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try JapaneseArchitectureGenerators.toriiGate(
+            span: args["span"]?.doubleValue ?? 3.2,
+            height: args["height"]?.doubleValue ?? 4.2,
+            pillarRadius: args["pillarRadius"]?.doubleValue ?? 0.18,
+            segments: Int(args["segments"]?.intValue ?? 20)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ToriiGate", in: snapshot)
+        let vermilionSlot: MaterialID? = try args["vermilionMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let capSlot: MaterialID? = try args["capMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [vermilionSlot, capSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Torii Gate (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

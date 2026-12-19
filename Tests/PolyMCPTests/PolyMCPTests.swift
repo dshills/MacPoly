@@ -1385,5 +1385,21 @@ final class PolyMCPTests: XCTestCase {
             "height": .double(0.75)
         ])
         XCTAssertFalse(planterRes.isError, "object_add_planter failed: \(planterRes.parsedText ?? .null)")
+
+        // V4.0 Traditional East-Asian Architectural Generators (110 Native MCP Tools Milestone!)
+        let pagodaRes = try await callTool(server: server, name: "object_add_pagoda_roof", arguments: [
+            "name": .string("TempleRoof"),
+            "width": .double(4.8),
+            "depth": .double(4.8),
+            "height": .double(1.5)
+        ])
+        XCTAssertFalse(pagodaRes.isError, "object_add_pagoda_roof failed: \(pagodaRes.parsedText ?? .null)")
+        let toriiRes = try await callTool(server: server, name: "object_add_torii_gate", arguments: [
+            "name": .string("ShrineTorii"),
+            "span": .double(3.4),
+            "height": .double(4.4)
+        ])
+        XCTAssertFalse(toriiRes.isError, "object_add_torii_gate failed: \(toriiRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 110, "Expected 110+ native MCP tools in V4.0")
     }
 }
