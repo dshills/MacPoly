@@ -657,4 +657,64 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
         XCTAssertNil(history.currentSnapshot.images[imageResource.id])
     }
+
+    func testV22ParametricHardSurfaceGeneratorsAndAutoStudioStageAtomicUndo() throws {
+        // 1. Rounded Box: watertight manifold with valid UVs and accurate bounding dimensions
+        let box = try ParametricMeshGenerators.roundedBox(width: 2.4, height: 1.2, depth: 1.8, bevelRadius: 0.25, segments: 3)
+        XCTAssertGreaterThan(box.vertexCount, 100)
+        XCTAssertGreaterThan(box.faceCount, 100)
+        let boxMetrics = try box.inspect().get()
+        XCTAssertTrue(boxMetrics.isWatertight, "Rounded box must be watertight")
+        XCTAssertTrue(boxMetrics.nonManifoldEdges.isEmpty, "Rounded box must be manifold")
+        XCTAssertGreaterThan(boxMetrics.signedVolume, 3.0)
+        XCTAssertEqual(box.bounds.max.x - box.bounds.min.x, 2.4, accuracy: 0.05)
+        XCTAssertEqual(box.bounds.max.y - box.bounds.min.y, 1.2, accuracy: 0.05)
+        XCTAssertEqual(box.bounds.max.z - box.bounds.min.z, 1.8, accuracy: 0.05)
+
+        // 2. Mechanical Gear (with bore & solid hub): watertight manifold positive volume
+        let gearWithBore = try ParametricMeshGenerators.mechanicalGear(teeth: 16, outerRadius: 1.0, innerRadius: 0.78, thickness: 0.3, boreRadius: 0.25)
+        let gearMetrics = try gearWithBore.inspect().get()
+        XCTAssertTrue(gearMetrics.isWatertight, "Gear with bore must be watertight")
+        XCTAssertTrue(gearMetrics.nonManifoldEdges.isEmpty, "Gear with bore must be manifold")
+        XCTAssertGreaterThan(gearMetrics.signedVolume, 0.3)
+
+        let solidGear = try ParametricMeshGenerators.mechanicalGear(teeth: 12, outerRadius: 0.8, innerRadius: 0.6, thickness: 0.2, boreRadius: 0.0)
+        XCTAssertTrue(try solidGear.inspect().get().isWatertight, "Solid hub gear must be watertight")
+
+        // 3. Helix Spring: clean closed sweep
+        let helix = try ParametricMeshGenerators.helixSpring(radius: 0.5, pitch: 0.4, turns: 3.0, wireRadius: 0.06, stepsPerTurn: 16, profileSegments: 10)
+        XCTAssertGreaterThan(helix.vertexCount, 200)
+        XCTAssertGreaterThan(helix.faceCount, 200)
+        XCTAssertTrue(helix.bounds.isValid)
+
+        // 4. Studio Cyclorama
+        let cyc = try ParametricMeshGenerators.studioCyclorama(width: 12, depth: 10, height: 6, curveRadius: 2.0, curveSegments: 8)
+        XCTAssertGreaterThan(cyc.faceCount, 8)
+        XCTAssertTrue(cyc.bounds.isValid)
+
+        // 5. Auto Studio Stage via atomic DocumentCommand.batch + single-step Undo
+        let doc = DocumentSnapshot.makeDefault(name: "StageTest")
+        let history = TransactionHistory(initialSnapshot: doc)
+        let hashBefore = history.currentSnapshot.semanticHash()
+
+        let (cmd1, plan1) = try StudioStageBuilder.makeAtomicCommand(for: history.currentSnapshot, style: .darkDramatic, includeCyclorama: true)
+        XCTAssertEqual(plan1.lights.count, 3)
+        XCTAssertGreaterThan(plan1.focusDistance, 1.0)
+        XCTAssertTrue(history.commit(command: cmd1).isCommitted)
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertEqual(history.currentSnapshot.renderSettings.activeCameraID, plan1.heroCamera.id)
+        XCTAssertEqual(history.currentSnapshot.environment.postProcess, .studioCinema)
+
+        // Re-staging replaces previous StudioStage_* objects cleanly without duplicating them
+        let countAfterStage1 = history.currentSnapshot.objects.count
+        let (cmd2, plan2) = try StudioStageBuilder.makeAtomicCommand(for: history.currentSnapshot, style: .brightProduct, includeCyclorama: true)
+        XCTAssertEqual(plan2.replacedObjectIDs.count, 5, "Should replace cyclorama + 3 softboxes + hero camera")
+        XCTAssertTrue(history.commit(command: cmd2).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.objects.count, countAfterStage1)
+
+        // Undo twice returns bit-for-bit to original document
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertNoThrow(try history.undo().get())
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
+    }
 }

@@ -366,6 +366,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = state.commit(.createCollection(name: name, parentID: state.snapshot.rootCollectionID))
     }
 
+    @objc public func addRoundedBoxAction(_ sender: Any?) { state.addRoundedBox() }
+    @objc public func addGearAction(_ sender: Any?) { state.addMechanicalGear() }
+    @objc public func addHelixAction(_ sender: Any?) { state.addHelixSpring() }
+    @objc public func applyStudioStageBrightAction(_ sender: Any?) { state.applyAutoStudioStage(style: .brightProduct) }
+    @objc public func applyStudioStageDarkAction(_ sender: Any?) { state.applyAutoStudioStage(style: .darkDramatic) }
+
     // MARK: - Object / Mesh Actions
 
     @objc public func toggleEditModeAction(_ sender: Any?) { state.toggleEditMode() }

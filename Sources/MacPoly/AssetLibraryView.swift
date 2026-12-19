@@ -86,6 +86,18 @@ public struct AssetLibraryView: View {
             assetCard(title: "2-Bone Rigged Arm", subtitle: "Cylinder + Armature + Auto Weights", icon: "figure.arms.open", tint: .blue) {
                 spawnRiggedArm()
             }
+            assetCard(title: "Rounded Box", subtitle: "Manifold filleted hardware enclosure", icon: "cube.fill", tint: .indigo) {
+                editorState.addRoundedBox()
+                isPresented = false
+            }
+            assetCard(title: "Mechanical Gear", subtitle: "Parametric 16-tooth spur gear + bore", icon: "gearshape.fill", tint: .mint) {
+                editorState.addMechanicalGear()
+                isPresented = false
+            }
+            assetCard(title: "Helix Spring", subtitle: "Parallel-transport swept 3D coil", icon: "tornado", tint: .pink) {
+                editorState.addHelixSpring()
+                isPresented = false
+            }
         }
     }
 
@@ -151,12 +163,39 @@ public struct AssetLibraryView: View {
     }
 
     private var studiosGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
-            studioCard(title: "Studio Softbox", subtitle: "Clean overhead & rim IBL", preset: .studio, bg: SIMD3<Double>(0.12, 0.125, 0.135), showSky: true, tint: .gray)
-            studioCard(title: "Daylight Sky", subtitle: "Rayleigh sky + sun disc", preset: .daylight, bg: SIMD3<Double>(0.55, 0.70, 0.88), showSky: true, tint: .blue)
-            studioCard(title: "Golden Sunset", subtitle: "Warm low horizon glow", preset: .sunset, bg: SIMD3<Double>(0.32, 0.16, 0.12), showSky: true, tint: .orange)
-            studioCard(title: "Architectural Courtyard", subtitle: "Stone bounce + open zenith", preset: .courtyard, bg: SIMD3<Double>(0.24, 0.26, 0.30), showSky: true, tint: .yellow)
-            studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("One-Click Auto Studio Stage (Cyclorama + 3-Point Softboxes + Hero Camera)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
+                assetCard(title: "Bright Product Stage", subtitle: "Seamless white cyc + 3 softboxes + 50mm", icon: "camera.metering.center.weighted", tint: .blue) {
+                    editorState.applyAutoStudioStage(style: .brightProduct)
+                    isPresented = false
+                }
+                assetCard(title: "Dark Dramatic Stage", subtitle: "Charcoal cyc + warm key & cyan rim", icon: "sparkles.tv.fill", tint: .indigo) {
+                    editorState.applyAutoStudioStage(style: .darkDramatic)
+                    isPresented = false
+                }
+                assetCard(title: "Warm Gallery Stage", subtitle: "Limestone cyc + golden museum lighting", icon: "photo.artframe", tint: .orange) {
+                    editorState.applyAutoStudioStage(style: .warmGallery)
+                    isPresented = false
+                }
+            }
+
+            Divider()
+
+            Text("HDRI Environment Domes")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 12)], spacing: 12) {
+                studioCard(title: "Studio Softbox", subtitle: "Clean overhead & rim IBL", preset: .studio, bg: SIMD3<Double>(0.12, 0.125, 0.135), showSky: true, tint: .gray)
+                studioCard(title: "Daylight Sky", subtitle: "Rayleigh sky + sun disc", preset: .daylight, bg: SIMD3<Double>(0.55, 0.70, 0.88), showSky: true, tint: .blue)
+                studioCard(title: "Golden Sunset", subtitle: "Warm low horizon glow", preset: .sunset, bg: SIMD3<Double>(0.32, 0.16, 0.12), showSky: true, tint: .orange)
+                studioCard(title: "Architectural Courtyard", subtitle: "Stone bounce + open zenith", preset: .courtyard, bg: SIMD3<Double>(0.24, 0.26, 0.30), showSky: true, tint: .yellow)
+                studioCard(title: "Key / Fill / Rim", subtitle: "Dramatic 3-point cyclorama", preset: .keyFillRim, bg: SIMD3<Double>(0.08, 0.085, 0.10), showSky: false, tint: .indigo)
+            }
         }
     }
 

@@ -12,8 +12,25 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <memory>
 #include <utility>
 #include <vector>
+
+struct PGMeshDerivedTopology {
+    std::unordered_map<uint64_t, uint32_t> vertIndex;
+    std::unordered_map<uint64_t, uint32_t> edgeIndex;
+    std::unordered_map<uint64_t, uint32_t> faceIndex;
+    std::unordered_map<uint64_t, uint32_t> cornerIndex;
+
+    std::vector<uint32_t> cornerVert; // flat corner -> vertex index cache (O(1) L1 access)
+    std::vector<uint32_t> cornerFace;
+    std::vector<uint32_t> cornerNext;
+    std::vector<uint32_t> cornerPrev;
+    std::vector<uint32_t> cornerTwin; // UINT32_MAX if boundary or non-manifold
+    std::vector<std::vector<uint32_t>> edgeCorners;
+    std::vector<std::vector<uint32_t>> vertexCorners; // corners whose vertexID == v
+    std::vector<std::vector<uint32_t>> vertexEdges;   // edges incident to v
+};
 
 struct PGMeshOpaque {
     std::atomic<uint32_t> refCount{1};
@@ -26,22 +43,46 @@ struct PGMeshOpaque {
     std::vector<PGFaceRecord> faces;
     std::vector<PGCornerRecord> corners;
 
-    // Derived topology / lookup maps (rebuilt whenever mesh is constructed)
-    std::unordered_map<uint64_t, uint32_t> vertIndex;
-    std::unordered_map<uint64_t, uint32_t> edgeIndex;
-    std::unordered_map<uint64_t, uint32_t> faceIndex;
-    std::unordered_map<uint64_t, uint32_t> cornerIndex;
+    // Shared immutable derived topology (zero-allocation clone for vertex/UV/flag edits!)
+    std::shared_ptr<PGMeshDerivedTopology> sharedTopo;
 
-    std::vector<uint32_t> cornerFace;
-    std::vector<uint32_t> cornerNext;
-    std::vector<uint32_t> cornerPrev;
-    std::vector<uint32_t> cornerTwin; // UINT32_MAX if boundary or non-manifold
-    std::vector<std::vector<uint32_t>> edgeCorners;
-    std::vector<std::vector<uint32_t>> vertexCorners; // corners whose vertexID == v
-    std::vector<std::vector<uint32_t>> vertexEdges;   // edges incident to v
+    std::unordered_map<uint64_t, uint32_t>& vertIndex;
+    std::unordered_map<uint64_t, uint32_t>& edgeIndex;
+    std::unordered_map<uint64_t, uint32_t>& faceIndex;
+    std::unordered_map<uint64_t, uint32_t>& cornerIndex;
+
+    std::vector<uint32_t>& cornerVert;
+    std::vector<uint32_t>& cornerFace;
+    std::vector<uint32_t>& cornerNext;
+    std::vector<uint32_t>& cornerPrev;
+    std::vector<uint32_t>& cornerTwin;
+    std::vector<std::vector<uint32_t>>& edgeCorners;
+    std::vector<std::vector<uint32_t>>& vertexCorners;
+    std::vector<std::vector<uint32_t>>& vertexEdges;
 
     PGBounds3d cachedBounds{};
     double tolerance{1e-9};
+
+    PGMeshOpaque()
+        : PGMeshOpaque(std::make_shared<PGMeshDerivedTopology>()) {}
+
+    explicit PGMeshOpaque(std::shared_ptr<PGMeshDerivedTopology> topo)
+        : sharedTopo(std::move(topo)),
+          vertIndex(sharedTopo->vertIndex),
+          edgeIndex(sharedTopo->edgeIndex),
+          faceIndex(sharedTopo->faceIndex),
+          cornerIndex(sharedTopo->cornerIndex),
+          cornerVert(sharedTopo->cornerVert),
+          cornerFace(sharedTopo->cornerFace),
+          cornerNext(sharedTopo->cornerNext),
+          cornerPrev(sharedTopo->cornerPrev),
+          cornerTwin(sharedTopo->cornerTwin),
+          edgeCorners(sharedTopo->edgeCorners),
+          vertexCorners(sharedTopo->vertexCorners),
+          vertexEdges(sharedTopo->vertexEdges) {}
+
+    PGMeshOpaque(const PGMeshOpaque&) = delete;
+    PGMeshOpaque& operator=(const PGMeshOpaque&) = delete;
 
     uint64_t allocID() { return nextID++; }
     void rebuildTopology();

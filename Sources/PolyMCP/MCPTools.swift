@@ -1052,6 +1052,72 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputDirectory"]
             )
+        ),
+        // V2.2 Parametric Hard-Surface Generators & One-Click Auto Studio Stage
+        MCPToolSchema(
+            name: "object_add_rounded_box",
+            description: "Add a watertight, manifold filleted/rounded hardware enclosure box with clean bevels and box-projected UVs.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'RoundedBox')."),
+                    "width": MCPSchemaBuilder.number("Box width along X in meters (default 2.0)."),
+                    "height": MCPSchemaBuilder.number("Box height along Y in meters (default 1.2)."),
+                    "depth": MCPSchemaBuilder.number("Box depth along Z in meters (default 1.6)."),
+                    "bevelRadius": MCPSchemaBuilder.number("Corner fillet radius in meters (default 0.22)."),
+                    "segments": MCPSchemaBuilder.integer("Fillet smoothness segments 1..6 (default 3)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_gear",
+            description: "Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'Gear')."),
+                    "teeth": MCPSchemaBuilder.integer("Number of gear teeth 6..64 (default 16)."),
+                    "outerRadius": MCPSchemaBuilder.number("Outer tip radius in meters (default 1.0)."),
+                    "innerRadius": MCPSchemaBuilder.number("Root radius in meters (default 0.78)."),
+                    "thickness": MCPSchemaBuilder.number("Gear axial thickness in meters (default 0.28)."),
+                    "boreRadius": MCPSchemaBuilder.number("Center shaft hole radius in meters; 0 for solid hub (default 0.25)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_helix",
+            description: "Add a parametric 3D helical spring/coil mesh swept with parallel-transport framing and capped ends.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name (default 'HelixSpring')."),
+                    "radius": MCPSchemaBuilder.number("Coil radius in meters (default 0.65)."),
+                    "pitch": MCPSchemaBuilder.number("Vertical pitch per turn in meters (default 0.45)."),
+                    "turns": MCPSchemaBuilder.number("Number of full turns 0.5..20 (default 4.0)."),
+                    "wireRadius": MCPSchemaBuilder.number("Wire cross-section radius in meters (default 0.08)."),
+                    "stepsPerTurn": MCPSchemaBuilder.integer("Path segments per turn 8..48 (default 24)."),
+                    "profileSegments": MCPSchemaBuilder.integer("Wire radial segments 6..32 (default 12)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "studio_stage_scene",
+            description: "One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "style": MCPSchemaBuilder.string("Studio look-dev preset style (default 'brightProduct').", enumValues: ["brightProduct", "darkDramatic", "warmGallery"]),
+                    "includeCyclorama": MCPSchemaBuilder.boolean("Show seamless curved cyclorama infinity backdrop (default true).")
+                ]
+            )
         )
     ]
 
@@ -1157,6 +1223,12 @@ internal struct MCPToolRegistry: Sendable {
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
             case "import_usdz": return try await handleImportUSDZ(arguments)
             case "deliver_asset_package": return try await handleDeliverAssetPackage(arguments)
+
+            // V2.2 Parametric Hard-Surface Generators & Auto Studio Stage
+            case "object_add_rounded_box": return try await handleObjectAddRoundedBox(arguments)
+            case "object_add_gear": return try await handleObjectAddGear(arguments)
+            case "object_add_helix": return try await handleObjectAddHelix(arguments)
+            case "studio_stage_scene": return try await handleStudioStageScene(arguments)
 
             default:
                 return .error(
@@ -5565,6 +5637,180 @@ internal struct MCPToolRegistry: Sendable {
             extra.append(.image(base64Data: sheet.pngData.base64EncodedString(), mimeType: "image/png"))
         }
         return .json(manifestObj, extraContent: extra)
+    }
+
+    // MARK: - V2.2 Parametric Hard-Surface Generators & Auto Studio Stage
+
+    private func handleObjectAddRoundedBox(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 2.0
+        let height = args["height"]?.doubleValue ?? 1.2
+        let depth = args["depth"]?.doubleValue ?? 1.6
+        let bevelRadius = args["bevelRadius"]?.doubleValue ?? 0.22
+        let segments = args["segments"]?.intValue ?? 3
+        let materialID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try ParametricMeshGenerators.roundedBox(
+            id: meshID,
+            width: width,
+            height: height,
+            depth: depth,
+            bevelRadius: bevelRadius,
+            segments: segments
+        )
+        let objID = ObjectID()
+        let baseName = args["name"]?.stringValue ?? "RoundedBox"
+        let uniqueName = makeUniqueName(base: baseName, in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [materialID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Rounded Box"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "edgeCount": .int(Int64(mesh.edgeCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    private func handleObjectAddGear(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let teeth = args["teeth"]?.intValue ?? 16
+        let outerRadius = args["outerRadius"]?.doubleValue ?? 1.0
+        let innerRadius = args["innerRadius"]?.doubleValue ?? 0.78
+        let thickness = args["thickness"]?.doubleValue ?? 0.28
+        let boreRadius = args["boreRadius"]?.doubleValue ?? 0.25
+        let materialID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try ParametricMeshGenerators.mechanicalGear(
+            id: meshID,
+            teeth: teeth,
+            outerRadius: outerRadius,
+            innerRadius: innerRadius,
+            thickness: thickness,
+            boreRadius: boreRadius
+        )
+        let objID = ObjectID()
+        let baseName = args["name"]?.stringValue ?? "Gear"
+        let uniqueName = makeUniqueName(base: baseName, in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [materialID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Mechanical Gear"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "teeth": .int(Int64(max(6, min(64, teeth)))),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "edgeCount": .int(Int64(mesh.edgeCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    private func handleObjectAddHelix(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 0.65
+        let pitch = args["pitch"]?.doubleValue ?? 0.45
+        let turns = args["turns"]?.doubleValue ?? 4.0
+        let wireRadius = args["wireRadius"]?.doubleValue ?? 0.08
+        let stepsPerTurn = args["stepsPerTurn"]?.intValue ?? 24
+        let profileSegments = args["profileSegments"]?.intValue ?? 12
+        let materialID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+
+        let meshID = MeshID()
+        let mesh = try ParametricMeshGenerators.helixSpring(
+            id: meshID,
+            radius: radius,
+            pitch: pitch,
+            turns: turns,
+            wireRadius: wireRadius,
+            stepsPerTurn: stepsPerTurn,
+            profileSegments: profileSegments
+        )
+        let objID = ObjectID()
+        let baseName = args["name"]?.stringValue ?? "HelixSpring"
+        let uniqueName = makeUniqueName(base: baseName, in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [materialID]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add 3D Helix Spring"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "edgeCount": .int(Int64(mesh.edgeCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision))
+        ]))
+    }
+
+    private func handleStudioStageScene(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let styleStr = args["style"]?.stringValue ?? "brightProduct"
+        guard let style = StudioStageStyle(rawValue: styleStr) else {
+            throw MCPToolError(
+                code: "INVALID_STUDIO_STYLE",
+                message: "Unknown studio stage style '\(styleStr)'.",
+                suggestedAction: "Use one of: brightProduct, darkDramatic, warmGallery."
+            )
+        }
+        let includeCyclorama = args["includeCyclorama"]?.boolValue ?? true
+        let (cmd, plan) = try StudioStageBuilder.makeAtomicCommand(
+            for: snapshot,
+            style: style,
+            includeCyclorama: includeCyclorama
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(cmd, label: cmd.undoLabel)
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "style": .string(style.rawValue),
+            "includeCyclorama": .bool(includeCyclorama),
+            "subjectCenter": .from(plan.subjectCenter),
+            "subjectRadius": .double(plan.subjectRadius),
+            "focusDistance": .double(plan.focusDistance),
+            "heroCameraID": .string(plan.heroCamera.id.uuidString),
+            "heroCameraName": .string(plan.heroCamera.name),
+            "cycloramaObjectID": .string(plan.cycloramaObject.id.uuidString),
+            "lightIDs": .array(plan.lights.map { .string($0.id.uuidString) }),
+            "replacedStageObjectCount": .int(Int64(plan.replacedObjectIDs.count)),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

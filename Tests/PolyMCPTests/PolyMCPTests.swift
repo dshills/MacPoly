@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 63 tools)
+        // tools/list (>= 76 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 72)
+        XCTAssertGreaterThanOrEqual(tools.count, 76)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -886,5 +886,69 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(importRes.isError, "import_usdz failed: \(importRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(importRes.parsedText?["importedMeshCount"]?.intValue ?? 0, 2)
+    }
+
+    func testV22_ParametricGeneratorsAndAutoStudioStageMCPTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        // Start empty and build a hero mechanical assembly
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["template": .string("empty"), "name": .string("StudioShowcase")])
+
+        let boxRes = try await callTool(server: server, name: "object_add_rounded_box", arguments: [
+            "name": .string("Enclosure"),
+            "width": .double(1.8),
+            "height": .double(0.6),
+            "depth": .double(1.4),
+            "bevelRadius": .double(0.18),
+            "segments": .int(3),
+            "translation": .array([.double(0.0), .double(0.3), .double(0.0)])
+        ])
+        XCTAssertFalse(boxRes.isError, "object_add_rounded_box failed: \(boxRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(boxRes.parsedText?["faceCount"]?.intValue ?? 0, 100)
+
+        let gearRes = try await callTool(server: server, name: "object_add_gear", arguments: [
+            "name": .string("SpurGear"),
+            "teeth": .int(16),
+            "outerRadius": .double(0.65),
+            "innerRadius": .double(0.50),
+            "thickness": .double(0.22),
+            "boreRadius": .double(0.18),
+            "translation": .array([.double(-0.2), .double(0.71), .double(0.0)])
+        ])
+        XCTAssertFalse(gearRes.isError, "object_add_gear failed: \(gearRes.parsedText ?? .null)")
+        XCTAssertEqual(gearRes.parsedText?["teeth"]?.intValue, 16)
+
+        let helixRes = try await callTool(server: server, name: "object_add_helix", arguments: [
+            "name": .string("CoilSpring"),
+            "radius": .double(0.25),
+            "pitch": .double(0.22),
+            "turns": .double(3.5),
+            "wireRadius": .double(0.04),
+            "translation": .array([.double(0.55), .double(0.60), .double(0.25)])
+        ])
+        XCTAssertFalse(helixRes.isError, "object_add_helix failed: \(helixRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(helixRes.parsedText?["faceCount"]?.intValue ?? 0, 100)
+
+        // Stage the entire scene in 1 atomic MCP tool call
+        let stageRes = try await callTool(server: server, name: "studio_stage_scene", arguments: [
+            "style": .string("darkDramatic"),
+            "includeCyclorama": .bool(true)
+        ])
+        XCTAssertFalse(stageRes.isError, "studio_stage_scene failed: \(stageRes.parsedText ?? .null)")
+        XCTAssertEqual(stageRes.parsedText?["style"]?.stringValue, "darkDramatic")
+        XCTAssertEqual(stageRes.parsedText?["lightIDs"]?.arrayValue?.count, 3)
+
+        // Render via hardware Metal Path Tracer using the auto-framed Hero Camera
+        let renderRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8),
+            "bounces": .int(4),
+            "denoise": .bool(true)
+        ])
+        XCTAssertFalse(renderRes.isError, "Path-traced render of Auto Studio Stage failed: \(renderRes.parsedText ?? .null)")
+        XCTAssertEqual(renderRes.parsedText?["camera"]?.stringValue, "StudioStage_HeroCamera")
     }
 }

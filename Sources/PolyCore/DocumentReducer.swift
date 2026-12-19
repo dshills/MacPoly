@@ -170,6 +170,9 @@ public enum DocumentCommand: Sendable {
     case setGeometryGraph(objectID: ObjectID, graph: GeometryNodeGraph?)
     case setShaderGraph(materialID: MaterialID, graph: ShaderNodeGraph?)
 
+    // Atomic multi-command transaction (V2.2)
+    case batch(commands: [DocumentCommand], label: String)
+
     public var undoLabel: String {
         switch self {
         case .addObject(let obj, _, _): return "Add \(obj.name)"
@@ -232,6 +235,7 @@ public enum DocumentCommand: Sendable {
         case .removeShapeKey: return "Remove Shape Key"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
+        case .batch(_, let label): return label
         }
     }
 }
@@ -1510,6 +1514,23 @@ public enum DocumentReducer {
                 }
                 mat.shaderGraph = graph
                 next.materials[materialID] = mat
+
+            case .batch(let commands, _):
+                for sub in commands {
+                    let subOutcome = try DocumentReducer.apply(
+                        command: sub,
+                        to: next,
+                        selection: nextSelection,
+                        nextRevision: next.revision
+                    ).get()
+                    next = subOutcome.snapshot
+                    nextSelection = subOutcome.selection
+                    diagnostics.append(contentsOf: subOutcome.diagnostics)
+                    affectedObjectIDs.append(contentsOf: subOutcome.inversePatch.affectedObjectIDs)
+                    createdObjectIDs.append(contentsOf: subOutcome.createdObjectIDs)
+                }
+                affectedObjectIDs = orderedUnique(affectedObjectIDs)
+                createdObjectIDs = orderedUnique(createdObjectIDs)
             }
 
             next.revision = nextRevision ?? (snapshot.revision + 1)

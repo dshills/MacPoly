@@ -3802,4 +3802,111 @@ public final class DocumentEditorState {
         case .scale: return .scale
         }
     }
+
+    // MARK: - V2.2 Parametric Hard-Surface Generators & Auto Studio Stage
+
+    public func addRoundedBox(
+        width: Double = 2.0,
+        height: Double = 1.2,
+        depth: Double = 1.6,
+        bevelRadius: Double = 0.22,
+        segments: Int = 3
+    ) {
+        do {
+            let meshID = MeshID()
+            let mesh = try ParametricMeshGenerators.roundedBox(
+                id: meshID,
+                width: width,
+                height: height,
+                depth: depth,
+                bevelRadius: bevelRadius,
+                segments: segments
+            )
+            let name = makeUniqueName("RoundedBox")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3<Double>(0, height * 0.5, 0)),
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
+            )
+            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
+        } catch {
+            reportTransientError("Rounded Box failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func addMechanicalGear(
+        teeth: Int = 16,
+        outerRadius: Double = 1.0,
+        innerRadius: Double = 0.78,
+        thickness: Double = 0.28,
+        boreRadius: Double = 0.25
+    ) {
+        do {
+            let meshID = MeshID()
+            let mesh = try ParametricMeshGenerators.mechanicalGear(
+                id: meshID,
+                teeth: teeth,
+                outerRadius: outerRadius,
+                innerRadius: innerRadius,
+                thickness: thickness,
+                boreRadius: boreRadius
+            )
+            let name = makeUniqueName("Gear")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3<Double>(0, thickness * 0.5, 0)),
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
+            )
+            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
+        } catch {
+            reportTransientError("Mechanical Gear failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func addHelixSpring(
+        radius: Double = 0.65,
+        pitch: Double = 0.45,
+        turns: Double = 4.0,
+        wireRadius: Double = 0.08
+    ) {
+        do {
+            let meshID = MeshID()
+            let mesh = try ParametricMeshGenerators.helixSpring(
+                id: meshID,
+                radius: radius,
+                pitch: pitch,
+                turns: turns,
+                wireRadius: wireRadius
+            )
+            let name = makeUniqueName("HelixSpring")
+            let obj = SceneObject(
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
+            )
+            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
+        } catch {
+            reportTransientError("Helix Spring failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func applyAutoStudioStage(style: StudioStageStyle = .brightProduct, includeCyclorama: Bool = true) {
+        do {
+            let (cmd, plan) = try StudioStageBuilder.makeAtomicCommand(
+                for: snapshot,
+                style: style,
+                includeCyclorama: includeCyclorama
+            )
+            if commit(cmd) {
+                shadingMode = .sceneLit
+                pathTracerSettings.focusDistance = plan.focusDistance
+                statusBannerMessage = String(format: "Auto Studio Stage (%@) ready — 3-point Softboxes + 50mm Hero Camera (focus %.2fm)", style.rawValue, plan.focusDistance)
+                reevaluateScene()
+            }
+        } catch {
+            reportTransientError("Auto Studio Stage failed: \(error.localizedDescription)")
+        }
+    }
 }
