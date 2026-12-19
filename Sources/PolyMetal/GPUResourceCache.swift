@@ -512,7 +512,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             return cached.texture
         }
 
-        let isHighResDome = (effectivePreset == .auroraNight || effectivePreset == .cosmicNebula || effectivePreset == .marsDustSky || effectivePreset == .emeraldForest || effectivePreset == .alpineDawn || effectivePreset == .imperialTwilight || effectivePreset == .tropicalLagoon || effectivePreset == .cyberRainStorm || effectivePreset == .andeanCloudSea || effectivePreset == .goldenSaharaDunes)
+        let isHighResDome = (effectivePreset == .auroraNight || effectivePreset == .cosmicNebula || effectivePreset == .marsDustSky || effectivePreset == .emeraldForest || effectivePreset == .alpineDawn || effectivePreset == .imperialTwilight || effectivePreset == .tropicalLagoon || effectivePreset == .cyberRainStorm || effectivePreset == .andeanCloudSea || effectivePreset == .goldenSaharaDunes || effectivePreset == .bioluminescentTwilight || effectivePreset == .sunlitCoralAtoll)
         let hdriW = isHighResDome ? 1024 : 256
         let hdriH = isHighResDome ? 512 : 128
         let buffer = HDRILoader.generateProceduralHDRI(preset: effectivePreset, width: hdriW, height: hdriH)

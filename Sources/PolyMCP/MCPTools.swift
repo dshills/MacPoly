@@ -477,7 +477,7 @@ internal struct MCPToolRegistry: Sendable {
             name: "environment_set",
             description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
             inputSchema: MCPSchemaBuilder.object(properties: [
-                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "transparent"]),
+                "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
                 "exposureStops": MCPSchemaBuilder.number("Exposure compensation in EV stops."),
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
@@ -3607,6 +3607,64 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Optional destination JSON file path on disk.")
                 ]
             )
+        ),
+        // V8.0 GRAND MILESTONE (240 Native MCP Tools · 60 Built-In 3D Metal Shaders · 18 Procedural HDRI Sky Domes · 60 Flagship Showcases!)
+        MCPToolSchema(
+            name: "object_add_colosseum_arena",
+            description: "Create a monumental Roman Flavian Colosseum Amphitheatre curved travertine colonnade with 2-4 stacked arched arcade stories, bronze medallions & glowing arena braziers (3 material slots: 0=travertine stone, 1=bronze accents, 2=brazier flames).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default ColosseumArena)."),
+                    "radius": MCPSchemaBuilder.number("Amphitheatre outer radius in meters (4.0..24.0, default 8.5)."),
+                    "tiers": MCPSchemaBuilder.integer("Number of stacked arched arcade stories (2..4, default 3)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (Roman travertine colonnade)."),
+                    "bronzeMaterial": MCPSchemaBuilder.string("Material for slot 1 (imperial bronze medallions & braziers)."),
+                    "flameMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing arena brazier fire)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_floating_citadel",
+            description: "Create a levitating fantasy Crystal Spire Citadel perched atop a jagged inverted-pyramid floating sky-island rock mass with marble rotunda colonnade, soaring hexagonal crystal spires & gilded orbital halo rings (4 material slots: 0=floating crag rock, 1=marble rotunda, 2=luminous crystal spires, 3=gilded astral rings).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default FloatingCrystalCitadel)."),
+                    "scaleFactor": MCPSchemaBuilder.number("Citadel scale multiplier (0.35..4.0, default 1.0)."),
+                    "rockMaterial": MCPSchemaBuilder.string("Material for slot 0 (faceted floating island rock)."),
+                    "marbleMaterial": MCPSchemaBuilder.string("Material for slot 1 (marble rotunda plinth & pillars)."),
+                    "crystalMaterial": MCPSchemaBuilder.string("Material for slot 2 (soaring cosmic crystal spires)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 3 (levitating gilded astral halo rings)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_floating_islands",
+            description: "Spawn a deterministic seeded archipelago of levitating faceted sky-island rocks crowned with glowing crystal shards orbiting a central point at varied elevations in a single atomic transaction (shares instanced mesh for fast GPU path tracing!).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "center": MCPSchemaBuilder.vec3("Archipelago center [x, y, z] (default [0, 6, -12])."),
+                    "count": MCPSchemaBuilder.integer("Number of floating islands (3..32, default 9)."),
+                    "innerRadius": MCPSchemaBuilder.number("Minimum horizontal orbit radius in meters (default 9.0)."),
+                    "outerRadius": MCPSchemaBuilder.number("Maximum horizontal orbit radius in meters (default 24.0)."),
+                    "minElevation": MCPSchemaBuilder.number("Minimum vertical offset from center.y in meters (default -2.5)."),
+                    "maxElevation": MCPSchemaBuilder.number("Maximum vertical offset from center.y in meters (default 5.5)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed (default 80)."),
+                    "rockMaterial": MCPSchemaBuilder.string("Optional rock material name or UUID."),
+                    "crystalMaterial": MCPSchemaBuilder.string("Optional crystal spire material name or UUID."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional name prefix (default SkyIsland).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_v8_milestone_report",
+            description: "Return the live MacPoly V8.0 Grand Milestone capability telemetry & scene readiness report (native MCP tool count, 60 built-in 3D Metal shaders, 18 procedural HDRI domes, self-illuminated shader list, live object/material/light/camera counts & bounds).",
+            inputSchema: MCPSchemaBuilder.object(properties: [:])
         )
     ]
 
@@ -3986,6 +4044,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_snowy_pine": return try await handleObjectAddSnowyPine(arguments)
             case "scene_create_pine_forest": return try await handleSceneCreatePineForest(arguments)
             case "scene_export_camera_presets_json": return try await handleSceneExportCameraPresetsJSON(arguments)
+
+            // V8.0 GRAND MILESTONE: Roman Colosseum, Floating Crystal Citadel, Sky Islands, V8 Milestone Report, 18 HDRI Domes & 60 3D Shaders (240 Native MCP Tools!)
+            case "object_add_colosseum_arena": return try await handleObjectAddColosseumArena(arguments)
+            case "object_add_floating_citadel": return try await handleObjectAddFloatingCitadel(arguments)
+            case "scene_create_floating_islands": return try await handleSceneCreateFloatingIslands(arguments)
+            case "scene_v8_milestone_report": return await handleSceneV8MilestoneReport()
 
             default:
                 return .error(
@@ -5457,7 +5521,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_ENVIRONMENT_PRESET",
                     message: "Unknown environment preset '\(presetStr)'.",
-                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, or transparent."
+                    suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, or transparent."
                 )
             }
             env.preset = preset
@@ -15069,6 +15133,186 @@ internal struct MCPToolRegistry: Sendable {
             "cameraCount": .int(Int64(camEntries.count)),
             "outputPath": writtenPath.map { .string($0) } ?? .null,
             "cameras": .array(camEntries)
+        ]))
+    }
+
+    // MARK: - V8.0 GRAND MILESTONE Tools (240 Native MCP Tools · 60 3D Shaders · 18 HDRI Domes!)
+
+    private func handleObjectAddColosseumArena(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let radius = args["radius"]?.doubleValue ?? 8.5
+        let tiers = Int(args["tiers"]?.intValue ?? 3)
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let bronzeMat: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let flameMat: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try GrandV8WondersGenerators.grandColosseumArena(radius: radius, tiers: tiers)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ColosseumArena", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, bronzeMat, flameMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Roman Colosseum Arena"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddFloatingCitadel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let scaleFactor = args["scaleFactor"]?.doubleValue ?? 1.0
+        let rockMat: MaterialID? = try args["rockMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let marbleMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let crystalMat: MaterialID? = try args["crystalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try GrandV8WondersGenerators.floatingCrystalCitadel(scale: scaleFactor)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "FloatingCrystalCitadel", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [rockMat, marbleMat, crystalMat, goldMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Floating Crystal Citadel"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateFloatingIslands(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let center = args["center"]?.vec3Value ?? SIMD3<Double>(0, 6.0, -12.0)
+        let count = max(3, min(32, Int(args["count"]?.intValue ?? 9)))
+        let innerR = max(2.0, args["innerRadius"]?.doubleValue ?? 9.0)
+        let outerR = max(innerR + 2.0, args["outerRadius"]?.doubleValue ?? 24.0)
+        let minElev = args["minElevation"]?.doubleValue ?? -2.5
+        let maxElev = max(minElev, args["maxElevation"]?.doubleValue ?? 5.5)
+        let seed = UInt64(max(1, args["seed"]?.intValue ?? 80))
+        let prefix = args["namePrefix"]?.stringValue ?? "SkyIsland"
+
+        var cmds: [DocumentCommand] = []
+        let rockID: MaterialID
+        if let m = args["rockMaterial"]?.stringValue {
+            rockID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "SkyIslandBasalt")
+            mat.baseColorFactor = SIMD4(0.24, 0.28, 0.34, 1.0)
+            mat.roughnessFactor = 0.78
+            mat.surfacePattern = .incaPolygonalStone
+            mat.patternScale = 1.2
+            cmds.append(.createMaterial(material: mat))
+            rockID = mat.id
+        }
+        let crystalID: MaterialID
+        if let m = args["crystalMaterial"]?.stringValue {
+            crystalID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "SkyIslandNebulaCrystal")
+            mat.baseColorFactor = SIMD4(0.32, 0.78, 1.0, 1.0)
+            mat.roughnessFactor = 0.14
+            mat.surfacePattern = .galaxyNebulaCrystal
+            mat.patternScale = 1.4
+            cmds.append(.createMaterial(material: mat))
+            crystalID = mat.id
+        }
+
+        let islandMesh = try GrandV8WondersGenerators.floatingSkyIslandRock(radius: 2.2, depth: 3.1)
+        var rng = seed &* 6364136223846793005 &+ 1442695040888963407
+        func nextUnit() -> Double {
+            rng = rng &* 6364136223846793005 &+ 1442695040888963407
+            return Double((rng >> 33) & 0x7FFFFFFF) / Double(0x7FFFFFFF)
+        }
+
+        var createdNames: [JSONValue] = []
+        let goldenAngle = 2.39996322972865332
+        for i in 0..<count {
+            let frac = (Double(i) + 0.5) / Double(count)
+            let ang = Double(i) * goldenAngle + (nextUnit() - 0.5) * 0.40
+            let rad = innerR + (outerR - innerR) * sqrt(frac)
+            let px = center.x + cos(ang) * rad
+            let pz = center.z + sin(ang) * rad
+            let py = center.y + minElev + (maxElev - minElev) * nextUnit()
+            let sXZ = 0.65 + 0.85 * nextUnit()
+            let sY = sXZ * (0.85 + 0.35 * nextUnit())
+            let yaw = nextUnit() * 2.0 * .pi
+            let name = makeUniqueName(base: String(format: "%@_%02d", prefix, i + 1), in: snapshot)
+            let obj = SceneObject(
+                id: ObjectID(),
+                name: name,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(
+                    translation: SIMD3(px, py, pz),
+                    rotation: Quatd(xyzw: SIMD4<Double>(0, sin(yaw * 0.5), 0, cos(yaw * 0.5))),
+                    scale: SIMD3(sXZ, sY, sXZ)
+                ),
+                kind: .mesh(MeshObjectData(meshID: islandMesh.meshID, materialSlots: [rockID, crystalID]))
+            )
+            cmds.append(.addObject(object: obj, mesh: i == 0 ? islandMesh : nil, meshName: i == 0 ? "SkyIslandSharedMesh" : nil))
+            createdNames.append(.string(name))
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Floating Sky Islands"), label: "Create Floating Sky Islands")
+        return .json(.object([
+            "islandCount": .int(Int64(count)),
+            "sharedMeshID": .string(islandMesh.meshID.uuidString),
+            "createdIslands": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneV8MilestoneReport() async -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let shaderCount = ProceduralSurfacePattern.allCases.filter { $0 != .none }.count
+        let hdriCount = EnvironmentPreset.allCases.count
+        let meshCount = snapshot.objects.values.filter { if case .mesh = $0.kind { return true }; return false }.count
+        let lightCount = snapshot.objects.values.filter { if case .light = $0.kind { return true }; return false }.count
+        let cameraCount = snapshot.objects.values.filter { if case .camera = $0.kind { return true }; return false }.count
+        let selfIlluminatedShaders: [JSONValue] = [
+            .string("obsidianLava"), .string("bioluminescentCircuit"), .string("bioluminescentRunes"),
+            .string("bioluminescentCoral"), .string("celestialStarfield"), .string("crystalWaterCaustics"),
+            .string("neonRainStreaks"), .string("auroraPlasmaCore"), .string("shojiPaperLattice"),
+            .string("galaxyNebulaCrystal")
+        ]
+        return .json(.object([
+            "milestone": .string("MacPoly V8.0 Grand Milestone"),
+            "nativeMCPToolCount": .int(Int64(MCPToolRegistry.allSchemas.count)),
+            "builtIn3DShaderCount": .int(Int64(shaderCount)),
+            "selfIlluminatedShaderCount": .int(Int64(selfIlluminatedShaders.count)),
+            "selfIlluminatedShaders": .array(selfIlluminatedShaders),
+            "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
+            "sceneName": .string(snapshot.name),
+            "meshObjectCount": .int(Int64(meshCount)),
+            "lightCount": .int(Int64(lightCount)),
+            "cameraCount": .int(Int64(cameraCount)),
+            "materialCount": .int(Int64(snapshot.materials.count)),
+            "activeHDRIPreset": .string(snapshot.environment.preset.rawValue),
+            "toneMapper": .string(snapshot.environment.postProcess.toneMapper.rawValue),
+            "readyForPathTracing": .bool(meshCount > 0 && cameraCount > 0)
         ]))
     }
 

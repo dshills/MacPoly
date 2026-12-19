@@ -212,6 +212,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 return (SIMD3<Float>(0.82, 0.92, 1.16), SIMD3<Float>(0.42, 0.36, 0.30))
             case .goldenSaharaDunes:
                 return (SIMD3<Float>(1.28, 0.72, 0.38), SIMD3<Float>(0.46, 0.24, 0.12))
+            case .bioluminescentTwilight:
+                return (SIMD3<Float>(0.18, 0.42, 0.72), SIMD3<Float>(0.05, 0.18, 0.24))
+            case .sunlitCoralAtoll:
+                return (SIMD3<Float>(0.52, 0.94, 1.24), SIMD3<Float>(0.12, 0.52, 0.58))
             case .keyFillRim:
                 return (SIMD3<Float>(0.80, 0.84, 0.90), SIMD3<Float>(0.16, 0.16, 0.18))
             case .transparent:

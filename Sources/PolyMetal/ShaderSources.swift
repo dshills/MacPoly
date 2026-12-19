@@ -1648,6 +1648,39 @@ static inline float3 applyProceduralSurfacePattern(
         float3 limePlaster = saturate(baseColor * trowel);
         baseColor = mix(limePlaster, darkOak, timber);
         roughness = clamp(mix(0.84f, 0.64f, timber), 0.42f, 0.95f);
+    } else if (patternCode == 59u) {
+        // V8.0 59th Built-In 3D Shader: Opulent Baroque Royal Velvet & Gold-Silk Damask Floral Medallion Brocade!
+        float2 uvD = float2((p.x + p.z * 0.7071f) * 2.4f, (p.y + p.z * 0.5f) * 2.4f);
+        float row = floor(uvD.y);
+        float2 f = float2(fract(uvD.x + fmod(abs(row), 2.0f) * 0.5f), fract(uvD.y)) - 0.5f;
+        float r = length(f);
+        float ang = atan2(f.y, f.x);
+        float petal = 0.22f + 0.14f * cos(ang * 4.0f) + 0.06f * cos(ang * 8.0f);
+        float medallion = 1.0f - smoothstep(petal - 0.045f, petal + 0.035f, r);
+        float ogee = 1.0f - smoothstep(0.025f, 0.065f, abs(r - (0.44f + 0.05f * cos(ang * 4.0f))));
+        float ornament = saturate(max(medallion, ogee * 0.85f));
+        float weave = 0.90f + 0.14f * sin(uvD.x * 38.0f) * sin(uvD.y * 38.0f);
+        float3 deepVelvet = saturate(baseColor * 0.56f);
+        float3 silkGold = saturate(mix(baseColor * 1.48f, float3(0.95f, 0.78f, 0.36f), 0.52f) * weave);
+        baseColor = mix(deepVelvet, silkGold, ornament);
+        roughness = clamp(mix(0.80f, 0.26f, ornament), 0.18f, 0.92f);
+    } else if (patternCode == 60u) {
+        // V8.0 60TH BUILT-IN 3D SHADER GRAND MILESTONE (10th Self-Illuminated 3D Shader!): Cosmic Galaxy Nebula Crystal Quartz!
+        float3 w = float3(procFBM3(p * 1.4f), procFBM3(p * 1.4f + float3(5.2f, 1.3f, 3.7f)), procFBM3(p * 1.4f + float3(2.1f, 8.4f, 6.1f)));
+        float swirl = procFBM3(p * 2.1f + w * 2.2f);
+        float coreBand = smoothstep(0.32f, 0.78f, swirl);
+        float plasmaVein = pow(saturate(1.0f - abs(sin((p.x * 2.8f + p.y * 2.2f + p.z * 2.5f) + w.x * 6.5f))), 4.5f);
+        float starA = step(0.945f, procHash3(floor(p * 26.0f)));
+        float starB = smoothstep(0.86f, 0.97f, procNoise3(p * 22.0f));
+        float stars = saturate(starA * 0.95f + starB * 0.60f);
+        float3 deepCosmos = float3(0.03f, 0.04f, 0.14f);
+        float3 nebulaCyan = float3(0.08f, 0.82f, 0.96f);
+        float3 nebulaMag  = float3(0.86f, 0.18f, 0.92f);
+        float3 nebulaGold = float3(1.0f, 0.84f, 0.42f);
+        float3 cloud = mix(nebulaCyan, nebulaMag, smoothstep(0.25f, 0.75f, w.y));
+        baseColor = saturate(mix(deepCosmos, cloud, coreBand * 0.85f) + nebulaGold * (plasmaVein * 0.55f + stars * 0.85f));
+        roughness = clamp(0.10f + (1.0f - coreBand) * 0.12f, 0.04f, 0.34f);
+        return cloud * (coreBand * 2.4f + plasmaVein * 3.8f) + nebulaGold * (stars * 6.5f + plasmaVein * 1.8f);
     }
     return float3(0.0f);
 }
@@ -2074,6 +2107,16 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float beamDiag = (1.0f - smoothstep(0.042f, 0.068f, dDiag)) * step(0.18f, procHash3(float3(cell.x, cell.y, 19.3f)));
         float timber = saturate(max(max(beamH, beamV), beamDiag));
         return timber * 0.84f + procNoise3(p * 6.5f) * 0.16f;
+    } else if (patternCode == 59u) {
+        float2 uvD = float2((p.x + p.z * 0.7071f) * 2.4f, (p.y + p.z * 0.5f) * 2.4f);
+        float row = floor(uvD.y);
+        float2 f = float2(fract(uvD.x + fmod(abs(row), 2.0f) * 0.5f), fract(uvD.y)) - 0.5f;
+        float r = length(f);
+        float ang = atan2(f.y, f.x);
+        float petal = 0.22f + 0.14f * cos(ang * 4.0f) + 0.06f * cos(ang * 8.0f);
+        return (1.0f - smoothstep(petal - 0.045f, petal + 0.035f, r)) * 0.80f + (0.5f + 0.5f * sin(uvD.x * 38.0f) * sin(uvD.y * 38.0f)) * 0.20f;
+    } else if (patternCode == 60u) {
+        return procFBM3(p * 2.2f) * 0.65f + procNoise3(p * 8.5f) * 0.35f;
     }
     return 0.0f;
 }
@@ -2155,6 +2198,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 56u) ? 0.018f :
                 (patternCode == 57u) ? 0.016f :
                 (patternCode == 58u) ? 0.022f :
+                (patternCode == 59u) ? 0.015f :
+                (patternCode == 60u) ? 0.010f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

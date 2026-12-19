@@ -523,6 +523,8 @@ public struct StudioRootView: View {
                     ("Cyber Storm", EnvironmentPreset.cyberRainStorm),
                     ("Andean Clouds", EnvironmentPreset.andeanCloudSea),
                     ("Sahara Dunes", EnvironmentPreset.goldenSaharaDunes),
+                    ("Pandora Twilight", EnvironmentPreset.bioluminescentTwilight),
+                    ("Coral Atoll", EnvironmentPreset.sunlitCoralAtoll),
                     ("Key / Fill / Rim", EnvironmentPreset.keyFillRim),
                     ("Transparent", EnvironmentPreset.transparent)
                 ], id: \.0) { title, preset in
@@ -715,13 +717,13 @@ public struct StudioRootView: View {
             Button {
                 triggerShowcaseBundleExport()
             } label: {
-                Label("Export Showcase Bundle…", systemImage: "shippingbox.fill")
+                Label("Export All 5 Formats…", systemImage: "shippingbox.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
             .disabled(beautySnapBusy)
-            .help("Writes client-ready .macpoly + .usdz + .glb + Path-Traced Beauty PNG + SHA-256 manifest into one folder")
+            .help("Writes client-ready .macpoly + .usdz + .glb + .obj + Path-Traced Beauty PNG + SHA-256 manifest into one folder")
 
             Button {
                 triggerContactSheetPNGExport()
@@ -873,7 +875,7 @@ public struct StudioRootView: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Export Bundle Here"
-        panel.message = "Choose a destination folder for the MacPoly client delivery bundle (.macpoly + .usdz + .glb + Beauty PNG + SHA-256 manifest)."
+        panel.message = "Choose a destination folder for the MacPoly 5-format publisher bundle (.macpoly + .usdz + .glb + .obj + Beauty PNG + SHA-256 manifest)."
         guard panel.runModal() == .OK, let parentDir = panel.url else { return }
 
         let snapshot = editorState.snapshot
@@ -910,6 +912,14 @@ public struct StudioRootView: View {
                     )
                     let glbData = try Data(contentsOf: glbURL)
 
+                    let objURL = bundleDir.appendingPathComponent("\(stem).obj")
+                    _ = try OBJExchange.exportOBJ(
+                        snapshot: snapshot,
+                        to: objURL,
+                        options: OBJExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+                    )
+                    let objData = try Data(contentsOf: objURL)
+
                     let width = 1200, height = 750
                     let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
                     let tracer = try MetalPathTracer()
@@ -932,6 +942,8 @@ public struct StudioRootView: View {
                         "usdzSHA256": sha256Hex(usdzData),
                         "glb": glbURL.lastPathComponent,
                         "glbSHA256": sha256Hex(glbData),
+                        "obj": objURL.lastPathComponent,
+                        "objSHA256": sha256Hex(objData),
                         "beautyPNG": pngURL.lastPathComponent,
                         "beautyPNGSHA256": sha256Hex(ptOut.pngData),
                         "width": width,

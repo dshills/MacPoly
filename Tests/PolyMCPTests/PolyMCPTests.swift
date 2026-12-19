@@ -3496,4 +3496,76 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.stainedTudorTimber.shaderCode, 58)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 236, "Expected 236+ native MCP tools in MacPoly V7.9!")
     }
+
+    func testV80GrandMilestone240Tools60Shaders18HDRIsColosseumFloatingCitadelAndReport() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let envRes = try await callTool(server: server, name: "environment_set", arguments: [
+            "preset": .string("bioluminescentTwilight"),
+            "hdriVisibleInBackground": .bool(true)
+        ])
+        XCTAssertFalse(envRes.isError, "bioluminescentTwilight HDRI failed: \(envRes.parsedText ?? .null)")
+
+        let matDamask = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("RoyalDamaskBanner"),
+            "baseColor": .array([.double(0.56), .double(0.09), .double(0.16), .double(1.0)]),
+            "surfacePattern": .string("damaskRoyalSilk"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(matDamask.isError)
+
+        let matGalaxy = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("GalaxyNebulaCore"),
+            "baseColor": .array([.double(0.24), .double(0.52), .double(0.96), .double(1.0)]),
+            "surfacePattern": .string("galaxyNebulaCrystal"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(matGalaxy.isError)
+
+        let colRes = try await callTool(server: server, name: "object_add_colosseum_arena", arguments: [
+            "name": .string("FlavianColosseum"),
+            "radius": .double(7.5),
+            "tiers": .int(3),
+            "translation": .array([.double(-14.0), .double(0.0), .double(-16.0)])
+        ])
+        XCTAssertFalse(colRes.isError, "object_add_colosseum_arena failed: \(colRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(colRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        let citRes = try await callTool(server: server, name: "object_add_floating_citadel", arguments: [
+            "name": .string("PandoraCitadel"),
+            "crystalMaterial": .string("GalaxyNebulaCore"),
+            "translation": .array([.double(0.0), .double(5.5), .double(-10.0)])
+        ])
+        XCTAssertFalse(citRes.isError, "object_add_floating_citadel failed: \(citRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(citRes.parsedText?["faceCount"]?.intValue ?? 0, 300)
+
+        let islRes = try await callTool(server: server, name: "scene_create_floating_islands", arguments: [
+            "count": .int(6),
+            "innerRadius": .double(8.0),
+            "outerRadius": .double(16.0),
+            "crystalMaterial": .string("GalaxyNebulaCore")
+        ])
+        XCTAssertFalse(islRes.isError, "scene_create_floating_islands failed: \(islRes.parsedText ?? .null)")
+        XCTAssertEqual(islRes.parsedText?["islandCount"]?.intValue, 6)
+
+        let repRes = try await callTool(server: server, name: "scene_v8_milestone_report", arguments: [:])
+        XCTAssertFalse(repRes.isError, "scene_v8_milestone_report failed: \(repRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(repRes.parsedText?["nativeMCPToolCount"]?.intValue ?? 0, 240)
+        XCTAssertEqual(repRes.parsedText?["builtIn3DShaderCount"]?.intValue, 60)
+        XCTAssertEqual(repRes.parsedText?["selfIlluminatedShaderCount"]?.intValue, 10)
+        XCTAssertGreaterThanOrEqual(repRes.parsedText?["proceduralHDRIDomeCount"]?.intValue ?? 0, 18)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V8.0 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.damaskRoyalSilk.shaderCode, 59)
+        XCTAssertEqual(ProceduralSurfacePattern.galaxyNebulaCrystal.shaderCode, 60)
+        XCTAssertEqual(EnvironmentPreset.allCases.count, 18)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 240, "Expected 240+ native MCP tools in MacPoly V8.0 Grand Milestone!")
+    }
 }

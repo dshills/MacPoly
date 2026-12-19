@@ -4179,6 +4179,107 @@ def build_neuschwanstein_winter_fairytale():
     run_mcp_session("NeuschwansteinWinterFairytale", calls)
 
 
+def build_pandora_floating_crystal_citadel():
+    """60TH FLAGSHIP GRAND MILESTONE SHOWCASE (MacPoly V8.0 — 240 NATIVE MCP TOOLS · 60 BUILT-IN 3D METAL SHADERS · 18 PROCEDURAL HDRI SKY DOMES!):
+    Mystical Pandora twilight sky (`bioluminescentTwilight` #17) featuring a giant luminous ringed gas-giant moon and teal-magenta aurora veils
+    above a shimmering mirror lagoon reflecting the levitating V8.0 `FloatingCrystalCitadel` infused with MacPoly's 60th Shader `#60 galaxyNebulaCrystal`
+    (10th self-illuminated 3D shader!), orbiting `scene_create_floating_islands` archipelago, foreground marble viewing dais draped in `#59 damaskRoyalSilk`
+    royal crimson-gold banners, and glowing bioluminescent lagoon coral clusters!"""
+    macpoly_path = os.path.join(EXAMPLES, "PandoraFloatingCrystalCitadel.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "PandoraFloatingCrystalCitadel.usdz")
+    png_path = os.path.join(EXAMPLES, "PandoraFloatingCrystalCitadel.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "PandoraFloatingCrystalCitadel"}),
+
+        # V8.0 Shaders #59 Royal Damask Silk & #60 Galaxy Nebula Crystal (60th Shader · 10th Self-Illuminated!)
+        ("material_create", {"name": "GalaxyNebulaCore", "baseColor": [0.22, 0.56, 0.98, 1.0], "metallic": 0.08, "roughness": 0.10, "clearcoat": 0.90, "clearcoatRoughness": 0.05, "iridescence": 0.45, "surfacePattern": "galaxyNebulaCrystal", "patternScale": 0.92}),
+        ("material_create", {"name": "RoyalDamaskBanner", "baseColor": [0.58, 0.08, 0.18, 1.0], "metallic": 0.14, "roughness": 0.52, "sheenColor": [0.98, 0.80, 0.40], "sheenRoughness": 0.35, "surfacePattern": "damaskRoyalSilk", "patternScale": 1.35}),
+        ("material_create", {"name": "LevitatingBasaltCrag", "baseColor": [0.16, 0.19, 0.26, 1.0], "metallic": 0.04, "roughness": 0.74, "surfacePattern": "incaPolygonalStone", "patternScale": 1.05}),
+        ("material_create", {"name": "CitadelPearlMarble", "baseColor": [0.88, 0.90, 0.95, 1.0], "metallic": 0.0, "roughness": 0.24, "clearcoat": 0.35, "surfacePattern": "marble", "patternScale": 1.4}),
+        ("material_create", {"name": "AstralCrownGold", "baseColor": [0.98, 0.78, 0.30, 1.0], "metallic": 0.96, "roughness": 0.16}),
+        ("material_create", {"name": "PandoraLagoonWater", "baseColor": [0.03, 0.12, 0.22, 1.0], "metallic": 0.08, "roughness": 0.020, "clearcoat": 0.96, "surfacePattern": "waterRipples", "patternScale": 0.90}),
+        ("material_create", {"name": "BioCoralCyan", "baseColor": [0.08, 0.88, 0.92, 1.0], "metallic": 0.0, "roughness": 0.32, "surfacePattern": "bioluminescentCoral", "patternScale": 1.6}),
+        ("material_create", {"name": "RunicObsidianStone", "baseColor": [0.12, 0.14, 0.20, 1.0], "metallic": 0.12, "roughness": 0.42, "surfacePattern": "bioluminescentRunes", "patternScale": 1.1}),
+
+        # Shimmering Pandora twilight mirror sea reflecting the levitating citadel & giant gas moon!
+        ("object_add_primitive", {"name": "PandoraMirrorLagoon", "kind": "plane", "size": 90.0, "translation": [0.0, 0.0, -12.0], "material": "PandoraLagoonWater"}),
+
+        # HERO: V8.0 Floating Crystal Citadel suspended majestically above the mirror lagoon!
+        ("object_add_floating_citadel", {
+            "name": "PandoraCrystalCitadel",
+            "scaleFactor": 1.0,
+            "rockMaterial": "LevitatingBasaltCrag",
+            "marbleMaterial": "CitadelPearlMarble",
+            "crystalMaterial": "GalaxyNebulaCore",
+            "goldMaterial": "AstralCrownGold",
+            "translation": [0.0, 6.2, -13.2],
+            "rotationDegrees": [0.0, 14.0, 0.0]
+        }),
+
+        # Orbiting Levitating Sky-Island Archipelago framing the backdrop cleanly (`scene_create_floating_islands`)!
+        ("scene_create_floating_islands", {
+            "center": [0.0, 7.6, -21.0],
+            "count": 8,
+            "innerRadius": 11.5,
+            "outerRadius": 22.0,
+            "minElevation": -2.2,
+            "maxElevation": 4.2,
+            "seed": 84,
+            "rockMaterial": "LevitatingBasaltCrag",
+            "crystalMaterial": "GalaxyNebulaCore"
+        }),
+
+        # Foreground Marble Sanctuary Pier & Twin Royal Damask Silk Ceremonial Banners (`#59 damaskRoyalSilk`)!
+        ("object_add_primitive", {"name": "SanctuaryPierDeck", "kind": "cube", "size": 1.0, "translation": [0.0, 0.22, 3.8], "scale": [10.6, 0.44, 3.4], "material": "CitadelPearlMarble"}),
+        ("object_add_primitive", {"name": "RunicAltarStep", "kind": "cylinder", "size": 1.0, "translation": [0.0, 0.56, 3.4], "scale": [2.2, 0.28, 2.2], "material": "RunicObsidianStone"}),
+
+        # Twin foreground ceremonial banners on clean flanking gold masts + crossbars showcasing V8.0 Shader #59 `damaskRoyalSilk`!
+        ("object_add_primitive", {"name": "BannerPoleLeft", "kind": "cylinder", "size": 1.0, "translation": [-4.65, 2.22, 3.2], "scale": [0.09, 3.60, 0.09], "material": "AstralCrownGold"}),
+        ("object_add_primitive", {"name": "BannerCrossbarLeft", "kind": "cube", "size": 1.0, "translation": [-4.05, 3.92, 3.38], "scale": [1.35, 0.09, 0.09], "rotationDegrees": [0.0, 18.0, 0.0], "material": "AstralCrownGold"}),
+        ("object_add_primitive", {"name": "RoyalDamaskBannerLeft", "kind": "cube", "size": 1.0, "translation": [-4.05, 2.55, 3.38], "scale": [1.18, 2.65, 0.06], "rotationDegrees": [0.0, 18.0, 0.0], "material": "RoyalDamaskBanner"}),
+
+        ("object_add_primitive", {"name": "BannerPoleRight", "kind": "cylinder", "size": 1.0, "translation": [4.65, 2.22, 3.2], "scale": [0.09, 3.60, 0.09], "material": "AstralCrownGold"}),
+        ("object_add_primitive", {"name": "BannerCrossbarRight", "kind": "cube", "size": 1.0, "translation": [4.05, 3.92, 3.38], "scale": [1.35, 0.09, 0.09], "rotationDegrees": [0.0, -18.0, 0.0], "material": "AstralCrownGold"}),
+        ("object_add_primitive", {"name": "RoyalDamaskBannerRight", "kind": "cube", "size": 1.0, "translation": [4.05, 2.55, 3.38], "scale": [1.18, 2.65, 0.06], "rotationDegrees": [0.0, -18.0, 0.0], "material": "RoyalDamaskBanner"}),
+
+        # Centerpiece Faceted Nebula Crystal Relic hovering above the foreground runic pedestal!
+        ("object_add_gemstone", {"name": "ForegroundAstralCrystal", "cut": "brilliant", "radius": 0.62, "material": "GalaxyNebulaCore", "translation": [0.0, 1.38, 3.4]}),
+
+        # Bioluminescent Coral Reefs glowing along the shallow lagoon waters!
+        ("object_add_coral_reef", {"name": "LagoonCoralLeft", "radius": 2.0, "height": 2.1, "coralMaterial": "LevitatingBasaltCrag", "polypMaterial": "BioCoralCyan", "translation": [-7.2, -0.1, -2.8]}),
+        ("object_add_coral_reef", {"name": "LagoonCoralRight", "radius": 2.0, "height": 2.1, "coralMaterial": "LevitatingBasaltCrag", "polypMaterial": "BioCoralCyan", "translation": [7.4, -0.1, -2.6]}),
+
+        # V8.0 #17 `bioluminescentTwilight` 1024x512 FP16 Sky Dome (Giant Gas Moon + Bioluminescent Veils + Starfield!)
+        ("environment_set", {
+            "preset": "bioluminescentTwilight",
+            "backgroundColor": [0.02, 0.05, 0.14],
+            "exposureStops": -0.36,
+            "ambientIntensity": 0.24,
+            "hdriRotationDegrees": 14.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "GasMoonRimKey", "kind": "directional", "position": [-18.0, 18.0, 10.0], "target": [0.0, 6.0, -13.2], "color": [0.68, 0.88, 1.0], "intensity": 4.2, "castsShadows": True}),
+        ("object_add_light", {"name": "CitadelNebulaBounce", "kind": "point", "position": [0.0, 7.6, -9.8], "color": [0.85, 0.42, 1.0], "intensity": 44.0, "castsShadows": False}),
+        ("object_add_light", {"name": "PierWarmAccent", "kind": "point", "position": [0.0, 2.8, 6.2], "color": [1.0, 0.84, 0.62], "intensity": 24.0, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.08, "anamorphicGlare": 0.46, "chromaticAberration": 0.08, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.0068,
+            "fogColor": [0.10, 0.20, 0.38],
+            "fogHeightFalloff": 0.075,
+            "fogBaseHeight": 3.0,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.42
+        }),
+        ("object_add_camera", {"name": "PandoraCitadelCam", "position": [0.0, 2.85, 11.8], "target": [0.0, 6.1, -13.2], "focalLengthMM": 23.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "PandoraCitadelCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 16.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("PandoraFloatingCrystalCitadel", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -4241,6 +4342,7 @@ if __name__ == "__main__":
         ("PetraRoseCityTreasuryCanyon", build_petra_rose_city_treasury_canyon),
         ("KyotoSakuraTeahouseKoiBridge", build_kyoto_sakura_teahouse_koi_bridge),
         ("NeuschwansteinWinterFairytale", build_neuschwanstein_winter_fairytale),
+        ("PandoraFloatingCrystalCitadel", build_pandora_floating_crystal_citadel),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -4248,4 +4350,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.9 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V8.0 Grand Milestone showcase example(s) successfully!")

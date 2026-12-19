@@ -269,6 +269,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case shojiPaperLattice
     case frostedSnowSparkle
     case stainedTudorTimber
+    case damaskRoyalSilk
+    case galaxyNebulaCrystal
 
     public var shaderCode: UInt32 {
         switch self {
@@ -331,6 +333,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .shojiPaperLattice: return 56
         case .frostedSnowSparkle: return 57
         case .stainedTudorTimber: return 58
+        case .damaskRoyalSilk: return 59
+        case .galaxyNebulaCrystal: return 60
         }
     }
 
@@ -395,6 +399,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .shojiPaperLattice: return "Backlit Shoji Lattice"
         case .frostedSnowSparkle: return "Alpine Frosted Snow"
         case .stainedTudorTimber: return "Bavarian Tudor Timber"
+        case .damaskRoyalSilk: return "Royal Damask Silk"
+        case .galaxyNebulaCrystal: return "Galaxy Nebula Crystal"
         }
     }
 }

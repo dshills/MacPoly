@@ -933,6 +933,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case backlitShojiLattice = "Backlit Shoji Screen"
     case alpineFrostedSnow = "Alpine Frosted Snow"
     case bavarianTudorTimber = "Bavarian Tudor Timber"
+    case royalDamaskSilk = "Royal Damask Silk"
+    case galaxyNebulaCrystal = "Galaxy Nebula Crystal"
 
     public var id: String { rawValue }
 
@@ -1005,6 +1007,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .backlitShojiLattice: return Color(red: 0.98, green: 0.80, blue: 0.44)
         case .alpineFrostedSnow: return Color(red: 0.90, green: 0.95, blue: 1.0)
         case .bavarianTudorTimber: return Color(red: 0.42, green: 0.30, blue: 0.20)
+        case .royalDamaskSilk: return Color(red: 0.56, green: 0.14, blue: 0.22)
+        case .galaxyNebulaCrystal: return Color(red: 0.48, green: 0.24, blue: 0.94)
         }
     }
 
@@ -2047,6 +2051,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .stainedTudorTimber
             copy.patternScale = 1.15
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .royalDamaskSilk:
+            copy.baseColorFactor = SIMD4<Double>(0.54, 0.09, 0.16, 1.0)
+            copy.metallicFactor = 0.12
+            copy.roughnessFactor = 0.56
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .damaskRoyalSilk
+            copy.patternScale = 1.4
+            copy.sheenColor = SIMD3<Double>(0.95, 0.78, 0.42)
+            copy.sheenRoughness = 0.35
+            copy.doubleSided = false
+        case .galaxyNebulaCrystal:
+            copy.baseColorFactor = SIMD4<Double>(0.24, 0.52, 0.96, 1.0)
+            copy.metallicFactor = 0.08
+            copy.roughnessFactor = 0.12
+            copy.clearcoatFactor = 0.85
+            copy.clearcoatRoughness = 0.06
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.65
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.45
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .galaxyNebulaCrystal
+            copy.patternScale = 1.25
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

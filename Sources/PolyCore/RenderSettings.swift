@@ -113,6 +113,10 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case andeanCloudSea
     /// V7.6 Radiant Sahara Golden-Hour Amber-Copper Desert Dunes & Heat-Shimmer Horizon HDRI dome (1024x512 FP16).
     case goldenSaharaDunes
+    /// V8.0 Pandora / Bioluminescent Violet-Teal Twilight Sky with Ringed Gas-Giant Moon & Glowing Floating Spores (1024x512 FP16).
+    case bioluminescentTwilight
+    /// V8.0 Crystal-Clear Polynesian Sunlit Coral Atoll Zenith Sky with Shimmering Turquoise Horizon & Equatorial Sun (1024x512 FP16).
+    case sunlitCoralAtoll
 }
 
 /// V4.2 Cinema View Transform / Tone Mapper shared across Real-Time Metal & Path Tracer 2.0.

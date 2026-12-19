@@ -1098,6 +1098,74 @@ public enum HDRILoader {
                 let duneShadow = SIMD3<Float>(0.24, 0.11, 0.06)
                 return simd_mix(hotSand, duneShadow, SIMD3<Float>(repeating: gT))
             }
+
+        case .bioluminescentTwilight:
+            // V8.0 Pandora Bioluminescent Rainforest Twilight Sky with Huge Ringed Gas-Giant Moon & Floating Spores (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let planetDir = simd_normalize(SIMD3<Float>(-0.24, 0.34, -0.91))
+            let cosP = simd_dot(dir, planetDir)
+            if y >= 0.0 {
+                let horizonTeal = SIMD3<Float>(0.10, 0.48, 0.62)
+                let midViolet   = SIMD3<Float>(0.14, 0.09, 0.38)
+                let zenithNight = SIMD3<Float>(0.02, 0.03, 0.12)
+                var col = simd_mix(horizonTeal, midViolet, SIMD3<Float>(repeating: smoothstep(0.0, 0.26, y)))
+                col = simd_mix(col, zenithNight, SIMD3<Float>(repeating: smoothstep(0.24, 0.85, y)))
+                // Swirling bioluminescent teal & magenta sky veil ribbons
+                let veilWave = 0.5 + 0.5 * sin(az * 4.5 + y * 14.0 + sin(az * 9.0) * 1.2)
+                let veilBand = smoothstep(0.03, 0.18, y) * (1.0 - smoothstep(0.32, 0.68, y))
+                col += SIMD3<Float>(0.06, 0.78, 0.72) * (pow(veilWave, 3.0) * veilBand * 0.62)
+                col += SIMD3<Float>(0.76, 0.18, 0.88) * (pow(1.0 - veilWave, 3.0) * veilBand * 0.48)
+                // Giant luminous sapphire-pearl gas-giant moon disc + crescent shading
+                if cosP > 0.986 {
+                    let rim = smoothstep(0.986, 0.990, cosP)
+                    let bands = 0.78 + 0.22 * sin(dir.y * 85.0 + dir.x * 24.0)
+                    let litSide = smoothstep(-0.08, 0.16, dir.x + 0.26)
+                    let gasCol = SIMD3<Float>(0.42, 0.68, 1.05) * bands * (0.28 + 1.15 * litSide)
+                    col = simd_mix(col, gasCol, SIMD3<Float>(repeating: rim))
+                } else {
+                    // Atmospheric cyan halo around the giant moon
+                    col += SIMD3<Float>(0.18, 0.48, 0.85) * pow(max(0.0, cosP), 42.0) * 1.15
+                }
+                // Crisp high-sky starfield + floating cyan bioluminescent spores near horizon
+                let sGrid = floor(dir * 165.0)
+                let rawH: Float = sin(simd_dot(sGrid, SIMD3<Float>(12.9898, 78.233, 37.719))) * Float(43758.5453)
+                let h: Float = rawH - floor(rawH)
+                if h > 0.992 {
+                    let starBright = (h - 0.992) / 0.008
+                    col += SIMD3<Float>(0.80, 0.95, 1.0) * (starBright * 5.5)
+                }
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.50, -y)
+                let mistFloor = SIMD3<Float>(0.06, 0.28, 0.36)
+                let deepJungle = SIMD3<Float>(0.015, 0.04, 0.09)
+                return simd_mix(mistFloor, deepJungle, SIMD3<Float>(repeating: gT))
+            }
+
+        case .sunlitCoralAtoll:
+            // V8.0 Crystal-Clear Polynesian Sunlit Coral Atoll Zenith Sky & Shimmering Turquoise Horizon (1024x512 FP16)
+            let az = atan2(dir.z, dir.x)
+            let sunDir = simd_normalize(SIMD3<Float>(0.42, 0.48, -0.77))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+            if y >= 0.0 {
+                let aquaHorizon = SIMD3<Float>(0.72, 1.18, 1.24)
+                let brightCerulean = SIMD3<Float>(0.22, 0.68, 1.16)
+                let deepZenith = SIMD3<Float>(0.04, 0.24, 0.72)
+                var col = simd_mix(aquaHorizon, brightCerulean, SIMD3<Float>(repeating: smoothstep(0.0, 0.26, y)))
+                col = simd_mix(col, deepZenith, SIMD3<Float>(repeating: smoothstep(0.24, 0.84, y)))
+                // High-altitude sunlit tropical cirrus ribbons
+                let cirrus = 0.5 + 0.5 * sin(az * 6.0 + y * 24.0 + sin(az * 13.0) * 0.8)
+                let cirrusBand = smoothstep(0.08, 0.24, y) * (1.0 - smoothstep(0.45, 0.78, y))
+                col = simd_mix(col, SIMD3<Float>(1.35, 1.38, 1.42), SIMD3<Float>(repeating: pow(cirrus, 4.0) * cirrusBand * 0.45))
+                col += SIMD3<Float>(1.6, 1.35, 0.95) * (pow(cosSun, 14.0) * 1.10)
+                col += SIMD3<Float>(28.0, 25.0, 19.5) * smoothstep(0.9978, 0.9994, cosSun)
+                return col
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                let coralShallows = SIMD3<Float>(0.18, 0.78, 0.82)
+                let deepPacific = SIMD3<Float>(0.03, 0.16, 0.34)
+                return simd_mix(coralShallows, deepPacific, SIMD3<Float>(repeating: gT))
+            }
         }
     }
 }
