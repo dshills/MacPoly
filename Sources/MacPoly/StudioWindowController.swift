@@ -170,6 +170,58 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         }
     }
 
+    @objc public func importSTLAction(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [UTType(filenameExtension: "stl")].compactMap { $0 }
+        panel.title = "Import Binary or ASCII STL (mm → m)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let imported = try STLExchange.importSTL(from: url, unitScale: 0.001)
+            let name = state.makeUniqueName(imported.objectName)
+            let obj = SceneObject(
+                name: name,
+                collectionID: state.snapshot.rootCollectionID,
+                kind: .mesh(MeshObjectData(meshID: imported.mesh.meshID, materialSlots: [nil]))
+            )
+            if state.commit(.addObject(object: obj, mesh: imported.mesh, meshName: "\(name)Mesh")) {
+                state.statusBannerMessage = "Imported STL '\(url.lastPathComponent)' (\(imported.triangleCount) tris, watertight: \(imported.isWatertight ? "Yes" : "No"))"
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "STL Import Failed"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
+    @objc public func exportSTLAction(_ sender: Any?) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(state.snapshot.name).stl"
+        panel.title = "Export Binary STL for 3D Printing (mm)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let res = try STLExchange.exportSTL(
+                snapshot: state.snapshot,
+                to: url,
+                options: STLExportOptions(unitScale: 1000.0, ascii: false, evaluator: state.evaluator)
+            )
+            let prep = STLExchange.analyze3DPrintReadiness(snapshot: state.snapshot)
+            state.statusBannerMessage = String(
+                format: "Exported STL '%@' (%d tris, %.1f cm³, est %.1fg PLA)",
+                url.lastPathComponent, res.triangleCount, prep.totalVolumeCubicCM, prep.estimatedPLAMassGrams
+            )
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "STL Export Failed"
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
     @objc public func deliverAssetPackageAction(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

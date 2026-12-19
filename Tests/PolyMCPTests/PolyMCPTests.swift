@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 85 tools)
+        // tools/list (>= 88 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 85)
+        XCTAssertGreaterThanOrEqual(tools.count, 88)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1089,5 +1089,36 @@ final class PolyMCPTests: XCTestCase {
             "focusDistance": .double(focusDist)
         ])
         XCTAssertFalse(bokehRender.isError, "7-blade cinema bokeh render failed: \(bokehRender.parsedText ?? .null)")
+
+        // V2.8 Native Binary/ASCII STL Exchange & 3D Print-Prep Validator
+        let stlHost = InMemoryMCPDocumentHost()
+        let stlServer = MacPolyMCPServer(host: stlHost)
+        _ = try await callTool(server: stlServer, name: "scene_new", arguments: ["template": .string("empty"), "name": .string("PrintPart")])
+        _ = try await callTool(server: stlServer, name: "object_add_gear", arguments: [
+            "name": .string("PrintGear"),
+            "teeth": .int(16),
+            "outerRadius": .double(0.05),
+            "innerRadius": .double(0.038),
+            "thickness": .double(0.015),
+            "boreRadius": .double(0.012)
+        ])
+        let prepRes = try await callTool(server: stlServer, name: "scene_print_prep_check", arguments: [
+            "buildVolumeMM": .array([.double(256), .double(256), .double(256)])
+        ])
+        XCTAssertFalse(prepRes.isError, "scene_print_prep_check failed: \(prepRes.parsedText ?? .null)")
+        XCTAssertEqual(prepRes.parsedText?["isPrintReady"]?.boolValue, true)
+        XCTAssertGreaterThan(prepRes.parsedText?["totalVolumeCubicCM"]?.doubleValue ?? 0.0, 20.0)
+        XCTAssertGreaterThan(prepRes.parsedText?["estimatedPLAMassGrams"]?.doubleValue ?? 0.0, 5.0)
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v28-stl-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let binSTL = tmpDir.appendingPathComponent("gear.stl").path
+        let expBin = try await callTool(server: stlServer, name: "export_stl", arguments: ["outputPath": .string(binSTL), "unitScale": .double(1000.0), "ascii": .bool(false)])
+        XCTAssertFalse(expBin.isError, "Binary export_stl failed: \(expBin.parsedText ?? .null)")
+        XCTAssertGreaterThan(expBin.parsedText?["triangleCount"]?.intValue ?? 0, 200)
+
+        let impBin = try await callTool(server: stlServer, name: "import_stl", arguments: ["path": .string(binSTL), "unitScale": .double(0.001), "name": .string("ReimportedGear")])
+        XCTAssertFalse(impBin.isError, "Binary import_stl failed: \(impBin.parsedText ?? .null)")
+        XCTAssertEqual(impBin.parsedText?["isWatertight"]?.boolValue, true)
     }
 }

@@ -266,6 +266,49 @@ def build_cinematic_watch_macro():
     run_mcp_session("CinematicWatchMacro", calls)
 
 
+def build_scifi_spacecraft():
+    macpoly_path = os.path.join(EXAMPLES, "SciFiSpacecraft.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "SciFiSpacecraft.usdz")
+    stl_path = os.path.join(EXAMPLES, "SciFiSpacecraft.stl")
+    png_path = os.path.join(EXAMPLES, "SciFiSpacecraft.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "SciFiSpacecraft"}),
+        ("material_create", {"name": "HullWhite", "baseColor": [0.84, 0.87, 0.92, 1.0], "metallic": 0.45, "roughness": 0.20, "clearcoat": 0.9, "clearcoatRoughness": 0.06}),
+        ("material_create", {"name": "CarbonArmor", "baseColor": [0.11, 0.13, 0.17, 1.0], "metallic": 0.72, "roughness": 0.26}),
+        ("material_create", {"name": "SignalOrange", "baseColor": [0.94, 0.32, 0.04, 1.0], "metallic": 0.15, "roughness": 0.20, "clearcoat": 0.95}),
+        ("material_create", {"name": "CanopyGlass", "baseColor": [0.14, 0.56, 0.96, 1.0], "metallic": 0.05, "roughness": 0.04, "transmission": 0.80, "ior": 1.54}),
+        ("material_create", {"name": "IonGlow", "baseColor": [0.25, 0.88, 1.0, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [0.45, 1.6, 2.5]}),
+        # Sculpted tapered interceptor fuselage
+        ("object_add_rounded_box", {"name": "FuselageCore", "width": 0.96, "height": 0.56, "depth": 3.4, "bevelRadius": 0.18, "segments": 4, "translation": [0.0, 0.68, 0.0], "material": "HullWhite"}),
+        ("modifier_add", {"object": "FuselageCore", "kind": "simpleDeform", "deformMode": "taper", "axis": "z", "factor": -0.52}),
+        # Sleek flush nose cone
+        ("object_add_primitive", {"kind": "cone", "name": "NoseCone", "radiusBottom": 0.24, "radiusTop": 0.03, "height": 1.15, "segments": 32, "translation": [0.0, 0.67, 2.02], "rotationDegrees": [90.0, 0.0, 0.0], "material": "SignalOrange"}),
+        # Aerodynamic sapphire cockpit canopy dome
+        ("object_add_rounded_box", {"name": "CockpitCanopy", "width": 0.46, "height": 0.30, "depth": 1.18, "bevelRadius": 0.13, "segments": 4, "translation": [0.0, 0.94, 0.35], "material": "CanopyGlass"}),
+        # Symmetric swept delta wings (L & R)
+        ("object_add_rounded_box", {"name": "DeltaWing_R", "width": 1.80, "height": 0.10, "depth": 1.38, "bevelRadius": 0.035, "segments": 3, "translation": [1.14, 0.60, -0.35], "rotationDegrees": [0.0, -24.0, -6.0], "material": "CarbonArmor"}),
+        ("object_add_rounded_box", {"name": "DeltaWing_L", "width": 1.80, "height": 0.10, "depth": 1.38, "bevelRadius": 0.035, "segments": 3, "translation": [-1.14, 0.60, -0.35], "rotationDegrees": [0.0, 24.0, 6.0], "material": "CarbonArmor"}),
+        # Symmetric wingtip orange vertical stabilizers (L & R)
+        ("object_add_rounded_box", {"name": "WingFin_R", "width": 0.08, "height": 0.56, "depth": 0.80, "bevelRadius": 0.02, "segments": 2, "translation": [1.94, 0.76, -0.78], "rotationDegrees": [0.0, 0.0, -14.0], "material": "SignalOrange"}),
+        ("object_add_rounded_box", {"name": "WingFin_L", "width": 0.08, "height": 0.56, "depth": 0.80, "bevelRadius": 0.02, "segments": 2, "translation": [-1.94, 0.76, -0.78], "rotationDegrees": [0.0, 0.0, 14.0], "material": "SignalOrange"}),
+        # Twin rear thruster nacelles + glowing Ion Plasma cores (L & R)
+        ("object_add_primitive", {"kind": "cylinder", "name": "ThrusterNacelle_R", "radius": 0.24, "height": 1.25, "segments": 28, "translation": [0.50, 0.66, -1.30], "rotationDegrees": [90.0, 0.0, 0.0], "material": "CarbonArmor"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "ThrusterNacelle_L", "radius": 0.24, "height": 1.25, "segments": 28, "translation": [-0.50, 0.66, -1.30], "rotationDegrees": [90.0, 0.0, 0.0], "material": "CarbonArmor"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "IonCore_R", "radius": 0.18, "height": 0.16, "segments": 24, "translation": [0.50, 0.66, -1.94], "rotationDegrees": [90.0, 0.0, 0.0], "material": "IonGlow"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "IonCore_L", "radius": 0.18, "height": 0.16, "segments": 24, "translation": [-0.50, 0.66, -1.94], "rotationDegrees": [90.0, 0.0, 0.0], "material": "IonGlow"}),
+        # Forward twin plasma wing cannons (L & R)
+        ("object_add_primitive", {"kind": "cylinder", "name": "WingCannon_R", "radius": 0.045, "height": 0.85, "segments": 16, "translation": [1.35, 0.56, 0.35], "rotationDegrees": [90.0, 0.0, 0.0], "material": "HullWhite"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "WingCannon_L", "radius": 0.045, "height": 0.85, "segments": 16, "translation": [-1.35, 0.56, 0.35], "rotationDegrees": [90.0, 0.0, 0.0], "material": "HullWhite"}),
+        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
+        ("camera_frame_subject", {"name": "InterceptorCam", "azimuthDegrees": 42.0, "elevationDegrees": 26.0, "focalLengthMM": 50.0, "distanceScale": 2.65}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("export_stl", {"outputPath": stl_path, "unitScale": 40.0, "ascii": False}),
+        ("render_frame", {"engine": "pathtracer", "camera": "InterceptorCam", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("SciFiSpacecraft", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     build_mechanical_showcase()
@@ -275,4 +318,5 @@ if __name__ == "__main__":
     build_alpine_landscape()
     build_articulated_robot()
     build_cinematic_watch_macro()
-    print("All 7 MacPoly V2.7 showcase examples generated successfully!")
+    build_scifi_spacecraft()
+    print("All 8 MacPoly V2.8 showcase examples generated successfully!")

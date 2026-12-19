@@ -90,11 +90,13 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import USD / USDZ…", action: #selector(StudioWindowController.importUSDZAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Import STL (3D Print)…", action: #selector(StudioWindowController.importSTLAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Export GLB (glTF 2.0)…", action: #selector(StudioWindowController.exportGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export Current Pose GLB…", action: #selector(StudioWindowController.exportCurrentPoseGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export Wavefront OBJ…", action: #selector(StudioWindowController.exportOBJAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export USDZ (Quick Look / RealityKit)…", action: #selector(StudioWindowController.exportUSDZAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Export STL (3D Print, mm)…", action: #selector(StudioWindowController.exportSTLAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Deliver Asset Package (GLB + USDZ + OBJ)…", action: #selector(StudioWindowController.deliverAssetPackageAction(_:)), keyEquivalent: "")
 

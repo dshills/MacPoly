@@ -1277,6 +1277,41 @@ internal struct MCPToolRegistry: Sendable {
                     "setActive": MCPSchemaBuilder.boolean("Set as the active render camera (default true).")
                 ]
             )
+        ),
+        // V2.8 Native STL 3D-Printing Exchange & One-Click Print-Prep Validator
+        MCPToolSchema(
+            name: "export_stl",
+            description: "Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination .stl file path."),
+                    "unitScale": MCPSchemaBuilder.number("Output coordinate scale multiplier (1000.0 = meters to mm, 1.0 = meters; default 1000.0)."),
+                    "ascii": MCPSchemaBuilder.boolean("Write ASCII STL instead of compact Binary STL (default false).")
+                ],
+                required: ["outputPath"]
+            )
+        ),
+        MCPToolSchema(
+            name: "import_stl",
+            description: "Import a Binary or ASCII .stl file (auto-detected) with spatial vertex welding into a clean manifold mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "path": MCPSchemaBuilder.string("Path to an .stl file on disk."),
+                    "unitScale": MCPSchemaBuilder.number("Input scale multiplier to meters (0.001 = mm to meters; default 0.001)."),
+                    "name": MCPSchemaBuilder.string("Optional custom object name.")
+                ],
+                required: ["path"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_print_prep_check",
+            description: "One-click 3D-Printing Readiness Validator: checks every visible mesh for watertightness, non-manifold/open boundary edges, build-plate fit in mm, exact volume in cm³, and estimated PLA filament weight in grams.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "buildVolumeMM": MCPSchemaBuilder.vec3("Printer build volume [X, Y, Z] in millimeters (default [256, 256, 256])."),
+                    "infillFraction": MCPSchemaBuilder.number("Infill fraction in [0, 1] for filament mass estimate (default 0.20).")
+                ]
+            )
         )
     ]
 
@@ -1407,6 +1442,11 @@ internal struct MCPToolRegistry: Sendable {
             // V2.7 Precision Layout & Cinema Camera Framing
             case "scene_align_and_distribute": return try await handleSceneAlignAndDistribute(arguments)
             case "camera_frame_subject": return try await handleCameraFrameSubject(arguments)
+
+            // V2.8 STL 3D-Printing Exchange & Print-Prep Validator
+            case "export_stl": return try await handleExportSTL(arguments)
+            case "import_stl": return try await handleImportSTL(arguments)
+            case "scene_print_prep_check": return try await handleScenePrintPrepCheck(arguments)
 
             default:
                 return .error(
@@ -6515,6 +6555,94 @@ internal struct MCPToolRegistry: Sendable {
             "focalLengthMM": .double(focalMM),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    // MARK: - V2.8 Native STL 3D-Printing Exchange & Print-Prep Validator
+
+    private func handleExportSTL(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outPath = try requireString("outputPath", in: args)
+        let outURL = resolvePathURL(outPath)
+        let unitScale = args["unitScale"]?.doubleValue ?? 1000.0
+        let ascii = args["ascii"]?.boolValue ?? false
+        let result = try STLExchange.exportSTL(
+            snapshot: snapshot,
+            to: outURL,
+            options: STLExportOptions(unitScale: unitScale, ascii: ascii, evaluator: renderEngine.evaluator)
+        )
+        return .json(.object([
+            "outputPath": .string(result.url.path),
+            "triangleCount": .int(Int64(result.triangleCount)),
+            "byteCount": .int(Int64(result.byteCount)),
+            "isASCII": .bool(result.isASCII),
+            "unitScale": .double(result.unitScale)
+        ]))
+    }
+
+    private func handleImportSTL(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let pathStr = try requireString("path", in: args)
+        let url = resolvePathURL(pathStr)
+        let unitScale = args["unitScale"]?.doubleValue ?? 0.001
+        let imported = try STLExchange.importSTL(from: url, unitScale: unitScale)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? imported.objectName, in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: imported.mesh.meshID, materialSlots: [nil]))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: imported.mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Import STL (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(imported.mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "triangleCount": .int(Int64(imported.triangleCount)),
+            "weldedVertexCount": .int(Int64(imported.weldedVertexCount)),
+            "isWatertight": .bool(imported.isWatertight),
+            "bounds": .from(imported.mesh.bounds),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleScenePrintPrepCheck(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let buildVol = args["buildVolumeMM"]?.vec3Value ?? SIMD3<Double>(256, 256, 256)
+        let infill = args["infillFraction"]?.doubleValue ?? 0.20
+        let report = STLExchange.analyze3DPrintReadiness(
+            snapshot: snapshot,
+            buildVolumeMM: buildVol,
+            infillFraction: infill
+        )
+        return .json(.object([
+            "isPrintReady": .bool(report.isPrintReady),
+            "fitsBuildVolume": .bool(report.fitsBuildVolume),
+            "buildVolumeMM": .from(report.buildVolumeMM),
+            "combinedDimensionsMM": .from(report.combinedDimensionsMM),
+            "totalTriangles": .int(Int64(report.totalTriangles)),
+            "totalVolumeCubicCM": .double(report.totalVolumeCubicCM),
+            "estimatedPLAMassGrams": .double(report.estimatedPLAMassGrams),
+            "warnings": .array(report.warnings.map { .string($0) }),
+            "objects": .array(report.objects.map { o in
+                .object([
+                    "objectID": .string(o.objectID.uuidString),
+                    "name": .string(o.objectName),
+                    "triangleCount": .int(Int64(o.triangleCount)),
+                    "isWatertight": .bool(o.isWatertight),
+                    "nonManifoldEdgeCount": .int(Int64(o.nonManifoldEdgeCount)),
+                    "openBoundaryEdgeCount": .int(Int64(o.openBoundaryEdgeCount)),
+                    "dimensionsMM": .from(o.dimensionsMM),
+                    "volumeCubicCM": .double(o.volumeCubicCM),
+                    "fitsBuildVolume": .bool(o.fitsBuildVolume)
+                ])
+            })
         ]))
     }
 
