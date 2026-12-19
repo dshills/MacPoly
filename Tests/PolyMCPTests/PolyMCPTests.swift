@@ -113,11 +113,11 @@ final class PolyMCPTests: XCTestCase {
         let pingResp = try XCTUnwrap(pingRespRaw)
         XCTAssertNotNil(pingResp["result"])
 
-        // tools/list (>= 104 tools)
+        // tools/list (>= 106 tools)
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 104)
+        XCTAssertGreaterThanOrEqual(tools.count, 106)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -1315,5 +1315,26 @@ final class PolyMCPTests: XCTestCase {
             "name": .string("ConcertBench")
         ])
         XCTAssertFalse(benchRes.isError, "object_add_piano_bench failed: \(benchRes.parsedText ?? .null)")
+
+        // V3.7 Coastal Lighthouse & Sea-Cliff Island (106 Tools!) + Adaptive Variance Path Tracer
+        let lhRes = try await callTool(server: server, name: "object_add_lighthouse", arguments: [
+            "name": .string("CapeBeacon"),
+            "height": .double(9.5)
+        ])
+        XCTAssertFalse(lhRes.isError, "object_add_lighthouse failed: \(lhRes.parsedText ?? .null)")
+        let cliffRes = try await callTool(server: server, name: "object_add_cliff_island", arguments: [
+            "name": .string("BasaltHeadland"),
+            "radius": .double(6.0),
+            "height": .double(3.0)
+        ])
+        XCTAssertFalse(cliffRes.isError, "object_add_cliff_island failed: \(cliffRes.parsedText ?? .null)")
+        let adaptivePT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(32)
+        ])
+        XCTAssertFalse(adaptivePT.isError, "V3.7 adaptive variance Path Tracer render failed: \(adaptivePT.parsedText ?? .null)")
     }
 }

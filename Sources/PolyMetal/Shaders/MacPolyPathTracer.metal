@@ -487,6 +487,17 @@ kernel void pathtrace_kernel(
         return;
     }
 
+    // V3.7 Adaptive Variance-Guided Pixel Sampling: early-out converged sky/flat regions after warmup
+    uint minAdaptiveSamples = (params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u;
+    if (params.sampleIndex >= minAdaptiveSamples) {
+        float prevSigma = aovAlbedo.read(gid).a;
+        float prevMeanLum = ptLuminance(accumBeauty.read(gid).rgb);
+        float relStdErr = prevSigma / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
+        if (relStdErr < 0.0075f) {
+            return;
+        }
+    }
+
     uint rng = pcgHash(gid.x + gid.y * 4099u + params.sampleIndex * 104729u + params.seed * 65537u + 17u);
 
     // 1. Primary camera ray generation with stratified subpixel jitter + camera motion blur + thin-lens DoF
@@ -1064,6 +1075,7 @@ kernel void pathtrace_kernel(
     }
 
     // Progressive running average accumulation into RGBA32Float beauty & AOV textures
+    // aovAlbedo.a tracks a running MAD-based standard deviation proxy for V3.7 Adaptive Sampling
     float4 sampleBeauty = float4(radiance, alpha);
     if (params.sampleIndex == 0u) {
         accumBeauty.write(sampleBeauty, gid);
@@ -1075,8 +1087,14 @@ kernel void pathtrace_kernel(
         float4 prevBeauty = accumBeauty.read(gid);
         accumBeauty.write(mix(prevBeauty, sampleBeauty, w), gid);
 
+        float sampleLum = min(ptLuminance(radiance), 64.0f);
+        float prevLum = min(ptLuminance(prevBeauty.rgb), 64.0f);
+        float absDiff = abs(sampleLum - prevLum);
         float4 prevAlbedo = aovAlbedo.read(gid);
-        aovAlbedo.write(mix(prevAlbedo, float4(primaryAlbedo, 1.0f), w), gid);
+        float nextSigma = (params.sampleIndex == 1u)
+            ? (absDiff * 1.2533f)
+            : mix(prevAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
+        aovAlbedo.write(float4(mix(prevAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f)), gid);
 
         float4 prevNorm = aovNormal.read(gid);
         float4 blendedNorm = mix(prevNorm, primaryNormal, w);

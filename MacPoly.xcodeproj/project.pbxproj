@@ -150,6 +150,7 @@
 		94DA0000574EBC6BAE736C40 /* ChessAndPrecisionGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD8DD992DB4D6A4F80E46841 /* ChessAndPrecisionGenerators.swift */; };
 		953DD6730A8A4080CED1F5CB /* AnimationTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2772A24D857E7F58B156DF /* AnimationTypes.swift */; };
 		9545B71F4CF2A4FACFCD2A5C /* libPolyExchange.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0015875489DF905579CB2744 /* libPolyExchange.a */; };
+		9573A8D30A7CADB1DFC027C1 /* CoastalLighthouseGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */; };
 		95CBA68EA45711A096B93882 /* ArchitecturalBridgeGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E81A252ADC52ADE1DB1C0D /* ArchitecturalBridgeGenerator.swift */; };
 		95E2F4EDC74BC7F7B6666AB1 /* ExchangeTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76E005608D8AA44A1E656B9E /* ExchangeTypes.swift */; };
 		96E0DE75BA12A2052FA0AF6E /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F54670CC35F4DCED3D3E7A75 /* AVFoundation.framework */; };
@@ -998,6 +999,7 @@
 		A03E4D6583F050CB1A6AE397 /* UserPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPreferences.swift; sourceTree = "<group>"; };
 		A1338883051227BA7F87593D /* pg_sculpt.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_sculpt.cpp; sourceTree = "<group>"; };
 		A1B7640777C9D9D0659072CF /* MacPolyIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacPolyIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoastalLighthouseGenerator.swift; sourceTree = "<group>"; };
 		A879DFFC668BE8B70586F3DE /* HelpTutorialView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HelpTutorialView.swift; sourceTree = "<group>"; };
 		A8E39E95E5C30738F646BFEC /* poly_geometry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = poly_geometry.h; sourceTree = "<group>"; };
 		A96119CE5B93F4D2E461CE3F /* NodeGraphTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeGraphTypes.swift; sourceTree = "<group>"; };
@@ -1543,6 +1545,7 @@
 				1257412AD1362756F37319E7 /* ArchitecturalGenerators.swift */,
 				6ADD7AD472FCB1FE5537CF8F /* CharacterRigBuilder.swift */,
 				AD8DD992DB4D6A4F80E46841 /* ChessAndPrecisionGenerators.swift */,
+				A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */,
 				6B948E0CF3A16950F6232714 /* CommandRegistry.swift */,
 				E01EF89908EE94D529959E5F /* Diagnostics.swift */,
 				01D5B0F81FC4D4627550BCCC /* DocumentModel.swift */,
@@ -2435,6 +2438,7 @@
 				270F6AF0EED567746B229C58 /* ArchitecturalGenerators.swift in Sources */,
 				D33AEAB14F60993183AA1694 /* CharacterRigBuilder.swift in Sources */,
 				94DA0000574EBC6BAE736C40 /* ChessAndPrecisionGenerators.swift in Sources */,
+				9573A8D30A7CADB1DFC027C1 /* CoastalLighthouseGenerator.swift in Sources */,
 				0466BD0927CED2985C0EEB29 /* CommandRegistry.swift in Sources */,
 				2CEC152C96D22608043F9765 /* Diagnostics.swift in Sources */,
 				0D5F0891CC144AC563D1AA76 /* DocumentModel.swift in Sources */,

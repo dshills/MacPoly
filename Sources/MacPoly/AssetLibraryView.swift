@@ -149,6 +149,9 @@ public struct AssetLibraryView: View {
             assetCard(title: "Spun-Brass Pendant", subtitle: "Designer dome shade + warm Edison bulb", icon: "lamp.ceiling.fill", tint: .yellow) {
                 spawnMeshAsset(name: "BrassPendant") { try ProductDesignGenerators.pendantLamp() }
             }
+            assetCard(title: "Coastal Lighthouse", subtitle: "Striped tower, gallery & glowing Fresnel beacon", icon: "light.beacon.max.fill", tint: .red) {
+                spawnMeshAsset(name: "CoastalLighthouse") { try CoastalLighthouseGenerator.lighthouseTower() }
+            }
         }
     }
 
@@ -262,6 +265,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "CoastalLighthouseStorm": ("Coastal Lighthouse Twilight", "Striped beacon tower on basalt cliff, keeper cottage & blue-hour ocean mist"),
             "ConcertGrandPiano": ("Concert Grand Piano", "Lacquer Steinway-style grand piano, gold harp, keys & stage haze"),
             "GrandChessAtelier": ("Grand Chess Atelier", "18k Gold vs Anodized Titanium 32-piece Staunton duel & shallow bokeh"),
             "IridescentArtGallery": ("Iridescent Sculpture Gallery", "Thin-film Airy interference titanium monolith, soap-bubble spheres & pearl gem"),
@@ -302,7 +306,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

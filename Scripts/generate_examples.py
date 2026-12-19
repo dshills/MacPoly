@@ -797,6 +797,71 @@ def build_concert_grand_piano():
     run_mcp_session("ConcertGrandPiano", calls)
 
 
+def build_coastal_lighthouse_storm():
+    macpoly_path = os.path.join(EXAMPLES, "CoastalLighthouseStorm.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CoastalLighthouseStorm.usdz")
+    png_path = os.path.join(EXAMPLES, "CoastalLighthouseStorm.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CoastalLighthouseStorm"}),
+        # Dramatic North Atlantic Twilight Lighthouse PBR 2.0 materials
+        ("material_create", {"name": "AtlanticOcean", "baseColor": [0.015, 0.045, 0.075, 1.0], "metallic": 0.08, "roughness": 0.045, "clearcoat": 1.0, "clearcoatRoughness": 0.03}),
+        ("material_create", {"name": "BasaltSeaCliff", "baseColor": [0.14, 0.15, 0.17, 1.0], "metallic": 0.02, "roughness": 0.84}),
+        ("material_create", {"name": "WhitewashMasonry", "baseColor": [0.88, 0.86, 0.82, 1.0], "metallic": 0.0, "roughness": 0.62}),
+        ("material_create", {"name": "SignalCrimson", "baseColor": [0.74, 0.10, 0.08, 1.0], "metallic": 0.04, "roughness": 0.36, "clearcoat": 0.35}),
+        ("material_create", {"name": "FresnelBeaconGlow", "baseColor": [1.0, 0.90, 0.55, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [10.0, 6.8, 2.2]}),
+        ("material_create", {"name": "SlateRoof", "baseColor": [0.11, 0.13, 0.16, 1.0], "metallic": 0.06, "roughness": 0.58}),
+        ("material_create", {"name": "WarmCottageWindow", "baseColor": [1.0, 0.78, 0.36, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.2, 2.1, 0.55]}),
+        ("material_create", {"name": "CoveBoatWood", "baseColor": [0.30, 0.15, 0.07, 1.0], "metallic": 0.0, "roughness": 0.42, "clearcoat": 0.35}),
+        ("material_create", {"name": "CoastalPineBark", "baseColor": [0.18, 0.12, 0.08, 1.0], "metallic": 0.0, "roughness": 0.88}),
+        ("material_create", {"name": "CoastalPineNeedles", "baseColor": [0.08, 0.22, 0.13, 1.0], "metallic": 0.0, "roughness": 0.72}),
+        # Dark reflective twilight North Atlantic sea
+        ("object_add_primitive", {"kind": "plane", "name": "NorthAtlanticSea", "size": 90.0, "translation": [0.0, 0.0, -10.0], "material": "AtlanticOcean"}),
+        # Rugged Basalt Sea-Cliff Island rising 3.4m out of the waves
+        ("object_add_cliff_island", {"name": "MainHeadlandCliff", "radius": 6.8, "height": 3.4, "plateauRadius": 3.2, "seed": 421, "segments": 40, "translation": [0.0, -0.35, -3.5], "material": "BasaltSeaCliff"}),
+        # Secondary sea-stack rock outcrops flanking the cove
+        ("object_add_cliff_island", {"name": "SeaStack_L", "radius": 2.6, "height": 2.1, "plateauRadius": 0.85, "seed": 109, "segments": 24, "translation": [-8.2, -0.4, -7.0], "material": "BasaltSeaCliff"}),
+        ("object_add_cliff_island", {"name": "SeaStack_R", "radius": 2.9, "height": 2.4, "plateauRadius": 0.95, "seed": 307, "segments": 24, "translation": [8.6, -0.4, -8.5], "material": "BasaltSeaCliff"}),
+        # Towering Red & White Striped Coastal Lighthouse perched on the headland summit!
+        ("object_add_lighthouse", {"name": "CapeStarlightTower", "height": 9.6, "baseRadius": 1.38, "topRadius": 0.84, "stripes": 5, "segments": 32, "translation": [-0.55, 3.00, -3.6], "whiteMaterial": "WhitewashMasonry", "redMaterial": "SignalCrimson", "beaconMaterial": "FresnelBeaconGlow"}),
+        # Keeper's Stone Cottage nestled beside the tower with warm glowing windows
+        ("object_add_rounded_box", {"name": "KeepersCottage", "width": 2.4, "height": 1.75, "depth": 1.85, "bevelRadius": 0.06, "segments": 2, "translation": [1.55, 3.85, -3.35], "rotationDegrees": [0.0, -16.0, 0.0], "material": "WhitewashMasonry"}),
+        ("object_add_primitive", {"kind": "cone", "name": "CottageRoof", "radiusBottom": 1.88, "radiusTop": 0.08, "height": 1.15, "segments": 4, "translation": [1.55, 5.25, -3.35], "rotationDegrees": [0.0, 29.0, 0.0], "material": "SlateRoof"}),
+        ("object_add_rounded_box", {"name": "CottageWin1", "width": 0.45, "height": 0.56, "depth": 0.14, "bevelRadius": 0.02, "segments": 2, "translation": [1.18, 4.02, -2.42], "rotationDegrees": [0.0, -16.0, 0.0], "material": "WarmCottageWindow"}),
+        ("object_add_rounded_box", {"name": "CottageWin2", "width": 0.45, "height": 0.56, "depth": 0.14, "bevelRadius": 0.02, "segments": 2, "translation": [2.02, 4.02, -2.65], "rotationDegrees": [0.0, -16.0, 0.0], "material": "WarmCottageWindow"}),
+        # Windswept coastal pines clinging to the cliff edge
+        ("object_add_procedural_tree", {"name": "CliffPine_L", "height": 2.4, "trunkRadius": 0.09, "branchDepth": 2, "seed": 505, "translation": [-2.45, 2.95, -2.6], "barkMaterial": "CoastalPineBark", "foliageMaterial": "CoastalPineNeedles"}),
+        # Wooden fishing boat moored in the sheltered foreground cove
+        ("object_add_boat_hull", {"name": "CoveSkiff", "length": 3.8, "beam": 1.05, "height": 0.50, "prowCurve": 0.42, "segments": 20, "translation": [4.6, -0.05, 5.8], "rotationDegrees": [0.0, -48.0, 0.0], "material": "CoveBoatWood"}),
+        # Dramatic Blue-Hour Twilight Ocean Mist + Blazing Fresnel Beacon Light + Moonlight Rim!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.03, 0.05, 0.10],
+            "exposureStops": -0.42,
+            "ambientIntensity": 0.22,
+            "hdriRotationDegrees": 115.0,
+            "hdriBackgroundBlur": 0.22,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "FresnelBeaconLight", "kind": "point", "position": [-0.55, 11.2, -2.5], "color": [1.0, 0.78, 0.34], "intensity": 120.0, "range": 28.0, "castsShadows": True}),
+        ("object_add_light", {"name": "CottageLantern", "kind": "point", "position": [1.65, 4.15, -1.9], "color": [1.0, 0.65, 0.25], "intensity": 4.5, "range": 8.0, "castsShadows": True}),
+        ("object_add_light", {"name": "TwilightSeaRim", "kind": "directional", "position": [-14.0, 14.0, 12.0], "target": [0.0, 4.5, -3.5], "color": [0.52, 0.70, 1.0], "intensity": 1.35, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema"}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.034,
+            "fogColor": [0.10, 0.15, 0.28],
+            "fogHeightFalloff": 0.18,
+            "fogBaseHeight": 0.25,
+            "fogStartDistance": 5.5,
+            "fogMaxOpacity": 0.85
+        }),
+        ("object_add_camera", {"name": "LighthouseHeroCam", "position": [6.4, 3.8, 17.5], "target": [0.2, 5.4, -3.2], "focalLengthMM": 28.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "LighthouseHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 6, "denoise": True, "apertureFStop": 4.0, "focusDistance": 20.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CoastalLighthouseStorm", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -816,6 +881,7 @@ if __name__ == "__main__":
         ("IridescentArtGallery", build_iridescent_art_gallery),
         ("GrandChessAtelier", build_grand_chess_atelier),
         ("ConcertGrandPiano", build_concert_grand_piano),
+        ("CoastalLighthouseStorm", build_coastal_lighthouse_storm),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -823,4 +889,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V3.6 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V3.7 showcase example(s) successfully!")

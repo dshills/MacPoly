@@ -901,4 +901,20 @@ final class PolyCoreTests: XCTestCase {
         let bSlots = Set(bench.faces.map(\.materialSlot))
         XCTAssertTrue(bSlots.contains(0) && bSlots.contains(1), "Piano bench must assign slots 0 and 1")
     }
+
+    func testV37CoastalLighthouseAndCliffIslandWatertight() throws {
+        let tower = try CoastalLighthouseGenerator.lighthouseTower(height: 9.5, baseRadius: 1.45, topRadius: 0.88, stripes: 5, segments: 24)
+        let tRep = try tower.inspect().get()
+        XCTAssertTrue(tRep.isWatertight, "Lighthouse tower must be watertight (boundary=\(tRep.boundaryEdges), nonManifold=\(tRep.nonManifoldEdges))")
+        XCTAssertGreaterThan(tRep.signedVolume, 20.0)
+        XCTAssertEqual(tower.bounds.min.y, 0.0, accuracy: 1e-4)
+        let tSlots = Set(tower.faces.map(\.materialSlot))
+        XCTAssertTrue(tSlots.contains(0) && tSlots.contains(1) && tSlots.contains(2), "Lighthouse must assign slots 0, 1, and 2")
+
+        let cliff = try CoastalLighthouseGenerator.cliffIsland(radius: 6.5, height: 3.2, plateauRadius: 2.6, seed: 421, segments: 28)
+        let cRep = try cliff.inspect().get()
+        XCTAssertTrue(cRep.isWatertight, "Cliff island must be watertight")
+        XCTAssertGreaterThan(cRep.signedVolume, 100.0)
+        XCTAssertEqual(cliff.bounds.min.y, 0.0, accuracy: 1e-4)
+    }
 }

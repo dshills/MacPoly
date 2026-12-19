@@ -1574,6 +1574,42 @@ internal struct MCPToolRegistry: Sendable {
                     "leatherMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (tufted leather cushion).")
                 ]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_lighthouse",
+            description: "Add a watertight striped coastal lighthouse tower resting on Y = 0 with cantilevered gallery deck, glowing Fresnel lantern room, and cupola spire (slot 0 = white masonry, slot 1 = crimson stripes & cupola, slot 2 = glowing beacon glass).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Total lighthouse height in meters (default 9.5)."),
+                    "baseRadius": MCPSchemaBuilder.number("Tower base radius in meters (default 1.45)."),
+                    "topRadius": MCPSchemaBuilder.number("Tower neck radius under gallery in meters (default 0.88)."),
+                    "stripes": MCPSchemaBuilder.integer("Number of alternating masonry stripes (2..9, default 5)."),
+                    "segments": MCPSchemaBuilder.integer("Radial segments (12..48, default 28)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "whiteMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (white masonry)."),
+                    "redMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (crimson stripes & cupola)."),
+                    "beaconMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing Fresnel beacon).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_cliff_island",
+            description: "Add a watertight rugged basalt coastal sea-cliff island with a flat lighthouse summit plateau at Y = height and base at Y = 0.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Seafloor base radius in meters (default 6.5)."),
+                    "height": MCPSchemaBuilder.number("Cliff plateau height in meters (default 3.2)."),
+                    "plateauRadius": MCPSchemaBuilder.number("Flat summit plateau radius in meters (default 2.6)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic noise seed (default 421)."),
+                    "segments": MCPSchemaBuilder.integer("Radial cliff segments (12..64, default 36)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID.")
+                ]
+            )
         )
     ]
 
@@ -1737,6 +1773,10 @@ internal struct MCPToolRegistry: Sendable {
             // V3.6 Watertight Concert Grand Piano & Tufted Bench Generators (104 Tools!)
             case "object_add_grand_piano": return try await handleObjectAddGrandPiano(arguments)
             case "object_add_piano_bench": return try await handleObjectAddPianoBench(arguments)
+
+            // V3.7 Watertight Striped Coastal Lighthouse & Basalt Cliff Island Generators (106 Tools!)
+            case "object_add_lighthouse": return try await handleObjectAddLighthouse(arguments)
+            case "object_add_cliff_island": return try await handleObjectAddCliffIsland(arguments)
 
             default:
                 return .error(
@@ -7529,6 +7569,65 @@ internal struct MCPToolRegistry: Sendable {
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))
+    }
+
+    // MARK: - V3.7 Watertight Striped Coastal Lighthouse & Sea-Cliff Island
+
+    private func handleObjectAddLighthouse(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try CoastalLighthouseGenerator.lighthouseTower(
+            height: args["height"]?.doubleValue ?? 9.5,
+            baseRadius: args["baseRadius"]?.doubleValue ?? 1.45,
+            topRadius: args["topRadius"]?.doubleValue ?? 0.88,
+            stripes: Int(args["stripes"]?.intValue ?? 5),
+            segments: Int(args["segments"]?.intValue ?? 28)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CoastalLighthouse", in: snapshot)
+        let whiteSlot: MaterialID? = try args["whiteMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let redSlot: MaterialID? = try args["redMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let beaconSlot: MaterialID? = try args["beaconMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [whiteSlot, redSlot, beaconSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Lighthouse (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddCliffIsland(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try CoastalLighthouseGenerator.cliffIsland(
+            radius: args["radius"]?.doubleValue ?? 6.5,
+            height: args["height"]?.doubleValue ?? 3.2,
+            plateauRadius: args["plateauRadius"]?.doubleValue ?? 2.6,
+            seed: Int(args["seed"]?.intValue ?? 421),
+            segments: Int(args["segments"]?.intValue ?? 36)
+        )
+        return try await commitGeneratedMesh(
+            mesh: mesh,
+            defaultName: "CliffIsland",
+            args: args,
+            snapshot: snapshot,
+            actionPrefix: "Add Cliff Island"
+        )
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {
