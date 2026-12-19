@@ -109,6 +109,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var shadowMapTexture: (any MTLTexture)?
     private var pickIDTexture: (any MTLTexture)?
     private var pickDepthTexture: (any MTLTexture)?
+    private var postHDRTextureA: (any MTLTexture)?
+    private var postHDRTextureB: (any MTLTexture)?
+    private var postBloomHalfA: (any MTLTexture)?
+    private var postBloomHalfB: (any MTLTexture)?
+    private var postPreFXAATexture: (any MTLTexture)?
     private var cachedTargetWidth: Int = 0
     private var cachedTargetHeight: Int = 0
 
@@ -428,18 +433,60 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 forRender: false,
                 includeSelectionTint: true
             )
+            // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
+            let pp = packet.environment.postProcess
+            if diagnosticMode == .none &&
+               (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
+               (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4),
+               ensurePostProcessTargets(device: dev, width: drawableW, height: drawableH),
+               let pA = postHDRTextureA, let pB = postHDRTextureB,
+               let bA = postBloomHalfA, let bB = postBloomHalfB {
+                resolvedLinearSource = encoder.encodeHDRPostProcess(
+                    commandBuffer: cmdBuf,
+                    linearSource: hdrTex,
+                    depthSource: depthTex,
+                    postTargetA: pA,
+                    postTargetB: pB,
+                    bloomHalfA: bA,
+                    bloomHalfB: bB,
+                    packet: packet
+                )
+            }
         }
 
-        // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm)
-        encoder.encodeResolvePass(
-            commandBuffer: cmdBuf,
-            linearSource: resolvedLinearSource,
-            outputTarget: drawable.texture,
-            exposureStops: packet.environment.exposureStops,
-            transparentBackground: false,
-            applyToneMap: diagnosticMode == .none,
-            encodeSRGB: true
-        )
+        // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
+        let useFXAA = !usePathTracing &&
+            diagnosticMode == .none &&
+            (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
+            packet.environment.postProcess.fxaaEnabled &&
+            drawable.texture.usage.contains(.shaderWrite) &&
+            ensurePostProcessTargets(device: dev, width: drawableW, height: drawableH)
+        if useFXAA, let preFXAA = postPreFXAATexture {
+            encoder.encodeResolvePass(
+                commandBuffer: cmdBuf,
+                linearSource: resolvedLinearSource,
+                outputTarget: preFXAA,
+                exposureStops: packet.environment.exposureStops,
+                transparentBackground: false,
+                applyToneMap: true,
+                encodeSRGB: true
+            )
+            encoder.encodeFXAAPass(
+                commandBuffer: cmdBuf,
+                srgbIn: preFXAA,
+                srgbOut: drawable.texture
+            )
+        } else {
+            encoder.encodeResolvePass(
+                commandBuffer: cmdBuf,
+                linearSource: resolvedLinearSource,
+                outputTarget: drawable.texture,
+                exposureStops: packet.environment.exposureStops,
+                transparentBackground: false,
+                applyToneMap: diagnosticMode == .none,
+                encodeSRGB: true
+            )
+        }
 
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
         encoder.encodeOverlaysPass(
@@ -710,7 +757,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         hdrDesc.storageMode = .private
 
         let depthDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: width, height: height, mipmapped: false)
-        depthDesc.usage = [.renderTarget]
+        depthDesc.usage = [.renderTarget, .shaderRead]
         depthDesc.storageMode = .private
 
         guard let hdr = device.makeTexture(descriptor: hdrDesc),
@@ -724,8 +771,52 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         depthTexture = depth
         pickIDTexture = nil
         pickDepthTexture = nil
+        postHDRTextureA = nil
+        postHDRTextureB = nil
+        postBloomHalfA = nil
+        postBloomHalfB = nil
+        postPreFXAATexture = nil
         cachedTargetWidth = width
         cachedTargetHeight = height
+        return true
+    }
+
+    private func ensurePostProcessTargets(device: any MTLDevice, width: Int, height: Int) -> Bool {
+        if let a = postHDRTextureA, a.width == width, a.height == height,
+           postHDRTextureB != nil, postBloomHalfA != nil, postBloomHalfB != nil, postPreFXAATexture != nil {
+            return true
+        }
+        let fullDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        fullDesc.usage = [.shaderRead, .shaderWrite]
+        fullDesc.storageMode = .private
+
+        let halfW = max(width / 2, 1)
+        let halfH = max(height / 2, 1)
+        let halfDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: halfW, height: halfH, mipmapped: false)
+        halfDesc.usage = [.shaderRead, .shaderWrite]
+        halfDesc.storageMode = .private
+
+        let preFXAADesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
+        preFXAADesc.usage = [.renderTarget, .shaderRead]
+        preFXAADesc.storageMode = .private
+
+        guard let pA = device.makeTexture(descriptor: fullDesc),
+              let pB = device.makeTexture(descriptor: fullDesc),
+              let bA = device.makeTexture(descriptor: halfDesc),
+              let bB = device.makeTexture(descriptor: halfDesc),
+              let fx = device.makeTexture(descriptor: preFXAADesc) else {
+            return false
+        }
+        pA.label = "MacPoly.Viewport.PostA"
+        pB.label = "MacPoly.Viewport.PostB"
+        bA.label = "MacPoly.Viewport.BloomA"
+        bB.label = "MacPoly.Viewport.BloomB"
+        fx.label = "MacPoly.Viewport.PreFXAA"
+        postHDRTextureA = pA
+        postHDRTextureB = pB
+        postBloomHalfA = bA
+        postBloomHalfB = bB
+        postPreFXAATexture = fx
         return true
     }
 

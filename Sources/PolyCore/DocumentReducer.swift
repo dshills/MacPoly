@@ -1638,6 +1638,11 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Spot light cones must satisfy 0 <= inner <= outer <= 90°.")
             }
         }
+        if case .area(let width, let height) = light.kind {
+            guard width.isFinite, height.isFinite, width > 1e-4, height > 1e-4 else {
+                throw PolyCoreError.invalidOperation("Area light width and height must be finite and positive.")
+            }
+        }
     }
 
     private static func validateClip(_ clip: AnimationClip) throws {

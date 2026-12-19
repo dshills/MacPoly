@@ -100,17 +100,26 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 guard gpuLights.count < ShaderConstants.maxLights else { break }
 
                 let kindCode: UInt32
-                switch light.kind {
-                case .directional: kindCode = 0
-                case .point: kindCode = 1
-                case .spot: kindCode = 2
-                }
-
+                var innerOrWidth = Float(light.innerCosine)
+                var outerOrHeight = Float(light.outerCosine)
+                var rollRad: Float = 0.0
                 let dir = SIMD3<Float>(
                     Float(light.worldDirection.x),
                     Float(light.worldDirection.y),
                     Float(light.worldDirection.z)
                 )
+                switch light.kind {
+                case .directional: kindCode = 0
+                case .point: kindCode = 1
+                case .spot: kindCode = 2
+                case .area(let width, let height):
+                    kindCode = 3
+                    innerOrWidth = Float(max(width, 1e-3))
+                    outerOrHeight = Float(max(height, 1e-3))
+                    let rightF = SIMD3<Float>(Float(light.worldRight.x), Float(light.worldRight.y), Float(light.worldRight.z))
+                    rollRad = LightUniform.computeAreaRollRadians(direction: dir, right: rightF)
+                }
+
                 let color = SIMD3<Float>(
                     Float(light.linearColor.x),
                     Float(light.linearColor.y),
@@ -128,9 +137,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     range: Float(light.range ?? 0.0),
                     color: color,
                     intensity: Float(light.intensity),
-                    innerCos: Float(light.innerCosine),
-                    outerCos: Float(light.outerCosine),
-                    castsShadows: castsShadow
+                    innerCos: innerOrWidth,
+                    outerCos: outerOrHeight,
+                    castsShadows: castsShadow,
+                    areaRollRadians: rollRad
                 ))
             }
 
@@ -1191,6 +1201,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     }
                 }
 
+            case .areaLight(let width, let height):
+                let col = item.isSelected ? color : SIMD4<Float>(1.0, 0.90, 0.45, 0.95)
+                let hw = max(width * 0.5, 0.05)
+                let hh = max(height * 0.5, 0.05)
+                let c0 = SIMD3<Double>(-hw, -hh, 0)
+                let c1 = SIMD3<Double>( hw, -hh, 0)
+                let c2 = SIMD3<Double>( hw,  hh, 0)
+                let c3 = SIMD3<Double>(-hw,  hh, 0)
+                addSeg(c0, c1, col); addSeg(c1, c2, col); addSeg(c2, c3, col); addSeg(c3, c0, col)
+                addSeg(c0, c2, col); addSeg(c1, c3, col)
+                // Emission direction indicator along local -Z
+                addSeg(.zero, SIMD3<Double>(0, 0, -min(max(hw, hh), 1.0)), col)
+
             case .empty:
                 let s = 0.35
                 addSeg(SIMD3<Double>(-s, 0, 0), SIMD3<Double>(s, 0, 0))
@@ -1694,6 +1717,163 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 points.append(OverlayVertex(position: tailRel, color: glowCol, pointSize: glowSize * 0.85))
                 points.append(OverlayVertex(position: tailRel, color: coreCol, pointSize: coreSize * 0.85))
             }
+        }
+    }
+
+    // MARK: - V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette, FXAA)
+
+    /// Encodes linear-HDR SSAO, separable HDR Bloom, and subtle Vignette before final ACES tone mapping.
+    /// Returns the final HDR texture to feed into `encodeResolvePass`.
+    @discardableResult
+    public func encodeHDRPostProcess(
+        commandBuffer: any MTLCommandBuffer,
+        linearSource: any MTLTexture,
+        depthSource: any MTLTexture,
+        postTargetA: any MTLTexture,
+        postTargetB: any MTLTexture,
+        bloomHalfA: any MTLTexture,
+        bloomHalfB: any MTLTexture,
+        packet: RenderPacket
+    ) -> any MTLTexture {
+        let pp = packet.environment.postProcess
+        let width = linearSource.width
+        let height = linearSource.height
+        guard width >= 1, height >= 1 else { return linearSource }
+
+        let invProjD = packet.activeCamera.projMatrix.inverse
+        let invProjF = invProjD.isFinite
+            ? simd_float4x4(columns: (
+                SIMD4<Float>(Float(invProjD.columns.0.x), Float(invProjD.columns.0.y), Float(invProjD.columns.0.z), Float(invProjD.columns.0.w)),
+                SIMD4<Float>(Float(invProjD.columns.1.x), Float(invProjD.columns.1.y), Float(invProjD.columns.1.z), Float(invProjD.columns.1.w)),
+                SIMD4<Float>(Float(invProjD.columns.2.x), Float(invProjD.columns.2.y), Float(invProjD.columns.2.z), Float(invProjD.columns.2.w)),
+                SIMD4<Float>(Float(invProjD.columns.3.x), Float(invProjD.columns.3.y), Float(invProjD.columns.3.z), Float(invProjD.columns.3.w))
+            ))
+            : matrix_identity_float4x4
+
+        var flags: UInt32 = 0
+        if pp.ssaoEnabled { flags |= PostProcessUniforms.flagSSAO }
+        if pp.bloomEnabled { flags |= PostProcessUniforms.flagBloom }
+        if pp.fxaaEnabled { flags |= PostProcessUniforms.flagFXAA }
+        if packet.activeCamera.orthoWidth != nil { flags |= PostProcessUniforms.flagOrtho }
+
+        let exposureLinear = Float(exp2(packet.environment.exposureStops))
+        var uniforms = PostProcessUniforms(
+            invProjMatrix: invProjF,
+            ssaoIntensity: Float(pp.ssaoIntensity),
+            ssaoRadius: Float(pp.ssaoRadius),
+            bloomThreshold: Float(pp.bloomThreshold),
+            bloomIntensity: Float(pp.bloomIntensity),
+            vignetteIntensity: Float(pp.vignetteIntensity),
+            exposureLinear: exposureLinear,
+            blurDir: SIMD2<Float>(1, 0),
+            width: UInt32(width),
+            height: UInt32(height),
+            flags: flags
+        )
+
+        let tg = MTLSize(width: 8, height: 8, depth: 1)
+        let fullGrid = MTLSize(width: width, height: height, depth: 1)
+        let halfW = max(width / 2, 1)
+        let halfH = max(height / 2, 1)
+        let halfGrid = MTLSize(width: halfW, height: halfH, depth: 1)
+
+        var currentHDR: any MTLTexture = linearSource
+
+        // 1. Real-Time Depth-Based SSAO
+        if pp.ssaoEnabled && pp.ssaoIntensity > 1e-4 {
+            if let enc = commandBuffer.makeComputeCommandEncoder() {
+                enc.label = "MacPoly.Post.SSAO"
+                enc.setComputePipelineState(pipelines.postSSAOPipeline)
+                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+                enc.setTexture(currentHDR, index: 0)
+                enc.setTexture(depthSource, index: 1)
+                enc.setTexture(postTargetA, index: 2)
+                enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+                enc.endEncoding()
+                currentHDR = postTargetA
+            }
+        }
+
+        // 2. Separable Linear HDR Bloom (Extract -> Blur H -> Blur V -> Composite) + Vignette
+        let needBloom = pp.bloomEnabled && pp.bloomIntensity > 1e-4
+        let needVignette = pp.vignetteIntensity > 1e-4
+        if needBloom {
+            if let enc = commandBuffer.makeComputeCommandEncoder() {
+                enc.label = "MacPoly.Post.BloomExtract"
+                enc.setComputePipelineState(pipelines.postBloomExtractPipeline)
+                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+                enc.setTexture(currentHDR, index: 0)
+                enc.setTexture(bloomHalfA, index: 1)
+                enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
+                enc.endEncoding()
+            }
+            // Horizontal blur: bloomHalfA -> bloomHalfB
+            uniforms.params1.z = 1.0
+            uniforms.params1.w = 0.0
+            if let enc = commandBuffer.makeComputeCommandEncoder() {
+                enc.label = "MacPoly.Post.BloomBlurH"
+                enc.setComputePipelineState(pipelines.postBloomBlurPipeline)
+                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+                enc.setTexture(bloomHalfA, index: 0)
+                enc.setTexture(bloomHalfB, index: 1)
+                enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
+                enc.endEncoding()
+            }
+            // Vertical blur: bloomHalfB -> bloomHalfA
+            uniforms.params1.z = 0.0
+            uniforms.params1.w = 1.0
+            if let enc = commandBuffer.makeComputeCommandEncoder() {
+                enc.label = "MacPoly.Post.BloomBlurV"
+                enc.setComputePipelineState(pipelines.postBloomBlurPipeline)
+                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+                enc.setTexture(bloomHalfB, index: 0)
+                enc.setTexture(bloomHalfA, index: 1)
+                enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
+                enc.endEncoding()
+            }
+        }
+
+        if needBloom || needVignette {
+            let outTex = (currentHDR === postTargetA) ? postTargetB : postTargetA
+            if let enc = commandBuffer.makeComputeCommandEncoder() {
+                enc.label = "MacPoly.Post.Composite"
+                enc.setComputePipelineState(pipelines.postBloomCompositePipeline)
+                enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+                enc.setTexture(currentHDR, index: 0)
+                enc.setTexture(bloomHalfA, index: 1)
+                enc.setTexture(outTex, index: 2)
+                enc.setSamplerState(pipelines.postLinearSampler, index: 0)
+                enc.dispatchThreads(fullGrid, threadsPerThreadgroup: tg)
+                enc.endEncoding()
+                currentHDR = outTex
+            }
+        }
+
+        return currentHDR
+    }
+
+    /// Encodes post-tonemap FXAA 3.11 edge anti-aliasing (`srgbIn -> srgbOut`).
+    public func encodeFXAAPass(
+        commandBuffer: any MTLCommandBuffer,
+        srgbIn: any MTLTexture,
+        srgbOut: any MTLTexture
+    ) {
+        let width = srgbIn.width
+        let height = srgbIn.height
+        guard width >= 1, height >= 1 else { return }
+        var uniforms = PostProcessUniforms(
+            width: UInt32(width),
+            height: UInt32(height),
+            flags: PostProcessUniforms.flagFXAA
+        )
+        if let enc = commandBuffer.makeComputeCommandEncoder() {
+            enc.label = "MacPoly.Post.FXAA"
+            enc.setComputePipelineState(pipelines.postFXAAPipeline)
+            enc.setBytes(&uniforms, length: MemoryLayout<PostProcessUniforms>.stride, index: 0)
+            enc.setTexture(srgbIn, index: 0)
+            enc.setTexture(srgbOut, index: 1)
+            enc.dispatchThreads(MTLSize(width: width, height: height, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            enc.endEncoding()
         }
     }
 }

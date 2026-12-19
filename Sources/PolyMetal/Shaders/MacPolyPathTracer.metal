@@ -38,36 +38,42 @@ struct PTInstanceMeta {
     uint pad0;
 };
 
-// Packed PBR 2.0 material (96 bytes, 16-byte aligned)
+// Packed PBR 2.0 material (112 bytes, 16-byte aligned)
 struct PTMaterial {
-    float4 baseColor;         // rgb = linear base color, a = alpha
-    float4 emissiveAndCutoff; // rgb = linear emissive, w = alphaCutoff
-    float4 pbrParams;         // x = metallic, y = roughness, z = occlusionStrength, w = flags
-    float4 coatTransParams;   // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
-    float4 sheenParams;       // rgb = sheenColor, w = sheenRoughness
-    int    baseColorTexIndex; // -1 = untextured, >= 0 = slice index in baseColorArray
-    uint   materialFlags;     // bit0 = doubleSided, bit1 = alphaMask
+    float4 baseColor;                // rgb = linear base color, a = alpha
+    float4 emissiveAndCutoff;        // rgb = linear emissive, w = alphaCutoff
+    float4 pbrParams;                // x = metallic, y = roughness, z = occlusionStrength, w = normalScale
+    float4 coatTransParams;          // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
+    float4 sheenParams;              // rgb = sheenColor, w = sheenRoughness
+    int    baseColorTexIndex;        // -1 = untextured, >= 0 = slice in baseColorArray
+    int    normalTexIndex;           // -1 = untextured, >= 0 = slice in normalArray
+    int    metallicRoughnessTexIndex;// -1 = untextured, >= 0 = slice in metallicRoughnessArray
+    int    emissiveTexIndex;         // -1 = untextured, >= 0 = slice in emissiveArray
+    uint   materialFlags;            // bit0 = doubleSided, bit1 = alphaMask
     uint   pad0;
     uint   pad1;
+    uint   pad2;
 };
 
 // Matches LightUniform in ShaderTypes.swift (64 bytes)
 struct PTLightUniform {
-    float4 positionAndKind;   // xyz = camera-relative pos, w = kind (0=dir, 1=point, 2=spot)
+    float4 positionAndKind;   // xyz = camera-relative pos, w = kind (0=dir, 1=point, 2=spot, 3=area)
     float4 directionAndRange; // xyz = normalized world travel dir, w = range (<= 0 infinite)
     float4 colorAndIntensity; // rgb = linear color, w = intensity
-    float4 spotParams;        // x = innerCos, y = outerCos, z = castsShadows, w = 0
+    float4 spotParams;        // spot: (innerCos, outerCos, castsShadows, 0); area: (width, height, castsShadows, rollRad)
 };
 
-// Path tracer frame uniforms (240 bytes)
+// Path tracer frame uniforms (304 bytes, 16-byte aligned)
 struct PTFrameUniforms {
     float4x4 invViewProjMatrix;
+    float4x4 nextInvViewProjMatrix;
     float4x4 viewProjMatrix;
     float4 camRightAndLensRadius;  // xyz = camRight, w = lensRadius (meters)
     float4 camUpAndFocusDistance;  // xyz = camUp,    w = focusDistance (meters)
     float4 camForwardAndOrthoFlag; // xyz = camForward, w = isOrthographic (0/1)
     float4 backgroundAndAlpha;     // rgb = linear bg color, w = transparentBackground (0/1)
     float4 hdriParams;             // x = rotationRadians, y = hdriVisibleInBackground (0/1), z = ambientIntensity, w = exposureLinear
+    float4 shutterParams;          // x = motionBlurShutter [0..1], yzw = reserved
     uint width;
     uint height;
     uint sampleIndex;
@@ -399,6 +405,9 @@ kernel void pathtrace_kernel(
     texture2d<float, access::read_write> aovDepth [[texture(3)]],
     texture2d<float, access::sample> hdriTex [[texture(4)]],
     texture2d_array<float, access::sample> baseColorArray [[texture(5)]],
+    texture2d_array<float, access::sample> normalArray [[texture(6)]],
+    texture2d_array<float, access::sample> metallicRoughnessArray [[texture(7)]],
+    texture2d_array<float, access::sample> emissiveArray [[texture(8)]],
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
 ) {
@@ -408,7 +417,7 @@ kernel void pathtrace_kernel(
 
     uint rng = pcgHash(gid.x + gid.y * 4099u + params.sampleIndex * 104729u + params.seed * 65537u + 17u);
 
-    // 1. Primary camera ray generation with stratified subpixel jitter + thin-lens DoF
+    // 1. Primary camera ray generation with stratified subpixel jitter + camera motion blur + thin-lens DoF
     float2 jitter = stratifiedSubpixelJitter(gid, params.sampleIndex, params.seed);
     float2 uv = (float2(gid) + jitter) / float2(float(params.width), float(params.height));
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
@@ -417,6 +426,17 @@ kernel void pathtrace_kernel(
     float4 farH  = params.invViewProjMatrix * float4(ndc, 1.0f, 1.0f);
     float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
     float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
+
+    float shutter = params.shutterParams.x;
+    if (shutter > 1e-4f) {
+        float tShutter = rngNextFloat(rng) * shutter;
+        float4 nearH1 = params.nextInvViewProjMatrix * float4(ndc, 0.0f, 1.0f);
+        float4 farH1  = params.nextInvViewProjMatrix * float4(ndc, 1.0f, 1.0f);
+        float3 pNear1 = nearH1.xyz / ((abs(nearH1.w) > 1e-6f) ? nearH1.w : 1.0f);
+        float3 pFar1  = farH1.xyz  / ((abs(farH1.w)  > 1e-6f) ? farH1.w  : 1.0f);
+        pNear = mix(pNear, pNear1, tShutter);
+        pFar  = mix(pFar,  pFar1,  tShutter);
+    }
 
     bool isOrtho = (params.camForwardAndOrthoFlag.w > 0.5f);
     float3 rayDir = ptSafeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
@@ -571,13 +591,52 @@ kernel void pathtrace_kernel(
             N = Ng;
         }
 
+        // V1.8 Analytical triangle UV tangent frame + tangent-space normal map perturbation
+        if (mat.normalTexIndex >= 0) {
+            float2 uv0 = float2(v0.positionAndU.w, v0.normalAndV.w);
+            float2 uv1 = float2(v1.positionAndU.w, v1.normalAndV.w);
+            float2 uv2 = float2(v2.positionAndU.w, v2.normalAndV.w);
+            float3 dp1 = p1w - p0w;
+            float3 dp2 = p2w - p0w;
+            float2 duv1 = uv1 - uv0;
+            float2 duv2 = uv2 - uv0;
+            float det = duv1.x * duv2.y - duv1.y * duv2.x;
+            float3 triT, triB;
+            if (abs(det) > 1e-8f) {
+                float invDet = 1.0f / det;
+                float3 rawT = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
+                float3 rawB = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
+                triT = ptSafeNormalize(rawT - N * dot(rawT, N), float3(1.0f, 0.0f, 0.0f));
+                float handedness = (dot(cross(N, triT), rawB) < 0.0f) ? -1.0f : 1.0f;
+                triB = cross(N, triT) * handedness;
+            } else {
+                ptMakeOrthoBasis(N, triT, triB);
+            }
+            float3 nSample = normalArray.sample(texSampler, hitUV, uint(mat.normalTexIndex), level(0.0f)).xyz;
+            float nScale = max(mat.pbrParams.w, 0.0f);
+            float3 nTS = float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f);
+            nTS = ptSafeNormalize(nTS, float3(0.0f, 0.0f, 1.0f));
+            float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
+            if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) {
+                N = mappedN;
+            }
+        }
+
         float4 texSample = (mat.baseColorTexIndex >= 0)
             ? baseColorArray.sample(texSampler, hitUV, uint(mat.baseColorTexIndex), level(0.0f))
             : float4(1.0f);
         float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
-        float3 emissive = max(mat.emissiveAndCutoff.rgb, float3(0.0f));
+        float3 emissiveTex = (mat.emissiveTexIndex >= 0)
+            ? emissiveArray.sample(texSampler, hitUV, uint(mat.emissiveTexIndex), level(0.0f)).rgb
+            : float3(1.0f);
+        float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
+        if (mat.metallicRoughnessTexIndex >= 0) {
+            float4 mrSample = metallicRoughnessArray.sample(texSampler, hitUV, uint(mat.metallicRoughnessTexIndex), level(0.0f));
+            roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
+            metallic = saturate(metallic * mrSample.b);
+        }
         float clearcoat = saturate(mat.coatTransParams.x);
         float clearcoatRoughness = clamp(mat.coatTransParams.y, 0.02f, 1.0f);
         float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic);
@@ -622,6 +681,39 @@ kernel void pathtrace_kernel(
 
                 if (kind == 0u) {
                     L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+                } else if (kind == 3u) {
+                    // V1.8 Physical Rectangular Softbox Area Light (Monte Carlo emitter sampling -> soft penumbra shadows)
+                    float areaW = max(light.spotParams.x, 1e-3f);
+                    float areaH = max(light.spotParams.y, 1e-3f);
+                    float rollRad = light.spotParams.w;
+                    float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                    float3 baseT, baseB;
+                    ptMakeOrthoBasis(areaDir, baseT, baseB);
+                    float cr = cos(rollRad);
+                    float sr = sin(rollRad);
+                    float3 areaRight = baseT * cr + baseB * sr;
+                    float3 areaUp = -baseT * sr + baseB * cr;
+                    float su = rngNextFloat(rng) - 0.5f;
+                    float sv = rngNextFloat(rng) - 0.5f;
+                    float3 samplePos = light.positionAndKind.xyz + areaRight * (su * areaW) + areaUp * (sv * areaH);
+                    float3 toLight = samplePos - worldP;
+                    float distSq = max(dot(toLight, toLight), 1e-4f);
+                    float dist = sqrt(distSq);
+                    L = toLight / dist;
+                    shadowMaxDist = max(dist - 2e-3f, 1e-3f);
+                    float cosLight = max(dot(-L, areaDir), 0.0f);
+                    if (cosLight <= 1e-4f) {
+                        continue;
+                    }
+                    // Solid-angle weighted radiance with physical area scaling
+                    attenuation = (cosLight * areaW * areaH) / max(distSq, 1e-3f);
+                    float range = light.directionAndRange.w;
+                    if (range > 0.0f) {
+                        float ratio = dist / range;
+                        float r2 = ratio * ratio;
+                        float w = saturate(1.0f - r2 * r2);
+                        attenuation *= w * w;
+                    }
                 } else {
                     float3 toLight = light.positionAndKind.xyz - worldP;
                     float distSq = max(dot(toLight, toLight), 1e-4f);

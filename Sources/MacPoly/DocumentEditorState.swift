@@ -528,6 +528,7 @@ public final class DocumentEditorState {
                 case .directional: iconKind = .directionalLight
                 case .point: iconKind = .pointLight
                 case .spot(_, let outer): iconKind = .spotLight(outerConeRadians: outer * .pi / 180.0)
+                case .area(let width, let height): iconKind = .areaLight(width: width, height: height)
                 }
                 icons.append(SceneIconOverlayItem(
                     objectID: oid,

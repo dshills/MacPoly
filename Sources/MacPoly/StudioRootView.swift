@@ -12,6 +12,7 @@ public struct StudioRootView: View {
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
     @State private var showingDiagnosticsPopover: Bool = false
     @State private var showingAssetLibraryPopover: Bool = false
+    @State private var showingPostFXPopover: Bool = false
     @State private var nodeDrawerHeight: CGFloat = 300
     @State private var nodeDrawerDragBaseHeight: CGFloat? = nil
 
@@ -351,6 +352,21 @@ public struct StudioRootView: View {
                 .accessibilityIdentifier("macpoly.toolbar.assetLibraryButton")
                 .popover(isPresented: $showingAssetLibraryPopover) {
                     AssetLibraryView(editorState: editorState, isPresented: $showingAssetLibraryPopover)
+                }
+
+                Button {
+                    showingPostFXPopover.toggle()
+                } label: {
+                    Label("FX", systemImage: "sparkles")
+                }
+                .buttonStyle(.bordered)
+                .tint(editorState.snapshot.environment.postProcess.isActive ? .accentColor : .secondary)
+                .controlSize(.small)
+                .help("Real-Time Post-Processing (SSAO, HDR Bloom, FXAA, Vignette)")
+                .accessibilityLabel("Post-Processing Effects")
+                .accessibilityIdentifier("macpoly.toolbar.postFXButton")
+                .popover(isPresented: $showingPostFXPopover) {
+                    postFXPopover
                 }
 
                 Toggle(isOn: $editorState.viewportOnly) {
@@ -786,5 +802,105 @@ public struct StudioRootView: View {
         )
         .help("Drag to resize Node Graph Editor drawer")
         .accessibilityIdentifier("macpoly.nodeEditor.resizeHandle")
+    }
+
+    private var postFXPopover: some View {
+        let env = editorState.snapshot.environment
+        let pp = env.postProcess
+
+        func updatePP(_ mutate: (inout PostProcessSettings) -> Void) {
+            var nextEnv = editorState.snapshot.environment
+            mutate(&nextEnv.postProcess)
+            _ = editorState.commit(.updateEnvironment(nextEnv))
+        }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Viewport Post-FX", systemImage: "sparkles")
+                    .font(.headline)
+                Spacer()
+                Button("Cinema") {
+                    var nextEnv = editorState.snapshot.environment
+                    nextEnv.postProcess = .studioCinema
+                    _ = editorState.commit(.updateEnvironment(nextEnv))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+                Button("Reset") {
+                    var nextEnv = editorState.snapshot.environment
+                    nextEnv.postProcess = PostProcessSettings()
+                    _ = editorState.commit(.updateEnvironment(nextEnv))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            Divider()
+
+            Toggle("Screen-Space Ambient Occlusion (SSAO)", isOn: Binding(
+                get: { pp.ssaoEnabled },
+                set: { v in updatePP { $0.ssaoEnabled = v } }
+            ))
+            .font(.caption)
+
+            if pp.ssaoEnabled {
+                HStack {
+                    Text("Intensity").font(.caption2).frame(width: 62, alignment: .leading)
+                    Slider(value: Binding(get: { pp.ssaoIntensity }, set: { v in updatePP { $0.ssaoIntensity = v } }), in: 0...1.8)
+                    Text(String(format: "%.2f", pp.ssaoIntensity)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+                }
+                HStack {
+                    Text("Radius (m)").font(.caption2).frame(width: 62, alignment: .leading)
+                    Slider(value: Binding(get: { pp.ssaoRadius }, set: { v in updatePP { $0.ssaoRadius = v } }), in: 0.1...2.0)
+                    Text(String(format: "%.2f", pp.ssaoRadius)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+                }
+            }
+
+            Toggle("HDR Physically-Based Bloom", isOn: Binding(
+                get: { pp.bloomEnabled },
+                set: { v in updatePP { $0.bloomEnabled = v } }
+            ))
+            .font(.caption)
+
+            if pp.bloomEnabled {
+                HStack {
+                    Text("Intensity").font(.caption2).frame(width: 62, alignment: .leading)
+                    Slider(value: Binding(get: { pp.bloomIntensity }, set: { v in updatePP { $0.bloomIntensity = v } }), in: 0...1.5)
+                    Text(String(format: "%.2f", pp.bloomIntensity)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+                }
+                HStack {
+                    Text("Threshold").font(.caption2).frame(width: 62, alignment: .leading)
+                    Slider(value: Binding(get: { pp.bloomThreshold }, set: { v in updatePP { $0.bloomThreshold = v } }), in: 0.2...4.0)
+                    Text(String(format: "%.2f", pp.bloomThreshold)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+                }
+            }
+
+            Toggle("FXAA 3.11 Edge Anti-Aliasing", isOn: Binding(
+                get: { pp.fxaaEnabled },
+                set: { v in updatePP { $0.fxaaEnabled = v } }
+            ))
+            .font(.caption)
+
+            HStack {
+                Text("Vignette").font(.caption2).frame(width: 62, alignment: .leading)
+                Slider(value: Binding(get: { pp.vignetteIntensity }, set: { v in updatePP { $0.vignetteIntensity = v } }), in: 0...0.8)
+                Text(String(format: "%.2f", pp.vignetteIntensity)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+            }
+
+            HStack {
+                Text("Exposure").font(.caption2).frame(width: 62, alignment: .leading)
+                Slider(value: Binding(
+                    get: { env.exposureStops },
+                    set: { v in
+                        var nextEnv = editorState.snapshot.environment
+                        nextEnv.exposureStops = v
+                        _ = editorState.commit(.updateEnvironment(nextEnv))
+                    }
+                ), in: -3...3)
+                Text(String(format: "%+.1f EV", env.exposureStops)).font(.caption2.monospacedDigit()).frame(width: 44, alignment: .trailing)
+            }
+        }
+        .padding(12)
+        .frame(width: 300)
     }
 }

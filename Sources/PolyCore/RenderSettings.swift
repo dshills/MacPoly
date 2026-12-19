@@ -55,6 +55,8 @@ public enum LightKind: Sendable, Hashable, Codable {
     case directional
     case point
     case spot(innerConeDegrees: Double, outerConeDegrees: Double)
+    /// V1.8 physical rectangular softbox area light (dimensions in meters). Emits along local -Z.
+    case area(width: Double, height: Double)
 }
 
 public struct LightData: Sendable, Hashable, Codable {
@@ -93,6 +95,54 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case courtyard
 }
 
+/// Real-time & offline cinematic post-processing parameters (V1.8).
+/// Default values are disabled/neutral so v1.0–v1.7 deterministic calibration renders remain bit-for-bit identical.
+public struct PostProcessSettings: Sendable, Hashable, Codable {
+    public var ssaoEnabled: Bool
+    public var ssaoIntensity: Double
+    public var ssaoRadius: Double
+    public var bloomEnabled: Bool
+    public var bloomThreshold: Double
+    public var bloomIntensity: Double
+    public var fxaaEnabled: Bool
+    public var vignetteIntensity: Double
+
+    public init(
+        ssaoEnabled: Bool = false,
+        ssaoIntensity: Double = 0.65,
+        ssaoRadius: Double = 0.45,
+        bloomEnabled: Bool = false,
+        bloomThreshold: Double = 1.0,
+        bloomIntensity: Double = 0.28,
+        fxaaEnabled: Bool = false,
+        vignetteIntensity: Double = 0.0
+    ) {
+        self.ssaoEnabled = ssaoEnabled
+        self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
+        self.ssaoRadius = max(0.05, min(4.0, ssaoRadius))
+        self.bloomEnabled = bloomEnabled
+        self.bloomThreshold = max(0.1, min(10.0, bloomThreshold))
+        self.bloomIntensity = max(0.0, min(2.0, bloomIntensity))
+        self.fxaaEnabled = fxaaEnabled
+        self.vignetteIntensity = max(0.0, min(1.0, vignetteIntensity))
+    }
+
+    public static let studioCinema = PostProcessSettings(
+        ssaoEnabled: true,
+        ssaoIntensity: 0.75,
+        ssaoRadius: 0.5,
+        bloomEnabled: true,
+        bloomThreshold: 1.0,
+        bloomIntensity: 0.32,
+        fxaaEnabled: true,
+        vignetteIntensity: 0.14
+    )
+
+    public var isActive: Bool {
+        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5
+    }
+}
+
 public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var preset: EnvironmentPreset
     /// Linear RGB background color.
@@ -110,6 +160,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var hdriBackgroundBlur: Double
     /// Whether the HDRI dome is rendered as the visible background skybox.
     public var hdriVisibleInBackground: Bool
+    /// Real-time & look-dev post-processing stack (SSAO, HDR Bloom, FXAA, Vignette).
+    public var postProcess: PostProcessSettings
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -120,7 +172,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriImageID: ImageID? = nil,
         hdriRotationDegrees: Double = 0.0,
         hdriBackgroundBlur: Double = 0.15,
-        hdriVisibleInBackground: Bool = false
+        hdriVisibleInBackground: Bool = false,
+        postProcess: PostProcessSettings = PostProcessSettings()
     ) {
         self.preset = preset
         self.backgroundColor = backgroundColor
@@ -131,11 +184,13 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         self.hdriRotationDegrees = hdriRotationDegrees
         self.hdriBackgroundBlur = hdriBackgroundBlur
         self.hdriVisibleInBackground = hdriVisibleInBackground
+        self.postProcess = postProcess
     }
 
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
+        case postProcess
     }
 
     public init(from decoder: any Decoder) throws {
@@ -149,6 +204,23 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         hdriRotationDegrees = try c.decodeIfPresent(Double.self, forKey: .hdriRotationDegrees) ?? 0.0
         hdriBackgroundBlur = try c.decodeIfPresent(Double.self, forKey: .hdriBackgroundBlur) ?? 0.15
         hdriVisibleInBackground = try c.decodeIfPresent(Bool.self, forKey: .hdriVisibleInBackground) ?? false
+        postProcess = try c.decodeIfPresent(PostProcessSettings.self, forKey: .postProcess) ?? PostProcessSettings()
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(preset, forKey: .preset)
+        try c.encode(backgroundColor, forKey: .backgroundColor)
+        try c.encode(exposureStops, forKey: .exposureStops)
+        try c.encode(ambientIntensity, forKey: .ambientIntensity)
+        try c.encode(studioPreviewOverride, forKey: .studioPreviewOverride)
+        try c.encodeIfPresent(hdriImageID, forKey: .hdriImageID)
+        try c.encode(hdriRotationDegrees, forKey: .hdriRotationDegrees)
+        try c.encode(hdriBackgroundBlur, forKey: .hdriBackgroundBlur)
+        try c.encode(hdriVisibleInBackground, forKey: .hdriVisibleInBackground)
+        if postProcess != PostProcessSettings() {
+            try c.encode(postProcess, forKey: .postProcess)
+        }
     }
 }
 
@@ -198,6 +270,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
     public var apertureFStop: Double
     public var focusDistance: Double
     public var enableAOVExport: Bool
+    /// Shutter fraction in [0, 1] for camera motion blur (0 = off, 0.5 = 180° cinema shutter).
+    public var motionBlurShutter: Double
 
     public init(
         samplesPerPixel: Int = 32,
@@ -205,7 +279,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         enableDenoiser: Bool = true,
         apertureFStop: Double = 0.0,
         focusDistance: Double = 6.0,
-        enableAOVExport: Bool = false
+        enableAOVExport: Bool = false,
+        motionBlurShutter: Double = 0.0
     ) {
         self.samplesPerPixel = max(1, min(4096, samplesPerPixel))
         self.maxBounces = max(1, min(16, maxBounces))
@@ -213,6 +288,22 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         self.apertureFStop = max(0.0, apertureFStop)
         self.focusDistance = max(0.05, focusDistance)
         self.enableAOVExport = enableAOVExport
+        self.motionBlurShutter = max(0.0, min(1.0, motionBlurShutter))
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case samplesPerPixel, maxBounces, enableDenoiser, apertureFStop, focusDistance, enableAOVExport, motionBlurShutter
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        samplesPerPixel = max(1, min(4096, try c.decodeIfPresent(Int.self, forKey: .samplesPerPixel) ?? 32))
+        maxBounces = max(1, min(16, try c.decodeIfPresent(Int.self, forKey: .maxBounces) ?? 6))
+        enableDenoiser = try c.decodeIfPresent(Bool.self, forKey: .enableDenoiser) ?? true
+        apertureFStop = max(0.0, try c.decodeIfPresent(Double.self, forKey: .apertureFStop) ?? 0.0)
+        focusDistance = max(0.05, try c.decodeIfPresent(Double.self, forKey: .focusDistance) ?? 6.0)
+        enableAOVExport = try c.decodeIfPresent(Bool.self, forKey: .enableAOVExport) ?? false
+        motionBlurShutter = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .motionBlurShutter) ?? 0.0))
     }
 }
 

@@ -439,12 +439,21 @@ public enum USDExporter {
             lines.append("\(childIndent)}")
 
         case .light(let light):
-            let lightPrimType = light.kind == .directional ? "DistantLight" : "SphereLight"
+            let lightPrimType: String
+            switch light.kind {
+            case .directional: lightPrimType = "DistantLight"
+            case .area: lightPrimType = "RectLight"
+            case .point, .spot: lightPrimType = "SphereLight"
+            }
             lines.append("\(childIndent)def \(lightPrimType) \"Light\"")
             lines.append("\(childIndent){")
             let li = childIndent + "    "
             lines.append("\(li)color3f inputs:color = (\(fmt(light.color.x)), \(fmt(light.color.y)), \(fmt(light.color.z)))")
             lines.append("\(li)float inputs:intensity = \(fmt(light.intensity))")
+            if case .area(let width, let height) = light.kind {
+                lines.append("\(li)float inputs:width = \(fmt(width))")
+                lines.append("\(li)float inputs:height = \(fmt(height))")
+            }
             lines.append("\(childIndent)}")
 
         case .empty:

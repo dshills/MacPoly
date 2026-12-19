@@ -244,6 +244,7 @@ public struct SceneIconOverlayItem: Sendable, Hashable {
         case directionalLight
         case pointLight
         case spotLight(outerConeRadians: Double)
+        case areaLight(width: Double, height: Double)
         case empty
     }
 
@@ -525,6 +526,18 @@ public struct LightUniform: Sendable {
     /// x = innerCos, y = outerCos, z = castsShadows (1.0/0.0), w = 0.
     public var spotParams: SIMD4<Float>
 
+    public static func computeAreaRollRadians(direction: SIMD3<Float>, right: SIMD3<Float>) -> Float {
+        let lenSq = simd_length_squared(direction)
+        let dir = lenSq > 1e-10 ? simd_normalize(direction) : SIMD3<Float>(0, -1, 0)
+        let upRef = abs(dir.y) < 0.99 ? SIMD3<Float>(0, 1, 0) : SIMD3<Float>(1, 0, 0)
+        let tRaw = simd_cross(upRef, dir)
+        let baseT = simd_length_squared(tRaw) > 1e-10 ? simd_normalize(tRaw) : SIMD3<Float>(1, 0, 0)
+        let baseB = simd_cross(dir, baseT)
+        let rLenSq = simd_length_squared(right)
+        let r = rLenSq > 1e-10 ? simd_normalize(right) : baseT
+        return atan2(simd_dot(r, baseB), simd_dot(r, baseT))
+    }
+
     public init(
         position: SIMD3<Float> = .zero,
         kind: UInt32 = 0,
@@ -534,12 +547,54 @@ public struct LightUniform: Sendable {
         intensity: Float = 0.0,
         innerCos: Float = 1.0,
         outerCos: Float = 0.0,
-        castsShadows: Bool = false
+        castsShadows: Bool = false,
+        areaRollRadians: Float = 0.0
     ) {
         self.positionAndKind = SIMD4<Float>(position, Float(kind))
         self.directionAndRange = SIMD4<Float>(direction, range)
         self.colorAndIntensity = SIMD4<Float>(color, intensity)
-        self.spotParams = SIMD4<Float>(innerCos, outerCos, castsShadows ? 1.0 : 0.0, 0.0)
+        self.spotParams = SIMD4<Float>(innerCos, outerCos, castsShadows ? 1.0 : 0.0, areaRollRadians)
+    }
+}
+
+/// Real-time post-processing compute uniforms (112 bytes, 16-byte aligned).
+public struct PostProcessUniforms: Sendable {
+    public var invProjMatrix: simd_float4x4
+    /// x = ssaoIntensity, y = ssaoRadius, z = bloomThreshold, w = bloomIntensity
+    public var params0: SIMD4<Float>
+    /// x = vignetteIntensity, y = exposureLinear, z = blurDirectionX, w = blurDirectionY
+    public var params1: SIMD4<Float>
+    public var width: UInt32
+    public var height: UInt32
+    /// bit0 = ssaoEnabled, bit1 = bloomEnabled, bit2 = fxaaEnabled, bit3 = isOrtho
+    public var flags: UInt32
+    public var pad0: UInt32
+
+    public static let flagSSAO: UInt32 = 1 << 0
+    public static let flagBloom: UInt32 = 1 << 1
+    public static let flagFXAA: UInt32 = 1 << 2
+    public static let flagOrtho: UInt32 = 1 << 3
+
+    public init(
+        invProjMatrix: simd_float4x4 = matrix_identity_float4x4,
+        ssaoIntensity: Float = 0.65,
+        ssaoRadius: Float = 0.45,
+        bloomThreshold: Float = 1.0,
+        bloomIntensity: Float = 0.28,
+        vignetteIntensity: Float = 0.0,
+        exposureLinear: Float = 1.0,
+        blurDir: SIMD2<Float> = SIMD2<Float>(1, 0),
+        width: UInt32 = 1,
+        height: UInt32 = 1,
+        flags: UInt32 = 0
+    ) {
+        self.invProjMatrix = invProjMatrix
+        self.params0 = SIMD4<Float>(ssaoIntensity, ssaoRadius, bloomThreshold, bloomIntensity)
+        self.params1 = SIMD4<Float>(vignetteIntensity, exposureLinear, blurDir.x, blurDir.y)
+        self.width = width
+        self.height = height
+        self.flags = flags
+        self.pad0 = 0
     }
 }
 

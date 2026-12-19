@@ -1221,7 +1221,8 @@ public enum PackageCodec {
     private static let environmentKnownKeys: Set<String> = [
         "preset", "backgroundColor", "ambientColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
-        "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground"
+        "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
+        "postProcess"
     ]
 
     public static func encodeScene(
@@ -1360,6 +1361,10 @@ public enum PackageCodec {
                     lObj["lightType"] = .string("spot")
                     lObj["innerConeAngleDegrees"] = .double(inner)
                     lObj["outerConeAngleDegrees"] = .double(outer)
+                case .area(let width, let height):
+                    lObj["lightType"] = .string("area")
+                    lObj["areaWidth"] = .double(width)
+                    lObj["areaHeight"] = .double(height)
                 }
                 oObj["light"] = .object(lObj)
             }
@@ -1387,6 +1392,19 @@ public enum PackageCodec {
         }
         if snapshot.environment.hdriVisibleInBackground {
             envObj["hdriVisibleInBackground"] = .bool(true)
+        }
+        if snapshot.environment.postProcess != PostProcessSettings() {
+            let pp = snapshot.environment.postProcess
+            envObj["postProcess"] = .object([
+                "ssaoEnabled": .bool(pp.ssaoEnabled),
+                "ssaoIntensity": .double(pp.ssaoIntensity),
+                "ssaoRadius": .double(pp.ssaoRadius),
+                "bloomEnabled": .bool(pp.bloomEnabled),
+                "bloomThreshold": .double(pp.bloomThreshold),
+                "bloomIntensity": .double(pp.bloomIntensity),
+                "fxaaEnabled": .bool(pp.fxaaEnabled),
+                "vignetteIntensity": .double(pp.vignetteIntensity)
+            ])
         }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
@@ -1761,6 +1779,13 @@ public enum PackageCodec {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Invalid spot cone angles on object \(oid.uuidString).")
                     }
                     lightKind = .spot(innerConeDegrees: inner, outerConeDegrees: outer)
+                case "area":
+                    guard let width = lightObj["areaWidth"]?.doubleValue,
+                          let height = lightObj["areaHeight"]?.doubleValue,
+                          width > 1e-4, height > 1e-4 else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid area light size on object \(oid.uuidString).")
+                    }
+                    lightKind = .area(width: width, height: height)
                 default:
                     throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported lightType '\(ltStr)'.")
                 }
@@ -1846,6 +1871,20 @@ public enum PackageCodec {
             hdriVisibleInBackground = false
         }
 
+        var postProcess = PostProcessSettings()
+        if let ppObj = envObj["postProcess"]?.objectValue {
+            postProcess = PostProcessSettings(
+                ssaoEnabled: ppObj["ssaoEnabled"]?.boolValue ?? false,
+                ssaoIntensity: ppObj["ssaoIntensity"]?.doubleValue ?? 0.65,
+                ssaoRadius: ppObj["ssaoRadius"]?.doubleValue ?? 0.45,
+                bloomEnabled: ppObj["bloomEnabled"]?.boolValue ?? false,
+                bloomThreshold: ppObj["bloomThreshold"]?.doubleValue ?? 1.0,
+                bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
+                fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
+                vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0
+            )
+        }
+
         if !captureUnknownKeys(from: envObj, knownKeys: environmentKnownKeys, prefix: "scene.environment:", into: &unknownOptionalJSON, limits: limits) {
             lossless = false
         }
@@ -1858,7 +1897,8 @@ public enum PackageCodec {
             hdriImageID: hdriImageID,
             hdriRotationDegrees: hdriRotationDegrees,
             hdriBackgroundBlur: hdriBackgroundBlur,
-            hdriVisibleInBackground: hdriVisibleInBackground
+            hdriVisibleInBackground: hdriVisibleInBackground,
+            postProcess: postProcess
         )
 
         // Resources index

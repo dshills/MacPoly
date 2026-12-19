@@ -92,9 +92,13 @@ internal struct PTMaterial: Sendable {
     var coatTransParams: SIMD4<Float>
     var sheenParams: SIMD4<Float>
     var baseColorTexIndex: Int32
+    var normalTexIndex: Int32
+    var metallicRoughnessTexIndex: Int32
+    var emissiveTexIndex: Int32
     var materialFlags: UInt32
     var pad0: UInt32 = 0
     var pad1: UInt32 = 0
+    var pad2: UInt32 = 0
 
     static let flagDoubleSided: UInt32 = 1 << 0
     static let flagAlphaMask: UInt32 = 1 << 1
@@ -102,12 +106,14 @@ internal struct PTMaterial: Sendable {
 
 internal struct PTFrameUniforms: Sendable {
     var invViewProjMatrix: simd_float4x4
+    var nextInvViewProjMatrix: simd_float4x4
     var viewProjMatrix: simd_float4x4
     var camRightAndLensRadius: SIMD4<Float>
     var camUpAndFocusDistance: SIMD4<Float>
     var camForwardAndOrthoFlag: SIMD4<Float>
     var backgroundAndAlpha: SIMD4<Float>
     var hdriParams: SIMD4<Float>
+    var shutterParams: SIMD4<Float>
     var width: UInt32
     var height: UInt32
     var sampleIndex: UInt32
@@ -190,6 +196,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         let hasAlphaMask: Bool
         let hdriTexture: any MTLTexture
         let baseColorArrayTexture: any MTLTexture
+        let normalArrayTexture: any MTLTexture
+        let metallicRoughnessArrayTexture: any MTLTexture
+        let emissiveArrayTexture: any MTLTexture
         let baseColorSampler: any MTLSamplerState
 
         init(
@@ -206,6 +215,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             hasAlphaMask: Bool,
             hdriTexture: any MTLTexture,
             baseColorArrayTexture: any MTLTexture,
+            normalArrayTexture: any MTLTexture,
+            metallicRoughnessArrayTexture: any MTLTexture,
+            emissiveArrayTexture: any MTLTexture,
             baseColorSampler: any MTLSamplerState
         ) {
             self.tlas = tlas
@@ -221,6 +233,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             self.hasAlphaMask = hasAlphaMask
             self.hdriTexture = hdriTexture
             self.baseColorArrayTexture = baseColorArrayTexture
+            self.normalArrayTexture = normalArrayTexture
+            self.metallicRoughnessArrayTexture = metallicRoughnessArrayTexture
+            self.emissiveArrayTexture = emissiveArrayTexture
             self.baseColorSampler = baseColorSampler
         }
     }
@@ -382,7 +397,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         height: Int,
         settings: PathTracerSettings = PathTracerSettings(),
         transparentBackground: Bool = false,
-        forRender: Bool = true
+        forRender: Bool = true,
+        nextCameraViewProjMatrix: simd_float4x4? = nil
     ) throws -> PathTraceOutput {
         guard device.supportsRaytracing else {
             throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
@@ -450,7 +466,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             apertureFStop: settings.apertureFStop,
             focusDistance: settings.focusDistance,
             transparentBackground: effectiveTransparent,
-            seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x9E37_79B9)
+            seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x9E37_79B9),
+            motionBlurShutter: settings.motionBlurShutter,
+            nextCameraViewProjMatrix: nextCameraViewProjMatrix
         )
 
         // Batch SPP dispatches across multiple command buffers to prevent macOS GPU watchdog timeouts
@@ -828,22 +846,32 @@ public final class MetalPathTracer: @unchecked Sendable {
         var tlasDescriptors: [MTLAccelerationStructureInstanceDescriptor] = []
         var baseColorImages: [ImageResource] = []
         var baseColorSliceBySHA: [String: Int32] = [:]
+        var normalImages: [ImageResource] = []
+        var normalSliceBySHA: [String: Int32] = [:]
+        var mrImages: [ImageResource] = []
+        var mrSliceBySHA: [String: Int32] = [:]
+        var emissiveImages: [ImageResource] = []
+        var emissiveSliceBySHA: [String: Int32] = [:]
         var hasAnyAlphaMask = false
 
-        func baseColorSlice(for mat: MaterialResource) -> Int32 {
-            guard let binding = mat.baseColorTexture,
+        func allocateSlice(
+            binding: TextureBinding?,
+            images: inout [ImageResource],
+            sliceBySHA: inout [String: Int32]
+        ) -> Int32 {
+            guard let binding,
                   let img = packet.images[binding.imageID],
                   !img.isMissingOrCorrupt,
                   !img.encodedBytes.isEmpty else {
                 return -1
             }
-            if let existing = baseColorSliceBySHA[img.sha256] {
+            if let existing = sliceBySHA[img.sha256] {
                 return existing
             }
-            guard baseColorImages.count < 16 else { return -1 }
-            let idx = Int32(baseColorImages.count)
-            baseColorImages.append(img)
-            baseColorSliceBySHA[img.sha256] = idx
+            guard images.count < 16 else { return -1 }
+            let idx = Int32(images.count)
+            images.append(img)
+            sliceBySHA[img.sha256] = idx
             return idx
         }
 
@@ -857,8 +885,17 @@ public final class MetalPathTracer: @unchecked Sendable {
                 }
                 let newIdx = UInt32(flatMaterials.count)
                 if case .mask = mat.alphaMode { hasAnyAlphaMask = true }
-                let slice = baseColorSlice(for: mat)
-                flatMaterials.append(Self.packMaterial(mat, baseColorTexIndex: slice))
+                let bcSlice = allocateSlice(binding: mat.baseColorTexture, images: &baseColorImages, sliceBySHA: &baseColorSliceBySHA)
+                let nmSlice = allocateSlice(binding: mat.normalTexture, images: &normalImages, sliceBySHA: &normalSliceBySHA)
+                let mrSlice = allocateSlice(binding: mat.metallicRoughnessTexture, images: &mrImages, sliceBySHA: &mrSliceBySHA)
+                let emSlice = allocateSlice(binding: mat.emissiveTexture, images: &emissiveImages, sliceBySHA: &emissiveSliceBySHA)
+                flatMaterials.append(Self.packMaterial(
+                    mat,
+                    baseColorTexIndex: bcSlice,
+                    normalTexIndex: nmSlice,
+                    metallicRoughnessTexIndex: mrSlice,
+                    emissiveTexIndex: emSlice
+                ))
                 materialIndexByID[matID] = newIdx
                 return newIdx
             }
@@ -866,7 +903,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 return defIdx
             }
             let newIdx = UInt32(flatMaterials.count)
-            flatMaterials.append(Self.packMaterial(MaterialResource(name: "Default"), baseColorTexIndex: -1))
+            flatMaterials.append(Self.packMaterial(MaterialResource(name: "Default")))
             defaultMaterialIndex = newIdx
             return newIdx
         }
@@ -988,10 +1025,33 @@ public final class MetalPathTracer: @unchecked Sendable {
             label: "MacPoly.PT.Instances"
         )
         let materialBuffer = try makeSharedBuffer(
-            array: flatMaterials.isEmpty ? [Self.packMaterial(MaterialResource(name: "Default"), baseColorTexIndex: -1)] : flatMaterials,
+            array: flatMaterials.isEmpty ? [Self.packMaterial(MaterialResource(name: "Default"))] : flatMaterials,
             label: "MacPoly.PT.Materials"
         )
-        let baseColorArrayTex = try buildBaseColorTextureArray(images: baseColorImages)
+        let baseColorArrayTex = try buildTextureArray(
+            images: baseColorImages,
+            pixelFormat: .rgba8Unorm_srgb,
+            defaultPixel: (255, 255, 255, 255),
+            label: "MacPoly.PT.BaseColorArray"
+        )
+        let normalArrayTex = try buildTextureArray(
+            images: normalImages,
+            pixelFormat: .rgba8Unorm,
+            defaultPixel: (128, 128, 255, 255),
+            label: "MacPoly.PT.NormalArray"
+        )
+        let mrArrayTex = try buildTextureArray(
+            images: mrImages,
+            pixelFormat: .rgba8Unorm,
+            defaultPixel: (255, 255, 255, 255),
+            label: "MacPoly.PT.MetallicRoughnessArray"
+        )
+        let emissiveArrayTex = try buildTextureArray(
+            images: emissiveImages,
+            pixelFormat: .rgba8Unorm_srgb,
+            defaultPixel: (255, 255, 255, 255),
+            label: "MacPoly.PT.EmissiveArray"
+        )
         let baseColorSampler = resourceCache.sampler(for: nil)
 
         return PreparedScene(
@@ -1008,16 +1068,24 @@ public final class MetalPathTracer: @unchecked Sendable {
             hasAlphaMask: hasAnyAlphaMask,
             hdriTexture: hdriTex,
             baseColorArrayTexture: baseColorArrayTex,
+            normalArrayTexture: normalArrayTex,
+            metallicRoughnessArrayTexture: mrArrayTex,
+            emissiveArrayTexture: emissiveArrayTex,
             baseColorSampler: baseColorSampler
         )
     }
 
-    private func buildBaseColorTextureArray(images: [ImageResource]) throws -> any MTLTexture {
+    private func buildTextureArray(
+        images: [ImageResource],
+        pixelFormat: MTLPixelFormat,
+        defaultPixel: (UInt8, UInt8, UInt8, UInt8),
+        label: String
+    ) throws -> any MTLTexture {
         let sliceSize = images.isEmpty ? 4 : 512
         let sliceCount = max(1, images.count)
         let desc = MTLTextureDescriptor()
         desc.textureType = .type2DArray
-        desc.pixelFormat = .rgba8Unorm_srgb
+        desc.pixelFormat = pixelFormat
         desc.width = sliceSize
         desc.height = sliceSize
         desc.arrayLength = sliceCount
@@ -1025,21 +1093,30 @@ public final class MetalPathTracer: @unchecked Sendable {
         desc.usage = [.shaderRead]
         desc.storageMode = .shared
         guard let texArray = device.makeTexture(descriptor: desc) else {
-            throw PolyMetalError.commandExecutionFailed("Failed to allocate path-tracer baseColor texture array.")
+            throw PolyMetalError.commandExecutionFailed("Failed to allocate path-tracer texture array \(label).")
         }
-        texArray.label = "MacPoly.PT.BaseColorArray"
+        texArray.label = label
 
         let bytesPerRow = sliceSize * 4
         let region = MTLRegion(origin: MTLOrigin(x: 0, y: 0, z: 0), size: MTLSize(width: sliceSize, height: sliceSize, depth: 1))
         if images.isEmpty {
-            let white = [UInt8](repeating: 255, count: sliceSize * sliceSize * 4)
-            white.withUnsafeBytes { raw in
+            var defBuf = [UInt8](repeating: 0, count: sliceSize * sliceSize * 4)
+            for p in stride(from: 0, to: defBuf.count, by: 4) {
+                defBuf[p + 0] = defaultPixel.0
+                defBuf[p + 1] = defaultPixel.1
+                defBuf[p + 2] = defaultPixel.2
+                defBuf[p + 3] = defaultPixel.3
+            }
+            defBuf.withUnsafeBytes { raw in
                 texArray.replace(region: region, mipmapLevel: 0, slice: 0, withBytes: raw.baseAddress!, bytesPerRow: bytesPerRow, bytesPerImage: bytesPerRow * sliceSize)
             }
             return texArray
         }
 
-        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let isLinear = (pixelFormat == .rgba8Unorm)
+        let colorSpace = (isLinear
+            ? CGColorSpaceCreateDeviceRGB()
+            : (CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()))
         for (idx, img) in images.enumerated() {
             var rgba = [UInt8](repeating: 255, count: sliceSize * sliceSize * 4)
             if let source = CGImageSourceCreateWithData(img.encodedBytes as CFData, nil),
@@ -1058,7 +1135,6 @@ public final class MetalPathTracer: @unchecked Sendable {
                         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: sliceSize, height: sliceSize))
                     }
                 }
-                // Unpremultiply alpha for straight alpha in texture array
                 for p in stride(from: 0, to: rgba.count, by: 4) {
                     let a = rgba[p + 3]
                     if a > 0 && a < 255 {
@@ -1076,7 +1152,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         return texArray
     }
 
-    private static func packMaterial(_ mat: MaterialResource, baseColorTexIndex: Int32) -> PTMaterial {
+    private static func packMaterial(
+        _ mat: MaterialResource,
+        baseColorTexIndex: Int32 = -1,
+        normalTexIndex: Int32 = -1,
+        metallicRoughnessTexIndex: Int32 = -1,
+        emissiveTexIndex: Int32 = -1
+    ) -> PTMaterial {
         let cutoff: Float
         var matFlags: UInt32 = mat.doubleSided ? PTMaterial.flagDoubleSided : 0
         if case .mask(let c) = mat.alphaMode {
@@ -1102,7 +1184,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 Float(mat.metallicFactor),
                 Float(mat.roughnessFactor),
                 Float(mat.occlusionStrength),
-                mat.doubleSided ? 1.0 : 0.0
+                Float(mat.normalScale)
             ),
             coatTransParams: SIMD4<Float>(
                 Float(mat.clearcoatFactor),
@@ -1117,6 +1199,9 @@ public final class MetalPathTracer: @unchecked Sendable {
                 Float(mat.sheenRoughness)
             ),
             baseColorTexIndex: baseColorTexIndex,
+            normalTexIndex: normalTexIndex,
+            metallicRoughnessTexIndex: metallicRoughnessTexIndex,
+            emissiveTexIndex: emissiveTexIndex,
             materialFlags: matFlags
         )
     }
@@ -1163,20 +1248,30 @@ public final class MetalPathTracer: @unchecked Sendable {
             guard gpuLights.count < ShaderConstants.maxLights else { break }
 
             let kindCode: UInt32
+            var innerOrWidth = Float(light.innerCosine)
+            var outerOrHeight = Float(light.outerCosine)
+            var rollRad: Float = 0.0
+            let dirF = SIMD3<Float>(
+                Float(light.worldDirection.x),
+                Float(light.worldDirection.y),
+                Float(light.worldDirection.z)
+            )
             switch light.kind {
             case .directional: kindCode = 0
             case .point: kindCode = 1
             case .spot: kindCode = 2
+            case .area(let width, let height):
+                kindCode = 3
+                innerOrWidth = Float(max(width, 1e-3))
+                outerOrHeight = Float(max(height, 1e-3))
+                let rightF = SIMD3<Float>(Float(light.worldRight.x), Float(light.worldRight.y), Float(light.worldRight.z))
+                rollRad = LightUniform.computeAreaRollRadians(direction: dirF, right: rightF)
             }
 
             gpuLights.append(LightUniform(
                 position: light.cameraRelativePosition,
                 kind: kindCode,
-                direction: SIMD3<Float>(
-                    Float(light.worldDirection.x),
-                    Float(light.worldDirection.y),
-                    Float(light.worldDirection.z)
-                ),
+                direction: dirF,
                 range: Float(light.range ?? 0.0),
                 color: SIMD3<Float>(
                     Float(light.linearColor.x),
@@ -1184,9 +1279,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                     Float(light.linearColor.z)
                 ),
                 intensity: Float(light.intensity),
-                innerCos: Float(light.innerCosine),
-                outerCos: Float(light.outerCosine),
-                castsShadows: light.castsShadows
+                innerCos: innerOrWidth,
+                outerCos: outerOrHeight,
+                castsShadows: light.castsShadows,
+                areaRollRadians: rollRad
             ))
         }
 
@@ -1232,7 +1328,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         apertureFStop: Double,
         focusDistance: Double,
         transparentBackground: Bool,
-        seed: UInt32
+        seed: UInt32,
+        motionBlurShutter: Double = 0.0,
+        nextCameraViewProjMatrix: simd_float4x4? = nil
     ) -> PTFrameUniforms {
         // Exact double-precision inverse of camera-relative viewProjMatrix
         var shiftToWorld = matrix_identity_double4x4
@@ -1248,6 +1346,29 @@ public final class MetalPathTracer: @unchecked Sendable {
                 SIMD4<Float>(Float(crInvVPDouble.columns.3.x), Float(crInvVPDouble.columns.3.y), Float(crInvVPDouble.columns.3.z), Float(crInvVPDouble.columns.3.w))
             ))
             : matrix_identity_float4x4
+        let nextInvViewProjFloat: simd_float4x4
+        let effectiveShutter: Float
+        if let nextVP = nextCameraViewProjMatrix, motionBlurShutter > 1e-4 {
+            let nvpD = simd_double4x4(columns: (
+                SIMD4<Double>(Double(nextVP.columns.0.x), Double(nextVP.columns.0.y), Double(nextVP.columns.0.z), Double(nextVP.columns.0.w)),
+                SIMD4<Double>(Double(nextVP.columns.1.x), Double(nextVP.columns.1.y), Double(nextVP.columns.1.z), Double(nextVP.columns.1.w)),
+                SIMD4<Double>(Double(nextVP.columns.2.x), Double(nextVP.columns.2.y), Double(nextVP.columns.2.z), Double(nextVP.columns.2.w)),
+                SIMD4<Double>(Double(nextVP.columns.3.x), Double(nextVP.columns.3.y), Double(nextVP.columns.3.z), Double(nextVP.columns.3.w))
+            ))
+            let nInv = nvpD.inverse
+            nextInvViewProjFloat = nInv.isFinite
+                ? simd_float4x4(columns: (
+                    SIMD4<Float>(Float(nInv.columns.0.x), Float(nInv.columns.0.y), Float(nInv.columns.0.z), Float(nInv.columns.0.w)),
+                    SIMD4<Float>(Float(nInv.columns.1.x), Float(nInv.columns.1.y), Float(nInv.columns.1.z), Float(nInv.columns.1.w)),
+                    SIMD4<Float>(Float(nInv.columns.2.x), Float(nInv.columns.2.y), Float(nInv.columns.2.z), Float(nInv.columns.2.w)),
+                    SIMD4<Float>(Float(nInv.columns.3.x), Float(nInv.columns.3.y), Float(nInv.columns.3.z), Float(nInv.columns.3.w))
+                ))
+                : invViewProjFloat
+            effectiveShutter = Float(max(0.0, min(1.0, motionBlurShutter)))
+        } else {
+            nextInvViewProjFloat = invViewProjFloat
+            effectiveShutter = 0.0
+        }
 
         let fwdRaw = SIMD3<Float>(
             Float(packet.activeCamera.forward.x),
@@ -1281,12 +1402,14 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         return PTFrameUniforms(
             invViewProjMatrix: invViewProjFloat,
+            nextInvViewProjMatrix: nextInvViewProjFloat,
             viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
             camRightAndLensRadius: SIMD4<Float>(camRight, lensRadius),
             camUpAndFocusDistance: SIMD4<Float>(camUp, Float(max(focusDistance, 0.05))),
             camForwardAndOrthoFlag: SIMD4<Float>(camForward, isOrtho ? 1.0 : 0.0),
             backgroundAndAlpha: SIMD4<Float>(bgRGB, transparentBackground ? 1.0 : 0.0),
             hdriParams: SIMD4<Float>(hdriRot, hdriVisible, ambientIntensity, exposureLinear),
+            shutterParams: SIMD4<Float>(effectiveShutter, 0.0, 0.0, 0.0),
             width: UInt32(width),
             height: UInt32(height),
             sampleIndex: 0,
@@ -1334,6 +1457,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setTexture(aovDepth, index: 3)
         encoder.setTexture(prepared.hdriTexture, index: 4)
         encoder.setTexture(prepared.baseColorArrayTexture, index: 5)
+        encoder.setTexture(prepared.normalArrayTexture, index: 6)
+        encoder.setTexture(prepared.metallicRoughnessArrayTexture, index: 7)
+        encoder.setTexture(prepared.emissiveArrayTexture, index: 8)
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
 

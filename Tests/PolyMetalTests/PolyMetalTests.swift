@@ -1911,4 +1911,216 @@ final class PolyMetalTests: XCTestCase {
         XCTAssertGreaterThan(br.r + br.g, br.b * 2 + 60, "Bottom-right quadrant should be yellow, got \(br)")
         XCTAssertNotNil(out.aovs?.albedoPNG)
     }
+
+    func testV18_PathTracerFullPBRTexturesAreaLightAndMotionBlur() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else {
+            throw XCTSkip("Hardware Metal ray tracing not available on this device")
+        }
+
+        // Emissive split texture: left half bright warm orange, right half black
+        var emRGBA = [UInt8](repeating: 255, count: 32 * 32 * 4)
+        var nmRGBA = [UInt8](repeating: 255, count: 32 * 32 * 4)
+        for y in 0..<32 {
+            for x in 0..<32 {
+                let idx = (y * 32 + x) * 4
+                if x < 16 {
+                    emRGBA[idx + 0] = 255; emRGBA[idx + 1] = 160; emRGBA[idx + 2] = 40
+                } else {
+                    emRGBA[idx + 0] = 0; emRGBA[idx + 1] = 0; emRGBA[idx + 2] = 0
+                }
+                // Tilted tangent-space normal map (+X tilted: R=235, G=128, B=180)
+                nmRGBA[idx + 0] = 235; nmRGBA[idx + 1] = 128; nmRGBA[idx + 2] = 180
+            }
+        }
+        let emPNG = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(emRGBA), width: 32, height: 32, isSRGB: true).get()
+        let nmPNG = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(nmRGBA), width: 32, height: 32, isSRGB: false).get()
+
+        let emImage = ImageResource(name: "emissive_split.png", format: .png, width: 32, height: 32, encodedBytes: emPNG)
+        let nmImage = ImageResource(name: "tilted_normal.png", format: .png, width: 32, height: 32, encodedBytes: nmPNG)
+
+        var snapshot = DocumentSnapshot.makeEmpty(name: "V18PathTracer")
+        snapshot.images[emImage.id] = emImage
+        snapshot.images[nmImage.id] = nmImage
+        snapshot.environment.ambientIntensity = 0.05
+        snapshot.environment.backgroundColor = SIMD3<Double>(0.02, 0.02, 0.03)
+
+        let meshID = MeshID()
+        let cubeMesh = MeshHandle.cube(id: meshID, size: SIMD3<Double>(2.0, 2.0, 2.0))
+        snapshot.meshes[meshID] = cubeMesh
+        snapshot.meshNames[meshID] = "Cube"
+
+        let mat = MaterialResource(
+            name: "EmissiveNormalMat",
+            baseColorFactor: SIMD4<Double>(0.25, 0.25, 0.28, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.5,
+            normalScale: 1.0,
+            emissiveFactor: SIMD3<Double>(3.0, 2.0, 0.8),
+            normalTexture: TextureBinding(imageID: nmImage.id),
+            emissiveTexture: TextureBinding(imageID: emImage.id)
+        )
+        snapshot.materials[mat.id] = mat
+
+        let cubeObj = SceneObject(
+            name: "Cube",
+            collectionID: snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [mat.id]))
+        )
+        let camObj = SceneObject(
+            name: "Cam",
+            collectionID: snapshot.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 0, 4.5), target: .zero),
+            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 50.0)))
+        )
+        let areaLightObj = SceneObject(
+            name: "Softbox",
+            collectionID: snapshot.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(2.0, 3.0, 3.5), target: .zero),
+            kind: .light(LightData(kind: .area(width: 2.5, height: 2.0), color: SIMD3<Double>(0.9, 0.95, 1.0), intensity: 20.0))
+        )
+        for obj in [cubeObj, camObj, areaLightObj] {
+            snapshot.objects[obj.id] = obj
+            snapshot.objectOrder.append(obj.id)
+            snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(obj.id)
+        }
+        snapshot.renderSettings.activeCameraID = camObj.id
+
+        let evaluator = SceneEvaluator()
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let pathTracer = try MetalPathTracer(device: device)
+        let out = try pathTracer.renderFrame(
+            packet: packet,
+            width: 128,
+            height: 128,
+            settings: PathTracerSettings(samplesPerPixel: 16, maxBounces: 3, enableDenoiser: true, enableAOVExport: true)
+        )
+
+        let leftIdx = (64 * 128 + 48) * 4
+        let rightIdx = (64 * 128 + 80) * 4
+        let leftR = Int(out.rgba8SRGBBytes[leftIdx])
+        let rightR = Int(out.rgba8SRGBBytes[rightIdx])
+        XCTAssertGreaterThan(leftR, rightR + 50, "Left half with emissive texture must glow much brighter than right half (leftR=\(leftR), rightR=\(rightR))")
+
+        // Verify normal map tilted the Normal AOV X channel away from neutral 128
+        let aovs = try XCTUnwrap(out.aovs)
+        let normalInfo = try decodePNGInfo(aovs.normalPNG)
+        let centerNormR = Int(normalInfo.rgba[(64 * 128 + 64) * 4])
+        XCTAssertGreaterThan(abs(centerNormR - 128), 18, "Tangent-space normal map must visibly perturb Path Tracer Normal AOV (R=\(centerNormR))")
+
+        // Verify camera motion blur shutter runs cleanly with nextCameraViewProjMatrix
+        let nextCam = CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0.8, 0, 4.5), target: .zero)
+        var snapNext = snapshot
+        snapNext.objects[camObj.id]?.transform = nextCam
+        let packetNext = evaluator.evaluate(snapshot: snapNext, clipID: nil, frame: 0, quality: .full)
+        let blurredOut = try pathTracer.renderFrame(
+            packet: packet,
+            width: 64,
+            height: 64,
+            settings: PathTracerSettings(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false, motionBlurShutter: 0.5),
+            nextCameraViewProjMatrix: packetNext.activeCamera.cameraRelativeViewProjMatrix
+        )
+        XCTAssertEqual(blurredOut.rgba8SRGBBytes.count, 64 * 64 * 4)
+    }
+
+    func testV18_RealTimeSSAOAndHDRBloomPostProcess() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal GPU available")
+        }
+        let renderer = try OffscreenRenderer(device: device)
+        let evaluator = SceneEvaluator()
+
+        var snapshot = DocumentSnapshot.makeEmpty(name: "V18PostFX")
+        snapshot.environment.backgroundColor = SIMD3<Double>(0.01, 0.01, 0.015)
+        snapshot.environment.ambientIntensity = 0.25
+
+        let cubeID = MeshID()
+        let cubeMesh = MeshHandle.cube(id: cubeID, size: SIMD3<Double>(1.4, 1.4, 1.4))
+        snapshot.meshes[cubeID] = cubeMesh
+        snapshot.meshNames[cubeID] = "EmissiveCube"
+
+        let floorID = MeshID()
+        let floorMesh = MeshHandle.plane(id: floorID, width: 8.0, depth: 8.0)
+        snapshot.meshes[floorID] = floorMesh
+        snapshot.meshNames[floorID] = "Floor"
+
+        let glowMat = MaterialResource(
+            name: "BrightGlow",
+            baseColorFactor: SIMD4<Double>(1.0, 0.9, 0.7, 1.0),
+            emissiveFactor: SIMD3<Double>(8.0, 6.0, 3.0)
+        )
+        let matteMat = MaterialResource(
+            name: "MatteFloor",
+            baseColorFactor: SIMD4<Double>(0.3, 0.32, 0.35, 1.0),
+            roughnessFactor: 0.85
+        )
+        snapshot.materials[glowMat.id] = glowMat
+        snapshot.materials[matteMat.id] = matteMat
+
+        let cubeObj = SceneObject(
+            name: "GlowCube",
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(0, 0.7, 0)),
+            kind: .mesh(MeshObjectData(meshID: cubeID, materialSlots: [glowMat.id]))
+        )
+        let floorObj = SceneObject(
+            name: "Floor",
+            collectionID: snapshot.rootCollectionID,
+            kind: .mesh(MeshObjectData(meshID: floorID, materialSlots: [matteMat.id]))
+        )
+        let camObj = SceneObject(
+            name: "Cam",
+            collectionID: snapshot.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 2.2, 5.5), target: SIMD3<Double>(0, 0.7, 0)),
+            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 50.0)))
+        )
+        let areaLight = SceneObject(
+            name: "Softbox",
+            collectionID: snapshot.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(2.5, 4.0, 3.0), target: .zero),
+            kind: .light(LightData(kind: .area(width: 2.0, height: 1.5), intensity: 25.0))
+        )
+        for obj in [cubeObj, floorObj, camObj, areaLight] {
+            snapshot.objects[obj.id] = obj
+            snapshot.objectOrder.append(obj.id)
+            snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(obj.id)
+        }
+        snapshot.renderSettings.activeCameraID = camObj.id
+
+        // 1. Render baseline (Post-FX disabled)
+        snapshot.environment.postProcess = PostProcessSettings()
+        let basePacket = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let basePixels = try renderer.renderRGBA8SRGB(packet: basePacket, width: 160, height: 120, samplesPerPixel: 1, shadingMode: .sceneLit)
+
+        // 2. Render with Cinema Post-FX (SSAO + HDR Bloom + FXAA + Vignette)
+        snapshot.environment.postProcess = PostProcessSettings(
+            ssaoEnabled: true,
+            ssaoIntensity: 0.9,
+            ssaoRadius: 0.6,
+            bloomEnabled: true,
+            bloomThreshold: 1.0,
+            bloomIntensity: 0.8,
+            fxaaEnabled: true,
+            vignetteIntensity: 0.12
+        )
+        let fxPacket = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let fxPixels = try renderer.renderRGBA8SRGB(packet: fxPacket, width: 160, height: 120, samplesPerPixel: 1, shadingMode: .sceneLit)
+
+        // Measure dark pixels outside the glowing cube where HDR bloom creates a bright halo!
+        var baseHaloSum = 0
+        var fxHaloSum = 0
+        var darkPixelCount = 0
+        for y in 4..<116 {
+            for x in 4..<156 {
+                let idx = (y * 160 + x) * 4
+                let bSum = Int(basePixels[idx]) + Int(basePixels[idx + 1]) + Int(basePixels[idx + 2])
+                if bSum < 120 {
+                    baseHaloSum += bSum
+                    fxHaloSum += Int(fxPixels[idx]) + Int(fxPixels[idx + 1]) + Int(fxPixels[idx + 2])
+                    darkPixelCount += 1
+                }
+            }
+        }
+        XCTAssertGreaterThan(darkPixelCount, 500, "Scene must contain dark background pixels around the emissive cube")
+        XCTAssertGreaterThan(fxHaloSum, baseHaloSum + 10000, "HDR Bloom must create a bright halo around emissive surfaces (base=\(baseHaloSum), fx=\(fxHaloSum))")
+    }
 }

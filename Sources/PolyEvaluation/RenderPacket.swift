@@ -174,12 +174,16 @@ public struct EvaluatedLight: Sendable, Equatable {
     public let worldPosition: SIMD3<Double>
     public let cameraRelativePosition: SIMD3<Float>
     public let worldDirection: SIMD3<Double>
+    public let worldRight: SIMD3<Double>
+    public let worldUp: SIMD3<Double>
     public let linearColor: SIMD3<Double>
-    /// Intensity in lux (directional) or candela (point/spot), including animated intensity tracks.
+    /// Intensity in lux (directional) or candela (point/spot/area), including animated intensity tracks.
     public let intensity: Double
     public let range: Double?
     public let innerCosine: Double
     public let outerCosine: Double
+    public let areaWidth: Double
+    public let areaHeight: Double
     public let castsShadows: Bool
     public let viewportVisible: Bool
     public let renderVisible: Bool
@@ -191,11 +195,15 @@ public struct EvaluatedLight: Sendable, Equatable {
         worldPosition: SIMD3<Double>,
         cameraRelativePosition: SIMD3<Float>,
         worldDirection: SIMD3<Double>,
+        worldRight: SIMD3<Double> = SIMD3<Double>(1, 0, 0),
+        worldUp: SIMD3<Double> = SIMD3<Double>(0, 1, 0),
         linearColor: SIMD3<Double>,
         intensity: Double,
         range: Double?,
         innerCosine: Double,
         outerCosine: Double,
+        areaWidth: Double = 0.0,
+        areaHeight: Double = 0.0,
         castsShadows: Bool,
         viewportVisible: Bool,
         renderVisible: Bool
@@ -206,11 +214,15 @@ public struct EvaluatedLight: Sendable, Equatable {
         self.worldPosition = worldPosition
         self.cameraRelativePosition = cameraRelativePosition
         self.worldDirection = worldDirection
+        self.worldRight = worldRight
+        self.worldUp = worldUp
         self.linearColor = linearColor
         self.intensity = intensity
         self.range = range
         self.innerCosine = innerCosine
         self.outerCosine = outerCosine
+        self.areaWidth = areaWidth
+        self.areaHeight = areaHeight
         self.castsShadows = castsShadows
         self.viewportVisible = viewportVisible
         self.renderVisible = renderVisible

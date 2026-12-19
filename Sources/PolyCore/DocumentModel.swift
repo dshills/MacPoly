@@ -663,6 +663,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .directional: feedTag("dir")
                 case .point: feedTag("point")
                 case .spot(let inner, let outer): feedTag("spot"); feedDouble(inner); feedDouble(outer)
+                case .area(let w, let h): feedTag("area"); feedDouble(w); feedDouble(h)
                 }
                 feedVec3(l.color)
                 feedDouble(l.intensity)
@@ -779,6 +780,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedDouble(environment.exposureStops)
         feedDouble(environment.ambientIntensity)
         feedBool(environment.studioPreviewOverride)
+        if environment.postProcess != PostProcessSettings() {
+            let pp = environment.postProcess
+            feedTag("postProcess")
+            feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
+            feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
+            feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
+        }
 
         feedTag("renderSettings")
         feedInt64(Int64(renderSettings.width))

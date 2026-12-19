@@ -83,6 +83,21 @@ struct OverlayVertex {
     float4 color;
 };
 
+struct PostProcessUniforms {
+    float4x4 invProjMatrix;
+    float4 params0; // x = ssaoIntensity, y = ssaoRadius, z = bloomThreshold, w = bloomIntensity
+    float4 params1; // x = vignetteIntensity, y = exposureLinear, z = blurDirX, w = blurDirY
+    uint width;
+    uint height;
+    uint flags; // bit0 = ssao, bit1 = bloom, bit2 = fxaa, bit3 = isOrtho
+    uint pad0;
+};
+
+constant uint kPostFlagSSAO  = 1u << 0;
+constant uint kPostFlagBloom = 1u << 1;
+constant uint kPostFlagFXAA  = 1u << 2;
+constant uint kPostFlagOrtho = 1u << 3;
+
 // Material flag bits
 constant uint kMatFlagBaseColorTex         = 1u << 0;
 constant uint kMatFlagMetallicRoughnessTex = 1u << 1;
@@ -624,6 +639,36 @@ fragment float4 pbr_fragment(
                 shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
                 shadowUsed = true;
             }
+        } else if (kind == 3u) {
+            // V1.8 Real-Time Rect Area Light (representative closest point on rectangular softbox)
+            float areaW = max(light.spotParams.x, 1e-3f);
+            float areaH = max(light.spotParams.y, 1e-3f);
+            float rollRad = light.spotParams.w;
+            float3 areaDir = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+            float3 baseT, baseB;
+            makeOrthoBasis(areaDir, baseT, baseB);
+            float cr = cos(rollRad);
+            float sr = sin(rollRad);
+            float3 areaRight = baseT * cr + baseB * sr;
+            float3 areaUp = -baseT * sr + baseB * cr;
+
+            float3 relP = in.worldPos - light.positionAndKind.xyz;
+            float localX = clamp(dot(relP, areaRight), -areaW * 0.5f, areaW * 0.5f);
+            float localY = clamp(dot(relP, areaUp), -areaH * 0.5f, areaH * 0.5f);
+            float3 closestPos = light.positionAndKind.xyz + areaRight * localX + areaUp * localY;
+            float3 toLight = closestPos - in.worldPos;
+            float distSq = max(dot(toLight, toLight), 1e-3f);
+            float dist = sqrt(distSq);
+            L = toLight / dist;
+            float cosLight = max(dot(-L, areaDir), 0.0f);
+            attenuation = (cosLight * areaW * areaH) / max(distSq + 0.25f * areaW * areaH, 1e-3f);
+            float range = light.directionAndRange.w;
+            if (range > 0.0f) {
+                float ratio = dist / range;
+                float r2 = ratio * ratio;
+                float window = saturate(1.0f - r2 * r2);
+                attenuation *= window * window;
+            }
         } else {
             // Point (1) or Spot (2) light (intensity in candela)
             float3 toLight = light.positionAndKind.xyz - in.worldPos;
@@ -963,4 +1008,252 @@ fragment float4 resolve_linear_to_srgb_fragment(
     float3 finalRGB = encodeSRGB ? linearToSRGB(mapped) : mapped;
 
     return float4(finalRGB, alpha);
+}
+
+// ============================================================================
+// 7. V1.8 Real-Time Post-Processing Compute Kernels (SSAO, HDR Bloom, Vignette, FXAA)
+// ============================================================================
+
+inline float3 postReconstructViewPos(float2 uv, float depth, float4x4 invProj) {
+    float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
+    float4 viewH = invProj * float4(ndc, depth, 1.0f);
+    float invW = (abs(viewH.w) > 1e-6f) ? (1.0f / viewH.w) : 1.0f;
+    return viewH.xyz * invW;
+}
+
+inline float postHash21(uint2 p) {
+    uint n = p.x * 1664525u + p.y * 1013904223u;
+    n = (n ^ (n >> 13u)) * 1274126177u;
+    return float(n & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+}
+
+kernel void post_ssao_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PostProcessUniforms& pp [[buffer(0)]],
+    texture2d<float, access::read> hdrIn [[texture(0)]],
+    texture2d<float, access::read> depthIn [[texture(1)]],
+    texture2d<float, access::write> hdrOut [[texture(2)]]
+) {
+    if (gid.x >= pp.width || gid.y >= pp.height) {
+        return;
+    }
+
+    float4 src = hdrIn.read(gid);
+    if ((pp.flags & kPostFlagSSAO) == 0u || pp.params0.x <= 1e-4f) {
+        hdrOut.write(src, gid);
+        return;
+    }
+
+    float centerDepth = depthIn.read(gid).r;
+    if (centerDepth >= 0.99995f || centerDepth <= 1e-6f) {
+        hdrOut.write(src, gid);
+        return;
+    }
+
+    float2 invSize = 1.0f / float2(float(pp.width), float(pp.height));
+    float2 uv = (float2(gid) + 0.5f) * invSize;
+    float3 centerPos = postReconstructViewPos(uv, centerDepth, pp.invProjMatrix);
+
+    // Reconstruct geometric normal from neighbor depth derivatives
+    uint2 pxR = uint2(min(gid.x + 1u, pp.width - 1u), gid.y);
+    uint2 pxL = uint2(gid.x > 0u ? gid.x - 1u : 0u, gid.y);
+    uint2 pxU = uint2(gid.x, gid.y > 0u ? gid.y - 1u : 0u);
+    uint2 pxD = uint2(gid.x, min(gid.y + 1u, pp.height - 1u));
+
+    float3 posR = postReconstructViewPos((float2(pxR) + 0.5f) * invSize, depthIn.read(pxR).r, pp.invProjMatrix);
+    float3 posL = postReconstructViewPos((float2(pxL) + 0.5f) * invSize, depthIn.read(pxL).r, pp.invProjMatrix);
+    float3 posU = postReconstructViewPos((float2(pxU) + 0.5f) * invSize, depthIn.read(pxU).r, pp.invProjMatrix);
+    float3 posD = postReconstructViewPos((float2(pxD) + 0.5f) * invSize, depthIn.read(pxD).r, pp.invProjMatrix);
+
+    float3 dpdx = (abs(posR.z - centerPos.z) < abs(centerPos.z - posL.z)) ? (posR - centerPos) : (centerPos - posL);
+    float3 dpdy = (abs(posD.z - centerPos.z) < abs(centerPos.z - posU.z)) ? (posD - centerPos) : (centerPos - posU);
+    float3 viewN = safeNormalize(cross(dpdy, dpdx), float3(0.0f, 0.0f, 1.0f));
+    if (viewN.z < 0.0f) {
+        viewN = -viewN;
+    }
+
+    float radiusMeters = max(pp.params0.y, 0.05f);
+    float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
+    float viewDist = max(abs(centerPos.z), 0.1f);
+    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
+
+    float rotAngle = postHash21(gid) * 2.0f * kPI;
+    float occluded = 0.0f;
+    const uint kSamples = 12u;
+    const float kGoldenAngle = 2.39996323f;
+
+    for (uint s = 0u; s < kSamples; ++s) {
+        float rFrac = sqrt((float(s) + 0.5f) / float(kSamples));
+        float theta = float(s) * kGoldenAngle + rotAngle;
+        float2 offsetPx = float2(cos(theta), sin(theta)) * (rFrac * pixelRadius);
+        int2 sampleCoord = int2(round(float2(gid) + offsetPx));
+        if (sampleCoord.x < 0 || sampleCoord.y < 0 || sampleCoord.x >= int(pp.width) || sampleCoord.y >= int(pp.height)) {
+            continue;
+        }
+        float sDepth = depthIn.read(uint2(sampleCoord)).r;
+        if (sDepth >= 0.99995f || sDepth <= 1e-6f) {
+            continue;
+        }
+        float3 sPos = postReconstructViewPos((float2(sampleCoord) + 0.5f) * invSize, sDepth, pp.invProjMatrix);
+        float3 diff = sPos - centerPos;
+        float distSq = dot(diff, diff);
+        if (distSq < 1e-6f) {
+            continue;
+        }
+        float dist = sqrt(distSq);
+        float3 dir = diff / dist;
+        float horizon = max(dot(viewN, dir) - 0.12f, 0.0f);
+        float rangeFalloff = saturate(1.0f - (dist / (radiusMeters * 1.8f)));
+        occluded += horizon * rangeFalloff * rangeFalloff;
+    }
+
+    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity);
+    ao = max(ao, 0.18f);
+    hdrOut.write(float4(src.rgb * ao, src.a), gid);
+}
+
+kernel void post_bloom_extract_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PostProcessUniforms& pp [[buffer(0)]],
+    texture2d<float, access::read> hdrIn [[texture(0)]],
+    texture2d<float, access::write> bloomOut [[texture(1)]]
+) {
+    uint bw = max(pp.width / 2u, 1u);
+    uint bh = max(pp.height / 2u, 1u);
+    if (gid.x >= bw || gid.y >= bh) {
+        return;
+    }
+
+    uint2 base = gid * 2u;
+    float3 c0 = hdrIn.read(min(base + uint2(0u, 0u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+    float3 c1 = hdrIn.read(min(base + uint2(1u, 0u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+    float3 c2 = hdrIn.read(min(base + uint2(0u, 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+    float3 c3 = hdrIn.read(min(base + uint2(1u, 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+
+    float3 avg = max((c0 + c1 + c2 + c3) * 0.25f, float3(0.0f)) * pp.params1.y;
+    float luma = dot(avg, float3(0.2126f, 0.7152f, 0.0722f));
+    float threshold = max(pp.params0.z, 0.05f);
+    float knee = threshold * 0.35f;
+    float soft = clamp(luma - threshold + knee, 0.0f, 2.0f * knee);
+    soft = (soft * soft) / max(4.0f * knee, 1e-4f);
+    float contrib = max(soft, luma - threshold) / max(luma, 1e-4f);
+    float3 bright = avg * max(contrib, 0.0f);
+    bright = min(bright, float3(16.0f));
+    bloomOut.write(float4(bright, 1.0f), gid);
+}
+
+kernel void post_bloom_blur_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PostProcessUniforms& pp [[buffer(0)]],
+    texture2d<float, access::read> bloomIn [[texture(0)]],
+    texture2d<float, access::write> bloomOut [[texture(1)]]
+) {
+    uint bw = max(pp.width / 2u, 1u);
+    uint bh = max(pp.height / 2u, 1u);
+    if (gid.x >= bw || gid.y >= bh) {
+        return;
+    }
+
+    int2 dir = int2(int(round(pp.params1.z)), int(round(pp.params1.w)));
+    const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
+    float3 sum = bloomIn.read(gid).rgb * weights[0];
+    for (int k = 1; k < 5; ++k) {
+        int2 pPos = clamp(int2(gid) + dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pNeg = clamp(int2(gid) - dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
+    }
+    bloomOut.write(float4(sum, 1.0f), gid);
+}
+
+kernel void post_bloom_composite_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PostProcessUniforms& pp [[buffer(0)]],
+    texture2d<float, access::read> hdrIn [[texture(0)]],
+    texture2d<float, access::sample> bloomTex [[texture(1)]],
+    texture2d<float, access::write> hdrOut [[texture(2)]],
+    sampler linearSampler [[sampler(0)]]
+) {
+    if (gid.x >= pp.width || gid.y >= pp.height) {
+        return;
+    }
+
+    float4 base = hdrIn.read(gid);
+    float2 uv = (float2(gid) + 0.5f) / float2(float(pp.width), float(pp.height));
+    float3 color = base.rgb;
+
+    if ((pp.flags & kPostFlagBloom) != 0u && pp.params0.w > 1e-4f) {
+        float3 bloom = bloomTex.sample(linearSampler, uv, level(0.0f)).rgb;
+        float invExposure = 1.0f / max(pp.params1.y, 1e-4f);
+        color += bloom * (pp.params0.w * invExposure);
+    }
+
+    float vignette = clamp(pp.params1.x, 0.0f, 1.0f);
+    if (vignette > 1e-4f) {
+        float2 d = uv * 2.0f - 1.0f;
+        float r2 = dot(d, d);
+        float vFactor = saturate(1.0f - r2 * 0.45f * vignette);
+        color *= vFactor;
+    }
+
+    hdrOut.write(float4(color, base.a), gid);
+}
+
+kernel void post_fxaa_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant PostProcessUniforms& pp [[buffer(0)]],
+    texture2d<float, access::read> srgbIn [[texture(0)]],
+    texture2d<float, access::write> srgbOut [[texture(1)]]
+) {
+    if (gid.x >= pp.width || gid.y >= pp.height) {
+        return;
+    }
+
+    float4 center = srgbIn.read(gid);
+    if ((pp.flags & kPostFlagFXAA) == 0u || gid.x == 0u || gid.y == 0u || gid.x + 1u >= pp.width || gid.y + 1u >= pp.height) {
+        srgbOut.write(center, gid);
+        return;
+    }
+
+    float3 rgbNW = srgbIn.read(uint2(gid.x - 1u, gid.y - 1u)).rgb;
+    float3 rgbNE = srgbIn.read(uint2(gid.x + 1u, gid.y - 1u)).rgb;
+    float3 rgbSW = srgbIn.read(uint2(gid.x - 1u, gid.y + 1u)).rgb;
+    float3 rgbSE = srgbIn.read(uint2(gid.x + 1u, gid.y + 1u)).rgb;
+    float3 rgbN  = srgbIn.read(uint2(gid.x, gid.y - 1u)).rgb;
+    float3 rgbS  = srgbIn.read(uint2(gid.x, gid.y + 1u)).rgb;
+    float3 rgbW  = srgbIn.read(uint2(gid.x - 1u, gid.y)).rgb;
+    float3 rgbE  = srgbIn.read(uint2(gid.x + 1u, gid.y)).rgb;
+
+    const float3 lumaW = float3(0.299f, 0.587f, 0.114f);
+    float lumaM  = dot(center.rgb, lumaW);
+    float lumaN  = dot(rgbN, lumaW);
+    float lumaS  = dot(rgbS, lumaW);
+    float lumaW0 = dot(rgbW, lumaW);
+    float lumaE0 = dot(rgbE, lumaW);
+
+    float lumaMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW0, lumaE0)));
+    float lumaMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW0, lumaE0)));
+    float lumaRange = lumaMax - lumaMin;
+
+    if (lumaRange < max(0.0312f, lumaMax * 0.125f)) {
+        srgbOut.write(center, gid);
+        return;
+    }
+
+    float lumaNW = dot(rgbNW, lumaW);
+    float lumaNE = dot(rgbNE, lumaW);
+    float lumaSW = dot(rgbSW, lumaW);
+    float lumaSE = dot(rgbSE, lumaW);
+
+    float edgeH = abs(lumaNW + lumaNE - 2.0f * lumaN) + 2.0f * abs(lumaW0 + lumaE0 - 2.0f * lumaM) + abs(lumaSW + lumaSE - 2.0f * lumaS);
+    float edgeV = abs(lumaNW + lumaSW - 2.0f * lumaW0) + 2.0f * abs(lumaN + lumaS - 2.0f * lumaM) + abs(lumaNE + lumaSE - 2.0f * lumaE0);
+    bool isHoriz = (edgeH >= edgeV);
+
+    float3 blendA = isHoriz ? (rgbN + rgbS) * 0.5f : (rgbW + rgbE) * 0.5f;
+    float3 blendB = (rgbN + rgbS + rgbW + rgbE + 0.5f * (rgbNW + rgbNE + rgbSW + rgbSE)) / 6.0f;
+    float subpix = saturate(abs(dot(blendB, lumaW) - lumaM) / max(lumaRange, 1e-4f));
+    float subpixFactor = smoothstep(0.0f, 1.0f, subpix);
+    subpixFactor = subpixFactor * subpixFactor * 0.65f;
+
+    float3 outRGB = mix(center.rgb, mix(blendA, blendB, 0.35f), subpixFactor);
+    srgbOut.write(float4(outRGB, center.a), gid);
 }

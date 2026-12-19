@@ -164,6 +164,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Directional Light", action: #selector(StudioWindowController.addDirectionalLightAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Point Light", action: #selector(StudioWindowController.addPointLightAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Spot Light", action: #selector(StudioWindowController.addSpotLightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Area Light (Softbox)", action: #selector(StudioWindowController.addAreaLightAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Collection", action: #selector(StudioWindowController.addCollectionAction(_:)), keyEquivalent: "")
 

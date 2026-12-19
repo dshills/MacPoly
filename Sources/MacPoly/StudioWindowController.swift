@@ -283,6 +283,16 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = state.commit(.addObject(object: obj))
     }
 
+    @objc public func addAreaLightAction(_ sender: Any?) {
+        let obj = SceneObject(
+            name: state.makeUniqueName("Area Softbox"),
+            collectionID: state.snapshot.rootCollectionID,
+            transform: Transform(translation: SIMD3<Double>(3.0, 3.8, 3.0), rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-42, 42, 0))),
+            kind: .light(LightData(kind: .area(width: 2.4, height: 1.6), color: SIMD3<Double>(1.0, 0.97, 0.94), intensity: 18.0, range: 25.0))
+        )
+        _ = state.commit(.addObject(object: obj))
+    }
+
     @objc public func addCollectionAction(_ sender: Any?) {
         let name = "Collection \(state.snapshot.collections.count + 1)"
         _ = state.commit(.createCollection(name: name, parentID: state.snapshot.rootCollectionID))

@@ -927,6 +927,42 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["material"]
             )
+        ),
+        // V1.8 Cinema Area Lights & Real-Time Post-Processing
+        MCPToolSchema(
+            name: "add_area_light",
+            description: "Add a physical rectangular softbox area light aimed at a target point, casting soft penumbra shadows in Hardware Path Tracing and smooth softbox highlights in Real-Time Metal.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional light name (default 'Area Softbox')."),
+                    "position": MCPSchemaBuilder.vec3("World position [x, y, z] in meters."),
+                    "target": MCPSchemaBuilder.vec3("World point [x, y, z] the softbox aims at (default [0, 0, 0])."),
+                    "width": MCPSchemaBuilder.number("Emitter width in meters (default 2.0)."),
+                    "height": MCPSchemaBuilder.number("Emitter height in meters (default 1.5)."),
+                    "color": MCPSchemaBuilder.vec3("Linear RGB color [r, g, b] (default [1, 0.98, 0.95])."),
+                    "intensity": MCPSchemaBuilder.number("Light intensity (default 18.0)."),
+                    "range": MCPSchemaBuilder.number("Optional finite falloff range in meters."),
+                    "castsShadows": MCPSchemaBuilder.boolean("Whether the area light casts soft shadows (default true).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "configure_post_process",
+            description: "Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "preset": MCPSchemaBuilder.string("Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX)."),
+                    "ssaoEnabled": MCPSchemaBuilder.boolean("Enable real-time depth-based Screen-Space Ambient Occlusion."),
+                    "ssaoIntensity": MCPSchemaBuilder.number("SSAO strength [0..2]."),
+                    "ssaoRadius": MCPSchemaBuilder.number("SSAO world-space hemisphere radius in meters [0.05..4]."),
+                    "bloomEnabled": MCPSchemaBuilder.boolean("Enable linear HDR physically-based bloom."),
+                    "bloomThreshold": MCPSchemaBuilder.number("Linear HDR luminance threshold for bloom [0.1..10]."),
+                    "bloomIntensity": MCPSchemaBuilder.number("Bloom blend strength [0..2]."),
+                    "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
+                    "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
+                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
+                ]
+            )
         )
     ]
 
@@ -1018,6 +1054,10 @@ internal struct MCPToolRegistry: Sendable {
             case "shader_nodes_create_preset": return try await handleShaderNodesCreatePreset(arguments)
             case "node_graph_validate": return try await handleNodeGraphValidate(arguments)
             case "shader_nodes_inspect_msl": return try await handleShaderNodesInspectMSL(arguments)
+
+            // V1.8 Cinema Area Lights & Real-Time Post-Processing
+            case "add_area_light": return try await handleAddAreaLight(arguments)
+            case "configure_post_process": return try await handleConfigurePostProcess(arguments)
 
             default:
                 return .error(
@@ -1259,6 +1299,10 @@ internal struct MCPToolRegistry: Sendable {
                     dict["lightKind"] = .string("spot")
                     dict["innerConeDegrees"] = .double(inner)
                     dict["outerConeDegrees"] = .double(outer)
+                case .area(let width, let height):
+                    dict["lightKind"] = .string("area")
+                    dict["areaWidth"] = .double(width)
+                    dict["areaHeight"] = .double(height)
                 }
                 dict["color"] = .from(l.color)
                 dict["intensity"] = .double(l.intensity)
@@ -1639,8 +1683,14 @@ internal struct MCPToolRegistry: Sendable {
             lightKind = .spot(innerConeDegrees: inner, outerConeDegrees: outer)
             defaultIntensity = 80.0
             defaultShadows = false
+        case "area":
+            let w = max(0.05, args["width"]?.doubleValue ?? 2.0)
+            let h = max(0.05, args["height"]?.doubleValue ?? 1.5)
+            lightKind = .area(width: w, height: h)
+            defaultIntensity = 18.0
+            defaultShadows = true
         default:
-            throw MCPToolError(code: "INVALID_LIGHT_KIND", message: "Unsupported light kind '\(kindStr)'.", suggestedAction: "Use 'directional', 'point', or 'spot'.")
+            throw MCPToolError(code: "INVALID_LIGHT_KIND", message: "Unsupported light kind '\(kindStr)'.", suggestedAction: "Use 'directional', 'point', 'spot', or 'area'.")
         }
 
         let intensity = args["intensity"]?.doubleValue ?? defaultIntensity
@@ -4977,6 +5027,98 @@ internal struct MCPToolRegistry: Sendable {
                 suggestedAction: "Use brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, or chrome."
             )
         }
+    }
+
+    // MARK: - V1.8 Cinema Area Lights & Post-Processing Handlers
+
+    private func handleAddAreaLight(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let position = args["position"]?.vec3Value ?? SIMD3<Double>(3.0, 3.8, 3.0)
+        let target = args["target"]?.vec3Value ?? .zero
+        let width = max(0.05, args["width"]?.doubleValue ?? 2.0)
+        let height = max(0.05, args["height"]?.doubleValue ?? 1.5)
+        let color = args["color"]?.vec3Value ?? SIMD3<Double>(1.0, 0.98, 0.95)
+        let intensity = max(0.0, args["intensity"]?.doubleValue ?? 18.0)
+        let range = args["range"]?.doubleValue
+        let castsShadows = args["castsShadows"]?.boolValue ?? true
+
+        let lightTransform = CameraMath.cameraWorldTransform(eye: position, target: target)
+        let lightID = ObjectID()
+        let lightName = args["name"]?.stringValue ?? makeUniqueName(base: "Area Softbox", in: snapshot)
+        let lightObj = SceneObject(
+            id: lightID,
+            name: lightName,
+            collectionID: snapshot.rootCollectionID,
+            parentID: nil,
+            childOrder: snapshot.objectOrder.count,
+            transform: lightTransform,
+            viewportVisible: true,
+            renderVisible: true,
+            locked: false,
+            kind: .light(LightData(
+                kind: .area(width: width, height: height),
+                color: color,
+                intensity: intensity,
+                range: range,
+                castsShadows: castsShadows
+            ))
+        )
+        let (updatedSnap, _, _) = try await host.applyCommand(.addObject(object: lightObj), label: "Add Area Light")
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(lightID.uuidString),
+            "name": .string(lightName),
+            "lightKind": .string("area"),
+            "width": .double(width),
+            "height": .double(height),
+            "intensity": .double(intensity),
+            "position": .from(position),
+            "target": .from(target),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleConfigurePostProcess(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var env = snapshot.environment
+        if let preset = args["preset"]?.stringValue?.lowercased() {
+            switch preset {
+            case "cinema", "studio", "on":
+                env.postProcess = .studioCinema
+            case "off", "none", "reset":
+                env.postProcess = PostProcessSettings()
+            default:
+                throw MCPToolError(code: "INVALID_PRESET", message: "Unknown post-process preset '\(preset)'.", suggestedAction: "Use 'cinema' or 'off'.")
+            }
+        }
+        if let v = args["ssaoEnabled"]?.boolValue { env.postProcess.ssaoEnabled = v }
+        if let v = args["ssaoIntensity"]?.doubleValue { env.postProcess.ssaoIntensity = max(0.0, min(2.0, v)) }
+        if let v = args["ssaoRadius"]?.doubleValue { env.postProcess.ssaoRadius = max(0.05, min(4.0, v)) }
+        if let v = args["bloomEnabled"]?.boolValue { env.postProcess.bloomEnabled = v }
+        if let v = args["bloomThreshold"]?.doubleValue { env.postProcess.bloomThreshold = max(0.1, min(10.0, v)) }
+        if let v = args["bloomIntensity"]?.doubleValue { env.postProcess.bloomIntensity = max(0.0, min(2.0, v)) }
+        if let v = args["fxaaEnabled"]?.boolValue { env.postProcess.fxaaEnabled = v }
+        if let v = args["vignetteIntensity"]?.doubleValue { env.postProcess.vignetteIntensity = max(0.0, min(1.0, v)) }
+        if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
+
+        let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
+        let hist = await host.readHistorySummary()
+        let pp = env.postProcess
+        return .json(.object([
+            "isActive": .bool(pp.isActive),
+            "ssaoEnabled": .bool(pp.ssaoEnabled),
+            "ssaoIntensity": .double(pp.ssaoIntensity),
+            "ssaoRadius": .double(pp.ssaoRadius),
+            "bloomEnabled": .bool(pp.bloomEnabled),
+            "bloomThreshold": .double(pp.bloomThreshold),
+            "bloomIntensity": .double(pp.bloomIntensity),
+            "fxaaEnabled": .bool(pp.fxaaEnabled),
+            "vignetteIntensity": .double(pp.vignetteIntensity),
+            "exposureStops": .double(env.exposureStops),
+            "revision": .int(Int64(updatedSnap.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

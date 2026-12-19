@@ -933,10 +933,14 @@ public final class SceneEvaluator: Sendable {
             )
             // Lights shine along local -Z (matching cameras and glTF KHR_lights_punctual).
             let worldDir = worldMat.transformDirection(SIMD3<Double>(0, 0, -1)).normalized() ?? SIMD3<Double>(0, -1, 0)
+            let worldRight = worldMat.transformDirection(SIMD3<Double>(1, 0, 0)).normalized() ?? SIMD3<Double>(1, 0, 0)
+            let worldUp = worldMat.transformDirection(SIMD3<Double>(0, 1, 0)).normalized() ?? SIMD3<Double>(0, 1, 0)
             let intensity = pose.lightIntensities[oid] ?? lightData.intensity
 
             let innerCos: Double
             let outerCos: Double
+            var areaW: Double = 0.0
+            var areaH: Double = 0.0
             switch lightData.kind {
             case .directional, .point:
                 innerCos = 1.0
@@ -946,6 +950,11 @@ public final class SceneEvaluator: Sendable {
                 let clampedOuter = min(max(max(outerDeg, clampedInner), 0.0), 180.0)
                 innerCos = cos(clampedInner * .pi / 180.0)
                 outerCos = cos(clampedOuter * .pi / 180.0)
+            case .area(let width, let height):
+                innerCos = 1.0
+                outerCos = 0.0
+                areaW = max(1e-4, width)
+                areaH = max(1e-4, height)
             }
 
             result.append(EvaluatedLight(
@@ -955,11 +964,15 @@ public final class SceneEvaluator: Sendable {
                 worldPosition: worldPos,
                 cameraRelativePosition: relPos,
                 worldDirection: worldDir,
+                worldRight: worldRight,
+                worldUp: worldUp,
                 linearColor: lightData.color,
                 intensity: intensity,
                 range: lightData.range,
                 innerCosine: innerCos,
                 outerCosine: outerCos,
+                areaWidth: areaW,
+                areaHeight: areaH,
                 castsShadows: lightData.castsShadows,
                 viewportVisible: snapshot.effectiveViewportVisible(objectID: oid),
                 renderVisible: snapshot.effectiveRenderVisible(objectID: oid)

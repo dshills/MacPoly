@@ -78,7 +78,12 @@ public enum ShaderLibraryLoader {
             "skybox_vertex",
             "skybox_fragment",
             "accumulate_linear_fragment",
-            "resolve_linear_to_srgb_fragment"
+            "resolve_linear_to_srgb_fragment",
+            "post_ssao_kernel",
+            "post_bloom_extract_kernel",
+            "post_bloom_blur_kernel",
+            "post_bloom_composite_kernel",
+            "post_fxaa_kernel"
         ]
         for name in required {
             if library.makeFunction(name: name) == nil {
@@ -127,6 +132,14 @@ public final class PipelineCatalog: @unchecked Sendable {
 
     // Shadow comparison sampler
     public let shadowCompareSampler: any MTLSamplerState
+
+    // V1.8 Real-Time Post-Processing Compute Pipelines & Linear Clamp Sampler
+    public let postSSAOPipeline: any MTLComputePipelineState
+    public let postBloomExtractPipeline: any MTLComputePipelineState
+    public let postBloomBlurPipeline: any MTLComputePipelineState
+    public let postBloomCompositePipeline: any MTLComputePipelineState
+    public let postFXAAPipeline: any MTLComputePipelineState
+    public let postLinearSampler: any MTLSamplerState
 
     public init(device: any MTLDevice, bundle: Bundle = .main) throws {
         self.device = device
@@ -344,6 +357,32 @@ public final class PipelineCatalog: @unchecked Sendable {
             throw PolyMetalError.pipelineCreationFailed("ShadowCompareSampler")
         }
         self.shadowCompareSampler = ss
+
+        // V1.8 Post-processing compute pipelines
+        func buildCompute(_ name: String) throws -> any MTLComputePipelineState {
+            let fn = try requireFunction(name)
+            do {
+                return try device.makeComputePipelineState(function: fn)
+            } catch {
+                throw PolyMetalError.pipelineCreationFailed("\(name): \(error.localizedDescription)")
+            }
+        }
+        self.postSSAOPipeline = try buildCompute("post_ssao_kernel")
+        self.postBloomExtractPipeline = try buildCompute("post_bloom_extract_kernel")
+        self.postBloomBlurPipeline = try buildCompute("post_bloom_blur_kernel")
+        self.postBloomCompositePipeline = try buildCompute("post_bloom_composite_kernel")
+        self.postFXAAPipeline = try buildCompute("post_fxaa_kernel")
+
+        let postSampDesc = MTLSamplerDescriptor()
+        postSampDesc.minFilter = .linear
+        postSampDesc.magFilter = .linear
+        postSampDesc.mipFilter = .notMipmapped
+        postSampDesc.sAddressMode = .clampToEdge
+        postSampDesc.tAddressMode = .clampToEdge
+        guard let ps = device.makeSamplerState(descriptor: postSampDesc) else {
+            throw PolyMetalError.pipelineCreationFailed("PostLinearSampler")
+        }
+        self.postLinearSampler = ps
     }
 
     public func resolvePipeline(for pixelFormat: MTLPixelFormat) -> any MTLRenderPipelineState {

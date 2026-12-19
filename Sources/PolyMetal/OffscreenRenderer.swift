@@ -168,8 +168,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
         }
 
         let hdrTex = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.HDR")
-        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget], storage: .private, label: "MacPoly.Offscreen.Depth")
-        let outTex = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .shared, label: "MacPoly.Offscreen.OutRGBA8")
+        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.Depth")
+        let outTex = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.Offscreen.OutRGBA8")
 
         let baseSetup = sceneEncoder.buildLightingAndFrame(
             packet: packet,
@@ -269,16 +269,57 @@ public final class OffscreenRenderer: @unchecked Sendable {
             resolveSource = hdrTex
         }
 
-        // 2. Final linear -> exposure -> ACES tone map -> sRGB resolve
-        sceneEncoder.encodeResolvePass(
-            commandBuffer: cmdBuf,
-            linearSource: resolveSource,
-            outputTarget: outTex,
-            exposureStops: packet.environment.exposureStops,
-            transparentBackground: effectiveTransparent,
-            applyToneMap: true,
-            encodeSRGB: true
-        )
+        // 1.5 Optional V1.8 Post-Processing (SSAO, HDR Bloom, Vignette) when active
+        var finalLinearSource: any MTLTexture = resolveSource
+        let pp = packet.environment.postProcess
+        let allowPost = pp.isActive && (shadingMode == .sceneLit || shadingMode == .materialPreview)
+        if allowPost && (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4) {
+            let postA = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostA")
+            let postB = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostB")
+            let halfW = max(width / 2, 1)
+            let halfH = max(height / 2, 1)
+            let bloomA = try makeTexture(pixelFormat: .rgba16Float, width: halfW, height: halfH, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomA")
+            let bloomB = try makeTexture(pixelFormat: .rgba16Float, width: halfW, height: halfH, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomB")
+            finalLinearSource = sceneEncoder.encodeHDRPostProcess(
+                commandBuffer: cmdBuf,
+                linearSource: resolveSource,
+                depthSource: depthTex,
+                postTargetA: postA,
+                postTargetB: postB,
+                bloomHalfA: bloomA,
+                bloomHalfB: bloomB,
+                packet: packet
+            )
+        }
+
+        // 2. Final linear -> exposure -> ACES tone map -> sRGB resolve (+ optional FXAA)
+        if allowPost && pp.fxaaEnabled {
+            let preFXAA = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.PreFXAA")
+            sceneEncoder.encodeResolvePass(
+                commandBuffer: cmdBuf,
+                linearSource: finalLinearSource,
+                outputTarget: preFXAA,
+                exposureStops: packet.environment.exposureStops,
+                transparentBackground: effectiveTransparent,
+                applyToneMap: true,
+                encodeSRGB: true
+            )
+            sceneEncoder.encodeFXAAPass(
+                commandBuffer: cmdBuf,
+                srgbIn: preFXAA,
+                srgbOut: outTex
+            )
+        } else {
+            sceneEncoder.encodeResolvePass(
+                commandBuffer: cmdBuf,
+                linearSource: finalLinearSource,
+                outputTarget: outTex,
+                exposureStops: packet.environment.exposureStops,
+                transparentBackground: effectiveTransparent,
+                applyToneMap: true,
+                encodeSRGB: true
+            )
+        }
 
         cmdBuf.commit()
         cmdBuf.waitUntilCompleted()

@@ -117,7 +117,7 @@ final class PolyMCPTests: XCTestCase {
         let toolsRespRaw = try await sendRPC(server: server, id: 3, method: "tools/list")
         let toolsResp = try XCTUnwrap(toolsRespRaw)
         let tools = try XCTUnwrap(toolsResp["result"]?["tools"]?.arrayValue)
-        XCTAssertGreaterThanOrEqual(tools.count, 64)
+        XCTAssertGreaterThanOrEqual(tools.count, 66)
         for tool in tools {
             XCTAssertNotNil(tool["name"]?.stringValue)
             XCTAssertNotNil(tool["description"]?.stringValue)
@@ -703,5 +703,45 @@ final class PolyMCPTests: XCTestCase {
         let cyclePorts = try XCTUnwrap(cycleRes.parsedText?["cyclePorts"]?.arrayValue?.compactMap(\.stringValue))
         XCTAssertTrue(cyclePorts.contains("NoiseA.Fac -> MixB.InputA"), "Expected exact cycle port, got: \(cyclePorts)")
         XCTAssertTrue(cyclePorts.contains("MixB.Color -> NoiseA.Vector"), "Expected exact cycle port, got: \(cyclePorts)")
+    }
+
+    func testV18_AreaLightAndPostProcessMCPTools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let areaRes = try await callTool(server: server, name: "add_area_light", arguments: [
+            "name": .string("KeySoftbox"),
+            "position": .array([.double(3.0), .double(4.0), .double(3.0)]),
+            "target": .array([.double(0.0), .double(0.0), .double(0.0)]),
+            "width": .double(2.5),
+            "height": .double(1.8),
+            "intensity": .double(24.0)
+        ])
+        XCTAssertFalse(areaRes.isError, "add_area_light failed: \(areaRes.parsedText ?? .null)")
+        XCTAssertEqual(areaRes.parsedText?["lightKind"]?.stringValue, "area")
+        XCTAssertEqual(areaRes.parsedText?["width"]?.doubleValue, 2.5)
+        XCTAssertEqual(areaRes.parsedText?["height"]?.doubleValue, 1.8)
+
+        let ppRes = try await callTool(server: server, name: "configure_post_process", arguments: [
+            "preset": .string("cinema"),
+            "bloomIntensity": .double(0.45),
+            "exposureStops": .double(0.25)
+        ])
+        XCTAssertFalse(ppRes.isError, "configure_post_process failed: \(ppRes.parsedText ?? .null)")
+        XCTAssertEqual(ppRes.parsedText?["isActive"]?.boolValue, true)
+        XCTAssertEqual(ppRes.parsedText?["ssaoEnabled"]?.boolValue, true)
+        XCTAssertEqual(ppRes.parsedText?["bloomEnabled"]?.boolValue, true)
+        XCTAssertEqual(ppRes.parsedText?["fxaaEnabled"]?.boolValue, true)
+        XCTAssertEqual(ppRes.parsedText?["bloomIntensity"]?.doubleValue, 0.45)
+        XCTAssertEqual(ppRes.parsedText?["exposureStops"]?.doubleValue, 0.25)
+
+        let renderRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "width": .int(128),
+            "height": .int(96),
+            "shadingMode": .string("sceneLit"),
+            "samples": .int(1)
+        ])
+        XCTAssertFalse(renderRes.isError, "render_frame with V1.8 Post-FX + Area Light failed: \(renderRes.parsedText ?? .null)")
+        XCTAssertEqual(renderRes.content.count, 2, "Expected JSON + inline PNG image block")
     }
 }
