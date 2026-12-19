@@ -3457,6 +3457,156 @@ def build_cyber_rain_storm_skyline():
     run_mcp_session("CyberRainStormSkyline", calls)
 
 
+def build_venetian_carnival_gondola_piazza():
+    """Example 54 (V7.4): Venetian Grand Canal Palazzo & San Marco Campanile — 216 Native MCP Tools · 48 Built-In 3D Shaders · 4K UHD Snap UI!
+    Showcases V7.4 `scene_create_canal_corridor`, flanking V7.4 `object_add_venetian_palazzo` Gothic facades in V7.4 Shader #48
+    `renaissanceFresco` ochre & terracotta Venetian stucco, soaring V7.4 `object_add_bell_campanile` (San Marco Bell Tower)
+    with `patinaCopper` spire, arched stone canal bridge, warm glowing Venetian canal lanterns, and a sculpted foreground
+    V7.4 Shader #47 `muranoSwirlGlass` hand-blown Venetian Murano glass amphora masterpiece!"""
+    macpoly_path = os.path.join(EXAMPLES, "VenetianCarnivalGondolaPiazza.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "VenetianCarnivalGondolaPiazza.usdz")
+    png_path = os.path.join(EXAMPLES, "VenetianCarnivalGondolaPiazza.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "VenetianCarnivalGondolaPiazza"}),
+        # V7.4 Shader #47: Hand-Blown Venetian Murano Swirl Glass & 24k Gold Aventurine!
+        ("material_create", {"name": "VenetianMuranoGlass", "baseColor": [0.10, 0.42, 0.84, 1.0], "metallic": 0.24, "roughness": 0.04, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "iridescence": 0.42, "surfacePattern": "muranoSwirlGlass", "patternScale": 1.35}),
+        # V7.4 Shader #48: Italian Renaissance Venetian Fresco Plaster (Warm Ochre & Sienna Palazzi)!
+        ("material_create", {"name": "PalazzoOchreFresco", "baseColor": [0.88, 0.58, 0.34, 1.0], "metallic": 0.0, "roughness": 0.74, "surfacePattern": "renaissanceFresco", "patternScale": 0.8}),
+        ("material_create", {"name": "PalazzoCrimsonFresco", "baseColor": [0.76, 0.30, 0.24, 1.0], "metallic": 0.0, "roughness": 0.74, "surfacePattern": "renaissanceFresco", "patternScale": 0.85}),
+        # Istrian White Marble, Venetian Terracotta Brick, Patinated Copper Spire & Shimmering Grand Canal Water
+        ("material_create", {"name": "IstrianWhiteMarble", "baseColor": [0.92, 0.89, 0.83, 1.0], "metallic": 0.02, "roughness": 0.28, "clearcoat": 0.25, "surfacePattern": "marble", "patternScale": 0.9}),
+        ("material_create", {"name": "CampanileTerracottaBrick", "baseColor": [0.68, 0.28, 0.18, 1.0], "metallic": 0.0, "roughness": 0.76, "surfacePattern": "brick", "patternScale": 1.5}),
+        ("material_create", {"name": "SpirePatinaCopper", "baseColor": [0.74, 0.44, 0.24, 1.0], "metallic": 0.72, "roughness": 0.36, "surfacePattern": "patinaCopper", "patternScale": 1.3}),
+        ("material_create", {"name": "GrandCanalRipples", "baseColor": [0.03, 0.14, 0.22, 1.0], "metallic": 0.16, "roughness": 0.04, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        ("material_create", {"name": "VenetianQuayStone", "baseColor": [0.66, 0.62, 0.56, 1.0], "metallic": 0.02, "roughness": 0.46, "clearcoat": 0.20, "surfacePattern": "cobblestone", "patternScale": 0.9}),
+        ("material_create", {"name": "WarmPalazzoGlow", "baseColor": [1.0, 0.82, 0.46, 1.0], "metallic": 0.0, "roughness": 0.16, "emissive": [1.0, 0.68, 0.24], "emissiveStrength": 5.8}),
+        ("material_create", {"name": "WroughtIronLantern", "baseColor": [0.08, 0.09, 0.10, 1.0], "metallic": 0.90, "roughness": 0.38}),
+        ("material_create", {"name": "PalinaWoodRed", "baseColor": [0.58, 0.12, 0.14, 1.0], "metallic": 0.0, "roughness": 0.48, "surfacePattern": "woodGrain", "patternScale": 2.2}),
+        ("material_create", {"name": "GoldFiligreeTrim", "baseColor": [0.96, 0.76, 0.26, 1.0], "metallic": 0.96, "roughness": 0.16, "surfacePattern": "goldFiligree", "patternScale": 2.0}),
+
+        # One-Click Venetian Waterfront Corridor via V7.4 `scene_create_canal_corridor`!
+        ("scene_create_canal_corridor", {
+            "canalWidth": 8.6,
+            "length": 50.0,
+            "quayWidth": 12.0,
+            "waterMaterial": "GrandCanalRipples",
+            "quayMaterial": "VenetianQuayStone",
+            "postMaterial": "PalinaWoodRed"
+        }),
+
+        # Flanking V7.4 Venetian Gothic Palazzi in Ochre & Crimson `renaissanceFresco` (#48!)
+        ("object_add_venetian_palazzo", {
+            "name": "PalazzoOchreL1",
+            "width": 8.4,
+            "height": 7.6,
+            "wallMaterial": "PalazzoOchreFresco",
+            "marbleMaterial": "IstrianWhiteMarble",
+            "windowMaterial": "WarmPalazzoGlow",
+            "translation": [-8.4, 0.45, -2.5],
+            "rotationDegrees": [0.0, 90.0, 0.0]
+        }),
+        ("object_add_venetian_palazzo", {
+            "name": "PalazzoCrimsonL2",
+            "width": 8.6,
+            "height": 8.2,
+            "wallMaterial": "PalazzoCrimsonFresco",
+            "marbleMaterial": "IstrianWhiteMarble",
+            "windowMaterial": "WarmPalazzoGlow",
+            "translation": [-8.4, 0.45, -12.0],
+            "rotationDegrees": [0.0, 90.0, 0.0]
+        }),
+        ("object_add_venetian_palazzo", {
+            "name": "PalazzoCrimsonR1",
+            "width": 8.4,
+            "height": 7.8,
+            "wallMaterial": "PalazzoCrimsonFresco",
+            "marbleMaterial": "IstrianWhiteMarble",
+            "windowMaterial": "WarmPalazzoGlow",
+            "translation": [8.4, 0.45, -2.5],
+            "rotationDegrees": [0.0, -90.0, 0.0]
+        }),
+        ("object_add_venetian_palazzo", {
+            "name": "PalazzoOchreR2",
+            "width": 8.6,
+            "height": 7.4,
+            "wallMaterial": "PalazzoOchreFresco",
+            "marbleMaterial": "IstrianWhiteMarble",
+            "windowMaterial": "WarmPalazzoGlow",
+            "translation": [8.4, 0.45, -12.0],
+            "rotationDegrees": [0.0, -90.0, 0.0]
+        }),
+
+        # Classic Venetian Arched Marble Canal Bridge spanning the Grand Canal!
+        ("object_add_arched_bridge", {
+            "name": "RialtoCanalBridge",
+            "span": 9.2,
+            "width": 2.4,
+            "archRise": 2.1,
+            "material": "IstrianWhiteMarble",
+            "translation": [0.0, 0.35, -12.2]
+        }),
+
+        # Soaring Centerpiece Horizon Monument: V7.4 Piazza San Marco Bell Campanile!
+        ("object_add_bell_campanile", {
+            "name": "SanMarcoBellCampanile",
+            "height": 16.5,
+            "brickMaterial": "CampanileTerracottaBrick",
+            "marbleMaterial": "IstrianWhiteMarble",
+            "spireMaterial": "SpirePatinaCopper",
+            "translation": [0.4, 0.35, -23.0],
+            "rotationDegrees": [0.0, 12.0, 0.0]
+        }),
+
+        # Foreground Hero Showcase Pedestals on Left & Right Quays displaying Hand-Blown V7.4 `muranoSwirlGlass` (#47!) Venetian Masterpieces!
+        ("object_add_primitive", {"kind": "cylinder", "name": "MuranoQuayPlinth", "radius": 0.62, "height": 1.0, "segments": 16, "translation": [-4.55, 0.96, 3.2], "material": "IstrianWhiteMarble"}),
+        ("object_add_planter", {
+            "name": "MuranoSwirlAmphora",
+            "radius": 0.58,
+            "height": 1.22,
+            "potMaterial": "VenetianMuranoGlass",
+            "soilMaterial": "GoldFiligreeTrim",
+            "translation": [-4.55, 1.44, 3.2]
+        }),
+        ("object_add_primitive", {"kind": "uvSphere", "name": "MuranoArtOrb", "radius": 0.48, "translation": [4.55, 1.56, 3.2], "material": "VenetianMuranoGlass"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "MuranoOrbPlinth", "radius": 0.56, "height": 0.94, "segments": 16, "translation": [4.55, 0.92, 3.2], "material": "IstrianWhiteMarble"}),
+
+        # Flanking Warm Venetian Wrought-Iron Canal Lanterns along both Quays
+        ("object_add_lantern_post", {"name": "VeniceLanternL1", "height": 3.4, "baseRadius": 0.16, "armReach": 0.45, "translation": [-4.6, 0.46, 1.2], "ironMaterial": "WroughtIronLantern", "glassMaterial": "WarmPalazzoGlow"}),
+        ("object_add_lantern_post", {"name": "VeniceLanternR1", "height": 3.4, "baseRadius": 0.16, "armReach": 0.45, "translation": [4.6, 0.46, 1.2], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "WroughtIronLantern", "glassMaterial": "WarmPalazzoGlow"}),
+        ("object_add_lantern_post", {"name": "VeniceLanternL2", "height": 3.4, "baseRadius": 0.16, "armReach": 0.45, "translation": [-4.6, 0.46, -7.8], "ironMaterial": "WroughtIronLantern", "glassMaterial": "WarmPalazzoGlow"}),
+        ("object_add_lantern_post", {"name": "VeniceLanternR2", "height": 3.4, "baseRadius": 0.16, "armReach": 0.45, "translation": [4.6, 0.46, -7.8], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "WroughtIronLantern", "glassMaterial": "WarmPalazzoGlow"}),
+
+        # Romantic Golden-Hour Sunset Sky + Warm Venetian Sunlight + AgX Golden Hour LUT + 6-Point Starburst
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.74, 0.42, 0.24],
+            "exposureStops": -0.32,
+            "ambientIntensity": 0.34,
+            "hdriRotationDegrees": -24.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "VeniceGoldenSun", "kind": "directional", "position": [22.0, 11.0, 12.0], "target": [-2.0, 4.0, -10.0], "color": [1.0, 0.74, 0.44], "intensity": 5.2, "castsShadows": True}),
+        ("object_add_light", {"name": "MuranoKeyLight", "kind": "area", "position": [-2.0, 3.6, 8.2], "target": [-4.9, 1.9, 4.6], "color": [1.0, 0.92, 0.80], "intensity": 18.0, "areaWidth": 2.2, "areaHeight": 1.6, "castsShadows": False}),
+        ("object_add_light", {"name": "OrbKeyLight", "kind": "area", "position": [2.2, 3.4, 8.0], "target": [4.95, 1.5, 4.5], "color": [1.0, 0.92, 0.80], "intensity": 16.0, "areaWidth": 2.0, "areaHeight": 1.6, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "goldenHour", "filmGrain": 0.10, "anamorphicGlare": 0.44, "chromaticAberration": 0.08, "vignetteIntensity": 0.22}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.0085,
+            "fogColor": [0.86, 0.56, 0.36],
+            "fogHeightFalloff": 0.08,
+            "fogBaseHeight": 2.2,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.46
+        }),
+        ("object_add_camera", {"name": "VeniceGrandCanalCam", "position": [0.0, 2.55, 12.4], "target": [0.0, 3.65, -14.0], "focalLengthMM": 26.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "VeniceGrandCanalCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 14.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("VenetianCarnivalGondolaPiazza", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3513,6 +3663,7 @@ if __name__ == "__main__":
         ("GoldenGateTwilightBay", build_golden_gate_twilight_bay),
         ("DutchWindmillTulipCanals", build_dutch_windmill_tulip_canals),
         ("CyberRainStormSkyline", build_cyber_rain_storm_skyline),
+        ("VenetianCarnivalGondolaPiazza", build_venetian_carnival_gondola_piazza),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3520,4 +3671,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.3 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.4 showcase example(s) successfully!")

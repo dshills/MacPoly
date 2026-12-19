@@ -24,6 +24,7 @@ public struct StudioRootView: View {
     @State private var showingQuickMatPopover: Bool = false
     @State private var showingBeautySnapPopover: Bool = false
     @State private var beautySnapSamples: Int = 64
+    @State private var beautySnapResPreset: Int = 1 // 0=1280x720, 1=1920x1080, 2=3840x2160 4K UHD
     @State private var beautySnapStatus: String? = nil
     @State private var beautySnapBusy: Bool = false
     @State private var turntableSpinActive: Bool = false
@@ -640,9 +641,18 @@ public struct StudioRootView: View {
             }
 
             Picker("Quality", selection: $beautySnapSamples) {
-                Text("Fast (32 spp)").tag(32)
-                Text("Studio (64 spp)").tag(64)
-                Text("Hero (128 spp)").tag(128)
+                Text("32").tag(32)
+                Text("64").tag(64)
+                Text("128").tag(128)
+                Text("256").tag(256)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.small)
+
+            Picker("Resolution", selection: $beautySnapResPreset) {
+                Text("720p HD").tag(0)
+                Text("1080p FHD").tag(1)
+                Text("4K UHD").tag(2)
             }
             .pickerStyle(.segmented)
             .controlSize(.small)
@@ -719,8 +729,13 @@ public struct StudioRootView: View {
             return
         }
         let spp = beautySnapSamples
-        let width = (spp >= 128) ? 1440 : 1200
-        let height = (spp >= 128) ? 900 : 750
+        let (width, height): (Int, Int) = {
+            switch beautySnapResPreset {
+            case 0: return (1280, 720)
+            case 2: return (3840, 2160)
+            default: return (1920, 1080)
+            }
+        }()
         beautySnapBusy = true
         beautySnapStatus = "Hardware ray-tracing \(width)×\(height) @ \(spp) spp…"
         Task {

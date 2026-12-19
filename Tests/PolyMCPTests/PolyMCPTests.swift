@@ -3094,4 +3094,75 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.brushedTitaniumHex.shaderCode, 46)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 212, "Expected 212+ native MCP tools in MacPoly V7.3!")
     }
+
+    func testV74VenetianPalazzoCampanileRowAlignCanalCorridorAnd48Shaders() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matMurano = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("MuranoSwirl"),
+            "baseColor": .array([.double(0.10), .double(0.42), .double(0.84), .double(1.0)]),
+            "surfacePattern": .string("muranoSwirlGlass"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(matMurano.isError)
+
+        let matFresco = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("VenetianFresco"),
+            "baseColor": .array([.double(0.84), .double(0.56), .double(0.36), .double(1.0)]),
+            "surfacePattern": .string("renaissanceFresco"),
+            "patternScale": .double(0.85)
+        ])
+        XCTAssertFalse(matFresco.isError)
+
+        let canalRes = try await callTool(server: server, name: "scene_create_canal_corridor", arguments: [
+            "canalWidth": .double(8.0),
+            "length": .double(36.0)
+        ])
+        XCTAssertFalse(canalRes.isError, "scene_create_canal_corridor failed: \(canalRes.parsedText ?? .null)")
+
+        let palRes1 = try await callTool(server: server, name: "object_add_venetian_palazzo", arguments: [
+            "name": .string("Palazzo_A"),
+            "wallMaterial": .string("VenetianFresco"),
+            "translation": .array([.double(-8.0), .double(0.45), .double(-6.0)]),
+            "rotationDegrees": .array([.double(0.0), .double(90.0), .double(0.0)])
+        ])
+        XCTAssertFalse(palRes1.isError, "object_add_venetian_palazzo failed: \(palRes1.parsedText ?? .null)")
+        XCTAssertGreaterThan(palRes1.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let palRes2 = try await callTool(server: server, name: "object_add_venetian_palazzo", arguments: [
+            "name": .string("Palazzo_B"),
+            "wallMaterial": .string("MuranoSwirl"),
+            "translation": .array([.double(-8.0), .double(0.45), .double(-16.0)]),
+            "rotationDegrees": .array([.double(0.0), .double(90.0), .double(0.0)])
+        ])
+        XCTAssertFalse(palRes2.isError)
+
+        let alignRes = try await callTool(server: server, name: "scene_align_objects_row", arguments: [
+            "prefix": .string("Palazzo_"),
+            "axis": .string("z"),
+            "gap": .double(0.6)
+        ])
+        XCTAssertFalse(alignRes.isError, "scene_align_objects_row failed: \(alignRes.parsedText ?? .null)")
+        XCTAssertEqual(alignRes.parsedText?["alignedCount"]?.intValue, 2)
+
+        let campRes = try await callTool(server: server, name: "object_add_bell_campanile", arguments: [
+            "name": .string("SanMarcoCampanile"),
+            "height": .double(14.5),
+            "translation": .array([.double(0.0), .double(0.4), .double(-22.0)])
+        ])
+        XCTAssertFalse(campRes.isError, "object_add_bell_campanile failed: \(campRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(campRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.4 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.muranoSwirlGlass.shaderCode, 47)
+        XCTAssertEqual(ProceduralSurfacePattern.renaissanceFresco.shaderCode, 48)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 216, "Expected 216+ native MCP tools in MacPoly V7.4!")
+    }
 }

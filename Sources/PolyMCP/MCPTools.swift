@@ -3256,6 +3256,67 @@ internal struct MCPToolRegistry: Sendable {
                     "namePrefix": MCPSchemaBuilder.string("Optional name prefix (default SkylineTower).")
                 ]
             )
+        ),
+        // V7.4 Venetian Gothic Heritage, Bounds-Exact Row Aligner, Canal Corridor Builder & 48-Shader Suite (216 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_venetian_palazzo",
+            description: "Create an ornate Venetian Gothic Grand Canal palazzo facade with Istrian limestone plinth, 4-bay central marble loggia arcades, carved balustrade balcony, rooftop merlons & glowing salon windows (3 material slots: 0=fresco stucco, 1=marble arches/trim, 2=glowing windows).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default VenetianPalazzo)."),
+                    "width": MCPSchemaBuilder.number("Facade width in meters (default 8.4)."),
+                    "height": MCPSchemaBuilder.number("Total palazzo height in meters (default 7.8)."),
+                    "wallMaterial": MCPSchemaBuilder.string("Material for slot 0 (fresco stucco walls & roof)."),
+                    "marbleMaterial": MCPSchemaBuilder.string("Material for slot 1 (Istrian marble columns, balcony & cornices)."),
+                    "windowMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing warm salon windows)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_bell_campanile",
+            description: "Create a monumental Piazza San Marco Venetian brick bell tower (Campanile) with fluted brick pilasters, open 4-arch marble belfry loggia, bronze bell & pyramidal patinated-copper spire (3 material slots: 0=terracotta brick shaft, 1=marble belfry, 2=copper spire & bronze bell).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default BellCampanile)."),
+                    "height": MCPSchemaBuilder.number("Total tower height in meters (default 14.8)."),
+                    "brickMaterial": MCPSchemaBuilder.string("Material for slot 0 (terracotta brick shaft)."),
+                    "marbleMaterial": MCPSchemaBuilder.string("Material for slot 1 (marble plinth, belfry & attic)."),
+                    "spireMaterial": MCPSchemaBuilder.string("Material for slot 2 (patina copper spire & bronze bell)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_align_objects_row",
+            description: "Place a list or name-prefix of objects cleanly shoulder-to-shoulder along the X or Z axis using their exact world bounding boxes with configurable `gap` spacing — eliminates overlaps automatically.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "Optional explicit ordered list of object names or UUIDs."),
+                    "prefix": MCPSchemaBuilder.string("Optional case-insensitive name prefix to match objects."),
+                    "axis": MCPSchemaBuilder.string("Row axis: 'x' or 'z' (default 'x').", enumValues: ["x", "z"]),
+                    "gap": MCPSchemaBuilder.number("Gap in meters between adjacent object bounding boxes (default 0.5)."),
+                    "startCoordinate": MCPSchemaBuilder.number("Optional starting coordinate along the chosen axis (default centered around 0).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_canal_corridor",
+            description: "One-click Venetian/Amsterdam waterfront corridor builder: creates a shimmering rippled canal water plane, left & right carved stone quays, and striped wooden mooring posts in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "canalWidth": MCPSchemaBuilder.number("Water channel width between quays in meters (default 8.4)."),
+                    "length": MCPSchemaBuilder.number("Corridor length along Z in meters (default 44.0)."),
+                    "quayWidth": MCPSchemaBuilder.number("Sidewalk quay width on each side in meters (default 10.0)."),
+                    "waterMaterial": MCPSchemaBuilder.string("Optional custom canal water material."),
+                    "quayMaterial": MCPSchemaBuilder.string("Optional custom quay stone material."),
+                    "postMaterial": MCPSchemaBuilder.string("Optional custom mooring post material.")
+                ]
+            )
         )
     ]
 
@@ -3599,6 +3660,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_holo_billboard_tower": return try await handleObjectAddHoloBillboardTower(arguments)
             case "scene_randomize_transforms": return try await handleSceneRandomizeTransforms(arguments)
             case "scene_create_neon_skyline": return try await handleSceneCreateNeonSkyline(arguments)
+
+            // V7.4 Venetian Gothic Heritage, Bounds-Exact Row Aligner, Canal Corridor Builder & 48-Shader Suite (216 Native MCP Tools!)
+            case "object_add_venetian_palazzo": return try await handleObjectAddVenetianPalazzo(arguments)
+            case "object_add_bell_campanile": return try await handleObjectAddBellCampanile(arguments)
+            case "scene_align_objects_row": return try await handleSceneAlignObjectsRow(arguments)
+            case "scene_create_canal_corridor": return try await handleSceneCreateCanalCorridor(arguments)
 
             default:
                 return .error(
@@ -13111,7 +13178,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.3"),
+            "studioVersion": .string("MacPoly V7.4"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -13639,6 +13706,201 @@ internal struct MCPToolRegistry: Sendable {
         return .json(.object([
             "towerCount": .int(Int64(count)),
             "createdTowers": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V7.4 Venetian Gothic Heritage, Bounds-Exact Row Aligner & Canal Corridor Builder (216 Native MCP Tools!)
+
+    private func handleObjectAddVenetianPalazzo(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 8.4
+        let height = args["height"]?.doubleValue ?? 7.8
+        let wallMat: MaterialID? = try args["wallMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let marbleMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try VenetianHeritageGenerators.venetianPalazzoFacade(width: width, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VenetianPalazzo", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [wallMat, marbleMat, winMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Venetian Palazzo")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddBellCampanile(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 14.8
+        let brickMat: MaterialID? = try args["brickMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let marbleMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let spireMat: MaterialID? = try args["spireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try VenetianHeritageGenerators.grandBellCampanile(height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BellCampanile", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [brickMat, marbleMat, spireMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Bell Campanile")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneAlignObjectsRow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var targets: [SceneObject] = []
+        var seen = Set<ObjectID>()
+        if let arr = args["objects"]?.arrayValue {
+            for item in arr {
+                if let s = item.stringValue, let obj = try? resolveObject(s, in: snapshot), seen.insert(obj.id).inserted {
+                    targets.append(obj)
+                }
+            }
+        }
+        if let prefix = args["prefix"]?.stringValue, !prefix.isEmpty {
+            let lower = prefix.lowercased()
+            for obj in snapshot.objects.values.sorted(by: { $0.name < $1.name }) {
+                if obj.name.lowercased().hasPrefix(lower), seen.insert(obj.id).inserted {
+                    targets.append(obj)
+                }
+            }
+        }
+        guard !targets.isEmpty else {
+            throw MCPToolError(code: "NO_MATCHING_OBJECTS", message: "No scene objects matched the given objects list or prefix.")
+        }
+        let axis = (args["axis"]?.stringValue ?? "x").lowercased()
+        let useZ = (axis == "z")
+        let gap = args["gap"]?.doubleValue ?? 0.5
+
+        var extents: [Double] = []
+        for obj in targets {
+            let ext: Double
+            if case .mesh(let m) = obj.kind, let mesh = snapshot.meshes[m.meshID] {
+                let sz = (mesh.bounds.max - mesh.bounds.min) * SIMD3<Double>(abs(obj.transform.scale.x), abs(obj.transform.scale.y), abs(obj.transform.scale.z))
+                ext = max(0.2, useZ ? sz.z : sz.x)
+            } else {
+                ext = 1.0
+            }
+            extents.append(ext)
+        }
+        let totalSpan = extents.reduce(0, +) + gap * Double(max(0, targets.count - 1))
+        var cursor = args["startCoordinate"]?.doubleValue ?? (-totalSpan * 0.5)
+        var cmds: [DocumentCommand] = []
+        var names: [JSONValue] = []
+        for (idx, obj) in targets.enumerated() {
+            let half = extents[idx] * 0.5
+            let centerCoord = cursor + half
+            var t = obj.transform
+            if useZ { t.translation.z = centerCoord } else { t.translation.x = centerCoord }
+            cmds.append(.setTransform(objectID: obj.id, transform: t))
+            names.append(.string(obj.name))
+            cursor += extents[idx] + gap
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Align Objects Row"), label: "Align Objects Row")
+        return .json(.object([
+            "axis": .string(useZ ? "z" : "x"),
+            "alignedCount": .int(Int64(targets.count)),
+            "totalSpan": .double(totalSpan),
+            "alignedObjects": .array(names),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateCanalCorridor(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let canalW = max(2.5, min(32.0, args["canalWidth"]?.doubleValue ?? 8.4))
+        let length = max(12.0, min(140.0, args["length"]?.doubleValue ?? 44.0))
+        let quayW = max(2.0, min(30.0, args["quayWidth"]?.doubleValue ?? 10.0))
+
+        var cmds: [DocumentCommand] = []
+        let waterMatID: MaterialID
+        if let wm = args["waterMaterial"]?.stringValue {
+            waterMatID = try resolveMaterial(wm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "CanalCorridorWater")
+            m.baseColorFactor = SIMD4<Double>(0.03, 0.14, 0.22, 1.0)
+            m.metallicFactor = 0.15
+            m.roughnessFactor = 0.04
+            m.clearcoatFactor = 1.0
+            m.clearcoatRoughness = 0.015
+            m.surfacePattern = .waterRipples
+            m.patternScale = 0.55
+            cmds.append(.createMaterial(material: m))
+            waterMatID = m.id
+        }
+        let quayMatID: MaterialID
+        if let qm = args["quayMaterial"]?.stringValue {
+            quayMatID = try resolveMaterial(qm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "CanalCorridorQuayStone")
+            m.baseColorFactor = SIMD4<Double>(0.76, 0.72, 0.65, 1.0)
+            m.roughnessFactor = 0.56
+            m.surfacePattern = .cobblestone
+            m.patternScale = 0.9
+            cmds.append(.createMaterial(material: m))
+            quayMatID = m.id
+        }
+        let postMatID: MaterialID
+        if let pm = args["postMaterial"]?.stringValue {
+            postMatID = try resolveMaterial(pm, in: snapshot).id
+        } else {
+            var m = MaterialResource(name: "CanalMooringTimber")
+            m.baseColorFactor = SIMD4<Double>(0.42, 0.12, 0.14, 1.0)
+            m.roughnessFactor = 0.50
+            m.surfacePattern = .woodGrain
+            m.patternScale = 2.0
+            cmds.append(.createMaterial(material: m))
+            postMatID = m.id
+        }
+
+        let waterMesh = MeshHandle.plane(width: canalW + quayW * 2.0 + 40.0, depth: length + 40.0)
+        let waterObj = SceneObject(id: ObjectID(), name: makeUniqueName(base: "GrandCanalWater", in: snapshot), collectionID: snapshot.rootCollectionID, transform: Transform(translation: SIMD3(0, 0.0, -length * 0.2)), kind: .mesh(MeshObjectData(meshID: waterMesh.meshID, materialSlots: [waterMatID])))
+        cmds.append(.addObject(object: waterObj, mesh: waterMesh, meshName: "GrandCanalWaterMesh"))
+
+        let quayCube = MeshHandle.cube(size: SIMD3<Double>(repeating: 1.0))
+        let qOffset = canalW * 0.5 + quayW * 0.5
+        let leftQuay = SceneObject(id: ObjectID(), name: makeUniqueName(base: "CanalQuayLeft", in: snapshot), collectionID: snapshot.rootCollectionID, transform: Transform(translation: SIMD3(-qOffset, 0.12, -length * 0.2), scale: SIMD3(quayW, 0.72, length)), kind: .mesh(MeshObjectData(meshID: quayCube.meshID, materialSlots: [quayMatID])))
+        let rightQuay = SceneObject(id: ObjectID(), name: makeUniqueName(base: "CanalQuayRight", in: snapshot), collectionID: snapshot.rootCollectionID, transform: Transform(translation: SIMD3( qOffset, 0.12, -length * 0.2), scale: SIMD3(quayW, 0.72, length)), kind: .mesh(MeshObjectData(meshID: quayCube.meshID, materialSlots: [quayMatID])))
+        cmds.append(.addObject(object: leftQuay, mesh: quayCube, meshName: "CanalQuayMesh"))
+        cmds.append(.addObject(object: rightQuay, mesh: nil, meshName: nil))
+
+        // Venetian paline wooden mooring posts flanking the water edge
+        let postCyl = MeshHandle.cylinder(radius: 0.12, height: 1.9, segments: 10)
+        for i in 0..<5 {
+            let z = 6.0 - Double(i) * 5.2
+            for side in [-1.0, 1.0] {
+                let px = side * (canalW * 0.5 - 0.35)
+                let postObj = SceneObject(id: ObjectID(), name: makeUniqueName(base: "CanalPalina_\(side < 0 ? "L" : "R")\(i+1)", in: snapshot), collectionID: snapshot.rootCollectionID, transform: Transform(translation: SIMD3(px, 0.85, z)), kind: .mesh(MeshObjectData(meshID: postCyl.meshID, materialSlots: [postMatID])))
+                cmds.append(.addObject(object: postObj, mesh: (i == 0 && side < 0) ? postCyl : nil, meshName: (i == 0 && side < 0) ? "CanalPalinaMesh" : nil))
+            }
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Canal Corridor"), label: "Create Canal Corridor")
+        return .json(.object([
+            "canalWidth": .double(canalW),
+            "length": .double(length),
+            "waterObject": .string(waterObj.name),
+            "leftQuay": .string(leftQuay.name),
+            "rightQuay": .string(rightQuay.name),
             "revision": .int(Int64(updated.revision))
         ]))
     }

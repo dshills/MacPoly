@@ -921,6 +921,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case lagoonCausticWater = "Lagoon Caustics"
     case neonRainGlass = "Neon Rain Glass"
     case aerospaceTitaniumHex = "Titanium Hex Armor"
+    case venetianMuranoSwirl = "Murano Swirl Glass"
+    case italianRenaissanceFresco = "Renaissance Fresco"
 
     public var id: String { rawValue }
 
@@ -981,6 +983,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .lagoonCausticWater: return Color(red: 0.16, green: 0.82, blue: 0.84)
         case .neonRainGlass: return Color(red: 0.12, green: 0.64, blue: 0.92)
         case .aerospaceTitaniumHex: return Color(red: 0.56, green: 0.62, blue: 0.70)
+        case .venetianMuranoSwirl: return Color(red: 0.18, green: 0.48, blue: 0.86)
+        case .italianRenaissanceFresco: return Color(red: 0.84, green: 0.58, blue: 0.36)
         }
     }
 
@@ -1831,6 +1835,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .brushedTitaniumHex
             copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .venetianMuranoSwirl:
+            copy.baseColorFactor = SIMD4<Double>(0.10, 0.42, 0.84, 1.0)
+            copy.metallicFactor = 0.22
+            copy.roughnessFactor = 0.04
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.015
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.54
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.35
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .muranoSwirlGlass
+            copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .italianRenaissanceFresco:
+            copy.baseColorFactor = SIMD4<Double>(0.84, 0.56, 0.36, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.78
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .renaissanceFresco
+            copy.patternScale = 0.85
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

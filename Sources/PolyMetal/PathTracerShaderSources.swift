@@ -1423,6 +1423,34 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float3 titanium = saturate(baseColor * tileTone * brush);
         baseColor = mix(baseColor * 0.20f, titanium, panelMask);
         roughness = clamp(mix(0.68f, max(roughness, 0.16f) + (1.0f - tileTone) * 0.10f, panelMask), 0.10f, 0.82f);
+    } else if (patternCode == 47u) {
+        // V7.4 47th Built-In 3D Shader: Hand-Blown Venetian Murano Glass Swirl Ribbons & 24k Gold Aventurine!
+        float3 q = p * 2.1f;
+        float w1 = ptProcFBM3(q * 0.9f);
+        float w2 = ptProcFBM3(q * 1.4f + float3(w1 * 1.8f, -w1 * 1.3f, w1 * 1.1f));
+        float swirl = sin((q.x * 2.8f + q.y * 4.2f + q.z * 2.4f) + w2 * 8.5f);
+        float tBand = 0.5f + 0.5f * swirl;
+        float goldRibbon = pow(1.0f - abs(sin((q.y * 5.2f - q.x * 2.6f) + w1 * 7.2f)), 10.0f);
+        float3 cobalt = float3(0.05f, 0.22f, 0.82f);
+        float3 ruby   = float3(0.86f, 0.10f, 0.28f);
+        float3 teal   = float3(0.06f, 0.72f, 0.78f);
+        float3 glassCol = mix(mix(cobalt, teal, smoothstep(0.15f, 0.55f, tBand)), ruby, smoothstep(0.55f, 0.92f, tBand));
+        float3 goldLeaf = float3(1.0f, 0.84f, 0.30f);
+        baseColor = saturate(mix(mix(baseColor, glassCol, 0.72f), goldLeaf, goldRibbon * 0.90f));
+        roughness = clamp(mix(0.04f, 0.14f, goldRibbon), 0.02f, 0.26f);
+    } else if (patternCode == 48u) {
+        // V7.4 48th Built-In 3D Shader: Italian Renaissance Venetian Fresco Plaster & Craquelure Patina!
+        float plaster = ptProcFBM3(p * 1.8f);
+        float fineLime = ptProcNoise3(p * 10.5f);
+        float2 panelUV = fract(float2((p.x + p.z) * 0.85f, p.y * 0.95f));
+        float borderD = min(min(panelUV.x, 1.0f - panelUV.x), min(panelUV.y, 1.0f - panelUV.y));
+        float frescoTrim = (1.0f - smoothstep(0.04f, 0.08f, abs(borderD - 0.10f)));
+        float3 warmOchre = saturate(baseColor * (0.82f + 0.30f * plaster));
+        float3 agedSienna = saturate(baseColor * float3(0.76f, 0.54f, 0.42f));
+        float3 trimCream = saturate(baseColor * 1.24f + float3(0.14f, 0.11f, 0.08f));
+        float3 wall = mix(agedSienna, warmOchre, smoothstep(0.28f, 0.76f, plaster)) * (0.90f + 0.16f * fineLime);
+        baseColor = saturate(mix(wall, trimCream, frescoTrim * 0.52f));
+        roughness = clamp(0.72f + (1.0f - plaster) * 0.18f, 0.52f, 0.94f);
     }
     return float3(0.0f);
 }
@@ -1792,6 +1820,10 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
         float edgeD = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
         return smoothstep(0.022f, 0.072f, edgeD);
+    } else if (patternCode == 47u) {
+        return 0.5f + 0.5f * sin(p.y * 6.0f + ptProcNoise3(p * 2.2f) * 5.0f);
+    } else if (patternCode == 48u) {
+        return ptProcFBM3(p * 2.0f) * 0.65f + ptProcNoise3(p * 10.5f) * 0.35f;
     }
     return 0.0f;
 }
@@ -1862,6 +1894,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 44u) ? 0.018f :
                 (patternCode == 45u) ? 0.015f :
                 (patternCode == 46u) ? 0.018f :
+                (patternCode == 47u) ? 0.008f :
+                (patternCode == 48u) ? 0.012f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
