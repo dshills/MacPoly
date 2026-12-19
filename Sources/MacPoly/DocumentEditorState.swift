@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import UniformTypeIdentifiers
 import simd
 import PolyCore
 import PolyEvaluation
@@ -131,7 +132,14 @@ public final class DocumentEditorState {
 
     // Workspaces & layout state
     public var workspace: WorkspaceKind = .model
-    public var activeTool: StudioTool = .select
+    public var activeTool: StudioTool = .move
+    public var activeGizmoTool: GizmoToolKind = .translate
+    public var hoveredGizmoHandle: GizmoHandle? = nil
+    public private(set) var activeGizmoDrag: GizmoDragSession? = nil
+    public private(set) var activeGizmoReadout: String? = nil
+    public var isTurntableActive: Bool = false
+    public var isPieMenuOpen: Bool = false
+    public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
@@ -140,11 +148,19 @@ public final class DocumentEditorState {
     public var pivotMode: PivotMode = .median
     public var editorCamera: EditorCameraState
     public var viewportAspectRatio: Double = 16.0 / 9.0
+    public var viewportSizePoints: CGSize = CGSize(width: 800, height: 600)
     public var viewportOnly: Bool = false
     public var showLeftSidebar: Bool
     public var showInspector: Bool
     public var showTimeline: Bool
     public var showDiagnosticsPanel: Bool
+
+    // Gizmo drag preview capture
+    private var gizmoBaseTransforms: [ObjectID: Transform] = [:]
+    private var gizmoBaseVertexIDs: [UInt64] = []
+    private var gizmoEditObjectID: ObjectID? = nil
+    private var gizmoEditMeshID: MeshID? = nil
+    private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
     public private(set) var modalSession: ModalToolSession?
@@ -260,8 +276,17 @@ public final class DocumentEditorState {
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
-    public var hasActivePreview: Bool { modalSession != nil || history.hasActivePreview }
+    public var hasActivePreview: Bool { modalSession != nil || activeGizmoDrag != nil || history.hasActivePreview }
     public var committedSnapshot: DocumentSnapshot { history.committedSnapshot }
+
+    public var activeGizmoToolDisplayName: String {
+        switch activeGizmoTool {
+        case .select: return "Select"
+        case .translate: return "Move"
+        case .rotate: return "Rotate"
+        case .scale: return "Scale"
+        }
+    }
 
     public var requiresRepair: Bool {
         !snapshot.repairIssues.isEmpty || snapshot.images.values.contains(where: \.isMissingOrCorrupt)
@@ -467,29 +492,71 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if overlayOptions.showGizmos && activeTool.gizmoKind != .none {
-            if let pivot = computeCurrentPivotWorld() {
-                var orient = matrix_identity_double3x3
-                if transformSpace == .local, let activeID = selection.activeObjectID {
-                    let wm = snapshot.worldMatrix(objectID: activeID).upperLeft3x3
-                    let c0 = wm.columns.0.normalized() ?? SIMD3<Double>(1, 0, 0)
-                    let c1 = wm.columns.1.normalized() ?? SIMD3<Double>(0, 1, 0)
-                    let c2 = wm.columns.2.normalized() ?? SIMD3<Double>(0, 0, 1)
-                    orient = simd_double3x3(columns: (c0, c1, c2))
+        if overlayOptions.showGizmos && selection.mode != .sculpt {
+            let effectiveTool: GizmoToolKind
+            if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
+                switch kind {
+                case .move: effectiveTool = .translate
+                case .rotate: effectiveTool = .rotate
+                case .scale: effectiveTool = .scale
                 }
+            } else {
+                effectiveTool = activeGizmoTool
+            }
+
+            if effectiveTool != .select, let pivot = computeCurrentPivotWorld() {
+                let axisFrame = activeGizmoDrag?.axisFrame ?? constraintBasisMatrix()
+                let effectivePivot = activeGizmoDrag?.pivotWorld ?? pivot
+
                 var activeAxis: Axis3D? = nil
-                if case .transform(_, .axis(let a), _, _, _, _, _, _, _, _) = modalSession {
+                if let dragHandle = activeGizmoDrag?.handle {
+                    switch dragHandle {
+                    case .xAxis: activeAxis = .x
+                    case .yAxis: activeAxis = .y
+                    case .zAxis: activeAxis = .z
+                    default: activeAxis = nil
+                    }
+                } else if case .transform(_, .axis(let a), _, _, _, _, _, _, _, _) = modalSession {
                     activeAxis = a
                 }
-                let camDist = simd_length(editorCamera.eyePosition - pivot)
-                let gizmoScale = max(0.3, min(3.0, camDist * 0.14))
-                gizmo = GizmoOverlayState(
-                    kind: activeTool.gizmoKind,
-                    worldPosition: pivot,
-                    worldOrientation: orient,
-                    scale: gizmoScale,
+
+                let worldScale: Double
+                if let cam = currentPacket?.activeCamera {
+                    let vpSize = SIMD2<Double>(
+                        max(Double(viewportSizePoints.width), 1.0),
+                        max(Double(viewportSizePoints.height), 1.0)
+                    )
+                    worldScale = GizmoController.gizmoWorldScale(
+                        pivotWorld: effectivePivot,
+                        camera: cam,
+                        viewportSizePoints: vpSize
+                    )
+                } else {
+                    let camDist = simd_length(editorCamera.eyePosition - effectivePivot)
+                    worldScale = max(0.3, min(3.0, camDist * 0.14))
+                }
+
+                let gizmoKind: GizmoKind
+                switch effectiveTool {
+                case .select: gizmoKind = .none
+                case .translate: gizmoKind = .translate
+                case .rotate: gizmoKind = .rotate
+                case .scale: gizmoKind = .scale
+                }
+
+                var overlayGizmo = GizmoOverlayState(
+                    kind: gizmoKind,
+                    worldPosition: effectivePivot,
+                    worldOrientation: axisFrame,
+                    scale: worldScale,
                     activeAxis: activeAxis
                 )
+                overlayGizmo.tool = effectiveTool
+                overlayGizmo.activeHandle = activeGizmoDrag?.handle
+                overlayGizmo.hoveredHandle = hoveredGizmoHandle
+                overlayGizmo.axisFrame = axisFrame
+                overlayGizmo.worldScale = worldScale
+                gizmo = overlayGizmo
             }
         }
 
@@ -663,8 +730,11 @@ public final class DocumentEditorState {
     }
 
     public func replaceLoadedSnapshot(_ loaded: PackageLoadResult) {
+        cancelGizmoPreview()
         cancelModalSession()
         cancelSculptStroke()
+        stopTurntable()
+        closePieMenu()
         // Re-sync TransactionHistory by replacing via new state? Since history is `let`,
         // MacPolyDocument creates a fresh DocumentEditorState on Revert/Reload!
         self.wasMigratedFromVersion = loaded.wasMigrated ? (loaded.migratedFromVersion ?? "0.9") : nil
@@ -945,9 +1015,390 @@ public final class DocumentEditorState {
     }
 
     public func alignCamera(to preset: AxisViewPreset) {
+        stopTurntable()
         editorCamera.align(to: preset)
         persistEditorCamera()
         reevaluateScene()
+    }
+
+    // MARK: - Interactive 3D Gizmo Controls & Live Drag Preview (V1.1)
+
+    public func setActiveGizmoTool(_ tool: GizmoToolKind) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview before switching gizmo tools.")
+            return
+        }
+        activeGizmoTool = tool
+        hoveredGizmoHandle = nil
+        switch tool {
+        case .select: activeTool = .select
+        case .translate: activeTool = .move
+        case .rotate: activeTool = .rotate
+        case .scale: activeTool = .scale
+        }
+        onRequestViewportRedraw?()
+    }
+
+    public func updateHoveredGizmoHandle(_ handle: GizmoHandle?) {
+        guard hoveredGizmoHandle != handle else { return }
+        hoveredGizmoHandle = handle
+        onRequestViewportRedraw?()
+    }
+
+    @discardableResult
+    public func beginGizmoPreview(session: GizmoDragSession) -> Bool {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return false
+        }
+        guard isMetalAvailable else {
+            reportTransientError("Editing is disabled until a valid Metal device is available.")
+            return false
+        }
+
+        let label = gizmoActionLabel(for: session.tool)
+
+        if selection.mode == .object {
+            guard !selection.selectedObjectIDs.isEmpty else { return false }
+            for oid in selection.selectedObjectIDs {
+                if snapshot.effectiveLocked(objectID: oid) {
+                    reportTransientError("Cannot transform locked object '\(snapshot.objects[oid]?.name ?? oid.uuidString)'.")
+                    return false
+                }
+            }
+            var captured: [ObjectID: Transform] = [:]
+            for oid in selection.selectedObjectIDs {
+                if let obj = history.committedSnapshot.objects[oid] {
+                    captured[oid] = obj.transform
+                }
+            }
+            guard !captured.isEmpty else { return false }
+            guard case .success = history.beginPreview(label: label) else { return false }
+
+            gizmoBaseTransforms = captured
+            gizmoBaseVertexIDs = []
+            gizmoEditObjectID = nil
+            gizmoEditMeshID = nil
+            activeGizmoDrag = session
+            activeGizmoReadout = nil
+            hoveredGizmoHandle = session.handle
+            onRequestViewportRedraw?()
+            return true
+        } else if selection.mode == .edit {
+            guard let activeID = selection.activeObjectID,
+                  let obj = history.committedSnapshot.objects[activeID],
+                  case .mesh(let mData) = obj.kind,
+                  let baseMesh = history.committedSnapshot.meshes[mData.meshID] else {
+                return false
+            }
+            let vertIDs = selectedVerticesForCurrentDomain(in: baseMesh)
+            guard !vertIDs.isEmpty else { return false }
+            guard case .success = history.beginPreview(label: "\(label) Components") else { return false }
+
+            gizmoBaseTransforms = [:]
+            gizmoBaseVertexIDs = vertIDs
+            gizmoEditObjectID = activeID
+            gizmoEditMeshID = mData.meshID
+            activeGizmoDrag = session
+            activeGizmoReadout = nil
+            hoveredGizmoHandle = session.handle
+            onRequestViewportRedraw?()
+            return true
+        }
+
+        return false
+    }
+
+    public func updateGizmoPreview(delta: GizmoDragDelta) {
+        guard let session = activeGizmoDrag else { return }
+        activeGizmoReadout = delta.readoutLabel
+        let label = gizmoActionLabel(for: session.tool)
+
+        if selection.mode == .object {
+            let baseSnap = history.committedSnapshot
+            var updated: [ObjectID: Transform] = [:]
+
+            for (oid, baseT) in gizmoBaseTransforms {
+                var nextT = baseT
+                let parentID = baseSnap.objects[oid]?.parentID
+                let parentWorld = parentID.map { baseSnap.worldMatrix(objectID: $0) }
+                let invParentWorld = parentWorld?.inverse
+
+                switch session.tool {
+                case .translate:
+                    let localDelta = invParentWorld?.transformDirection(delta.translationDelta) ?? delta.translationDelta
+                    nextT.translation = baseT.translation + localDelta
+
+                case .rotate:
+                    let qWorld = Quatd(axis: delta.rotationAxis, angleRadians: delta.rotationAngleRadians)
+                    if let pWorld = parentWorld {
+                        let baseWorld = baseSnap.worldMatrix(objectID: oid)
+                        let toOrigin = Transform(translation: -session.pivotWorld).matrix
+                        let fromOrigin = Transform(translation: session.pivotWorld).matrix
+                        let rotMat = Transform(rotation: qWorld).matrix
+                        let newWorld: simd_double4x4
+                        if pivotMode == .individualOrigins {
+                            let objOrigin = baseWorld.transformPoint(.zero)
+                            let t0 = Transform(translation: -objOrigin).matrix
+                            let t1 = Transform(translation: objOrigin).matrix
+                            newWorld = t1 * rotMat * t0 * baseWorld
+                        } else {
+                            newWorld = fromOrigin * rotMat * toOrigin * baseWorld
+                        }
+                        if let reparented = try? Transform.reparent(worldMatrix: newWorld, newParentWorld: pWorld) {
+                            nextT = reparented
+                        }
+                    } else {
+                        nextT.rotation = (qWorld * baseT.rotation).normalized() ?? baseT.rotation
+                        if pivotMode != .individualOrigins {
+                            let offset = baseT.translation - session.pivotWorld
+                            nextT.translation = session.pivotWorld + qWorld.rotate(offset)
+                        }
+                    }
+
+                case .scale:
+                    let sf = SIMD3<Double>(
+                        abs(delta.scaleFactor.x) < 1e-4 ? (delta.scaleFactor.x < 0 ? -1e-4 : 1e-4) : delta.scaleFactor.x,
+                        abs(delta.scaleFactor.y) < 1e-4 ? (delta.scaleFactor.y < 0 ? -1e-4 : 1e-4) : delta.scaleFactor.y,
+                        abs(delta.scaleFactor.z) < 1e-4 ? (delta.scaleFactor.z < 0 ? -1e-4 : 1e-4) : delta.scaleFactor.z
+                    )
+                    nextT.scale = SIMD3<Double>(
+                        baseT.scale.x * sf.x,
+                        baseT.scale.y * sf.y,
+                        baseT.scale.z * sf.z
+                    )
+                    if pivotMode != .individualOrigins {
+                        let baseWorldPos = baseSnap.worldMatrix(objectID: oid).transformPoint(.zero)
+                        let offsetWorld = baseWorldPos - session.pivotWorld
+                        let frameT = session.axisFrame.transpose
+                        let offsetInFrame = frameT * offsetWorld
+                        let scaledInFrame = SIMD3<Double>(
+                            offsetInFrame.x * sf.x,
+                            offsetInFrame.y * sf.y,
+                            offsetInFrame.z * sf.z
+                        )
+                        let newWorldPos = session.pivotWorld + (session.axisFrame * scaledInFrame)
+                        let worldShift = newWorldPos - baseWorldPos
+                        let localShift = invParentWorld?.transformDirection(worldShift) ?? worldShift
+                        nextT.translation = baseT.translation + localShift
+                    }
+
+                case .select:
+                    break
+                }
+
+                updated[oid] = nextT
+            }
+
+            if !updated.isEmpty {
+                _ = history.updatePreview(command: .transformObjects(transforms: updated, label: label))
+                reevaluateScene()
+            }
+        } else if selection.mode == .edit,
+                  let activeID = gizmoEditObjectID,
+                  let meshID = gizmoEditMeshID,
+                  let baseMesh = history.committedSnapshot.meshes[meshID] {
+            let worldMat = history.committedSnapshot.worldMatrix(objectID: activeID)
+            let invWorld = worldMat.inverse
+            let localPivot = invWorld.transformPoint(session.pivotWorld)
+            let localMat: simd_double4x4
+
+            switch session.tool {
+            case .translate:
+                let localDelta = invWorld.transformDirection(delta.translationDelta)
+                localMat = Transform(translation: localDelta).matrix
+
+            case .rotate:
+                let localAxis = invWorld.transformDirection(delta.rotationAxis).normalized() ?? SIMD3<Double>(0, 1, 0)
+                let q = Quatd(axis: localAxis, angleRadians: delta.rotationAngleRadians)
+                localMat = Transform(rotation: q).matrix
+
+            case .scale:
+                let sf = SIMD3<Double>(
+                    abs(delta.scaleFactor.x) < 1e-4 ? 1e-4 : delta.scaleFactor.x,
+                    abs(delta.scaleFactor.y) < 1e-4 ? 1e-4 : delta.scaleFactor.y,
+                    abs(delta.scaleFactor.z) < 1e-4 ? 1e-4 : delta.scaleFactor.z
+                )
+                let diag = simd_double3x3(diagonal: sf)
+                let worldScale3 = session.axisFrame * diag * session.axisFrame.transpose
+                let localScale3 = invWorld.upperLeft3x3 * worldScale3 * worldMat.upperLeft3x3
+                localMat = simd_double4x4(
+                    SIMD4<Double>(localScale3.columns.0, 0),
+                    SIMD4<Double>(localScale3.columns.1, 0),
+                    SIMD4<Double>(localScale3.columns.2, 0),
+                    SIMD4<Double>(0, 0, 0, 1)
+                )
+
+            case .select:
+                localMat = matrix_identity_double4x4
+            }
+
+            switch baseMesh.transformVertices(
+                vertexIDs: gizmoBaseVertexIDs,
+                transform: localMat,
+                pivot: localPivot,
+                proportional: false,
+                proportionalRadius: 0.5,
+                falloff: .smooth
+            ) {
+            case .success(let editRes):
+                _ = history.updatePreview(command: .replaceMesh(meshID: meshID, newMesh: editRes.mesh, label: "\(label) Components"))
+                reevaluateScene()
+            case .failure(let err):
+                statusBannerMessage = err.localizedDescription
+            }
+        }
+    }
+
+    @discardableResult
+    public func commitGizmoPreview() -> Bool {
+        guard activeGizmoDrag != nil else { return false }
+        let transformedObjectIDs = Array(gizmoBaseTransforms.keys)
+        clearGizmoDragState()
+
+        let result = history.commitPreview(policy: .warn)
+        let committed: Bool
+        if result.isCommitted {
+            committed = handleHistoryCommitResult(result, retryCommand: nil)
+        } else if case .requiresConfirmation = result {
+            committed = handleHistoryCommitResult(result, retryCommand: nil)
+        } else {
+            history.cancelPreview()
+            reevaluateScene()
+            committed = false
+        }
+
+        if committed && !transformedObjectIDs.isEmpty {
+            let hasKeyed = transformedObjectIDs.contains { snapshot.hasTransformAnimationTracks(for: $0) }
+            if hasKeyed {
+                if autoKeyEnabled {
+                    insertKeyframeForActiveSelection()
+                } else {
+                    pendingTemporaryPoseWarning = "Transformed keyed object(s) with Auto Key OFF. Press K to keyframe."
+                }
+            }
+        }
+        return committed
+    }
+
+    public func cancelGizmoPreview() {
+        guard activeGizmoDrag != nil || !gizmoBaseTransforms.isEmpty || gizmoEditObjectID != nil else { return }
+        clearGizmoDragState()
+        history.cancelPreview()
+        statusBannerMessage = nil
+        reevaluateScene()
+    }
+
+    private func clearGizmoDragState() {
+        activeGizmoDrag = nil
+        activeGizmoReadout = nil
+        activeSnapMarker = nil
+        gizmoBaseTransforms = [:]
+        gizmoBaseVertexIDs = []
+        gizmoEditObjectID = nil
+        gizmoEditMeshID = nil
+    }
+
+    private func gizmoActionLabel(for tool: GizmoToolKind) -> String {
+        switch tool {
+        case .select: return "Select"
+        case .translate: return "Move"
+        case .rotate: return "Rotate"
+        case .scale: return "Scale"
+        }
+    }
+
+    // MARK: - Turntable Camera Review (Non-Dirtying, 30°/s)
+
+    public func toggleTurntable() {
+        setTurntableActive(!isTurntableActive)
+    }
+
+    public func setTurntableActive(_ active: Bool) {
+        if active {
+            guard !isTurntableActive else { return }
+            isTurntableActive = true
+            editorCamera.activeSceneCameraID = nil
+            turntableTask?.cancel()
+            turntableTask = Task { [weak self] in
+                var lastTime = CFAbsoluteTimeGetCurrent()
+                let radiansPerSecond = 30.0 * .pi / 180.0
+                while !Task.isCancelled {
+                    guard let self, self.isTurntableActive else { break }
+                    let now = CFAbsoluteTimeGetCurrent()
+                    let dt = min(max(now - lastTime, 0.0), 0.1)
+                    lastTime = now
+                    self.editorCamera.yaw += dt * radiansPerSecond
+                    self.reevaluateScene()
+                    try? await Task.sleep(nanoseconds: 16_000_000)
+                }
+            }
+        } else {
+            stopTurntable()
+        }
+    }
+
+    public func stopTurntable() {
+        guard isTurntableActive || turntableTask != nil else { return }
+        isTurntableActive = false
+        turntableTask?.cancel()
+        turntableTask = nil
+        persistEditorCamera()
+    }
+
+    // MARK: - Quick Radial Pie Menu (Q)
+
+    public func togglePieMenu(at origin: CGPoint? = nil) {
+        if isPieMenuOpen {
+            closePieMenu()
+        } else if !hasActivePreview {
+            pieMenuOrigin = origin
+            isPieMenuOpen = true
+        }
+    }
+
+    public func closePieMenu() {
+        isPieMenuOpen = false
+        pieMenuOrigin = nil
+    }
+
+    // MARK: - HDRI Environment Import (.hdr Radiance)
+
+    public func importHDRIWithOpenPanel() {
+        let panel = NSOpenPanel()
+        panel.title = "Import Equirectangular HDRI Environment"
+        panel.allowedContentTypes = [.init(filenameExtension: "hdr") ?? .data]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        importHDRIEnvironment(from: url)
+    }
+
+    public func importHDRIEnvironment(from url: URL) {
+        do {
+            let data = try Data(contentsOf: url)
+            let header = try ImageHeaderInspector.inspect(
+                data: data,
+                expectedFormat: .hdr,
+                memberName: url.lastPathComponent
+            )
+            let resource = PolyCore.ImageResource(
+                name: url.lastPathComponent,
+                format: header.format,
+                width: header.width,
+                height: header.height,
+                encodedBytes: data,
+                isMissingOrCorrupt: false
+            )
+            if commit(.addImage(image: resource)) {
+                var nextEnv = snapshot.environment
+                nextEnv.hdriImageID = resource.id
+                nextEnv.hdriVisibleInBackground = true
+                _ = commit(.updateEnvironment(nextEnv))
+                statusBannerMessage = "Loaded HDRI '\(url.lastPathComponent)' (\(header.width)×\(header.height))."
+            }
+        } catch {
+            reportTransientError("Failed to import HDRI '\(url.lastPathComponent)': \(error.localizedDescription)")
+        }
     }
 
     public func toggleCameraProjection() {
@@ -1472,6 +1923,10 @@ public final class DocumentEditorState {
     }
 
     public func cancelModalSession() {
+        if activeGizmoDrag != nil {
+            cancelGizmoPreview()
+            return
+        }
         guard modalSession != nil || history.hasActivePreview else { return }
         activeSnapMarker = nil
         modalSession = nil

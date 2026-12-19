@@ -1083,6 +1083,183 @@ final class PolyStorageTests: XCTestCase {
         XCTAssertNil(events.last ?? "non-nil")
     }
 
+    // MARK: - V1.1 Extended PBR 2.0 & Radiance HDRI Round-Trip
+
+    private func makeHDRFixture(
+        magic: String = "#?RADIANCE",
+        width: Int,
+        height: Int,
+        includePixelPayload: Bool = true
+    ) -> Data {
+        var header = "\(magic)\nFORMAT=32-bit_rle_rgbe\nEXPOSURE=1.0\n\n-Y \(height) +X \(width)\n"
+        var data = Data(header.utf8)
+        if includePixelPayload {
+            // Uncompressed RGBE pixels (4 bytes per pixel)
+            data.append(Data(repeating: 0x80, count: min(width * height * 4, 4096)))
+        }
+        header.removeAll()
+        return data
+    }
+
+    func testExtendedPBRAndHDRIRoundTripPreservesV1Hashes() throws {
+        // 1. Verify v1.0 scenes omit all optional v1.1 fields and preserve identical SHA-256 hashes
+        let v1Snapshot = makeRichSnapshot(name: "V1Baseline")
+        let v1URL = tempRoot.appendingPathComponent("V1Baseline.macpoly", isDirectory: true)
+        let writer = PackageWriter()
+        let reader = PackageReader()
+
+        let v1Write = try writer.write(snapshot: v1Snapshot, to: v1URL)
+        let v1SceneBytes = try Data(contentsOf: v1URL.appendingPathComponent("scene.json"))
+        let v1SceneDict = try CanonicalJSONParser.parseObject(data: v1SceneBytes, memberName: "scene.json")
+        let v1EnvObj = try XCTUnwrap(v1SceneDict["environment"]?.objectValue)
+        XCTAssertNil(v1EnvObj["hdriImageID"])
+        XCTAssertNil(v1EnvObj["hdriRotationDegrees"])
+        XCTAssertNil(v1EnvObj["hdriBackgroundBlur"])
+        XCTAssertNil(v1EnvObj["hdriVisibleInBackground"])
+
+        let v1MatID = try XCTUnwrap(v1Snapshot.materials.keys.sorted().first)
+        let v1MatPath = "materials/\(v1MatID.uuidString).json"
+        let v1MatBytes = try Data(contentsOf: v1URL.appendingPathComponent(v1MatPath))
+        let v1MatDict = try CanonicalJSONParser.parseObject(data: v1MatBytes, memberName: v1MatPath)
+        XCTAssertNil(v1MatDict["clearcoatFactor"])
+        XCTAssertNil(v1MatDict["clearcoatRoughness"])
+        XCTAssertNil(v1MatDict["sheenColor"])
+        XCTAssertNil(v1MatDict["sheenRoughness"])
+        XCTAssertNil(v1MatDict["transmissionFactor"])
+        XCTAssertNil(v1MatDict["ior"])
+
+        // Reload v1.0 and verify deterministic re-encoding matches SHA-256 byte-for-byte
+        let v1Loaded = try reader.read(at: v1URL)
+        XCTAssertFalse(v1Loaded.requiresRepair)
+        let reencodedV1Scene = try PackageCodec.encodeScene(from: v1Loaded.snapshot)
+        XCTAssertEqual(PackageCodec.sha256Hex(reencodedV1Scene), PackageCodec.sha256Hex(v1SceneBytes))
+        let reencodedV1Mat = try PackageCodec.encodeMaterial(
+            try XCTUnwrap(v1Loaded.snapshot.materials[v1MatID]),
+            images: v1Loaded.snapshot.images
+        )
+        XCTAssertEqual(PackageCodec.sha256Hex(reencodedV1Mat), PackageCodec.sha256Hex(v1MatBytes))
+        XCTAssertEqual(v1Write.manifest.inventory.first(where: { $0.path == "scene.json" })?.sha256, PackageCodec.sha256Hex(v1SceneBytes))
+
+        // 2. Verify ImageHeaderInspector handles Radiance .hdr headers & enforces axis + float-RGBA budget
+        let hdrBytes = makeHDRFixture(magic: "#?RADIANCE", width: 32, height: 16)
+        let hdrHeader = try ImageHeaderInspector.inspect(
+            data: hdrBytes,
+            expectedFormat: .hdr,
+            memberName: "images/studio.hdr"
+        )
+        XCTAssertEqual(hdrHeader.format, .hdr)
+        XCTAssertEqual(hdrHeader.width, 32)
+        XCTAssertEqual(hdrHeader.height, 16)
+        XCTAssertEqual(hdrHeader.decodedRGBA8Bytes, UInt64(32 * 16 * 16))
+
+        let rgbeBytes = makeHDRFixture(magic: "#?RGBE", width: 64, height: 32)
+        let rgbeHeader = try ImageHeaderInspector.inspect(
+            data: rgbeBytes,
+            expectedFormat: .hdr,
+            memberName: "images/rgbe.hdr"
+        )
+        XCTAssertEqual(rgbeHeader.format, .hdr)
+        XCTAssertEqual(rgbeHeader.width, 64)
+        XCTAssertEqual(rgbeHeader.height, 32)
+
+        let oversizedAxisHDR = makeHDRFixture(width: 9000, height: 16, includePixelPayload: false)
+        XCTAssertThrowsError(try ImageHeaderInspector.inspect(
+            data: oversizedAxisHDR,
+            expectedFormat: .hdr,
+            memberName: "images/huge.hdr"
+        )) { err in
+            guard case StorageError.limitExceeded(let kind, _, _, _) = err else {
+                return XCTFail("Expected limitExceeded(textureAxis), got \(err)")
+            }
+            XCTAssertEqual(kind, "textureAxis")
+        }
+
+        let budgetExceedingHDR = makeHDRFixture(width: 4096, height: 4096, includePixelPayload: false)
+        let tightLimits = StorageLimits(maxDecodedTextureBytes: 128 * 1024 * 1024) // 128 MiB < 256 MiB float-RGBA
+        XCTAssertThrowsError(try ImageHeaderInspector.inspect(
+            data: budgetExceedingHDR,
+            expectedFormat: .hdr,
+            memberName: "images/heavy.hdr",
+            limits: tightLimits
+        )) { err in
+            guard case StorageError.limitExceeded(let kind, _, _, _) = err else {
+                return XCTFail("Expected limitExceeded(decodedTextureBytes), got \(err)")
+            }
+            XCTAssertEqual(kind, "decodedTextureBytes")
+        }
+
+        // 3. Round-trip Extended PBR 2.0 + .hdr Environment package
+        var v11Snapshot = makeRichSnapshot(name: "ExtendedPBRScene")
+        let hdrImage = ImageResource(
+            name: "StudioDome.hdr",
+            format: .hdr,
+            width: 32,
+            height: 16,
+            encodedBytes: hdrBytes
+        )
+        v11Snapshot.images[hdrImage.id] = hdrImage
+
+        let extMatID = MaterialID()
+        let extMaterial = MaterialResource(
+            id: extMatID,
+            name: "CarPaintGlass",
+            baseColorFactor: SIMD4<Double>(0.15, 0.35, 0.85, 1.0),
+            metallicFactor: 0.1,
+            roughnessFactor: 0.25,
+            clearcoatFactor: 0.85,
+            clearcoatRoughness: 0.12,
+            sheenColor: SIMD3<Double>(0.9, 0.75, 0.6),
+            sheenRoughness: 0.3,
+            transmissionFactor: 0.65,
+            ior: 1.48
+        )
+        v11Snapshot.materials[extMatID] = extMaterial
+        v11Snapshot.environment = EnvironmentSettings(
+            preset: .studio,
+            backgroundColor: SIMD3<Double>(0.1, 0.12, 0.15),
+            exposureStops: 0.5,
+            ambientIntensity: 0.6,
+            studioPreviewOverride: false,
+            hdriImageID: hdrImage.id,
+            hdriRotationDegrees: 135.0,
+            hdriBackgroundBlur: 0.4,
+            hdriVisibleInBackground: true
+        )
+
+        let v11URL = tempRoot.appendingPathComponent("ExtendedPBR.macpoly", isDirectory: true)
+        let v11Write = try writer.write(snapshot: v11Snapshot, to: v11URL)
+        let expectedHDRMember = "images/\(hdrImage.sha256).hdr"
+        XCTAssertTrue(v11Write.manifest.inventory.contains(where: { $0.path == expectedHDRMember }))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: v11URL.appendingPathComponent(expectedHDRMember).path))
+
+        let v11Loaded = try reader.read(at: v11URL)
+        XCTAssertFalse(v11Loaded.requiresRepair)
+
+        let reloadedMat = try XCTUnwrap(v11Loaded.snapshot.materials[extMatID])
+        XCTAssertEqual(reloadedMat.clearcoatFactor, 0.85, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.clearcoatRoughness, 0.12, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.sheenColor.x, 0.9, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.sheenColor.y, 0.75, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.sheenColor.z, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.sheenRoughness, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.transmissionFactor, 0.65, accuracy: 1e-9)
+        XCTAssertEqual(reloadedMat.ior, 1.48, accuracy: 1e-9)
+
+        let reloadedEnv = v11Loaded.snapshot.environment
+        XCTAssertEqual(reloadedEnv.hdriImageID, hdrImage.id)
+        XCTAssertEqual(reloadedEnv.hdriRotationDegrees, 135.0, accuracy: 1e-9)
+        XCTAssertEqual(reloadedEnv.hdriBackgroundBlur, 0.4, accuracy: 1e-9)
+        XCTAssertTrue(reloadedEnv.hdriVisibleInBackground)
+
+        let reloadedHDR = try XCTUnwrap(v11Loaded.snapshot.images[hdrImage.id])
+        XCTAssertEqual(reloadedHDR.format, .hdr)
+        XCTAssertEqual(reloadedHDR.width, 32)
+        XCTAssertEqual(reloadedHDR.height, 16)
+        XCTAssertEqual(reloadedHDR.sha256, hdrImage.sha256)
+        XCTAssertEqual(reloadedHDR.encodedBytes, hdrBytes)
+        XCTAssertFalse(reloadedHDR.isMissingOrCorrupt)
+    }
+
     // MARK: - Test Helpers
 
     private func stagingDirectories(in directory: URL) -> [URL] {

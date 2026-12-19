@@ -75,6 +75,8 @@ public enum ShaderLibraryLoader {
             "pick_vertex",
             "pick_fragment",
             "fullscreen_vertex",
+            "skybox_vertex",
+            "skybox_fragment",
             "accumulate_linear_fragment",
             "resolve_linear_to_srgb_fragment"
         ]
@@ -98,6 +100,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let shadowPipeline: any MTLRenderPipelineState
 
     // Main HDR linear scene pipelines (RGBA16Float + Depth32Float)
+    public let skyboxHDRPipeline: any MTLRenderPipelineState
     public let pbrOpaquePipeline: any MTLRenderPipelineState
     public let pbrXRayPipeline: any MTLRenderPipelineState
     public let wireframeHDRPipeline: any MTLRenderPipelineState
@@ -150,6 +153,8 @@ public final class PipelineCatalog: @unchecked Sendable {
         let pickV = try requireFunction("pick_vertex")
         let pickF = try requireFunction("pick_fragment")
         let fsV = try requireFunction("fullscreen_vertex")
+        let skyV = try requireFunction("skybox_vertex")
+        let skyF = try requireFunction("skybox_fragment")
         let accumF = try requireFunction("accumulate_linear_fragment")
         let resolveF = try requireFunction("resolve_linear_to_srgb_fragment")
 
@@ -168,6 +173,14 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.shadowPipeline = try buildPipeline("MacPoly.Shadow") { desc in
             desc.vertexFunction = shadowV
             desc.fragmentFunction = shadowF
+            desc.depthAttachmentPixelFormat = .depth32Float
+        }
+
+        // 1b. HDRI skybox background pipeline (RGBA16Float + Depth32Float)
+        self.skyboxHDRPipeline = try buildPipeline("MacPoly.Skybox.HDR") { desc in
+            desc.vertexFunction = skyV
+            desc.fragmentFunction = skyF
+            desc.colorAttachments[0].pixelFormat = .rgba16Float
             desc.depthAttachmentPixelFormat = .depth32Float
         }
 

@@ -23,7 +23,11 @@ public func importGLB(
 // MARK: - GLBImporter (IO-01 / DOC-02 / ARCH-04)
 
 public enum GLBImporter {
-    private static let supportedExtensions: Set<String> = []
+    private static let supportedExtensions: Set<String> = [
+        "KHR_materials_clearcoat",
+        "KHR_materials_ior",
+        "KHR_materials_transmission"
+    ]
 
     // MARK: - Public Entry Points
 
@@ -1090,6 +1094,32 @@ public enum GLBImporter {
                 throw ExchangeError.invalidInput("Material '\(matName)' has invalid alphaMode '\(alphaModeStr)'.")
             }
 
+            var clearcoatFactor = 0.0
+            var clearcoatRoughness = 0.0
+            var transmissionFactor = 0.0
+            var ior = 1.5
+
+            if let matExts = mObj["extensions"] as? [String: Any] {
+                if let clearcoatExt = matExts["KHR_materials_clearcoat"] as? [String: Any] {
+                    if let f = doubleValue(clearcoatExt["clearcoatFactor"]) {
+                        clearcoatFactor = min(max(f, 0.0), 1.0)
+                    }
+                    if let r = doubleValue(clearcoatExt["clearcoatRoughnessFactor"]) {
+                        clearcoatRoughness = min(max(r, 0.0), 1.0)
+                    }
+                }
+                if let transmissionExt = matExts["KHR_materials_transmission"] as? [String: Any] {
+                    if let f = doubleValue(transmissionExt["transmissionFactor"]) {
+                        transmissionFactor = min(max(f, 0.0), 1.0)
+                    }
+                }
+                if let iorExt = matExts["KHR_materials_ior"] as? [String: Any] {
+                    if let v = doubleValue(iorExt["ior"]), v >= 0.0 {
+                        ior = v
+                    }
+                }
+            }
+
             let mat = MaterialResource(
                 id: MaterialID(),
                 name: matName,
@@ -1105,7 +1135,11 @@ public enum GLBImporter {
                 metallicRoughnessTexture: mrTex,
                 normalTexture: normalTex,
                 occlusionTexture: occTex,
-                emissiveTexture: emissiveTex
+                emissiveTexture: emissiveTex,
+                clearcoatFactor: clearcoatFactor,
+                clearcoatRoughness: clearcoatRoughness,
+                transmissionFactor: transmissionFactor,
+                ior: ior
             )
             idsByIndex.append(mat.id)
             materialsByID[mat.id] = mat

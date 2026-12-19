@@ -231,10 +231,10 @@ public final class LocalFileSystem: StorageFileSystem {
             probe = parent
         }
         if let values = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) {
-            if let important = values.volumeAvailableCapacityForImportantUsage, important >= 0 {
+            if let important = values.volumeAvailableCapacityForImportantUsage, important > 0 {
                 return UInt64(important)
             }
-            if let cap = values.volumeAvailableCapacity, cap >= 0 {
+            if let cap = values.volumeAvailableCapacity, cap > 0 {
                 return UInt64(cap)
             }
         }

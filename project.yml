@@ -103,6 +103,9 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: ImageIO.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
     settings:
       base:
         PRODUCT_NAME: PolyMetal
@@ -120,6 +123,9 @@ targets:
       - target: PolyExchange
       - target: PolyMetal
       - target: PolyGeometry
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
     settings:
       base:
         PRODUCT_NAME: PolyJobs
@@ -143,6 +149,9 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: ImageIO.framework
       - sdk: AppKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
     settings:
       base:
         PRODUCT_NAME: macpoly
@@ -179,6 +188,9 @@ targets:
       - sdk: CoreGraphics.framework
       - sdk: ImageIO.framework
       - sdk: UniformTypeIdentifiers.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework
+      - sdk: CoreVideo.framework
     postBuildScripts:
       - name: Embed macpoly CLI and Resources
         basedOnDependencyAnalysis: false

@@ -661,6 +661,7 @@ public struct PackageReader: Sendable {
         switch ext {
         case "png": return (sha, .png)
         case "jpg": return (sha, .jpeg)
+        case "hdr": return (sha, .hdr)
         default: return nil
         }
     }

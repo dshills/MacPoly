@@ -1,4 +1,5 @@
 import Foundation
+import PolyCore
 import PolyExchange
 
 // MARK: - Parsed CLI Commands
@@ -6,6 +7,28 @@ import PolyExchange
 internal enum ExportFormat: String, Sendable, Equatable {
     case glb
     case obj
+}
+
+internal enum CLIRenderFormat: String, Sendable, Equatable {
+    case png
+    case mp4
+    case hevc
+    case prores
+    case prores4444
+
+    var isMovie: Bool {
+        self != .png
+    }
+
+    var movieOutputFormat: MovieOutputFormat {
+        switch self {
+        case .png: return .pngSequence
+        case .mp4: return .mp4H264
+        case .hevc: return .mp4HEVC
+        case .prores: return .proRes422
+        case .prores4444: return .proRes4444
+        }
+    }
 }
 
 internal enum RenderFrameSelection: Sendable, Equatable {
@@ -41,6 +64,7 @@ internal struct RenderOptions: Sendable, Equatable {
     let clipQuery: String?
     let frameSelection: RenderFrameSelection
     let outputPath: String
+    let format: CLIRenderFormat
     let cameraQuery: String?
     let width: Int?
     let height: Int?
@@ -447,6 +471,7 @@ internal enum CLIArgumentParser {
         var singleFrame: Int?
         var frameRange: (start: Int, end: Int)?
         var outputPath: String?
+        var format: CLIRenderFormat = .png
         var cameraQuery: String?
         var width: Int?
         var height: Int?
@@ -501,6 +526,19 @@ internal enum CLIArgumentParser {
 
                 case "--output", "-o":
                     outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--format":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = CLIRenderFormat(rawValue: val.lowercased()) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_format",
+                            message: "Unsupported render format '\(val)'. Expected 'png', 'mp4', 'hevc', 'prores', or 'prores4444'.",
+                            suggestedAction: "Pass '--format png', '--format mp4', '--format hevc', '--format prores', or '--format prores4444'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    format = parsed
 
                 case "--camera":
                     cameraQuery = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
@@ -668,11 +706,33 @@ internal enum CLIArgumentParser {
             )
         }
 
+        if format.isMovie {
+            if resume {
+                throw CLIUsageError(
+                    command: .render,
+                    code: "cli.mutually_exclusive_flags",
+                    message: "Option '--resume' is not supported with movie format '--format \(format.rawValue)'.",
+                    suggestedAction: "Remove '--resume' for movie exports or use '--format png' for resumable PNG sequences.",
+                    jsonRequested: json || jsonHint
+                )
+            }
+            if case .single = frameSelection {
+                throw CLIUsageError(
+                    command: .render,
+                    code: "cli.movie_requires_range",
+                    message: "Movie format '--format \(format.rawValue)' requires '--range <start:end>'.",
+                    suggestedAction: "Pass '--range <start:end>' with '--format \(format.rawValue)' and '--output <movie.\(format.movieOutputFormat.fileExtension)>'.",
+                    jsonRequested: json || jsonHint
+                )
+            }
+        }
+
         return RenderOptions(
             packagePath: positional[0],
             clipQuery: clipQuery,
             frameSelection: frameSelection,
             outputPath: outputPath,
+            format: format,
             cameraQuery: cameraQuery,
             width: width,
             height: height,
@@ -802,17 +862,20 @@ internal enum CLIArgumentParser {
             return """
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
                    (--frame <N> | --range <start:end>) --output <path>
+                   [--format <png|mp4|hevc|prores|prores4444>]
                    [--camera <name|uuid>] [--width <W>] [--height <H>] [--samples <1|4>]
                    [--transparent] [--resume | --overwrite] [--prefix <name>] [--json]
 
-            Renders a single color-tagged 8-bit sRGB PNG or numbered PNG sequence using
-            the identical full-quality offscreen Metal pipeline as MacPoly.
+            Renders a single color-tagged 8-bit sRGB PNG, numbered PNG sequence, or native
+            MP4 (H.264/HEVC) / QuickTime ProRes (.mov) movie using the identical full-quality
+            offscreen Metal pipeline as MacPoly.
 
             Options:
               --clip <name|uuid>      Animation clip by unique name or UUID.
               --frame <N>             Render single frame N to --output PNG file.
-              --range <start:end>     Render inclusive frame range into --output directory.
-              --output <path>         Output PNG file (--frame) or directory (--range).
+              --range <start:end>     Render inclusive frame range to PNG directory or movie file.
+              --output <path>         Output PNG file (--frame), PNG directory, or movie file (.mp4/.mov).
+              --format <fmt>          Output format: png (default), mp4, hevc, prores, prores4444.
               --camera <name|uuid>    Shot camera by unique name or UUID (default: active camera).
               --width <W>             Output width in pixels (16...4096).
               --height <H>            Output height in pixels (16...4096).

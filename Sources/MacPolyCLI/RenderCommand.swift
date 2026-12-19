@@ -263,7 +263,106 @@ internal enum RenderCommand {
             return .deviceOrRenderFailure
         }
 
-        // 6. Construct target & collision policy
+        // 6. Construct target & collision policy (with optional staging directory for movie export)
+        let overallStartTime = CFAbsoluteTimeGetCurrent()
+        let movieFormat: MovieOutputFormat? = options.format.isMovie ? options.format.movieOutputFormat : nil
+        let movieOutputURL: URL?
+        let movieStagingDir: URL?
+
+        if let movieFormat {
+            let outURL = URL(fileURLWithPath: options.outputPath, isDirectory: false)
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: outURL.path, isDirectory: &isDir) {
+                if isDir.boolValue {
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: .error,
+                        exitCode: .ioOrPermission,
+                        documentHash: documentHash,
+                        errors: [
+                            CLIDiagnostic(
+                                code: "io.output_is_directory",
+                                severity: .error,
+                                message: "Movie output path '\(options.outputPath)' is an existing directory.",
+                                suggestedAction: "Pass a movie file path (e.g. 'output.\(movieFormat.fileExtension)') for '--format \(options.format.rawValue)'."
+                            )
+                        ]
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json)
+                    return .ioOrPermission
+                }
+                if !options.overwrite {
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: .error,
+                        exitCode: .ioOrPermission,
+                        documentHash: documentHash,
+                        errors: [
+                            CLIDiagnostic(
+                                code: "io.target_exists",
+                                severity: .error,
+                                message: "Output target '\(outURL.lastPathComponent)' already exists; refusing to overwrite.",
+                                suggestedAction: "Pass '--overwrite' to replace the existing movie file."
+                            )
+                        ]
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json)
+                    return .ioOrPermission
+                }
+            }
+
+            if (movieFormat == .mp4H264 || movieFormat == .mp4HEVC) &&
+                (effectiveSettings.width % 2 != 0 || effectiveSettings.height % 2 != 0) {
+                let env = CLIEnvelope(
+                    command: .render,
+                    status: .error,
+                    exitCode: .invalidInput,
+                    documentHash: documentHash,
+                    errors: [
+                        CLIDiagnostic(
+                            code: "cli.invalid_dimensions",
+                            severity: .error,
+                            message: "\(movieFormat.displayName) requires even width and height (got \(effectiveSettings.width)x\(effectiveSettings.height)).",
+                            suggestedAction: "Specify even '--width' and '--height' values (e.g. 1920x1080)."
+                        )
+                    ]
+                )
+                CLIIO.emitEnvelope(env, jsonMode: options.json)
+                return .invalidInput
+            }
+            if movieFormat == .proRes422 && effectiveSettings.width % 2 != 0 {
+                let env = CLIEnvelope(
+                    command: .render,
+                    status: .error,
+                    exitCode: .invalidInput,
+                    documentHash: documentHash,
+                    errors: [
+                        CLIDiagnostic(
+                            code: "cli.invalid_dimensions",
+                            severity: .error,
+                            message: "\(movieFormat.displayName) requires an even width (got \(effectiveSettings.width)x\(effectiveSettings.height)).",
+                            suggestedAction: "Specify an even '--width' value."
+                        )
+                    ]
+                )
+                CLIIO.emitEnvelope(env, jsonMode: options.json)
+                return .invalidInput
+            }
+
+            movieOutputURL = outURL
+            movieStagingDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("macpoly-movie-staging-\(UUID().uuidString.lowercased())", isDirectory: true)
+        } else {
+            movieOutputURL = nil
+            movieStagingDir = nil
+        }
+
+        defer {
+            if let stagingDir = movieStagingDir {
+                try? FileManager.default.removeItem(at: stagingDir)
+            }
+        }
+
         let outputTarget: RenderOutputTarget
         switch options.frameSelection {
         case .single(let frame):
@@ -290,19 +389,30 @@ internal enum RenderCommand {
             outputTarget = .singleFrame(frame: frame, outputURL: outURL)
 
         case .range(let start, let end):
-            let outDirURL = URL(fileURLWithPath: options.outputPath, isDirectory: true)
-            let rawPrefix = options.prefix ?? resolvedClipNameForPrefix ?? snapshot.name
-            let safePrefix = sanitizeSequencePrefix(rawPrefix)
-            outputTarget = .sequence(
-                startFrame: start,
-                endFrame: end,
-                outputDirectory: outDirURL,
-                filenamePrefix: safePrefix
-            )
+            if let stagingDir = movieStagingDir {
+                outputTarget = .sequence(
+                    startFrame: start,
+                    endFrame: end,
+                    outputDirectory: stagingDir,
+                    filenamePrefix: "frame"
+                )
+            } else {
+                let outDirURL = URL(fileURLWithPath: options.outputPath, isDirectory: true)
+                let rawPrefix = options.prefix ?? resolvedClipNameForPrefix ?? snapshot.name
+                let safePrefix = sanitizeSequencePrefix(rawPrefix)
+                outputTarget = .sequence(
+                    startFrame: start,
+                    endFrame: end,
+                    outputDirectory: outDirURL,
+                    filenamePrefix: safePrefix
+                )
+            }
         }
 
         let collisionPolicy: RenderCollisionPolicy
-        if options.overwrite {
+        if movieStagingDir != nil {
+            collisionPolicy = .overwrite
+        } else if options.overwrite {
             collisionPolicy = .overwrite
         } else if options.resume {
             collisionPolicy = .resume
@@ -406,6 +516,336 @@ internal enum RenderCommand {
         // 10. Clean up any sibling .tmp. partial files on cancellation or failure
         if progress.state == .cancelled || cancellationToken.isCancelled || progress.failedFrame != nil {
             cleanupTemporaryRenderFiles(in: outputTarget.outputDirectory)
+        }
+
+        // 11. Handle movie encoding if requested
+        if let movieFormat, let movieOutputURL {
+            var warnings: [CLIDiagnostic] = []
+            var errors: [CLIDiagnostic] = []
+            for diag in progress.diagnostics {
+                let cliDiag = CLIDiagnostic(from: diag, frame: progress.failedFrame)
+                if diag.severity == .error {
+                    errors.append(cliDiag)
+                } else if diag.severity == .warning {
+                    warnings.append(cliDiag)
+                }
+            }
+
+            let framesRendered = max(0, progress.completedFrames - progress.skippedVerifiedFrames)
+            let totalElapsed = max(0.0, CFAbsoluteTimeGetCurrent() - overallStartTime)
+
+            switch progress.state {
+            case .completed:
+                if cancellationToken.isCancelled {
+                    warnings.append(CLIDiagnostic(
+                        code: "cli.interrupted",
+                        severity: .warning,
+                        message: "Movie render was interrupted before encoding.",
+                        suggestedAction: "Re-run the command to render and encode the movie."
+                    ))
+                    let payload = RenderResultPayload(
+                        mode: "movie",
+                        cameraID: preflight.resolvedCameraID?.uuidString,
+                        cameraName: preflight.resolvedCameraName,
+                        clipID: preflight.resolvedClipID?.uuidString,
+                        clipName: preflight.resolvedClipName,
+                        width: effectiveSettings.width,
+                        height: effectiveSettings.height,
+                        samples: effectiveSettings.samplesPerPixel,
+                        transparentBackground: effectiveSettings.transparentBackground,
+                        framesRendered: framesRendered,
+                        framesReused: 0,
+                        framesFailed: 0,
+                        manifestPath: nil,
+                        elapsedSeconds: totalElapsed
+                    )
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: .cancelled,
+                        exitCode: .interrupted,
+                        documentHash: documentHash,
+                        outputs: [],
+                        warnings: warnings,
+                        errors: [],
+                        result: .render(payload)
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json)
+                    return .interrupted
+                }
+
+                // Gather staged PNG frames in deterministic ascending order
+                var framePNGs: [Data] = []
+                framePNGs.reserveCapacity(preflight.totalFrames)
+                do {
+                    for frame in preflight.startFrame...preflight.endFrame {
+                        let frameURL = outputTarget.frameURL(for: frame)
+                        framePNGs.append(try Data(contentsOf: frameURL))
+                    }
+                } catch {
+                    let payload = RenderResultPayload(
+                        mode: "movie",
+                        cameraID: preflight.resolvedCameraID?.uuidString,
+                        cameraName: preflight.resolvedCameraName,
+                        clipID: preflight.resolvedClipID?.uuidString,
+                        clipName: preflight.resolvedClipName,
+                        width: effectiveSettings.width,
+                        height: effectiveSettings.height,
+                        samples: effectiveSettings.samplesPerPixel,
+                        transparentBackground: effectiveSettings.transparentBackground,
+                        framesRendered: framesRendered,
+                        framesReused: 0,
+                        framesFailed: 0,
+                        manifestPath: nil,
+                        elapsedSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - overallStartTime)
+                    )
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: .error,
+                        exitCode: .ioOrPermission,
+                        documentHash: documentHash,
+                        outputs: [],
+                        warnings: warnings,
+                        errors: [
+                            CLIDiagnostic(
+                                code: "io.movie_staging_read_failed",
+                                severity: .error,
+                                message: "Failed to read staged PNG frame for movie encoding: \(error.localizedDescription)",
+                                suggestedAction: "Verify temporary disk space and retry."
+                            )
+                        ],
+                        result: .render(payload)
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json)
+                    return .ioOrPermission
+                }
+
+                let fps = explicitClipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
+                CLIIO.writeStderr("Encoding \(framePNGs.count) frame(s) to \(movieFormat.displayName)...\n")
+
+                let encodeRequest = MovieExportRequest(
+                    outputURL: movieOutputURL,
+                    format: movieFormat,
+                    width: effectiveSettings.width,
+                    height: effectiveSettings.height,
+                    fps: fps,
+                    overwrite: options.overwrite
+                )
+
+                do {
+                    let movieResult = try encodeMovieSynchronously(framePNGs: framePNGs, request: encodeRequest)
+                    let finalElapsed = max(0.0, CFAbsoluteTimeGetCurrent() - overallStartTime)
+                    let outputKind: CLIOutputKind = (movieResult.format.fileExtension == "mp4") ? .mp4 : .mov
+                    let movieRecord = CLIOutputRecord(
+                        path: options.outputPath,
+                        kind: outputKind,
+                        bytes: Int(movieResult.bytes),
+                        sha256: movieResult.sha256,
+                        frame: nil
+                    )
+                    let payload = RenderResultPayload(
+                        mode: "movie",
+                        cameraID: preflight.resolvedCameraID?.uuidString,
+                        cameraName: preflight.resolvedCameraName,
+                        clipID: preflight.resolvedClipID?.uuidString,
+                        clipName: preflight.resolvedClipName,
+                        width: effectiveSettings.width,
+                        height: effectiveSettings.height,
+                        samples: effectiveSettings.samplesPerPixel,
+                        transparentBackground: effectiveSettings.transparentBackground,
+                        framesRendered: movieResult.frameCount,
+                        framesReused: 0,
+                        framesFailed: 0,
+                        manifestPath: nil,
+                        elapsedSeconds: finalElapsed
+                    )
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: .ok,
+                        exitCode: .ok,
+                        documentHash: documentHash,
+                        outputs: [movieRecord],
+                        warnings: warnings,
+                        errors: [],
+                        result: .render(payload)
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json) {
+                        "RENDERED movie (\(options.format.rawValue)): \(options.outputPath) (frames=\(movieResult.frameCount), \(effectiveSettings.width)x\(effectiveSettings.height) @ \(fps)fps, bytes=\(movieResult.bytes), elapsed=\(String(format: "%.2f", finalElapsed))s)"
+                    }
+                    return .ok
+                } catch let jobErr as RenderJobError {
+                    let mapped = mapRenderJobError(jobErr)
+                    let payload = RenderResultPayload(
+                        mode: "movie",
+                        cameraID: preflight.resolvedCameraID?.uuidString,
+                        cameraName: preflight.resolvedCameraName,
+                        clipID: preflight.resolvedClipID?.uuidString,
+                        clipName: preflight.resolvedClipName,
+                        width: effectiveSettings.width,
+                        height: effectiveSettings.height,
+                        samples: effectiveSettings.samplesPerPixel,
+                        transparentBackground: effectiveSettings.transparentBackground,
+                        framesRendered: framesRendered,
+                        framesReused: 0,
+                        framesFailed: 0,
+                        manifestPath: nil,
+                        elapsedSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - overallStartTime)
+                    )
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: mapped.exitCode == .interrupted ? .cancelled : .error,
+                        exitCode: mapped.exitCode,
+                        documentHash: documentHash,
+                        outputs: [],
+                        warnings: warnings,
+                        errors: mapped.errors,
+                        result: .render(payload)
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json)
+                    return mapped.exitCode
+                } catch {
+                    let payload = RenderResultPayload(
+                        mode: "movie",
+                        cameraID: preflight.resolvedCameraID?.uuidString,
+                        cameraName: preflight.resolvedCameraName,
+                        clipID: preflight.resolvedClipID?.uuidString,
+                        clipName: preflight.resolvedClipName,
+                        width: effectiveSettings.width,
+                        height: effectiveSettings.height,
+                        samples: effectiveSettings.samplesPerPixel,
+                        transparentBackground: effectiveSettings.transparentBackground,
+                        framesRendered: framesRendered,
+                        framesReused: 0,
+                        framesFailed: 0,
+                        manifestPath: nil,
+                        elapsedSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - overallStartTime)
+                    )
+                    let env = CLIEnvelope(
+                        command: .render,
+                        status: .error,
+                        exitCode: .ioOrPermission,
+                        documentHash: documentHash,
+                        outputs: [],
+                        warnings: warnings,
+                        errors: [
+                            CLIDiagnostic(
+                                code: "render.movie_encode_failed",
+                                severity: .error,
+                                message: "Movie encoding failed: \(error.localizedDescription)",
+                                suggestedAction: "Verify destination path, codec settings, and disk space."
+                            )
+                        ],
+                        result: .render(payload)
+                    )
+                    CLIIO.emitEnvelope(env, jsonMode: options.json)
+                    return .ioOrPermission
+                }
+
+            case .cancelled:
+                warnings.append(CLIDiagnostic(
+                    code: "cli.interrupted",
+                    severity: .warning,
+                    message: "Movie render was interrupted by signal; temporary staged frames cleaned up.",
+                    suggestedAction: "Re-run the command to render and encode the movie."
+                ))
+                let payload = RenderResultPayload(
+                    mode: "movie",
+                    cameraID: preflight.resolvedCameraID?.uuidString,
+                    cameraName: preflight.resolvedCameraName,
+                    clipID: preflight.resolvedClipID?.uuidString,
+                    clipName: preflight.resolvedClipName,
+                    width: effectiveSettings.width,
+                    height: effectiveSettings.height,
+                    samples: effectiveSettings.samplesPerPixel,
+                    transparentBackground: effectiveSettings.transparentBackground,
+                    framesRendered: framesRendered,
+                    framesReused: 0,
+                    framesFailed: 0,
+                    manifestPath: nil,
+                    elapsedSeconds: totalElapsed
+                )
+                let env = CLIEnvelope(
+                    command: .render,
+                    status: .cancelled,
+                    exitCode: .interrupted,
+                    documentHash: documentHash,
+                    outputs: [],
+                    warnings: warnings,
+                    errors: [],
+                    result: .render(payload)
+                )
+                CLIIO.emitEnvelope(env, jsonMode: options.json)
+                return .interrupted
+
+            case .failed(let msg):
+                let exitCode = classifyExecutionFailureExitCode(progress: progress)
+                if errors.isEmpty {
+                    errors.append(CLIDiagnostic(
+                        code: exitCode == .deviceOrRenderFailure ? "render.gpu_failure" : "render.failed",
+                        severity: .error,
+                        message: msg,
+                        frame: progress.failedFrame,
+                        suggestedAction: "Inspect diagnostics and retry rendering."
+                    ))
+                }
+                let payload = RenderResultPayload(
+                    mode: "movie",
+                    cameraID: preflight.resolvedCameraID?.uuidString,
+                    cameraName: preflight.resolvedCameraName,
+                    clipID: preflight.resolvedClipID?.uuidString,
+                    clipName: preflight.resolvedClipName,
+                    width: effectiveSettings.width,
+                    height: effectiveSettings.height,
+                    samples: effectiveSettings.samplesPerPixel,
+                    transparentBackground: effectiveSettings.transparentBackground,
+                    framesRendered: framesRendered,
+                    framesReused: 0,
+                    framesFailed: 1,
+                    manifestPath: nil,
+                    elapsedSeconds: totalElapsed
+                )
+                let env = CLIEnvelope(
+                    command: .render,
+                    status: .error,
+                    exitCode: exitCode,
+                    documentHash: documentHash,
+                    outputs: [],
+                    warnings: warnings,
+                    errors: errors,
+                    result: .render(payload)
+                )
+                CLIIO.emitEnvelope(env, jsonMode: options.json)
+                return exitCode
+
+            case .queued, .preflighting, .running, .cancelling:
+                let payload = RenderResultPayload(
+                    mode: "movie",
+                    cameraID: preflight.resolvedCameraID?.uuidString,
+                    cameraName: preflight.resolvedCameraName,
+                    clipID: preflight.resolvedClipID?.uuidString,
+                    clipName: preflight.resolvedClipName,
+                    width: effectiveSettings.width,
+                    height: effectiveSettings.height,
+                    samples: effectiveSettings.samplesPerPixel,
+                    transparentBackground: effectiveSettings.transparentBackground,
+                    framesRendered: framesRendered,
+                    framesReused: 0,
+                    framesFailed: 0,
+                    manifestPath: nil,
+                    elapsedSeconds: totalElapsed
+                )
+                let env = CLIEnvelope(
+                    command: .render,
+                    status: .error,
+                    exitCode: .deviceOrRenderFailure,
+                    documentHash: documentHash,
+                    outputs: [],
+                    warnings: warnings,
+                    errors: [CLIDiagnostic(code: "render.incomplete_state", severity: .error, message: "Render job terminated in non-terminal state.")],
+                    result: .render(payload)
+                )
+                CLIIO.emitEnvelope(env, jsonMode: options.json)
+                return .deviceOrRenderFailure
+            }
         }
 
         // 11. Build output records (verified PNGs + manifest) and result payload
@@ -543,6 +983,32 @@ internal enum RenderCommand {
     }
 
     // MARK: - Helpers
+
+    private static func encodeMovieSynchronously(
+        framePNGs: [Data],
+        request: MovieExportRequest
+    ) throws -> MovieExportResult {
+        let resultBox = OSAllocatedUnfairLock<Result<MovieExportResult, any Error>?>(initialState: nil)
+        let semaphore = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            do {
+                let encoded = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: request)
+                resultBox.withLock { $0 = .success(encoded) }
+            } catch {
+                resultBox.withLock { $0 = .failure(error) }
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+        switch resultBox.withLock({ $0 }) {
+        case .success(let result):
+            return result
+        case .failure(let error):
+            throw error
+        case nil:
+            throw RenderJobError.ioError("Movie encoder exited without producing a result.")
+        }
+    }
 
     static func isForceNoMetalEnabled() -> Bool {
         guard let raw = ProcessInfo.processInfo.environment["MACPOLY_FORCE_NO_METAL"] else {

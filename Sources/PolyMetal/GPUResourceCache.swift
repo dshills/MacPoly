@@ -114,7 +114,9 @@ public final class GPUResourceCache: @unchecked Sendable {
     public let whiteLinearTexture: any MTLTexture
     public let flatNormalTexture: any MTLTexture
     public let fallbackCheckerTexture: any MTLTexture
+    public let fallbackHDRITexture: any MTLTexture
     public let defaultLinearSampler: any MTLSamplerState
+    public let hdriSampler: any MTLSamplerState
 
     private struct TextureCacheKey: Hashable, Sendable {
         let sha256: String
@@ -153,6 +155,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         var accessClock: UInt64 = 0
         var meshCache: [String: MeshEntry] = [:]
         var textureCache: [TextureCacheKey: TextureEntry] = [:]
+        var hdriCache: [String: TextureEntry] = [:]
         var samplerCache: [SamplerCacheKey: SamplerBox] = [:]
 
         var meshHits: Int = 0
@@ -167,7 +170,8 @@ public final class GPUResourceCache: @unchecked Sendable {
             meshCache.values.reduce(0) { $0 + $1.buffers.byteSize }
         }
         var residentTextureBytes: Int {
-            textureCache.values.reduce(0) { $0 + $1.byteSize }
+            textureCache.values.reduce(0) { $0 + $1.byteSize } +
+            hdriCache.values.reduce(0) { $0 + $1.byteSize }
         }
     }
 
@@ -183,6 +187,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         self.whiteLinearTexture = try Self.makeSolidTexture(device: device, rgba: (255, 255, 255, 255), pixelFormat: .rgba8Unorm, label: "MacPoly.White.Linear")
         self.flatNormalTexture = try Self.makeSolidTexture(device: device, rgba: (128, 128, 255, 255), pixelFormat: .rgba8Unorm, label: "MacPoly.FlatNormal")
         self.fallbackCheckerTexture = try Self.makeFallbackCheckerTexture(device: device)
+        self.fallbackHDRITexture = try Self.makeFallbackHDRITexture(device: device)
 
         let defaultSamp = MTLSamplerDescriptor()
         defaultSamp.minFilter = .linear
@@ -194,6 +199,17 @@ public final class GPUResourceCache: @unchecked Sendable {
             throw PolyMetalError.pipelineCreationFailed("DefaultLinearSampler")
         }
         self.defaultLinearSampler = sampler
+
+        let hdriSampDesc = MTLSamplerDescriptor()
+        hdriSampDesc.minFilter = .linear
+        hdriSampDesc.magFilter = .linear
+        hdriSampDesc.mipFilter = .notMipmapped
+        hdriSampDesc.sAddressMode = .repeat
+        hdriSampDesc.tAddressMode = .clampToEdge
+        guard let hdriSamp = device.makeSamplerState(descriptor: hdriSampDesc) else {
+            throw PolyMetalError.pipelineCreationFailed("HDRISampler")
+        }
+        self.hdriSampler = hdriSamp
 
         self.lock = OSAllocatedUnfairLock(initialState: State(
             maxTextureCacheBytes: max(1024 * 1024, maxTextureCacheBytes),
@@ -227,7 +243,7 @@ public final class GPUResourceCache: @unchecked Sendable {
                 residentMeshBufferBytes: s.residentMeshBytes,
                 residentTextureBytes: s.residentTextureBytes,
                 cachedMeshCount: s.meshCache.count,
-                cachedTextureCount: s.textureCache.count,
+                cachedTextureCount: s.textureCache.count + s.hdriCache.count,
                 meshCacheHits: s.meshHits,
                 meshCacheMisses: s.meshMisses,
                 textureCacheHits: s.textureHits,
@@ -251,6 +267,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         lock.withLock { s in
             s.meshCache.removeAll()
             s.textureCache.removeAll()
+            s.hdriCache.removeAll()
         }
     }
 
@@ -420,6 +437,120 @@ public final class GPUResourceCache: @unchecked Sendable {
         }
 
         return (tex, false)
+    }
+
+    // MARK: - HDRI Environment Textures (`rgba16Float`, keyed by `imageSHA256` or `preset.rawValue`)
+
+    /// Resolves and caches the active equirectangular HDRI `MTLTexture` (`.rgba16Float`, `.shaderRead`)
+    /// for the given `EnvironmentSettings`, preferring an authored `.hdr` `ImageResource` when valid
+    /// and falling back to the rich procedural HDRI dome for `environment.preset`.
+    public func hdriTexture(
+        for environment: EnvironmentSettings,
+        images: [ImageID: ImageResource]
+    ) -> any MTLTexture {
+        if let imageID = environment.hdriImageID,
+           let img = images[imageID],
+           !img.isMissingOrCorrupt,
+           !img.encodedBytes.isEmpty,
+           let tex = hdriTexture(for: img) {
+            return tex
+        }
+        return proceduralHDRITexture(preset: environment.preset)
+    }
+
+    /// Decodes and caches a Radiance `.hdr` `ImageResource` as `.rgba16Float` keyed by `image.sha256`.
+    public func hdriTexture(for image: ImageResource) -> (any MTLTexture)? {
+        guard !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+            return nil
+        }
+        let cacheKey = image.sha256
+        let cached: TextureBox? = lock.withLock { s in
+            if var entry = s.hdriCache[cacheKey] {
+                s.accessClock &+= 1
+                entry.lastAccess = s.accessClock
+                s.hdriCache[cacheKey] = entry
+                s.textureHits += 1
+                return TextureBox(texture: entry.texture)
+            }
+            s.textureMisses += 1
+            return nil
+        }
+        if let cached {
+            return cached.texture
+        }
+
+        guard let decoded = try? HDRILoader.decodeRadianceHDR(data: image.encodedBytes),
+              let tex = makeHDRITexture(from: decoded, label: "MacPoly.HDRI.\(image.name)") else {
+            return nil
+        }
+        let byteSize = decoded.width * decoded.height * 8
+        let texBox = TextureBox(texture: tex)
+        lock.withLock { s in
+            s.accessClock &+= 1
+            s.hdriCache[cacheKey] = TextureEntry(texture: texBox.texture, byteSize: byteSize, lastAccess: s.accessClock)
+            Self.evictTexturesLRU(state: &s, protectedKeys: [], protectedHDRIKeys: [cacheKey])
+        }
+        return tex
+    }
+
+    /// Generates and caches a procedural equirectangular HDRI dome (`256×128`, `.rgba16Float`) keyed by `preset.rawValue`.
+    public func proceduralHDRITexture(preset: EnvironmentPreset) -> any MTLTexture {
+        let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
+        let cacheKey = effectivePreset.rawValue
+        let cached: TextureBox? = lock.withLock { s in
+            if var entry = s.hdriCache[cacheKey] {
+                s.accessClock &+= 1
+                entry.lastAccess = s.accessClock
+                s.hdriCache[cacheKey] = entry
+                s.textureHits += 1
+                return TextureBox(texture: entry.texture)
+            }
+            s.textureMisses += 1
+            return nil
+        }
+        if let cached {
+            return cached.texture
+        }
+
+        let buffer = HDRILoader.generateProceduralHDRI(preset: effectivePreset, width: 256, height: 128)
+        guard let tex = makeHDRITexture(from: buffer, label: "MacPoly.HDRI.Preset.\(effectivePreset.rawValue)") else {
+            return fallbackHDRITexture
+        }
+        let byteSize = buffer.width * buffer.height * 8
+        let texBox = TextureBox(texture: tex)
+        lock.withLock { s in
+            s.accessClock &+= 1
+            s.hdriCache[cacheKey] = TextureEntry(texture: texBox.texture, byteSize: byteSize, lastAccess: s.accessClock)
+            Self.evictTexturesLRU(state: &s, protectedKeys: [], protectedHDRIKeys: [cacheKey])
+        }
+        return tex
+    }
+
+    private func makeHDRITexture(from buffer: HDRIImageBuffer, label: String) -> (any MTLTexture)? {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: buffer.width,
+            height: buffer.height,
+            mipmapped: false
+        )
+        desc.usage = [.shaderRead]
+        desc.storageMode = .shared
+        guard let tex = device.makeTexture(descriptor: desc) else {
+            return nil
+        }
+        tex.label = label
+        let bytesPerRow = buffer.width * 4 * MemoryLayout<Float16>.stride
+        buffer.float16RGBA.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                tex.replace(
+                    region: MTLRegionMake2D(0, 0, buffer.width, buffer.height),
+                    mipmapLevel: 0,
+                    withBytes: base,
+                    bytesPerRow: bytesPerRow
+                )
+            }
+        }
+        return tex
     }
 
     // MARK: - Samplers
@@ -618,7 +749,11 @@ public final class GPUResourceCache: @unchecked Sendable {
         }
     }
 
-    private static func evictTexturesLRU(state: inout State, protectedKeys: Set<TextureCacheKey>) {
+    private static func evictTexturesLRU(
+        state: inout State,
+        protectedKeys: Set<TextureCacheKey>,
+        protectedHDRIKeys: Set<String> = []
+    ) {
         var total = state.residentTextureBytes
         guard total > state.maxTextureCacheBytes else { return }
         let candidates = state.textureCache
@@ -627,6 +762,15 @@ public final class GPUResourceCache: @unchecked Sendable {
         for (key, entry) in candidates {
             guard total > state.maxTextureCacheBytes else { break }
             state.textureCache.removeValue(forKey: key)
+            total -= entry.byteSize
+        }
+        guard total > state.maxTextureCacheBytes else { return }
+        let hdriCandidates = state.hdriCache
+            .filter { !protectedHDRIKeys.contains($0.key) }
+            .sorted { $0.value.lastAccess < $1.value.lastAccess }
+        for (key, entry) in hdriCandidates {
+            guard total > state.maxTextureCacheBytes else { break }
+            state.hdriCache.removeValue(forKey: key)
             total -= entry.byteSize
         }
     }
@@ -697,6 +841,24 @@ public final class GPUResourceCache: @unchecked Sendable {
                 tex.replace(region: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0, withBytes: base, bytesPerRow: size * 4)
             }
         }
+        return tex
+    }
+
+    private static func makeFallbackHDRITexture(device: any MTLDevice) throws -> any MTLTexture {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: 1,
+            height: 1,
+            mipmapped: false
+        )
+        desc.usage = [.shaderRead]
+        desc.storageMode = .shared
+        guard let tex = device.makeTexture(descriptor: desc) else {
+            throw PolyMetalError.textureAllocationFailed(width: 1, height: 1)
+        }
+        tex.label = "MacPoly.FallbackHDRI"
+        var px: [Float16] = [Float16(0.5), Float16(0.5), Float16(0.5), Float16(1.0)]
+        tex.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &px, bytesPerRow: 8)
         return tex
     }
 

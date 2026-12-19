@@ -1,0 +1,726 @@
+import Foundation
+import simd
+import PolyCore
+
+// MARK: - HDRI Loader Errors & Decoded Buffer
+
+public enum HDRILoaderError: Error, Sendable, Equatable, LocalizedError {
+    case invalidHeader(String)
+    case unsupportedFormat(String)
+    case invalidDimensions(width: Int, height: Int)
+    case truncatedData(String)
+    case malformedRLE(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidHeader(let detail):
+            return "Invalid Radiance HDR header: \(detail)"
+        case .unsupportedFormat(let fmt):
+            return "Unsupported Radiance HDR format: \(fmt)"
+        case .invalidDimensions(let w, let h):
+            return "Invalid HDRI dimensions \(w)x\(h) (must be within 1...\(HDRILoader.maxDimension))."
+        case .truncatedData(let detail):
+            return "Truncated Radiance HDR data: \(detail)"
+        case .malformedRLE(let detail):
+            return "Malformed Radiance HDR RLE stream: \(detail)"
+        }
+    }
+}
+
+/// Linear HDR equirectangular image buffer in both Float32 and GPU-ready Float16 RGBA.
+public struct HDRIImageBuffer: Sendable {
+    public let width: Int
+    public let height: Int
+    /// Linear RGBA Float32 pixels (top-left origin, row-major, count = `width * height * 4`).
+    public let float32RGBA: [Float]
+    /// Linear RGBA Float16 pixels (top-left origin, row-major, count = `width * height * 4`), clamped to finite half-float range.
+    public let float16RGBA: [Float16]
+
+    public init(width: Int, height: Int, float32RGBA: [Float], float16RGBA: [Float16]) {
+        self.width = width
+        self.height = height
+        self.float32RGBA = float32RGBA
+        self.float16RGBA = float16RGBA
+    }
+
+    public init(width: Int, height: Int, float32RGBA: [Float]) {
+        self.width = width
+        self.height = height
+        self.float32RGBA = float32RGBA
+        var half = [Float16](repeating: 0, count: float32RGBA.count)
+        let maxHalf: Float = 65504.0
+        for i in 0..<float32RGBA.count {
+            let v = float32RGBA[i]
+            let clamped = v.isFinite ? min(max(v, 0.0), maxHalf) : 0.0
+            half[i] = Float16(clamped)
+        }
+        self.float16RGBA = half
+    }
+
+    public init(width: Int, height: Int, float16RGBA: [Float16]) {
+        self.width = width
+        self.height = height
+        self.float16RGBA = float16RGBA
+        var f32 = [Float](repeating: 0, count: float16RGBA.count)
+        for i in 0..<float16RGBA.count {
+            f32[i] = Float(float16RGBA[i])
+        }
+        self.float32RGBA = f32
+    }
+}
+
+// MARK: - Pure Swift Radiance .hdr Decoder & Procedural HDRI Generator
+
+public enum HDRILoader {
+    public static let maxDimension: Int = 8192
+    private static let maxHeaderBytes: Int = 65536
+    private static let maxHeaderLines: Int = 256
+    private static let maxHalfFloat: Float = 65504.0
+
+    // MARK: - Radiance RGBE (.hdr) Decoder
+
+    /// Pure Swift Radiance RGBE (`.hdr`) parser supporting standard adaptive RLE, old-style RLE,
+    /// and uncompressed RGBE scanlines. Enforces `width <= 8192`, `height <= 8192`, and rejects
+    /// malformed or overflowing headers cleanly.
+    public static func decodeRadianceHDR(data: Data) throws -> HDRIImageBuffer {
+        guard !data.isEmpty else {
+            throw HDRILoaderError.invalidHeader("Empty input data.")
+        }
+
+        let bytes = [UInt8](data)
+        var cursor = 0
+
+        func readLine() throws -> String {
+            let lineStart = cursor
+            while cursor < bytes.count {
+                if cursor - lineStart > 4096 || cursor > maxHeaderBytes {
+                    throw HDRILoaderError.invalidHeader("Header exceeds maximum allowed size.")
+                }
+                let b = bytes[cursor]
+                cursor += 1
+                if b == 0x0A { // '\n'
+                    var end = cursor - 1
+                    if end > lineStart && bytes[end - 1] == 0x0D { // '\r'
+                        end -= 1
+                    }
+                    guard let s = String(bytes: bytes[lineStart..<end], encoding: .ascii) else {
+                        throw HDRILoaderError.invalidHeader("Non-ASCII bytes in header.")
+                    }
+                    return s
+                }
+            }
+            throw HDRILoaderError.truncatedData("Unexpected EOF while reading header.")
+        }
+
+        // 1. Magic line: `#?RADIANCE` or `#?RGBE`
+        let magic = try readLine()
+        guard magic.hasPrefix("#?RADIANCE") || magic.hasPrefix("#?RGBE") else {
+            throw HDRILoaderError.invalidHeader("Missing #?RADIANCE or #?RGBE signature.")
+        }
+
+        // 2. Key-value header lines until blank line
+        var formatFound: String? = nil
+        var lineCount = 0
+        while true {
+            lineCount += 1
+            if lineCount > maxHeaderLines {
+                throw HDRILoaderError.invalidHeader("Too many header lines.")
+            }
+            let line = try readLine()
+            if line.isEmpty {
+                break
+            }
+            if line.hasPrefix("#") {
+                continue
+            }
+            if let eq = line.firstIndex(of: "=") {
+                let key = line[..<eq].trimmingCharacters(in: .whitespaces).uppercased()
+                let value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if key == "FORMAT" {
+                    formatFound = value
+                }
+            }
+        }
+
+        if let fmt = formatFound {
+            guard fmt == "32-bit_rle_rgbe" else {
+                throw HDRILoaderError.unsupportedFormat(fmt)
+            }
+        }
+
+        // 3. Resolution string (standard `-Y <H> +X <W>`, also handles `+Y` and `-X` orientations)
+        let resLine = try readLine()
+        let tokens = resLine.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        guard tokens.count == 4 else {
+            throw HDRILoaderError.invalidHeader("Malformed resolution line '\(resLine)'.")
+        }
+
+        let yAxis = String(tokens[0])
+        let xAxis = String(tokens[2])
+        guard (yAxis == "-Y" || yAxis == "+Y"), (xAxis == "+X" || xAxis == "-X") else {
+            throw HDRILoaderError.unsupportedFormat("Unsupported axis orientation '\(yAxis) \(xAxis)'.")
+        }
+        guard let height = Int(tokens[1]), let width = Int(tokens[3]),
+              height > 0, width > 0,
+              height <= maxDimension, width <= maxDimension else {
+            let parsedW = Int(tokens[3]) ?? -1
+            let parsedH = Int(tokens[1]) ?? -1
+            throw HDRILoaderError.invalidDimensions(width: parsedW, height: parsedH)
+        }
+
+        let (pixelCount, overflowPixels) = width.multipliedReportingOverflow(by: height)
+        let (channelCount, overflowChannels) = pixelCount.multipliedReportingOverflow(by: 4)
+        guard !overflowPixels, !overflowChannels else {
+            throw HDRILoaderError.invalidDimensions(width: width, height: height)
+        }
+
+        let flipY = (yAxis == "+Y")
+        let flipX = (xAxis == "-X")
+
+        var float32RGBA = [Float](repeating: 0.0, count: channelCount)
+        var float16RGBA = [Float16](repeating: 0, count: channelCount)
+        var scanlineRGBE = [UInt8](repeating: 0, count: width * 4)
+
+        // 4. Decode scanlines
+        for y in 0..<height {
+            try decodeScanline(bytes: bytes, cursor: &cursor, width: width, into: &scanlineRGBE)
+
+            let dstY = flipY ? (height - 1 - y) : y
+            let rowBase = dstY * width * 4
+
+            for x in 0..<width {
+                let src = x * 4
+                let rByte = scanlineRGBE[src]
+                let gByte = scanlineRGBE[src + 1]
+                let bByte = scanlineRGBE[src + 2]
+                let eByte = scanlineRGBE[src + 3]
+
+                let r: Float
+                let g: Float
+                let b: Float
+                if eByte == 0 {
+                    r = 0.0
+                    g = 0.0
+                    b = 0.0
+                } else {
+                    let scale = scalbn(Float(1.0), Int(eByte) - 136)
+                    r = Float(rByte) * scale
+                    g = Float(gByte) * scale
+                    b = Float(bByte) * scale
+                }
+
+                let dstX = flipX ? (width - 1 - x) : x
+                let dst = rowBase + dstX * 4
+                float32RGBA[dst] = r
+                float32RGBA[dst + 1] = g
+                float32RGBA[dst + 2] = b
+                float32RGBA[dst + 3] = 1.0
+
+                float16RGBA[dst] = Float16(min(max(r, 0.0), maxHalfFloat))
+                float16RGBA[dst + 1] = Float16(min(max(g, 0.0), maxHalfFloat))
+                float16RGBA[dst + 2] = Float16(min(max(b, 0.0), maxHalfFloat))
+                float16RGBA[dst + 3] = Float16(1.0)
+            }
+        }
+
+        return HDRIImageBuffer(width: width, height: height, float32RGBA: float32RGBA, float16RGBA: float16RGBA)
+    }
+
+    private static func decodeScanline(
+        bytes: [UInt8],
+        cursor: inout Int,
+        width: Int,
+        into scanline: inout [UInt8]
+    ) throws {
+        guard cursor + 4 <= bytes.count else {
+            throw HDRILoaderError.truncatedData("Not enough bytes for scanline header.")
+        }
+
+        let b0 = bytes[cursor]
+        let b1 = bytes[cursor + 1]
+        let b2 = bytes[cursor + 2]
+        let b3 = bytes[cursor + 3]
+
+        // New-style adaptive RLE scanline (valid for 8 <= width <= 32767)
+        if width >= 8 && width <= 0x7FFF && b0 == 2 && b1 == 2 && (b2 & 0x80) == 0 {
+            let encodedWidth = (Int(b2) << 8) | Int(b3)
+            guard encodedWidth == width else {
+                throw HDRILoaderError.malformedRLE("Scanline RLE width \(encodedWidth) does not match image width \(width).")
+            }
+            cursor += 4
+
+            // Four separate planar channel runs: R (0), G (1), B (2), E (3)
+            for channel in 0..<4 {
+                var x = 0
+                while x < width {
+                    guard cursor < bytes.count else {
+                        throw HDRILoaderError.truncatedData("Unexpected EOF inside RLE channel \(channel).")
+                    }
+                    let code = bytes[cursor]
+                    cursor += 1
+                    if code == 0 {
+                        throw HDRILoaderError.malformedRLE("Zero RLE control byte in channel \(channel).")
+                    }
+                    if code > 128 {
+                        let runLen = Int(code) - 128
+                        guard x + runLen <= width else {
+                            throw HDRILoaderError.malformedRLE("RLE run overflows scanline width (\(x + runLen) > \(width)).")
+                        }
+                        guard cursor < bytes.count else {
+                            throw HDRILoaderError.truncatedData("Missing RLE run value byte.")
+                        }
+                        let val = bytes[cursor]
+                        cursor += 1
+                        for k in 0..<runLen {
+                            scanline[(x + k) * 4 + channel] = val
+                        }
+                        x += runLen
+                    } else {
+                        let litLen = Int(code)
+                        guard x + litLen <= width else {
+                            throw HDRILoaderError.malformedRLE("RLE literal run overflows scanline width (\(x + litLen) > \(width)).")
+                        }
+                        guard cursor + litLen <= bytes.count else {
+                            throw HDRILoaderError.truncatedData("Truncated RLE literal run.")
+                        }
+                        for k in 0..<litLen {
+                            scanline[(x + k) * 4 + channel] = bytes[cursor + k]
+                        }
+                        cursor += litLen
+                        x += litLen
+                    }
+                }
+            }
+            return
+        }
+
+        // Uncompressed or old-style RLE scanline
+        var x = 0
+        var rshift = 0
+        while x < width {
+            guard cursor + 4 <= bytes.count else {
+                throw HDRILoaderError.truncatedData("Truncated uncompressed RGBE scanline at pixel \(x).")
+            }
+            let r = bytes[cursor]
+            let g = bytes[cursor + 1]
+            let b = bytes[cursor + 2]
+            let e = bytes[cursor + 3]
+            cursor += 4
+
+            if r == 1 && g == 1 && b == 1 {
+                guard x > 0, rshift < 24 else {
+                    throw HDRILoaderError.malformedRLE("Invalid old-style RLE marker at pixel \(x).")
+                }
+                let runLen = Int(e) << rshift
+                guard runLen > 0, x + runLen <= width else {
+                    throw HDRILoaderError.malformedRLE("Old-style RLE run overflows scanline width.")
+                }
+                let prevBase = (x - 1) * 4
+                let pr = scanline[prevBase]
+                let pg = scanline[prevBase + 1]
+                let pb = scanline[prevBase + 2]
+                let pe = scanline[prevBase + 3]
+                for k in 0..<runLen {
+                    let dst = (x + k) * 4
+                    scanline[dst] = pr
+                    scanline[dst + 1] = pg
+                    scanline[dst + 2] = pb
+                    scanline[dst + 3] = pe
+                }
+                x += runLen
+                rshift += 8
+            } else {
+                let dst = x * 4
+                scanline[dst] = r
+                scanline[dst + 1] = g
+                scanline[dst + 2] = b
+                scanline[dst + 3] = e
+                x += 1
+                rshift = 0
+            }
+        }
+    }
+
+    // MARK: - Radiance RGBE (.hdr) Encoder (for Testing & Authoring)
+
+    /// Encodes a linear Float32 RGBA image into valid Radiance RGBE `.hdr` bytes (adaptive RLE or uncompressed).
+    public static func encodeRadianceHDR(
+        width: Int,
+        height: Int,
+        float32RGBA: [Float],
+        useRLE: Bool = true
+    ) throws -> Data {
+        guard width > 0, height > 0, width <= maxDimension, height <= maxDimension else {
+            throw HDRILoaderError.invalidDimensions(width: width, height: height)
+        }
+        guard float32RGBA.count == width * height * 4 else {
+            throw HDRILoaderError.truncatedData("Float32 RGBA buffer size does not match \(width)x\(height).")
+        }
+
+        var out = Data()
+        let header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y \(height) +X \(width)\n"
+        out.append(contentsOf: header.utf8)
+
+        let canUseAdaptiveRLE = useRLE && width >= 8 && width <= 0x7FFF
+        var rowR = [UInt8](repeating: 0, count: width)
+        var rowG = [UInt8](repeating: 0, count: width)
+        var rowB = [UInt8](repeating: 0, count: width)
+        var rowE = [UInt8](repeating: 0, count: width)
+
+        for y in 0..<height {
+            let rowBase = y * width * 4
+            for x in 0..<width {
+                let idx = rowBase + x * 4
+                let (r, g, b, e) = floatToRGBE(
+                    r: max(0.0, float32RGBA[idx]),
+                    g: max(0.0, float32RGBA[idx + 1]),
+                    b: max(0.0, float32RGBA[idx + 2])
+                )
+                rowR[x] = r
+                rowG[x] = g
+                rowB[x] = b
+                rowE[x] = e
+            }
+
+            if canUseAdaptiveRLE {
+                out.append(2)
+                out.append(2)
+                out.append(UInt8((width >> 8) & 0xFF))
+                out.append(UInt8(width & 0xFF))
+                encodeRLEChannel(rowR, into: &out)
+                encodeRLEChannel(rowG, into: &out)
+                encodeRLEChannel(rowB, into: &out)
+                encodeRLEChannel(rowE, into: &out)
+            } else {
+                for x in 0..<width {
+                    out.append(rowR[x])
+                    out.append(rowG[x])
+                    out.append(rowB[x])
+                    out.append(rowE[x])
+                }
+            }
+        }
+
+        return out
+    }
+
+    private static func floatToRGBE(r: Float, g: Float, b: Float) -> (UInt8, UInt8, UInt8, UInt8) {
+        let v = max(r, max(g, b))
+        if !v.isFinite || v < 1e-32 {
+            return (0, 0, 0, 0)
+        }
+        var exp: Int32 = 0
+        let mantissa = frexpf(v, &exp)
+        let scale = mantissa * 256.0 / v
+        let rb = UInt8(min(255, max(0, Int((r * scale).rounded(.down)))))
+        let gb = UInt8(min(255, max(0, Int((g * scale).rounded(.down)))))
+        let bb = UInt8(min(255, max(0, Int((b * scale).rounded(.down)))))
+        let eb = UInt8(min(255, max(0, Int(exp) + 128)))
+        return (rb, gb, bb, eb)
+    }
+
+    private static func encodeRLEChannel(_ channel: [UInt8], into out: inout Data) {
+        let n = channel.count
+        var i = 0
+        while i < n {
+            // Count identical run starting at i
+            var runLen = 1
+            while i + runLen < n && runLen < 127 && channel[i + runLen] == channel[i] {
+                runLen += 1
+            }
+            if runLen >= 4 {
+                out.append(UInt8(128 + runLen))
+                out.append(channel[i])
+                i += runLen
+            } else {
+                // Collect literal run up to 128 bytes until a run of >= 4 identical bytes begins
+                let litStart = i
+                var litLen = 0
+                while i < n && litLen < 128 {
+                    var aheadRun = 1
+                    while i + aheadRun < n && aheadRun < 4 && channel[i + aheadRun] == channel[i] {
+                        aheadRun += 1
+                    }
+                    if aheadRun >= 4 && litLen > 0 {
+                        break
+                    }
+                    i += 1
+                    litLen += 1
+                }
+                out.append(UInt8(litLen))
+                out.append(contentsOf: channel[litStart..<(litStart + litLen)])
+            }
+        }
+    }
+
+    // MARK: - Procedural Equirectangular HDRI Domes
+
+    /// Generates a rich procedural linear HDR equirectangular dome (`256×128` default, Float16 + Float32 RGBA)
+    /// for `.studio`, `.daylight`, `.sunset`, `.courtyard`, `.keyFillRim`, and `.transparent` (studio IBL fallback).
+    public static func generateProceduralHDRI(
+        preset: EnvironmentPreset,
+        width: Int = 256,
+        height: Int = 128
+    ) -> HDRIImageBuffer {
+        let w = max(16, min(width, maxDimension))
+        let h = max(8, min(height, maxDimension))
+        let total = w * h * 4
+        var float32 = [Float](repeating: 0.0, count: total)
+        var float16 = [Float16](repeating: 0, count: total)
+
+        let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
+
+        for py in 0..<h {
+            let v = (Float(py) + 0.5) / Float(h)
+            let theta = v * Float.pi
+            let sinT = sin(theta)
+            let cosT = cos(theta)
+
+            for px in 0..<w {
+                let u = (Float(px) + 0.5) / Float(w)
+                let phi = (u - 0.5) * 2.0 * Float.pi
+                let dir = SIMD3<Float>(sinT * cos(phi), cosT, sinT * sin(phi))
+
+                let rgb = evaluateProceduralDome(preset: effectivePreset, dir: dir)
+                let idx = (py * w + px) * 4
+                let r = max(0.0, rgb.x)
+                let g = max(0.0, rgb.y)
+                let b = max(0.0, rgb.z)
+
+                float32[idx] = r
+                float32[idx + 1] = g
+                float32[idx + 2] = b
+                float32[idx + 3] = 1.0
+
+                float16[idx] = Float16(min(r, maxHalfFloat))
+                float16[idx + 1] = Float16(min(g, maxHalfFloat))
+                float16[idx + 2] = Float16(min(b, maxHalfFloat))
+                float16[idx + 3] = Float16(1.0)
+            }
+        }
+
+        return HDRIImageBuffer(width: w, height: h, float32RGBA: float32, float16RGBA: float16)
+    }
+
+    private static func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
+        let t = min(max((x - edge0) / max(edge1 - edge0, 1e-6), 0.0), 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    }
+
+    private static func softboxPanel(
+        dir: SIMD3<Float>,
+        centerDir: SIMD3<Float>,
+        upHint: SIMD3<Float>,
+        halfWidth: Float,
+        halfHeight: Float,
+        edgeSoftness: Float
+    ) -> Float {
+        let c = simd_normalize(centerDir)
+        let d = simd_dot(dir, c)
+        guard d > 0.05 else { return 0.0 }
+        let right = simd_normalize(simd_cross(upHint, c))
+        let up = simd_cross(c, right)
+        // Project ray onto tangent plane at centerDir
+        let u = simd_dot(dir, right) / d
+        let v = simd_dot(dir, up) / d
+        let sx = 1.0 - smoothstep(halfWidth - edgeSoftness, halfWidth + edgeSoftness, abs(u))
+        let sy = 1.0 - smoothstep(halfHeight - edgeSoftness, halfHeight + edgeSoftness, abs(v))
+        return sx * sy
+    }
+
+    private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>) -> SIMD3<Float> {
+        let y = dir.y
+
+        switch preset {
+        case .studio, .transparent:
+            // Neutral cyclorama backdrop with floor bounce + overhead softbox + warm fill + cool rim
+            let floorCol = SIMD3<Float>(0.18, 0.185, 0.195)
+            let horizonCol = SIMD3<Float>(0.38, 0.40, 0.43)
+            let ceilCol = SIMD3<Float>(0.24, 0.26, 0.30)
+
+            var col: SIMD3<Float>
+            if y >= 0.0 {
+                col = simd_mix(horizonCol, ceilCol, SIMD3<Float>(repeating: smoothstep(0.0, 0.75, y)))
+            } else {
+                col = simd_mix(horizonCol, floorCol, SIMD3<Float>(repeating: smoothstep(0.0, 0.45, -y)))
+            }
+
+            // Overhead rectangular softbox
+            let overhead = softboxPanel(
+                dir: dir,
+                centerDir: SIMD3<Float>(0.12, 0.94, 0.32),
+                upHint: SIMD3<Float>(0.0, 0.0, 1.0),
+                halfWidth: 0.45,
+                halfHeight: 0.32,
+                edgeSoftness: 0.08
+            )
+            col += SIMD3<Float>(5.8, 5.7, 5.5) * overhead
+
+            // Warm key/fill softbox (front-right)
+            let warmFill = softboxPanel(
+                dir: dir,
+                centerDir: SIMD3<Float>(0.76, 0.36, 0.54),
+                upHint: SIMD3<Float>(0.0, 1.0, 0.0),
+                halfWidth: 0.38,
+                halfHeight: 0.48,
+                edgeSoftness: 0.10
+            )
+            col += SIMD3<Float>(4.0, 3.55, 2.95) * warmFill
+
+            // Cool rim strip (back-left)
+            let coolRim = softboxPanel(
+                dir: dir,
+                centerDir: SIMD3<Float>(-0.78, 0.40, -0.48),
+                upHint: SIMD3<Float>(0.0, 1.0, 0.0),
+                halfWidth: 0.22,
+                halfHeight: 0.58,
+                edgeSoftness: 0.07
+            )
+            col += SIMD3<Float>(3.2, 3.9, 4.8) * coolRim
+
+            // Subtle neutral floor bounce reflection band
+            let bounce = smoothstep(-0.55, -0.05, y) * (1.0 - smoothstep(-0.05, 0.08, y))
+            col += SIMD3<Float>(0.16, 0.16, 0.17) * bounce
+            return col
+
+        case .daylight:
+            // Preetham/Rayleigh physical blue sky + bright sun disc + Mie aura + warm ground bounce
+            let sunDir = simd_normalize(SIMD3<Float>(0.44, 0.62, 0.65))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+
+            let zenith = SIMD3<Float>(0.16, 0.42, 0.96)
+            let horizon = SIMD3<Float>(0.76, 0.88, 1.04)
+            let groundNear = SIMD3<Float>(0.36, 0.30, 0.22)
+            let groundNadir = SIMD3<Float>(0.18, 0.15, 0.11)
+
+            var col: SIMD3<Float>
+            if y >= 0.0 {
+                let rayleighT = pow(1.0 - min(y, 1.0), 2.2)
+                col = simd_mix(zenith, horizon, SIMD3<Float>(repeating: rayleighT))
+                // Mie forward-scattering solar glow
+                let mieWide = pow(cosSun, 6.0) * 0.45
+                let mieTight = pow(cosSun, 64.0) * 2.4
+                col += SIMD3<Float>(1.0, 0.93, 0.80) * (mieWide + mieTight)
+                // Crisp solar disc
+                let sunDisc = smoothstep(0.9965, 0.9992, cosSun)
+                col += SIMD3<Float>(24.0, 21.5, 17.5) * sunDisc
+            } else {
+                let gT = smoothstep(0.0, 0.65, -y)
+                col = simd_mix(groundNear, groundNadir, SIMD3<Float>(repeating: gT))
+                // Subtle sunlit ground bounce toward sun azimuth
+                let sunAz = simd_normalize(SIMD3<Float>(sunDir.x, 0.0, sunDir.z))
+                let dirAz = simd_normalize(SIMD3<Float>(dir.x, 0.0, dir.z) + SIMD3<Float>(1e-5, 0, 0))
+                let bounce = max(simd_dot(dirAz, sunAz), 0.0) * (1.0 - gT)
+                col += SIMD3<Float>(0.18, 0.14, 0.09) * bounce
+            }
+            return col
+
+        case .sunset:
+            // Golden-hour horizon gradient + low warm sun + deep indigo zenith
+            let sunDir = simd_normalize(SIMD3<Float>(0.72, 0.14, 0.68))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+
+            let indigoZenith = SIMD3<Float>(0.05, 0.07, 0.24)
+            let duskViolet = SIMD3<Float>(0.42, 0.19, 0.34)
+            let goldenHorizon = SIMD3<Float>(1.42, 0.56, 0.18)
+            let warmEarth = SIMD3<Float>(0.20, 0.11, 0.08)
+            let darkNadir = SIMD3<Float>(0.07, 0.05, 0.06)
+
+            var col: SIMD3<Float>
+            if y >= 0.0 {
+                let tLow = smoothstep(0.0, 0.28, y)
+                let tHigh = smoothstep(0.22, 0.85, y)
+                let lower = simd_mix(goldenHorizon, duskViolet, SIMD3<Float>(repeating: tLow))
+                col = simd_mix(lower, indigoZenith, SIMD3<Float>(repeating: tHigh))
+
+                // Warm golden sun aura + low sun disc
+                let glow = pow(cosSun, 5.0) * 0.95 + pow(cosSun, 42.0) * 3.2
+                col += SIMD3<Float>(1.4, 0.68, 0.22) * glow
+                let sunDisc = smoothstep(0.9945, 0.9988, cosSun)
+                col += SIMD3<Float>(20.0, 10.5, 3.2) * sunDisc
+            } else {
+                let gT = smoothstep(0.0, 0.55, -y)
+                col = simd_mix(warmEarth, darkNadir, SIMD3<Float>(repeating: gT))
+                let horizonGlow = pow(cosSun, 4.0) * (1.0 - gT) * 0.45
+                col += SIMD3<Float>(0.9, 0.38, 0.12) * horizonGlow
+            }
+            return col
+
+        case .courtyard:
+            // Architectural daylight sky opening overhead + warm sunlit travertine stone walls + cool shaded alcove + sky archways
+            let sunDir = simd_normalize(SIMD3<Float>(0.52, 0.72, 0.46))
+            let cosSun = max(simd_dot(dir, sunDir), 0.0)
+
+            let openSky = simd_mix(
+                SIMD3<Float>(0.58, 0.78, 1.08),
+                SIMD3<Float>(0.24, 0.50, 0.94),
+                SIMD3<Float>(repeating: smoothstep(0.32, 0.95, max(y, 0.0)))
+            ) + SIMD3<Float>(12.0, 11.0, 9.2) * smoothstep(0.994, 0.999, cosSun) + SIMD3<Float>(0.9, 0.85, 0.75) * pow(cosSun, 12.0) * 0.65
+
+            // Courtyard wall height profile with architectural sky openings (archways/windows)
+            let az = atan2(dir.z, dir.x)
+            let openingWave = cos(az * 2.0 + 0.5)
+            let wallTopY: Float = (openingWave > 0.55) ? 0.18 : 0.42
+            let skyBlend = smoothstep(wallTopY - 0.04, wallTopY + 0.04, y)
+
+            // Warm sunlit stone on one side, cool shaded stone on opposite side
+            let wallLit = 0.5 + 0.5 * simd_dot(simd_normalize(SIMD3<Float>(dir.x, 0.0, dir.z) + SIMD3<Float>(1e-5, 0, 0)), simd_normalize(SIMD3<Float>(-sunDir.x, 0.0, -sunDir.z)))
+            let shadedStone = SIMD3<Float>(0.26, 0.25, 0.26)
+            let sunlitStone = SIMD3<Float>(1.15, 0.90, 0.62)
+            let stoneWall = simd_mix(shadedStone, sunlitStone, SIMD3<Float>(repeating: smoothstep(0.15, 0.85, wallLit)))
+
+            // Architectural window sky cutouts in mid-wall
+            let windowMask = smoothstep(0.65, 0.82, cos(az * 4.0)) * smoothstep(0.05, 0.10, y) * (1.0 - smoothstep(0.28, 0.33, y))
+            let wallOrWindow = simd_mix(stoneWall, openSky * 1.1, SIMD3<Float>(repeating: windowMask))
+
+            if y >= 0.0 {
+                return simd_mix(wallOrWindow, openSky, SIMD3<Float>(repeating: skyBlend))
+            } else {
+                let floorNear = SIMD3<Float>(0.38, 0.31, 0.23)
+                let floorFar = SIMD3<Float>(0.22, 0.18, 0.14)
+                return simd_mix(floorNear, floorFar, SIMD3<Float>(repeating: smoothstep(0.0, 0.65, -y)))
+            }
+
+        case .keyFillRim:
+            // Dramatic high-contrast 3-point studio cyclorama
+            var col = SIMD3<Float>(0.045, 0.048, 0.058)
+            if y < 0.0 {
+                col = simd_mix(SIMD3<Float>(0.09, 0.09, 0.10), SIMD3<Float>(0.03, 0.03, 0.035), SIMD3<Float>(repeating: smoothstep(0.0, 0.6, -y)))
+            }
+
+            // High-intensity warm key softbox
+            let key = softboxPanel(
+                dir: dir,
+                centerDir: SIMD3<Float>(-0.52, 0.66, 0.54),
+                upHint: SIMD3<Float>(0.0, 1.0, 0.0),
+                halfWidth: 0.30,
+                halfHeight: 0.36,
+                edgeSoftness: 0.06
+            )
+            col += SIMD3<Float>(9.5, 8.9, 8.1) * key
+
+            // Subtle cool-blue fill panel
+            let fill = softboxPanel(
+                dir: dir,
+                centerDir: SIMD3<Float>(0.78, 0.26, 0.56),
+                upHint: SIMD3<Float>(0.0, 1.0, 0.0),
+                halfWidth: 0.42,
+                halfHeight: 0.45,
+                edgeSoftness: 0.12
+            )
+            col += SIMD3<Float>(1.45, 1.95, 2.85) * fill
+
+            // Sharp crisp back rim strip
+            let rim = softboxPanel(
+                dir: dir,
+                centerDir: SIMD3<Float>(0.14, 0.44, -0.88),
+                upHint: SIMD3<Float>(0.0, 1.0, 0.0),
+                halfWidth: 0.55,
+                halfHeight: 0.14,
+                edgeSoftness: 0.04
+            )
+            col += SIMD3<Float>(8.0, 8.4, 9.2) * rim
+            return col
+        }
+    }
+}

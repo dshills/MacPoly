@@ -13,6 +13,7 @@ public struct RenderWorkspaceView: View {
     @State private var rangeStart: Int = 0
     @State private var rangeEnd: Int = 47
     @State private var filenamePrefix: String = "Frame"
+    @State private var outputFormat: MovieOutputFormat = .mp4H264
     @State private var collisionPolicy: RenderCollisionPolicy = .refuseExisting
     @State private var submissionFeedback: String?
 
@@ -149,8 +150,25 @@ public struct RenderWorkspaceView: View {
                     }
                 }
 
-                GroupBox("Sequence & Submission (REND-03)") {
+                GroupBox("Sequence, Movie & Submission (REND-03 / V1.1)") {
                     VStack(alignment: .leading, spacing: 8) {
+                        Picker("Output Format", selection: $outputFormat) {
+                            ForEach(MovieOutputFormat.allCases, id: \.self) { fmt in
+                                Text(fmt.displayName).tag(fmt)
+                            }
+                        }
+                        .controlSize(.small)
+                        .accessibilityLabel("Output Format")
+                        .accessibilityIdentifier("macpoly.render.outputFormatPicker")
+
+                        if outputFormat == .proRes4444 && !settings.transparentBackground {
+                            Text("Tip: Enable 'Transparent Background' above to include straight alpha in ProRes 4444.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Divider()
+
                         HStack {
                             Text("Start").font(.caption)
                             TextField("Start", value: $rangeStart, format: .number)
@@ -177,9 +195,10 @@ public struct RenderWorkspaceView: View {
                             Button("Render Current Frame…") {
                                 submitSingleFrame()
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.bordered)
                             .controlSize(.small)
                             .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
+                            .accessibilityLabel("Render Current Frame")
                             .accessibilityIdentifier("macpoly.render.submitFrame")
 
                             Button("Render Sequence…") {
@@ -188,8 +207,26 @@ public struct RenderWorkspaceView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                             .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
+                            .accessibilityLabel("Render PNG Sequence")
                             .accessibilityIdentifier("macpoly.render.submitSequence")
                         }
+
+                        Button {
+                            submitMovieExport()
+                        } label: {
+                            Label(
+                                outputFormat == .pngSequence
+                                    ? "Render & Export Movie (MP4)…"
+                                    : "Render & Export Movie (\(outputFormat.fileExtension.uppercased()))…",
+                                systemImage: "film"
+                            )
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
+                        .accessibilityLabel("Render and Export Movie")
+                        .accessibilityIdentifier("macpoly.render.submitMovie")
 
                         if let feedback = submissionFeedback {
                             Text(feedback)
@@ -197,6 +234,26 @@ public struct RenderWorkspaceView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
+
+                // Direct Movie Exports Progress & Finder Reveal (V1.1)
+                if !jobManager.movieExports.isEmpty {
+                    GroupBox("Movie Exports (\(jobManager.movieExports.count))") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(jobManager.movieExports) { exportJob in
+                                movieExportRow(exportJob)
+                                Divider()
+                            }
+                            if jobManager.movieExports.contains(where: \.isTerminal) {
+                                Button("Clear Completed Movies") {
+                                    jobManager.clearFinishedMovieExports()
+                                }
+                                .controlSize(.mini)
+                                .accessibilityIdentifier("macpoly.render.clearMovies")
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("macpoly.render.movieExportList")
                 }
 
                 // Global Render Job Queue (Survives closing document window per REND-03)
@@ -273,6 +330,127 @@ public struct RenderWorkspaceView: View {
                     .font(.caption2)
                     .foregroundStyle(.red)
             }
+        }
+    }
+
+    private func movieExportRow(_ exportJob: MovieExportJobState) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Image(systemName: "film")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text(exportJob.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Spacer()
+                Text(moviePhaseLabel(exportJob.phase))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(moviePhaseColor(exportJob.phase))
+            }
+
+            if !exportJob.isTerminal {
+                ProgressView(value: exportJob.fractionCompleted)
+                    .controlSize(.small)
+            }
+
+            HStack {
+                Text(movieDetailText(exportJob))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                if !exportJob.isTerminal {
+                    Button("Cancel") {
+                        jobManager.cancelMovieExport(id: exportJob.id)
+                    }
+                    .controlSize(.mini)
+                    .accessibilityIdentifier("macpoly.render.cancelMovie")
+                }
+                if case .completed = exportJob.phase {
+                    Button("Reveal in Finder") {
+                        jobManager.revealInFinder(url: exportJob.outputURL)
+                    }
+                    .controlSize(.mini)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Reveal \(exportJob.title) in Finder")
+                    .accessibilityIdentifier("macpoly.render.revealMovie")
+                }
+            }
+
+            if case .failed(let message) = exportJob.phase {
+                Text(message)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func submitMovieExport() {
+        let chosenFormat: MovieOutputFormat = (outputFormat == .pngSequence) ? .mp4H264 : outputFormat
+        let ext = chosenFormat.fileExtension
+        let panel = NSSavePanel()
+        panel.title = "Render & Export \(chosenFormat.displayName)"
+        panel.allowedContentTypes = (ext == "mov") ? [.quickTimeMovie] : [.mpeg4Movie]
+        let baseName = filenamePrefix.isEmpty ? editorState.committedSnapshot.name : filenamePrefix
+        panel.nameFieldStringValue = "\(baseName).\(ext)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let fps = editorState.activeClip?.fps ?? 24
+        let clipID = editorState.committedSnapshot.renderSettings.activeClipID ?? editorState.activeClip?.id
+        let start = min(rangeStart, rangeEnd)
+        let end = max(rangeStart, rangeEnd)
+
+        Task {
+            do {
+                _ = try await jobManager.submitMovieExport(
+                    snapshot: editorState.committedSnapshot,
+                    clipID: clipID,
+                    startFrame: start,
+                    endFrame: end,
+                    fps: fps,
+                    format: chosenFormat,
+                    outputURL: url,
+                    overwrite: true
+                )
+                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName))."
+            } catch {
+                submissionFeedback = error.localizedDescription
+            }
+        }
+    }
+
+    private func moviePhaseLabel(_ phase: MovieExportJobState.Phase) -> String {
+        switch phase {
+        case .renderingFrames(let done, let total): return "Rendering \(done)/\(total)"
+        case .encodingMovie: return "Encoding…"
+        case .completed: return "Completed"
+        case .cancelled: return "Cancelled"
+        case .failed: return "Failed"
+        }
+    }
+
+    private func moviePhaseColor(_ phase: MovieExportJobState.Phase) -> Color {
+        switch phase {
+        case .completed: return .green
+        case .failed: return .red
+        case .cancelled: return .orange
+        case .renderingFrames, .encodingMovie: return .accentColor
+        }
+    }
+
+    private func movieDetailText(_ exportJob: MovieExportJobState) -> String {
+        switch exportJob.phase {
+        case .renderingFrames(let done, let total):
+            return "\(exportJob.format.displayName) · \(done)/\(total) frames"
+        case .encodingMovie:
+            return "Encoding \(exportJob.format.displayName)…"
+        case .completed(let frameCount, let duration, let bytes):
+            let sizeStr = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            return "\(frameCount) frames · \(String(format: "%.1fs", duration)) · \(sizeStr)"
+        case .cancelled:
+            return "Cancelled"
+        case .failed:
+            return exportJob.format.displayName
         }
     }
 

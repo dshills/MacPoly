@@ -1,5 +1,7 @@
 import XCTest
+import AVFoundation
 import CoreGraphics
+import CoreMedia
 import ImageIO
 import Metal
 import os
@@ -1186,5 +1188,141 @@ final class PolyJobsTests: XCTestCase {
             let resumedSHA = RenderSequenceManifest.sha256Hex(try Data(contentsOf: resumeDir.appendingPathComponent(name)))
             XCTAssertEqual(resumedSHA, cleanSHA, "Real Metal GPU resumed frame \(frame) must match clean render digest")
         }
+    }
+
+    // MARK: - 12. V1.1 Native AVAssetWriter Movie Encoder (MP4 H.264 & ProRes 4444 + Alpha)
+
+    func testMovieEncoderMP4AndProRes4444() async throws {
+        let dir = try makeTempDirectory()
+        let width = 160
+        let height = 90
+        let fps = 24
+        let frameCount = 12
+
+        let fixture = makeWindmillFixture(
+            width: width,
+            height: height,
+            samplesPerPixel: 1,
+            transparentBackground: true
+        )
+
+        let backend: any FrameRenderBackend
+        if MTLCreateSystemDefaultDevice() != nil {
+            backend = try MetalFrameRenderBackend()
+        } else {
+            backend = MockFrameRenderBackend(fps: fps)
+        }
+
+        // Render 12 real PNG frames into a sequence directory via RenderJobRunner
+        let seqDir = dir.appendingPathComponent("Frames", isDirectory: true)
+        let seqRequest = RenderJobRequest(
+            snapshot: fixture.snapshot,
+            target: .sequence(startFrame: 0, endFrame: frameCount - 1, outputDirectory: seqDir, filenamePrefix: "Windmill")
+        )
+        let preflight = try RenderJobRunner.preflight(request: seqRequest)
+        let progress = RenderJobRunner.execute(
+            jobID: RenderJobID(),
+            request: seqRequest,
+            preflight: preflight,
+            backend: backend
+        )
+        XCTAssertEqual(progress.state, .completed)
+        XCTAssertEqual(progress.completedFrames, frameCount)
+
+        var framePNGs: [Data] = []
+        framePNGs.reserveCapacity(frameCount)
+        for frame in 0..<frameCount {
+            let frameURL = seqRequest.target.frameURL(for: frame)
+            framePNGs.append(try Data(contentsOf: frameURL))
+        }
+
+        // 1. Encode MP4 (H.264) via encodeSequence
+        let mp4URL = dir.appendingPathComponent("windmill.mp4", isDirectory: false)
+        let mp4Request = MovieExportRequest(
+            outputURL: mp4URL,
+            format: .mp4H264,
+            width: width,
+            height: height,
+            fps: fps,
+            overwrite: false
+        )
+        let mp4Result = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: mp4Request)
+        XCTAssertEqual(mp4Result.outputURL, mp4URL)
+        XCTAssertEqual(mp4Result.format, .mp4H264)
+        XCTAssertEqual(mp4Result.frameCount, frameCount)
+        XCTAssertEqual(mp4Result.durationSeconds, 0.5, accuracy: 1e-4)
+        XCTAssertGreaterThan(mp4Result.bytes, 0)
+        XCTAssertEqual(mp4Result.sha256.count, 64)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mp4URL.path))
+        let mp4Temps = try tempFilesInDirectory(dir)
+        XCTAssertTrue(mp4Temps.isEmpty, "No .tmp. sibling files should remain after MP4 encode, found: \(mp4Temps.map(\.lastPathComponent))")
+
+        // Inspect written MP4 with AVURLAsset
+        let mp4Asset = AVURLAsset(url: mp4URL)
+        let mp4Tracks = try await mp4Asset.loadTracks(withMediaType: .video)
+        XCTAssertEqual(mp4Tracks.count, 1)
+        let mp4Track = try XCTUnwrap(mp4Tracks.first)
+        let mp4Size = try await mp4Track.load(.naturalSize)
+        XCTAssertEqual(Int(mp4Size.width.rounded()), width)
+        XCTAssertEqual(Int(mp4Size.height.rounded()), height)
+        let mp4Duration = try await mp4Asset.load(.duration)
+        XCTAssertEqual(CMTimeGetSeconds(mp4Duration), 0.5, accuracy: 0.02)
+
+        // 2. Verify collision refusal when overwrite == false
+        do {
+            _ = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: mp4Request)
+            XCTFail("Expected RenderJobError.targetCollision when overwrite == false")
+        } catch let err as RenderJobError {
+            XCTAssertEqual(err, .targetCollision(mp4URL))
+        }
+        // Original MP4 must remain intact
+        let mp4BytesAfterCollision = try Data(contentsOf: mp4URL)
+        XCTAssertEqual(RenderSequenceManifest.sha256Hex(mp4BytesAfterCollision), mp4Result.sha256)
+
+        // 3. Encode QuickTime ProRes 4444 (with alpha) via encodeFromDirectory
+        let movURL = dir.appendingPathComponent("windmill_alpha.mov", isDirectory: false)
+        let manifestURL = try XCTUnwrap(seqRequest.target.manifestURL)
+        let movRequest = MovieExportRequest(
+            outputURL: movURL,
+            format: .proRes4444,
+            width: width,
+            height: height,
+            fps: fps,
+            overwrite: false
+        )
+        let movResult = try await MovieEncoder.encodeFromDirectory(manifestURL: manifestURL, request: movRequest)
+        XCTAssertEqual(movResult.outputURL, movURL)
+        XCTAssertEqual(movResult.format, .proRes4444)
+        XCTAssertEqual(movResult.frameCount, frameCount)
+        XCTAssertEqual(movResult.durationSeconds, 0.5, accuracy: 1e-4)
+        XCTAssertGreaterThan(movResult.bytes, 0)
+        XCTAssertEqual(movResult.sha256.count, 64)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movURL.path))
+        XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty, "No .tmp. sibling files should remain after ProRes 4444 encode")
+
+        // Inspect written ProRes 4444 MOV with AVURLAsset
+        let movAsset = AVURLAsset(url: movURL)
+        let movTracks = try await movAsset.loadTracks(withMediaType: .video)
+        XCTAssertEqual(movTracks.count, 1)
+        let movTrack = try XCTUnwrap(movTracks.first)
+        let movSize = try await movTrack.load(.naturalSize)
+        XCTAssertEqual(Int(movSize.width.rounded()), width)
+        XCTAssertEqual(Int(movSize.height.rounded()), height)
+        let movDuration = try await movAsset.load(.duration)
+        XCTAssertEqual(CMTimeGetSeconds(movDuration), 0.5, accuracy: 0.02)
+
+        let formatDescs = try await movTrack.load(.formatDescriptions)
+        XCTAssertFalse(formatDescs.isEmpty)
+        if let desc = formatDescs.first {
+            let subType = CMFormatDescriptionGetMediaSubType(desc)
+            XCTAssertEqual(subType, kCMVideoCodecType_AppleProRes4444, "Expected Apple ProRes 4444 codec subtype")
+        }
+
+        // Verify overwrite == true succeeds cleanly
+        var overwriteReq = movRequest
+        overwriteReq.overwrite = true
+        let overwritten = try await MovieEncoder.encodeSequence(framePNGs: framePNGs, request: overwriteReq)
+        XCTAssertGreaterThan(overwritten.bytes, 0)
+        XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty)
     }
 }

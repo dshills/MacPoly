@@ -178,6 +178,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 return (SIMD3<Float>(0.90, 0.93, 0.97), SIMD3<Float>(0.22, 0.22, 0.23))
             case .daylight:
                 return (SIMD3<Float>(0.68, 0.86, 1.18), SIMD3<Float>(0.26, 0.23, 0.19))
+            case .sunset:
+                return (SIMD3<Float>(1.15, 0.58, 0.34), SIMD3<Float>(0.22, 0.14, 0.11))
+            case .courtyard:
+                return (SIMD3<Float>(0.76, 0.86, 1.02), SIMD3<Float>(0.34, 0.28, 0.22))
             case .keyFillRim:
                 return (SIMD3<Float>(0.80, 0.84, 0.90), SIMD3<Float>(0.16, 0.16, 0.18))
             case .transparent:
@@ -233,9 +237,29 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
 
+        // Double-precision inverse of camera-relative viewProjMatrix for exact skybox ray reconstruction
+        var shiftToWorld = matrix_identity_double4x4
+        let camPos = packet.cameraPositionWorld
+        shiftToWorld.columns.3 = SIMD4<Double>(camPos.x, camPos.y, camPos.z, 1.0)
+        let crViewProjDouble = packet.activeCamera.projMatrix * (packet.activeCamera.viewMatrix * shiftToWorld)
+        let crInvVPDouble = crViewProjDouble.inverse
+        let invViewProjFloat: simd_float4x4 = crInvVPDouble.isFinite
+            ? simd_float4x4(columns: (
+                SIMD4<Float>(Float(crInvVPDouble.columns.0.x), Float(crInvVPDouble.columns.0.y), Float(crInvVPDouble.columns.0.z), Float(crInvVPDouble.columns.0.w)),
+                SIMD4<Float>(Float(crInvVPDouble.columns.1.x), Float(crInvVPDouble.columns.1.y), Float(crInvVPDouble.columns.1.z), Float(crInvVPDouble.columns.1.w)),
+                SIMD4<Float>(Float(crInvVPDouble.columns.2.x), Float(crInvVPDouble.columns.2.y), Float(crInvVPDouble.columns.2.z), Float(crInvVPDouble.columns.2.w)),
+                SIMD4<Float>(Float(crInvVPDouble.columns.3.x), Float(crInvVPDouble.columns.3.y), Float(crInvVPDouble.columns.3.z), Float(crInvVPDouble.columns.3.w))
+            ))
+            : matrix_identity_float4x4
+
+        let hdriRotationRadians = Float(env.hdriRotationDegrees * .pi / 180.0)
+        let hdriBackgroundBlur = Float(min(max(env.hdriBackgroundBlur, 0.0), 1.0))
+        let hdriVisibleInBackground: Float = (!effectiveTransparent && env.hdriVisibleInBackground && diagnosticMode == .none) ? 1.0 : 0.0
+
         let frame = FrameUniforms(
             viewProjMatrix: packet.activeCamera.cameraRelativeViewProjMatrix,
             viewMatrix: packet.activeCamera.cameraRelativeViewMatrix,
+            invViewProjMatrix: invViewProjFloat,
             lightViewProjMatrix: lightViewProj,
             backgroundColor: SIMD4<Float>(bgRGB, effectiveTransparent ? 1.0 : 0.0),
             envSkyColor: SIMD4<Float>(skyRGB, ambientIntensity),
@@ -247,6 +271,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 0.0018,
                 0.015
             ),
+            hdriRotationRadians: hdriRotationRadians,
+            hdriBackgroundBlur: hdriBackgroundBlur,
+            hdriVisibleInBackground: hdriVisibleInBackground,
+            ambientIntensity: ambientIntensity,
             lightCount: lightCount,
             shadingMode: shadingCode,
             diagnosticMode: diagnosticMode.rawValue,
@@ -395,6 +423,21 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let visibleInstances = packet.frustumCulledInstances(forRender: forRender)
         var frame = frameUniforms
         let boundShadow = shadowMap ?? fallbackShadowTexture
+        let hdriTex = cache.hdriTexture(for: packet.environment, images: packet.images)
+
+        // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
+        if !transparentBg &&
+            frame.hdriVisibleInBackground > 0.5 &&
+            frame.diagnosticMode == 0 &&
+            (shadingMode == .sceneLit || shadingMode == .materialPreview) {
+            encoder.setRenderPipelineState(pipelines.skyboxHDRPipeline)
+            encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
+            encoder.setCullMode(.none)
+            encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
+            encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
 
         if shadingMode == .wireframe {
             encoder.setRenderPipelineState(pipelines.wireframeHDRPipeline)
@@ -436,6 +479,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
+        encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
         lights.withUnsafeBytes { raw in
             if let base = raw.baseAddress {
                 encoder.setFragmentBytes(base, length: raw.count, index: ShaderBufferIndex.lights)
@@ -615,40 +660,25 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: depthLines, primitive: .line)
         }
 
-        // 2. Selection outlines & Edit cage wireframe
-        if opts.showOutlines || opts.showEditCage {
+        // 2. Selection outlines (non-edit-mode objects or non-active objects)
+        if opts.showOutlines {
             encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
 
             for instance in packet.instances where instance.viewportVisible {
-                let drawEditCage = opts.showEditCage &&
+                let isActiveEditCage = opts.showEditCage &&
                     overlayContext.selection.mode == .edit &&
-                    instance.isActive &&
-                    instance.editCageContentKey != nil
-                let drawSelectionOutline = opts.showOutlines && (instance.isSelected || instance.hasInvalidModifier)
-
-                if drawEditCage, let cageKey = instance.editCageContentKey,
-                   let cageMesh = packet.meshes[cageKey],
-                   let gpuCage = cache.meshBuffers(for: cageMesh),
-                   let wireBuf = gpuCage.wireIndexBuffer,
-                   gpuCage.wireIndexCount > 0 {
-                    var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: true, xRay: xRay, pickMode: 0)
-                    inst.selectionTint = SIMD4<Float>(0.15, 0.82, 1.0, 0.95)
-                    encoder.setVertexBuffer(gpuCage.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-                    encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
-                    encoder.drawIndexedPrimitives(
-                        type: .line,
-                        indexCount: gpuCage.wireIndexCount,
-                        indexType: .uint32,
-                        indexBuffer: wireBuf,
-                        indexBufferOffset: 0
-                    )
-                } else if drawSelectionOutline,
-                          let evalMesh = packet.meshes[instance.contentKey],
-                          let gpuMesh = cache.meshBuffers(for: evalMesh),
-                          let wireBuf = gpuMesh.wireIndexBuffer,
-                          gpuMesh.wireIndexCount > 0 {
+                    instance.isActive
+                if isActiveEditCage {
+                    continue
+                }
+                let drawSelectionOutline = instance.isSelected || instance.hasInvalidModifier
+                if drawSelectionOutline,
+                   let evalMesh = packet.meshes[instance.contentKey],
+                   let gpuMesh = cache.meshBuffers(for: evalMesh),
+                   let wireBuf = gpuMesh.wireIndexBuffer,
+                   gpuMesh.wireIndexCount > 0 {
                     var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: true, xRay: xRay, pickMode: 0)
                     encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
                     encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
@@ -663,12 +693,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
-        // 3. Edit mode selected edges & vertex points
+        // 3. Edit mode color-coded cage edges, translucent selected face fills, & circular vertex points
         if opts.showEditCage && overlayContext.selection.mode == .edit,
            let activeID = overlayContext.selection.activeObjectID,
            let activeInst = packet.instances.first(where: { $0.objectID == activeID && $0.viewportVisible }) {
             let meshKey = activeInst.editCageContentKey ?? activeInst.contentKey
             if let evalMesh = packet.meshes[meshKey] {
+                var editTriangles: [OverlayVertex] = []
                 var editLines: [OverlayVertex] = []
                 var editPoints: [OverlayVertex] = []
                 Self.appendEditModeComponents(
@@ -676,9 +707,17 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     instance: activeInst,
                     selection: overlayContext.selection,
                     cameraPos: camPos,
+                    triangles: &editTriangles,
                     lines: &editLines,
                     points: &editPoints
                 )
+                if !editTriangles.isEmpty {
+                    encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+                    encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                    encoder.setCullMode(.none)
+                    encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                    Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: editTriangles, primitive: .triangle)
+                }
                 if !editLines.isEmpty {
                     encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
                     encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
@@ -694,10 +733,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
-        // 4. Always-on-top overlays: Gizmos, Sculpt Brush Ring, Snap Target Diamond
+        // 4. Always-on-top overlays: 3D Gizmos (filled arrowheads/cubes/planes + shafts/rings), Sculpt Brush Ring, Snap Marker
+        var topTriangles: [OverlayVertex] = []
         var topLines: [OverlayVertex] = []
         if opts.showGizmos, let gizmo = overlayContext.gizmo, gizmo.kind != .none {
-            Self.appendGizmo(to: &topLines, gizmo: gizmo, cameraPos: camPos)
+            Self.appendGizmo(triangles: &topTriangles, lines: &topLines, gizmo: gizmo, cameraPos: camPos)
         }
         if let brush = overlayContext.brushCursor {
             Self.appendBrushCursor(to: &topLines, brush: brush, cameraPos: camPos)
@@ -706,6 +746,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             Self.appendSnapMarker(to: &topLines, snap: snap, cameraPos: camPos)
         }
 
+        if !topTriangles.isEmpty {
+            encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+            encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
+            encoder.setCullMode(.none)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topTriangles, primitive: .triangle)
+        }
         if !topLines.isEmpty {
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
             encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
@@ -944,6 +991,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             roughnessFactor: Float(material.roughnessFactor),
             normalScale: Float(material.normalScale),
             occlusionStrength: Float(material.occlusionStrength),
+            clearcoatFactor: Float(material.clearcoatFactor),
+            clearcoatRoughness: Float(material.clearcoatRoughness),
+            sheenColor: SIMD3<Float>(
+                Float(material.sheenColor.x),
+                Float(material.sheenColor.y),
+                Float(material.sheenColor.z)
+            ),
+            sheenRoughness: Float(material.sheenRoughness),
+            transmissionFactor: Float(material.transmissionFactor),
+            ior: Float(material.ior),
             flags: flags
         )
     }
@@ -1022,7 +1079,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         show3DCursor: Bool
     ) {
         let camPos = packet.cameraPositionWorld
-        for inst in packet.instances where inst.viewportVisible && inst.isSelected {
+        for inst in packet.instances where inst.viewportVisible && (inst.isSelected || inst.isActive) {
             let o = SIMD3<Double>(inst.worldMatrix.columns.3.x, inst.worldMatrix.columns.3.y, inst.worldMatrix.columns.3.z)
             let s = 0.08
             let col = inst.isActive ? SIMD4<Float>(1.0, 0.72, 0.18, 1.0) : SIMD4<Float>(0.95, 0.50, 0.15, 0.9)
@@ -1131,7 +1188,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     private static func appendMeshNormals(to lines: inout [OverlayVertex], packet: RenderPacket) {
         let camPos = packet.cameraPositionWorld
         let col = SIMD4<Float>(0.25, 0.88, 0.95, 0.85)
-        for inst in packet.instances where inst.viewportVisible && inst.isSelected {
+        for inst in packet.instances where inst.viewportVisible && (inst.isSelected || inst.isActive) {
             guard let evalMesh = packet.meshes[inst.contentKey] else { continue }
             let dm = evalMesh.displayMesh
             let verts = dm.vertices
@@ -1149,120 +1206,377 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
     }
 
+    private static func nudgeTowardCamera(_ relPosition: SIMD3<Float>, amount: Float = 0.002) -> SIMD3<Float> {
+        let len = simd_length(relPosition)
+        guard len > 1e-4 else { return relPosition }
+        return relPosition * (1.0 - min(amount, 0.02))
+    }
+
     private static func appendEditModeComponents(
         mesh: MeshHandle,
         instance: RenderInstance,
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
+        triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
     ) {
+        // Color palette:
+        // - Normal cage: dark gray
+        // - Seam edge: magenta #FF3B9A
+        // - Sharp edge: cyan #22D3EE
+        // - Selected edge/vertex/face: bright orange #FF9F0A
+        // - Active element: pure white #FFFFFF
+        let normalCageColor = SIMD4<Float>(0.16, 0.17, 0.20, 0.85)
+        let seamEdgeColor   = SIMD4<Float>(1.0, 59.0 / 255.0, 154.0 / 255.0, 1.0)
+        let sharpEdgeColor  = SIMD4<Float>(34.0 / 255.0, 211.0 / 255.0, 238.0 / 255.0, 1.0)
+        let selectedColor   = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 1.0)
+        let activeColor     = SIMD4<Float>(1.0, 1.0, 1.0, 1.0)
+        let unselectedVert  = SIMD4<Float>(0.12, 0.13, 0.16, 0.92)
+        let selFaceFill     = SIMD4<Float>(1.0, 159.0 / 255.0, 10.0 / 255.0, 0.26)
+        let activeFaceFill  = SIMD4<Float>(1.0, 0.90, 0.72, 0.36)
+
         var vertPos: [UInt64: SIMD3<Float>] = [:]
         let vBuf = mesh.vertices
         vertPos.reserveCapacity(vBuf.count)
 
         for v in vBuf {
             let wp = instance.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: v.position))
-            let rp = relPos(wp, cameraPos)
+            let rp = nudgeTowardCamera(relPos(wp, cameraPos), amount: 0.0025)
             vertPos[v.id] = rp
-            if selection.domain == .vertex {
+            if selection.domain == .vertex || selection.selectedVertexIDs.contains(v.id) {
                 let isSel = selection.selectedVertexIDs.contains(v.id)
-                let isAct = selection.activeElementID == v.id
+                let isAct = (selection.domain == .vertex) && (selection.activeElementID == v.id)
                 let col: SIMD4<Float>
                 let sz: Float
                 if isAct {
-                    col = SIMD4<Float>(1.0, 0.92, 0.25, 1.0)
-                    sz = 9.0
+                    col = activeColor
+                    sz = 10.5
                 } else if isSel {
-                    col = SIMD4<Float>(1.0, 0.55, 0.12, 1.0)
-                    sz = 7.5
+                    col = selectedColor
+                    sz = 8.0
                 } else {
-                    col = SIMD4<Float>(0.10, 0.10, 0.12, 0.90)
+                    col = unselectedVert
                     sz = 5.0
                 }
                 points.append(OverlayVertex(position: rp, color: col, pointSize: sz))
             }
         }
 
-        if selection.domain == .edge || !selection.selectedEdgeIDs.isEmpty {
-            for e in mesh.edges {
-                guard let p0 = vertPos[e.v0], let p1 = vertPos[e.v1] else { continue }
-                let isSel = selection.selectedEdgeIDs.contains(e.id)
-                let isSeam = (e.flags & PG_EDGE_SEAM.rawValue) != 0
-                let isSharp = (e.flags & PG_EDGE_SHARP.rawValue) != 0
-                if isSel || isSeam || isSharp {
-                    let col: SIMD4<Float>
-                    if selection.activeElementID == e.id {
-                        col = SIMD4<Float>(1.0, 0.92, 0.25, 1.0)
-                    } else if isSel {
-                        col = SIMD4<Float>(1.0, 0.55, 0.12, 1.0)
-                    } else if isSeam {
-                        col = SIMD4<Float>(0.95, 0.22, 0.32, 0.95)
-                    } else {
-                        col = SIMD4<Float>(0.22, 0.85, 0.95, 0.95)
-                    }
-                    lines.append(OverlayVertex(position: p0, color: col))
-                    lines.append(OverlayVertex(position: p1, color: col))
-                }
+        // Color-coded edit cage edges (normal, seam, sharp, selected, active)
+        for e in mesh.edges {
+            guard let p0 = vertPos[e.v0], let p1 = vertPos[e.v1] else { continue }
+            let isSel = selection.selectedEdgeIDs.contains(e.id)
+            let isAct = (selection.domain == .edge) && (selection.activeElementID == e.id)
+            let isSeam = (e.flags & PG_EDGE_SEAM.rawValue) != 0
+            let isSharp = (e.flags & PG_EDGE_SHARP.rawValue) != 0
+
+            let col: SIMD4<Float>
+            if isAct {
+                col = activeColor
+            } else if isSel {
+                col = selectedColor
+            } else if isSeam {
+                col = seamEdgeColor
+            } else if isSharp {
+                col = sharpEdgeColor
+            } else {
+                col = normalCageColor
             }
+            lines.append(OverlayVertex(position: p0, color: col))
+            lines.append(OverlayVertex(position: p1, color: col))
         }
 
-        if selection.domain == .face && !selection.selectedFaceIDs.isEmpty {
-            for fid in selection.selectedFaceIDs {
-                let fc = mesh.faceCenter(faceID: fid)
-                let wp = instance.worldMatrix.transformPoint(fc)
-                let isAct = selection.activeElementID == fid
-                let col = isAct ? SIMD4<Float>(1.0, 0.92, 0.25, 1.0) : SIMD4<Float>(1.0, 0.55, 0.12, 1.0)
-                points.append(OverlayVertex(position: relPos(wp, cameraPos), color: col, pointSize: 8.0))
+        // Translucent orange fill + center point for selected faces
+        if !selection.selectedFaceIDs.isEmpty {
+            let corners = mesh.corners
+            for face in mesh.faces where selection.selectedFaceIDs.contains(face.id) {
+                let isAct = (selection.domain == .face) && (selection.activeElementID == face.id)
+                let fillCol = isAct ? activeFaceFill : selFaceFill
+                let start = Int(face.cornerStart)
+                let count = Int(face.cornerCount)
+                if count >= 3 && start >= 0 && start + count <= corners.count {
+                    if let p0 = vertPos[corners[start].vertexID] {
+                        let f0 = nudgeTowardCamera(p0, amount: 0.0015)
+                        for k in 1..<(count - 1) {
+                            guard let p1 = vertPos[corners[start + k].vertexID],
+                                  let p2 = vertPos[corners[start + k + 1].vertexID] else {
+                                continue
+                            }
+                            triangles.append(OverlayVertex(position: f0, color: fillCol))
+                            triangles.append(OverlayVertex(position: nudgeTowardCamera(p1, amount: 0.0015), color: fillCol))
+                            triangles.append(OverlayVertex(position: nudgeTowardCamera(p2, amount: 0.0015), color: fillCol))
+                        }
+                    }
+                }
+                if selection.domain == .face {
+                    let fc = mesh.faceCenter(faceID: face.id)
+                    let wp = instance.worldMatrix.transformPoint(fc)
+                    let ptCol = isAct ? activeColor : selectedColor
+                    let ptSz: Float = isAct ? 9.0 : 7.0
+                    points.append(OverlayVertex(position: nudgeTowardCamera(relPos(wp, cameraPos), amount: 0.003), color: ptCol, pointSize: ptSz))
+                }
             }
         }
     }
 
-    private static func appendGizmo(to lines: inout [OverlayVertex], gizmo: GizmoOverlayState, cameraPos: SIMD3<Double>) {
+    private static func appendGizmo(
+        triangles: inout [OverlayVertex],
+        lines: inout [OverlayVertex],
+        gizmo: GizmoOverlayState,
+        cameraPos: SIMD3<Double>
+    ) {
         let origin = gizmo.worldPosition
-        let s = max(gizmo.scale, 0.1)
-        let axes: [(Axis3D, SIMD3<Double>, SIMD4<Float>)] = [
-            (.x, gizmo.worldOrientation.columns.0, SIMD4<Float>(0.96, 0.22, 0.22, 1.0)),
-            (.y, gizmo.worldOrientation.columns.1, SIMD4<Float>(0.22, 0.90, 0.28, 1.0)),
-            (.z, gizmo.worldOrientation.columns.2, SIMD4<Float>(0.24, 0.52, 0.98, 1.0))
+        let s = max(gizmo.worldScale, 1e-3)
+        let frame = GizmoController.orthonormalize(gizmo.axisFrame)
+        let ax = frame.columns.0
+        let ay = frame.columns.1
+        let az = frame.columns.2
+
+        let activeHandle = gizmo.activeHandle ?? gizmo.activeAxis.map { GizmoHandle(axis3D: $0) }
+        let hoveredHandle = gizmo.hoveredHandle
+
+        let redBase   = SIMD4<Float>(0.96, 0.24, 0.24, 1.0)
+        let greenBase = SIMD4<Float>(0.24, 0.88, 0.32, 1.0)
+        let blueBase  = SIMD4<Float>(0.24, 0.54, 0.98, 1.0)
+        let neutralBase = SIMD4<Float>(0.92, 0.93, 0.96, 0.92)
+        let activeGold  = SIMD4<Float>(1.0, 0.95, 0.30, 1.0)
+        let hoverGold   = SIMD4<Float>(1.0, 0.84, 0.16, 1.0)
+
+        func resolvedColor(_ handle: GizmoHandle, base: SIMD4<Float>) -> SIMD4<Float> {
+            if activeHandle == handle { return activeGold }
+            if hoveredHandle == handle { return hoverGold }
+            return base
+        }
+
+        let axes: [(GizmoHandle, SIMD3<Double>, SIMD4<Float>)] = [
+            (.xAxis, ax, redBase),
+            (.yAxis, ay, greenBase),
+            (.zAxis, az, blueBase)
         ]
 
-        switch gizmo.kind {
-        case .none:
+        switch gizmo.tool {
+        case .select:
             break
-        case .translate, .scale:
-            for (axis, dir, baseColor) in axes {
-                let col = (gizmo.activeAxis == axis) ? SIMD4<Float>(1.0, 0.92, 0.25, 1.0) : baseColor
-                let tip = origin + dir * s
-                lines.append(OverlayVertex(position: relPos(origin, cameraPos), color: col))
-                lines.append(OverlayVertex(position: relPos(tip, cameraPos), color: col))
-                let headSize = s * 0.12
-                let perp = (abs(dir.y) < 0.9 ? simd_cross(dir, SIMD3<Double>(0, 1, 0)) : simd_cross(dir, SIMD3<Double>(1, 0, 0))).normalized() ?? SIMD3<Double>(1, 0, 0)
-                if gizmo.kind == .translate {
-                    let back = tip - dir * headSize
-                    lines.append(OverlayVertex(position: relPos(tip, cameraPos), color: col))
-                    lines.append(OverlayVertex(position: relPos(back + perp * (headSize * 0.5), cameraPos), color: col))
-                    lines.append(OverlayVertex(position: relPos(tip, cameraPos), color: col))
-                    lines.append(OverlayVertex(position: relPos(back - perp * (headSize * 0.5), cameraPos), color: col))
-                } else {
-                    appendCrosshair(to: &lines, center: tip, halfSize: headSize * 0.5, color: col, cameraPos: cameraPos)
-                }
+
+        case .translate:
+            // 1. Planar drag squares (XY, XZ, YZ): translucent fill + crisp outline
+            let planes: [(GizmoHandle, SIMD3<Double>, SIMD3<Double>, SIMD4<Float>)] = [
+                (.xyPlane, ax, ay, blueBase),
+                (.xzPlane, ax, az, greenBase),
+                (.yzPlane, ay, az, redBase)
+            ]
+            let pStart = GizmoController.planeOffsetStart * s
+            let pEnd = GizmoController.planeOffsetEnd * s
+            for (handle, u, v, baseCol) in planes {
+                let isHot = (activeHandle == handle || hoveredHandle == handle)
+                let col = resolvedColor(handle, base: baseCol)
+                let fillCol = SIMD4<Float>(col.x, col.y, col.z, isHot ? 0.52 : 0.26)
+                let edgeCol = SIMD4<Float>(col.x, col.y, col.z, isHot ? 1.0 : 0.90)
+
+                let c0 = relPos(origin + u * pStart + v * pStart, cameraPos)
+                let c1 = relPos(origin + u * pEnd + v * pStart, cameraPos)
+                let c2 = relPos(origin + u * pEnd + v * pEnd, cameraPos)
+                let c3 = relPos(origin + u * pStart + v * pEnd, cameraPos)
+
+                triangles.append(OverlayVertex(position: c0, color: fillCol))
+                triangles.append(OverlayVertex(position: c1, color: fillCol))
+                triangles.append(OverlayVertex(position: c2, color: fillCol))
+                triangles.append(OverlayVertex(position: c0, color: fillCol))
+                triangles.append(OverlayVertex(position: c2, color: fillCol))
+                triangles.append(OverlayVertex(position: c3, color: fillCol))
+
+                lines.append(OverlayVertex(position: c0, color: edgeCol))
+                lines.append(OverlayVertex(position: c1, color: edgeCol))
+                lines.append(OverlayVertex(position: c1, color: edgeCol))
+                lines.append(OverlayVertex(position: c2, color: edgeCol))
+                lines.append(OverlayVertex(position: c2, color: edgeCol))
+                lines.append(OverlayVertex(position: c3, color: edgeCol))
+                lines.append(OverlayVertex(position: c3, color: edgeCol))
+                lines.append(OverlayVertex(position: c0, color: edgeCol))
             }
+
+            // 2. Axis shafts + 3D conical arrowheads
+            let shaftStart = GizmoController.axisShaftStart * s
+            let coneBaseDist = 0.80 * s
+            let tipDist = GizmoController.axisShaftEnd * s
+            let coneRadius = 0.068 * s
+
+            for (handle, dir, baseCol) in axes {
+                let col = resolvedColor(handle, base: baseCol)
+                let p0 = relPos(origin + dir * shaftStart, cameraPos)
+                let pBase = origin + dir * coneBaseDist
+                let pTip = origin + dir * tipDist
+                lines.append(OverlayVertex(position: p0, color: col))
+                lines.append(OverlayVertex(position: relPos(pBase, cameraPos), color: col))
+
+                appendCone3D(
+                    to: &triangles,
+                    baseCenter: pBase,
+                    tip: pTip,
+                    axis: dir,
+                    radius: coneRadius,
+                    segments: 12,
+                    color: col,
+                    cameraPos: cameraPos
+                )
+            }
+
         case .rotate:
-            let segs = 32
-            for (axis, normal, baseColor) in axes {
-                let col = (gizmo.activeAxis == axis) ? SIMD4<Float>(1.0, 0.92, 0.25, 1.0) : baseColor
-                let u = (abs(normal.y) < 0.9 ? simd_cross(normal, SIMD3<Double>(0, 1, 0)) : simd_cross(normal, SIMD3<Double>(1, 0, 0))).normalized() ?? SIMD3<Double>(1, 0, 0)
-                let v = simd_cross(normal, u)
-                for k in 0..<segs {
-                    let a0 = Double(k) * 2.0 * .pi / Double(segs)
-                    let a1 = Double(k + 1) * 2.0 * .pi / Double(segs)
-                    let p0 = origin + (u * cos(a0) + v * sin(a0)) * s
-                    let p1 = origin + (u * cos(a1) + v * sin(a1)) * s
-                    lines.append(OverlayVertex(position: relPos(p0, cameraPos), color: col))
-                    lines.append(OverlayVertex(position: relPos(p1, cameraPos), color: col))
-                }
+            let segs = GizmoController.ringSegmentCount
+            let ringRadius = GizmoController.rotateRingRadius * s
+            for (handle, normal, baseCol) in axes {
+                let col = resolvedColor(handle, base: baseCol)
+                appendRing3D(to: &lines, center: origin, normal: normal, radius: ringRadius, segments: segs, color: col, cameraPos: cameraPos)
             }
+            // Outer view-aligned screen ring (.uniform)
+            let viewNormal = (cameraPos - origin).normalized() ?? SIMD3<Double>(0, 0, 1)
+            let outerCol = resolvedColor(.uniform, base: neutralBase)
+            appendRing3D(
+                to: &lines,
+                center: origin,
+                normal: viewNormal,
+                radius: GizmoController.screenRingRadius * s,
+                segments: segs,
+                color: outerCol,
+                cameraPos: cameraPos
+            )
+
+        case .scale:
+            let shaftStart = GizmoController.axisShaftStart * s
+            let cubeCenterDist = 0.93 * s
+            let endCubeHalf = 0.064 * s
+
+            for (handle, dir, baseCol) in axes {
+                let col = resolvedColor(handle, base: baseCol)
+                let p0 = relPos(origin + dir * shaftStart, cameraPos)
+                let pEnd = origin + dir * cubeCenterDist
+                lines.append(OverlayVertex(position: p0, color: col))
+                lines.append(OverlayVertex(position: relPos(pEnd, cameraPos), color: col))
+                appendBox3D(
+                    to: &triangles,
+                    center: pEnd,
+                    frame: frame,
+                    halfExtent: endCubeHalf,
+                    color: col,
+                    cameraPos: cameraPos
+                )
+            }
+
+            // Center uniform scale cube
+            let centerCol = resolvedColor(.uniform, base: neutralBase)
+            appendBox3D(
+                to: &triangles,
+                center: origin,
+                frame: frame,
+                halfExtent: 0.084 * s,
+                color: centerCol,
+                cameraPos: cameraPos
+            )
+        }
+    }
+
+    private static func appendRing3D(
+        to lines: inout [OverlayVertex],
+        center: SIMD3<Double>,
+        normal: SIMD3<Double>,
+        radius: Double,
+        segments: Int,
+        color: SIMD4<Float>,
+        cameraPos: SIMD3<Double>
+    ) {
+        let n = normal.normalized() ?? SIMD3<Double>(0, 1, 0)
+        let upHint = abs(n.y) < 0.9 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+        let u = simd_cross(n, upHint).normalized() ?? SIMD3<Double>(1, 0, 0)
+        let v = simd_cross(n, u)
+        for k in 0..<segments {
+            let a0 = Double(k) * 2.0 * .pi / Double(segments)
+            let a1 = Double(k + 1) * 2.0 * .pi / Double(segments)
+            let p0 = center + (u * cos(a0) + v * sin(a0)) * radius
+            let p1 = center + (u * cos(a1) + v * sin(a1)) * radius
+            lines.append(OverlayVertex(position: relPos(p0, cameraPos), color: color))
+            lines.append(OverlayVertex(position: relPos(p1, cameraPos), color: color))
+        }
+    }
+
+    private static func appendCone3D(
+        to triangles: inout [OverlayVertex],
+        baseCenter: SIMD3<Double>,
+        tip: SIMD3<Double>,
+        axis: SIMD3<Double>,
+        radius: Double,
+        segments: Int,
+        color: SIMD4<Float>,
+        cameraPos: SIMD3<Double>
+    ) {
+        let n = axis.normalized() ?? SIMD3<Double>(0, 1, 0)
+        let upHint = abs(n.y) < 0.9 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+        let u = simd_cross(n, upHint).normalized() ?? SIMD3<Double>(1, 0, 0)
+        let v = simd_cross(n, u)
+        let tipRel = relPos(tip, cameraPos)
+        let baseRel = relPos(baseCenter, cameraPos)
+        let capColor = SIMD4<Float>(color.x * 0.72, color.y * 0.72, color.z * 0.72, color.w)
+
+        for k in 0..<segments {
+            let a0 = Double(k) * 2.0 * .pi / Double(segments)
+            let a1 = Double(k + 1) * 2.0 * .pi / Double(segments)
+            let r0 = relPos(baseCenter + (u * cos(a0) + v * sin(a0)) * radius, cameraPos)
+            let r1 = relPos(baseCenter + (u * cos(a1) + v * sin(a1)) * radius, cameraPos)
+
+            // Subtle facet shading for crisp 3D depth perception
+            let shade = Float(0.80 + 0.20 * cos(a0))
+            let sideCol = SIMD4<Float>(min(color.x * shade, 1.0), min(color.y * shade, 1.0), min(color.z * shade, 1.0), color.w)
+            triangles.append(OverlayVertex(position: tipRel, color: sideCol))
+            triangles.append(OverlayVertex(position: r0, color: sideCol))
+            triangles.append(OverlayVertex(position: r1, color: sideCol))
+
+            // Base cap
+            triangles.append(OverlayVertex(position: baseRel, color: capColor))
+            triangles.append(OverlayVertex(position: r1, color: capColor))
+            triangles.append(OverlayVertex(position: r0, color: capColor))
+        }
+    }
+
+    private static func appendBox3D(
+        to triangles: inout [OverlayVertex],
+        center: SIMD3<Double>,
+        frame: simd_double3x3,
+        halfExtent: Double,
+        color: SIMD4<Float>,
+        cameraPos: SIMD3<Double>
+    ) {
+        let ex = frame.columns.0 * halfExtent
+        let ey = frame.columns.1 * halfExtent
+        let ez = frame.columns.2 * halfExtent
+
+        let c: [SIMD3<Float>] = [
+            relPos(center - ex - ey - ez, cameraPos),
+            relPos(center + ex - ey - ez, cameraPos),
+            relPos(center + ex + ey - ez, cameraPos),
+            relPos(center - ex + ey - ez, cameraPos),
+            relPos(center - ex - ey + ez, cameraPos),
+            relPos(center + ex - ey + ez, cameraPos),
+            relPos(center + ex + ey + ez, cameraPos),
+            relPos(center - ex + ey + ez, cameraPos)
+        ]
+
+        let faces: [(Int, Int, Int, Int, Float)] = [
+            (4, 5, 6, 7, 1.00), // +Z
+            (1, 0, 3, 2, 0.82), // -Z
+            (5, 1, 2, 6, 0.92), // +X
+            (0, 4, 7, 3, 0.78), // -X
+            (7, 6, 2, 3, 1.00), // +Y
+            (0, 1, 5, 4, 0.72)  // -Y
+        ]
+
+        for (i0, i1, i2, i3, shade) in faces {
+            let fc = SIMD4<Float>(min(color.x * shade, 1.0), min(color.y * shade, 1.0), min(color.z * shade, 1.0), color.w)
+            triangles.append(OverlayVertex(position: c[i0], color: fc))
+            triangles.append(OverlayVertex(position: c[i1], color: fc))
+            triangles.append(OverlayVertex(position: c[i2], color: fc))
+            triangles.append(OverlayVertex(position: c[i0], color: fc))
+            triangles.append(OverlayVertex(position: c[i2], color: fc))
+            triangles.append(OverlayVertex(position: c[i3], color: fc))
         }
     }
 

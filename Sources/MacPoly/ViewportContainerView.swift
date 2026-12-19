@@ -39,79 +39,151 @@ public struct ViewportContainerView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .topTrailing) {
-            if editorState.isMetalAvailable {
-                ViewportMTKRepresentable(
-                    editorState: editorState,
-                    selectionBox: $selectionBox,
-                    onViewCreated: { view in
-                        viewportView = view
-                    }
-                )
-                .accessibilityIdentifier("macpoly.viewport.canvas")
-            } else {
-                metalUnavailableFallbackView
-            }
-
-            // Box-selection marquee overlay
-            if let rect = selectionBox {
-                Rectangle()
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
-                    .foregroundStyle(Color.accentColor)
-                    .background(Color.accentColor.opacity(0.12))
-                    .frame(width: rect.width, height: rect.height)
-                    .position(x: rect.midX, y: rect.midY)
-                    .allowsHitTesting(false)
-            }
-
-            // Top-left badges (Reduced subdivision, Active camera, Live preview HUD)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    if let camID = editorState.editorCamera.activeSceneCameraID,
-                       let camName = editorState.snapshot.objects[camID]?.name {
-                        Label("Camera: \(camName)", systemImage: "video.fill")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
-                    }
-
-                    if editorState.usedReducedSubdivision {
-                        Label("Reduced Viewport Subdivision", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .help("Viewport uses a lower subdivision level than final render/export.")
-                            .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
-                    }
-
-                    if editorState.xRayEnabled {
-                        Label("X-Ray", systemImage: "square.on.square.dashed")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
+        GeometryReader { geo in
+            ZStack(alignment: .topTrailing) {
+                if editorState.isMetalAvailable {
+                    ViewportMTKRepresentable(
+                        editorState: editorState,
+                        selectionBox: $selectionBox,
+                        onViewCreated: { view in
+                            viewportView = view
+                        }
+                    )
+                    .accessibilityIdentifier("macpoly.viewport.canvas")
+                } else {
+                    metalUnavailableFallbackView
                 }
 
-                if let session = editorState.modalSession {
-                    modalHUDView(session)
+                // Box-selection marquee overlay
+                if let rect = selectionBox {
+                    Rectangle()
+                        .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                        .foregroundStyle(Color.accentColor)
+                        .background(Color.accentColor.opacity(0.12))
+                        .frame(width: rect.width, height: rect.height)
+                        .position(x: rect.midX, y: rect.midY)
+                        .allowsHitTesting(false)
                 }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            // Top-right 6-axis Orientation Widget (UI-02)
-            if editorState.isMetalAvailable {
-                orientationWidget
-                    .padding(10)
+                // Top-left badges (Reduced subdivision, Active camera, Turntable, Live Gizmo/Modal HUD)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        if let camID = editorState.editorCamera.activeSceneCameraID,
+                           let camName = editorState.snapshot.objects[camID]?.name {
+                            Label("Camera: \(camName)", systemImage: "video.fill")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+                                .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
+                        }
+
+                        if editorState.usedReducedSubdivision {
+                            Label("Reduced Viewport Subdivision", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.75))
+                                .help("Viewport uses a lower subdivision level than final render/export.")
+                                .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
+                        }
+
+                        if editorState.xRayEnabled {
+                            Label("X-Ray", systemImage: "square.on.square.dashed")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
+                        }
+
+                        if editorState.isTurntableActive {
+                            Button {
+                                editorState.stopTurntable()
+                            } label: {
+                                Label("Turntable 30°/s", systemImage: "rotate.3d")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(Color.accentColor)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Click to stop Turntable camera orbit")
+                            .accessibilityLabel("Stop Turntable")
+                            .accessibilityIdentifier("macpoly.viewport.turntableBadge")
+                        }
+                    }
+
+                    if let gizmoReadout = editorState.activeGizmoReadout,
+                       let drag = editorState.activeGizmoDrag {
+                        gizmoReadoutHUD(readout: gizmoReadout, session: drag)
+                    }
+
+                    if let session = editorState.modalSession {
+                        modalHUDView(session)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                // Top-right 6-axis Orientation Widget (UI-02)
+                if editorState.isMetalAvailable {
+                    orientationWidget
+                        .padding(10)
+                }
+
+                // Quick Radial Pie Menu Overlay (Q)
+                if editorState.isPieMenuOpen && editorState.isMetalAvailable {
+                    RadialPieMenuView(
+                        editorState: editorState,
+                        center: editorState.pieMenuOrigin ?? CGPoint(x: geo.size.width * 0.5, y: geo.size.height * 0.5),
+                        containerSize: geo.size
+                    )
+                }
             }
         }
         .frame(minWidth: 480, minHeight: 320)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - Live Gizmo Drag Readout HUD (V1.1)
+
+    private func gizmoReadoutHUD(readout: String, session: GizmoDragSession) -> some View {
+        let iconName: String
+        switch session.tool {
+        case .translate: iconName = "arrow.up.and.down.and.arrow.left.and.right"
+        case .rotate: iconName = "arrow.triangle.2.circlepath"
+        case .scale: iconName = "arrow.up.left.and.arrow.down.right"
+        case .select: iconName = "cursorarrow"
+        }
+        let spaceLabel = session.space == .local ? "Local" : "World"
+
+        return HStack(spacing: 8) {
+            Image(systemName: iconName)
+                .foregroundStyle(Color.accentColor)
+                .font(.caption.weight(.bold))
+            Text(readout)
+                .font(.caption.monospacedDigit().weight(.semibold))
+            Text("· \(spaceLabel) · Esc to cancel")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.65), lineWidth: 1.25)
+        )
+        .shadow(color: .black.opacity(0.16), radius: 6, y: 2)
+        .allowsHitTesting(false)
+        .accessibilityLabel("Gizmo readout: \(readout)")
+        .accessibilityIdentifier("macpoly.viewport.gizmoHUD")
     }
 
     // MARK: - Orientation Widget (+X/-X/+Y/-Y/+Z/-Z, Persp/Ortho, Active Camera)

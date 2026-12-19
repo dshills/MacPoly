@@ -185,6 +185,14 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var occlusionTexture: TextureBinding?
     public var emissiveTexture: TextureBinding?
 
+    /// Extended PBR 2.0 properties (optional/backward-compatible with MacPoly 1.0 schema)
+    public var clearcoatFactor: Double
+    public var clearcoatRoughness: Double
+    public var sheenColor: SIMD3<Double>
+    public var sheenRoughness: Double
+    public var transmissionFactor: Double
+    public var ior: Double
+
     public init(
         id: MaterialID = MaterialID(),
         name: String = "Material",
@@ -200,7 +208,13 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         metallicRoughnessTexture: TextureBinding? = nil,
         normalTexture: TextureBinding? = nil,
         occlusionTexture: TextureBinding? = nil,
-        emissiveTexture: TextureBinding? = nil
+        emissiveTexture: TextureBinding? = nil,
+        clearcoatFactor: Double = 0.0,
+        clearcoatRoughness: Double = 0.0,
+        sheenColor: SIMD3<Double> = .zero,
+        sheenRoughness: Double = 0.5,
+        transmissionFactor: Double = 0.0,
+        ior: Double = 1.5
     ) {
         self.id = id
         self.name = name
@@ -217,6 +231,49 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         self.normalTexture = normalTexture
         self.occlusionTexture = occlusionTexture
         self.emissiveTexture = emissiveTexture
+        self.clearcoatFactor = clearcoatFactor
+        self.clearcoatRoughness = clearcoatRoughness
+        self.sheenColor = sheenColor
+        self.sheenRoughness = sheenRoughness
+        self.transmissionFactor = transmissionFactor
+        self.ior = ior
+    }
+
+    public var usesExtendedPBR: Bool {
+        clearcoatFactor > 1e-6 || transmissionFactor > 1e-6 || abs(ior - 1.5) > 1e-6 ||
+        sheenColor.x > 1e-6 || sheenColor.y > 1e-6 || sheenColor.z > 1e-6
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, baseColorFactor, metallicFactor, roughnessFactor
+        case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
+        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
+        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(MaterialID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        baseColorFactor = try c.decode(SIMD4<Double>.self, forKey: .baseColorFactor)
+        metallicFactor = try c.decode(Double.self, forKey: .metallicFactor)
+        roughnessFactor = try c.decode(Double.self, forKey: .roughnessFactor)
+        normalScale = try c.decode(Double.self, forKey: .normalScale)
+        occlusionStrength = try c.decode(Double.self, forKey: .occlusionStrength)
+        emissiveFactor = try c.decode(SIMD3<Double>.self, forKey: .emissiveFactor)
+        doubleSided = try c.decode(Bool.self, forKey: .doubleSided)
+        alphaMode = try c.decode(AlphaMode.self, forKey: .alphaMode)
+        baseColorTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .baseColorTexture)
+        metallicRoughnessTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .metallicRoughnessTexture)
+        normalTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .normalTexture)
+        occlusionTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .occlusionTexture)
+        emissiveTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .emissiveTexture)
+        clearcoatFactor = try c.decodeIfPresent(Double.self, forKey: .clearcoatFactor) ?? 0.0
+        clearcoatRoughness = try c.decodeIfPresent(Double.self, forKey: .clearcoatRoughness) ?? 0.0
+        sheenColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .sheenColor) ?? .zero
+        sheenRoughness = try c.decodeIfPresent(Double.self, forKey: .sheenRoughness) ?? 0.5
+        transmissionFactor = try c.decodeIfPresent(Double.self, forKey: .transmissionFactor) ?? 0.0
+        ior = try c.decodeIfPresent(Double.self, forKey: .ior) ?? 1.5
     }
 
     public var referencedImageIDs: Set<ImageID> {
@@ -235,11 +292,13 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
 public enum ImageFormat: String, CaseIterable, Codable, Sendable, Hashable {
     case png
     case jpeg
+    case hdr
 
     public var fileExtension: String {
         switch self {
         case .png: return "png"
         case .jpeg: return "jpg"
+        case .hdr: return "hdr"
         }
     }
 
@@ -247,6 +306,7 @@ public enum ImageFormat: String, CaseIterable, Codable, Sendable, Hashable {
         switch self {
         case .png: return "image/png"
         case .jpeg: return "image/jpeg"
+        case .hdr: return "image/vnd.radiance"
         }
     }
 }

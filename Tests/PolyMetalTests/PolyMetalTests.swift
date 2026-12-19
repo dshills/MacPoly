@@ -127,9 +127,9 @@ final class PolyMetalTests: XCTestCase {
     func testVersionAndStructLayouts() throws {
         XCTAssertEqual(PolyMetalModule.version, "1.0.0")
         XCTAssertEqual(MemoryLayout<PGDisplayVertex>.stride, 72)
-        XCTAssertEqual(MemoryLayout<FrameUniforms>.stride, 288)
+        XCTAssertEqual(MemoryLayout<FrameUniforms>.stride, 368)
         XCTAssertEqual(MemoryLayout<InstanceUniforms>.stride, 144)
-        XCTAssertEqual(MemoryLayout<MaterialUniforms>.stride, 64)
+        XCTAssertEqual(MemoryLayout<MaterialUniforms>.stride, 96)
         XCTAssertEqual(MemoryLayout<LightUniform>.stride, 64)
         XCTAssertEqual(MemoryLayout<ResolveUniforms>.stride, 16)
         XCTAssertEqual(MemoryLayout<OverlayVertex>.stride, 32)
@@ -942,5 +942,514 @@ final class PolyMetalTests: XCTestCase {
         XCTAssertFalse(t1.texture === tLin.texture)
         XCTAssertEqual(t1.texture.pixelFormat, .rgba8Unorm_srgb)
         XCTAssertEqual(tLin.texture.pixelFormat, .rgba8Unorm)
+    }
+
+    // MARK: - 9. V1.1: Radiance .hdr Decode, Procedural HDRI Domes, Skybox & Extended PBR 2.0 Render
+
+    func testRadianceHDRDecodeAndProceduralHDRIRender() throws {
+        // 1. Synthetic Radiance .hdr RLE + uncompressed roundtrip verification
+        let hdrW = 32
+        let hdrH = 16
+        var srcFloat = [Float](repeating: 0, count: hdrW * hdrH * 4)
+        for y in 0..<hdrH {
+            for x in 0..<hdrW {
+                let idx = (y * hdrW + x) * 4
+                if y < 4 {
+                    // Bright HDR overhead softbox region (> 1.0 linear HDR)
+                    srcFloat[idx] = 12.0
+                    srcFloat[idx + 1] = 8.0
+                    srcFloat[idx + 2] = 4.0
+                    srcFloat[idx + 3] = 1.0
+                } else if x < 16 {
+                    // Exact power-of-two linear values
+                    srcFloat[idx] = 0.5
+                    srcFloat[idx + 1] = 1.0
+                    srcFloat[idx + 2] = 2.0
+                    srcFloat[idx + 3] = 1.0
+                } else {
+                    // Zero / dark ground
+                    srcFloat[idx] = 0.0
+                    srcFloat[idx + 1] = 0.25
+                    srcFloat[idx + 2] = 0.0
+                    srcFloat[idx + 3] = 1.0
+                }
+            }
+        }
+
+        for useRLE in [true, false] {
+            let encoded = try HDRILoader.encodeRadianceHDR(width: hdrW, height: hdrH, float32RGBA: srcFloat, useRLE: useRLE)
+            let decoded = try HDRILoader.decodeRadianceHDR(data: encoded)
+            XCTAssertEqual(decoded.width, hdrW)
+            XCTAssertEqual(decoded.height, hdrH)
+            XCTAssertEqual(decoded.float32RGBA.count, hdrW * hdrH * 4)
+            XCTAssertEqual(decoded.float16RGBA.count, hdrW * hdrH * 4)
+
+            // Spot-check bright HDR pixel (row 1, col 5)
+            let brightIdx = (1 * hdrW + 5) * 4
+            XCTAssertEqual(decoded.float32RGBA[brightIdx], 12.0, accuracy: 0.15)
+            XCTAssertEqual(decoded.float32RGBA[brightIdx + 1], 8.0, accuracy: 0.15)
+            XCTAssertEqual(decoded.float32RGBA[brightIdx + 2], 4.0, accuracy: 0.10)
+
+            // Spot-check mid pixel (row 8, col 4)
+            let midIdx = (8 * hdrW + 4) * 4
+            XCTAssertEqual(decoded.float32RGBA[midIdx], 0.5, accuracy: 0.02)
+            XCTAssertEqual(decoded.float32RGBA[midIdx + 1], 1.0, accuracy: 0.02)
+            XCTAssertEqual(decoded.float32RGBA[midIdx + 2], 2.0, accuracy: 0.04)
+
+            // Spot-check dark pixel with exact zero channels (row 12, col 24)
+            let darkIdx = (12 * hdrW + 24) * 4
+            XCTAssertEqual(decoded.float32RGBA[darkIdx], 0.0, accuracy: 1e-4)
+            XCTAssertEqual(decoded.float32RGBA[darkIdx + 1], 0.25, accuracy: 0.01)
+            XCTAssertEqual(decoded.float32RGBA[darkIdx + 2], 0.0, accuracy: 1e-4)
+        }
+
+        // 2. Malformed & overflow .hdr headers rejected cleanly
+        XCTAssertThrowsError(try HDRILoader.decodeRadianceHDR(data: Data("NOT_A_HEADER\n".utf8)))
+        let oversized = Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 100 +X 9000\n".utf8)
+        XCTAssertThrowsError(try HDRILoader.decodeRadianceHDR(data: oversized))
+        let truncated = Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 8 +X 16\n\u{02}\u{02}\u{00}\u{10}".utf8)
+        XCTAssertThrowsError(try HDRILoader.decodeRadianceHDR(data: truncated))
+
+        // 3. Procedural HDRI domes (256x128 linear Float16 RGBA with peak HDR > 1.0)
+        for preset in [EnvironmentPreset.studio, .daylight, .sunset, .courtyard, .keyFillRim] {
+            let dome = HDRILoader.generateProceduralHDRI(preset: preset, width: 256, height: 128)
+            XCTAssertEqual(dome.width, 256)
+            XCTAssertEqual(dome.height, 128)
+            XCTAssertEqual(dome.float16RGBA.count, 256 * 128 * 4)
+            var peak: Float = 0.0
+            for i in stride(from: 0, to: dome.float32RGBA.count, by: 4) {
+                peak = max(peak, max(dome.float32RGBA[i], max(dome.float32RGBA[i + 1], dome.float32RGBA[i + 2])))
+            }
+            XCTAssertGreaterThan(peak, 2.0, "Procedural HDRI \(preset.rawValue) must contain genuine HDR (>2.0) light sources")
+        }
+
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal GPU available in sandboxed test environment")
+        }
+
+        // 4. GPUResourceCache caches both .hdr ImageResource and procedural preset as rgba16Float
+        let cache = try GPUResourceCache(device: device)
+        let rleBytes = try HDRILoader.encodeRadianceHDR(width: hdrW, height: hdrH, float32RGBA: srcFloat, useRLE: true)
+        let hdrImg = ImageResource(name: "SynthDome.hdr", format: .hdr, width: hdrW, height: hdrH, encodedBytes: rleBytes)
+        let texA = try XCTUnwrap(cache.hdriTexture(for: hdrImg))
+        let texB = try XCTUnwrap(cache.hdriTexture(for: hdrImg))
+        XCTAssertTrue(texA === texB, "HDRI texture must be cached by image SHA-256")
+        XCTAssertEqual(texA.pixelFormat, .rgba16Float)
+
+        let pTexA = cache.proceduralHDRITexture(preset: .daylight)
+        let pTexB = cache.proceduralHDRITexture(preset: .daylight)
+        XCTAssertTrue(pTexA === pTexB, "Procedural HDRI must be cached by preset rawValue")
+        XCTAssertEqual(pTexA.pixelFormat, .rgba16Float)
+
+        // 5. GPU Render: Chrome clearcoat sphere + transmissive glass sphere under HDRI skybox (0 scene lights -> 100% HDRI IBL!)
+        let offscreen = try OffscreenRenderer(device: device)
+        let evaluator = SceneEvaluator()
+        let rootColID = CollectionID()
+        let sphereMeshID = MeshID()
+        let sphereMesh = MeshHandle.uvSphere(id: sphereMeshID, radius: 1.0, segments: 32, rings: 16)
+
+        let chromeClearcoatMat = MaterialResource(
+            name: "ChromeClearcoat",
+            baseColorFactor: SIMD4<Double>(0.92, 0.94, 0.98, 1.0),
+            metallicFactor: 1.0,
+            roughnessFactor: 0.08,
+            clearcoatFactor: 1.0,
+            clearcoatRoughness: 0.05
+        )
+        let glassMat = MaterialResource(
+            name: "Glass",
+            baseColorFactor: SIMD4<Double>(0.94, 0.98, 1.0, 1.0),
+            metallicFactor: 0.0,
+            roughnessFactor: 0.05,
+            clearcoatFactor: 0.2,
+            clearcoatRoughness: 0.05,
+            transmissionFactor: 0.95,
+            ior: 1.52
+        )
+
+        let chromeID = ObjectID()
+        let glassID = ObjectID()
+        let camID = ObjectID()
+
+        let env = EnvironmentSettings(
+            preset: .daylight,
+            backgroundColor: SIMD3<Double>(0.02, 0.02, 0.02),
+            exposureStops: 0.0,
+            ambientIntensity: 0.85,
+            studioPreviewOverride: false,
+            hdriImageID: nil,
+            hdriRotationDegrees: 0.0,
+            hdriBackgroundBlur: 0.05,
+            hdriVisibleInBackground: true
+        )
+
+        let snapshot = DocumentSnapshot(
+            rootCollectionID: rootColID,
+            collections: [rootColID: CollectionNode(id: rootColID, name: "LookDev", objectIDs: [chromeID, glassID, camID])],
+            objects: [
+                chromeID: SceneObject(
+                    id: chromeID,
+                    name: "ChromeSphere",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(-1.35, 0, 0)),
+                    kind: .mesh(MeshObjectData(meshID: sphereMeshID, materialSlots: [chromeClearcoatMat.id]))
+                ),
+                glassID: SceneObject(
+                    id: glassID,
+                    name: "GlassSphere",
+                    collectionID: rootColID,
+                    transform: Transform(translation: SIMD3<Double>(1.35, 0, 0)),
+                    kind: .mesh(MeshObjectData(meshID: sphereMeshID, materialSlots: [glassMat.id]))
+                ),
+                camID: SceneObject(
+                    id: camID,
+                    name: "Cam",
+                    collectionID: rootColID,
+                    transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 0.2, 6.2), target: .zero),
+                    kind: .camera(CameraData(projection: .perspective(focalLengthMM: 36.0)))
+                )
+            ],
+            objectOrder: [chromeID, glassID, camID],
+            meshes: [sphereMeshID: sphereMesh],
+            materials: [chromeClearcoatMat.id: chromeClearcoatMat, glassMat.id: glassMat],
+            environment: env
+        )
+
+        let w = 160, h = 100
+        let packet = evaluator.evaluate(snapshot: snapshot, aspectRatio: Double(w) / Double(h))
+        let hdrPixels = try offscreen.renderDiagnosticLinear(packet: packet, width: w, height: h, mode: .none, shadingMode: .sceneLit)
+
+        // Verify HDRI skybox background renders non-uniform sky (top brighter/bluer than bottom ground)
+        let topBg = hdrPixels[4 * w + (w / 2)]
+        let botBg = hdrPixels[(h - 5) * w + (w / 2)]
+        XCTAssertGreaterThan(topBg.z, 0.3, "Daylight HDRI skybox upper background must show luminous blue sky")
+        XCTAssertGreaterThan(abs(topBg.z - botBg.z), 0.15, "HDRI skybox must vary between sky zenith and ground nadir")
+
+        // Inspect chrome clearcoat sphere pixels via pick buffer mask
+        let vp = ViewportMetrics(boundsWidth: Double(w), boundsHeight: Double(h), drawableWidth: w, drawableHeight: h)
+        let pickBuf = try offscreen.renderObjectPickIDBuffer(packet: packet, viewport: vp)
+        let chromePickID = try XCTUnwrap(packet.instances.first(where: { $0.objectID == chromeID })?.pickID)
+        let glassPickID = try XCTUnwrap(packet.instances.first(where: { $0.objectID == glassID })?.pickID)
+
+        var chromeMinLum: Float = .infinity
+        var chromeMaxLum: Float = 0.0
+        var chromeCount = 0
+        var glassMaxLum: Float = 0.0
+        var glassMinLum: Float = .infinity
+        var glassCount = 0
+
+        for y in 0..<h {
+            for x in 0..<w {
+                let pid = pickBuf.readID(pixelX: x, pixelY: y)
+                let px = hdrPixels[y * w + x]
+                let lum = 0.2126 * px.x + 0.7152 * px.y + 0.0722 * px.z
+                if pid == chromePickID {
+                    chromeMinLum = min(chromeMinLum, lum)
+                    chromeMaxLum = max(chromeMaxLum, lum)
+                    chromeCount += 1
+                } else if pid == glassPickID {
+                    glassMinLum = min(glassMinLum, lum)
+                    glassMaxLum = max(glassMaxLum, lum)
+                    glassCount += 1
+                }
+            }
+        }
+
+        XCTAssertGreaterThan(chromeCount, 200)
+        XCTAssertGreaterThan(glassCount, 200)
+        XCTAssertGreaterThan(chromeMaxLum, 0.85, "Chrome clearcoat sphere under HDRI must exhibit bright specular reflections")
+        XCTAssertGreaterThan(chromeMaxLum - chromeMinLum, 0.45, "Chrome sphere must reflect non-uniform directional HDRI lighting")
+        XCTAssertGreaterThan(glassMaxLum, 0.35, "Glass sphere must transmit and reflect HDRI environment")
+        XCTAssertGreaterThan(glassMaxLum - glassMinLum, 0.15, "Refracted HDRI inside glass sphere must show non-uniform environment detail")
+
+        // Verify HDRI azimuth rotation visibly shifts the rendered image
+        var rotatedSnap = snapshot
+        rotatedSnap.environment.hdriRotationDegrees = 140.0
+        let rotatedPacket = evaluator.evaluate(snapshot: rotatedSnap, aspectRatio: Double(w) / Double(h))
+        let out0 = try offscreen.renderRGBA8SRGB(packet: packet, width: w, height: h, samplesPerPixel: 1)
+        let outRot = try offscreen.renderRGBA8SRGB(packet: rotatedPacket, width: w, height: h, samplesPerPixel: 1)
+        let cmp = OffscreenRenderer.compareSRGBImages(lhsRGBA8: out0, rhsRGBA8: outRot, channelTolerance: 3)
+        XCTAssertLessThan(cmp.matchFraction, 0.85, "Rotating HDRI dome must visibly change skybox and reflections")
+    }
+
+    // MARK: - 10. V1.1: Interactive 3D Gizmo Hit-Testing & Drag Math (1x & 2x Retina + Snap)
+
+    func testGizmoHitTestAndDragMath() throws {
+        let rootColID = CollectionID()
+        let camID = ObjectID()
+        let cubeMeshID = MeshID()
+        let cubeMesh = MeshHandle.cube(id: cubeMeshID)
+        let cubeID = ObjectID()
+        let snapshot = DocumentSnapshot(
+            rootCollectionID: rootColID,
+            collections: [rootColID: CollectionNode(id: rootColID, name: "GizmoTest", objectIDs: [cubeID, camID])],
+            objects: [
+                cubeID: SceneObject(id: cubeID, name: "Cube", collectionID: rootColID, kind: .mesh(MeshObjectData(meshID: cubeMeshID))),
+                camID: SceneObject(
+                    id: camID,
+                    name: "Cam",
+                    collectionID: rootColID,
+                    transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(4.0, 3.2, 5.5), target: .zero),
+                    kind: .camera(CameraData(projection: .perspective(focalLengthMM: 36.0)))
+                )
+            ],
+            objectOrder: [cubeID, camID],
+            meshes: [cubeMeshID: cubeMesh]
+        )
+
+        let evaluator = SceneEvaluator()
+        let logicalSize = SIMD2<Double>(800, 600)
+        let aspect = logicalSize.x / logicalSize.y
+        let packet = evaluator.evaluate(snapshot: snapshot, aspectRatio: aspect)
+        let camNear = packet.activeCamera
+
+        // 1. Constant ~95 logical-pt screen size across camera distances (near vs far)
+        let farOverride = CameraOverride.lookAt(
+            eye: SIMD3<Double>(20.0, 16.0, 27.5),
+            target: .zero,
+            projection: .perspective(focalLengthMM: 36.0),
+            aspectRatio: aspect
+        )
+        let camFar = evaluator.evaluate(snapshot: snapshot, cameraOverride: farOverride, aspectRatio: aspect).activeCamera
+
+        let pivot = SIMD3<Double>(0, 0, 0)
+        let scaleNear = GizmoController.gizmoWorldScale(pivotWorld: pivot, camera: camNear, viewportSizePoints: logicalSize)
+        let scaleFar = GizmoController.gizmoWorldScale(pivotWorld: pivot, camera: camFar, viewportSizePoints: logicalSize)
+        XCTAssertGreaterThan(scaleFar, scaleNear * 4.5, "World scale must grow proportionally with camera distance")
+
+        // Verify projected screen length along camera-right vector is ~95 logical points at BOTH distances
+        for (label, cam, worldScale) in [("near", camNear, scaleNear), ("far", camFar, scaleFar)] {
+            let camRight = simd_cross(cam.forward, cam.up).normalized()!
+            let p0 = try XCTUnwrap(CameraMath.project(worldPoint: pivot, viewProjection: cam.viewProjMatrix, viewportSize: logicalSize))
+            let p1 = try XCTUnwrap(CameraMath.project(worldPoint: pivot + camRight * worldScale, viewProjection: cam.viewProjMatrix, viewportSize: logicalSize))
+            let screenLen = simd_distance(SIMD2<Double>(p0.x, p0.y), SIMD2<Double>(p1.x, p1.y))
+            XCTAssertEqual(screenLen, GizmoController.targetScreenSizePoints, accuracy: 1.5, "Gizmo screen size at \(label) distance must stay ~95 pts")
+        }
+
+        // 2. Hit-testing X/Y/Z axes, XY/XZ/YZ planar handles, scale uniform cube, and rotation rings at 1x & 2x Retina
+        let viewports = [
+            ViewportMetrics(boundsWidth: 800, boundsHeight: 600, drawableWidth: 800, drawableHeight: 600, origin: .topLeft),
+            ViewportMetrics(boundsWidth: 800, boundsHeight: 600, drawableWidth: 1600, drawableHeight: 1200, origin: .bottomLeft)
+        ]
+
+        let worldFrame = matrix_identity_double3x3
+        for vp in viewports {
+            let vpSize = vp.logicalSize
+            let s = GizmoController.gizmoWorldScale(pivotWorld: pivot, camera: camNear, viewportSizePoints: vpSize)
+
+            func toViewAndBackTopLeft(_ worldPt: SIMD3<Double>) -> SIMD2<Double> {
+                let p = CameraMath.project(worldPoint: worldPt, viewProjection: camNear.viewProjMatrix, viewportSize: vpSize)!
+                let topLeft = SIMD2<Double>(p.x, p.y)
+                // Simulate AppKit bottomLeft <-> topLeft roundtrip on 2x Retina
+                let viewPt = (vp.origin == .bottomLeft) ? SIMD2<Double>(topLeft.x, vp.boundsHeight - topLeft.y) : topLeft
+                return vp.toTopLeftLogical(viewPt)
+            }
+
+            // Translate axes (sample at 75% along each shaft)
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(SIMD3<Double>(0.75 * s, 0, 0)), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame),
+                .xAxis
+            )
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(SIMD3<Double>(0, 0.75 * s, 0)), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame),
+                .yAxis
+            )
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(SIMD3<Double>(0, 0, 0.75 * s)), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame),
+                .zAxis
+            )
+
+            // Translate planar handles (center of each [0.24..0.50] quad = 0.37)
+            let pMid = 0.37 * s
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(SIMD3<Double>(pMid, pMid, 0)), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame),
+                .xyPlane
+            )
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(SIMD3<Double>(pMid, 0, pMid)), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame),
+                .xzPlane
+            )
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(SIMD3<Double>(0, pMid, pMid)), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame),
+                .yzPlane
+            )
+
+            // Scale center uniform cube
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(pivot), viewportSizePoints: vpSize, camera: camNear, tool: .scale, pivotWorld: pivot, axisFrame: worldFrame),
+                .uniform
+            )
+
+            // Rotate Y ring (point on XZ circle at radius s, e.g. angle where it's far from X/Z rings)
+            let yRingPt = SIMD3<Double>(cos(0.7) * s, 0.0, sin(0.7) * s)
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(yRingPt), viewportSizePoints: vpSize, camera: camNear, tool: .rotate, pivotWorld: pivot, axisFrame: worldFrame),
+                .yAxis
+            )
+            // Rotate X ring (point on YZ circle far from Y/Z rings)
+            let xRingPt = SIMD3<Double>(0.0, cos(0.75) * s, sin(0.75) * s)
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(xRingPt), viewportSizePoints: vpSize, camera: camNear, tool: .rotate, pivotWorld: pivot, axisFrame: worldFrame),
+                .xAxis
+            )
+            // Rotate Z ring (point on XY circle far from X/Y rings)
+            let zRingPt = SIMD3<Double>(cos(0.75) * s, sin(0.75) * s, 0.0)
+            XCTAssertEqual(
+                GizmoController.hitTest(screenPointTopLeft: toViewAndBackTopLeft(zRingPt), viewportSizePoints: vpSize, camera: camNear, tool: .rotate, pivotWorld: pivot, axisFrame: worldFrame),
+                .zAxis
+            )
+            // Empty corner misses
+            XCTAssertNil(
+                GizmoController.hitTest(screenPointTopLeft: SIMD2<Double>(15, 15), viewportSizePoints: vpSize, camera: camNear, tool: .translate, pivotWorld: pivot, axisFrame: worldFrame)
+            )
+        }
+
+        // 3. Exact drag math: world & local axis translate, planar translate, rotation, and scale (with & without snapping)
+        func proj2D(_ worldPt: SIMD3<Double>) -> SIMD2<Double> {
+            let p = CameraMath.project(worldPoint: worldPt, viewProjection: camNear.viewProjMatrix, viewportSize: logicalSize)!
+            return SIMD2<Double>(p.x, p.y)
+        }
+
+        // 3a. World X-axis translate: drag from (1, 0, 0) to (2.37, 0, 0) -> delta = (+1.37, 0, 0) unsnapped, (+1.4, 0, 0) snapped (0.1m)
+        let tStart = proj2D(SIMD3<Double>(1.0, 0, 0))
+        let tEnd = proj2D(SIMD3<Double>(2.37, 0, 0))
+        let tSession = try XCTUnwrap(GizmoController.beginDrag(
+            screenPointTopLeft: tStart,
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            tool: .translate,
+            handle: .xAxis,
+            space: .world,
+            pivotWorld: pivot,
+            axisFrame: worldFrame
+        ))
+        let tDeltaRaw = GizmoController.updateDrag(
+            session: tSession,
+            screenPointTopLeft: tEnd,
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            snapSettings: SnapSettings(enabled: false)
+        )
+        XCTAssertEqual(tDeltaRaw.translationDelta.x, 1.37, accuracy: 1e-4)
+        XCTAssertEqual(tDeltaRaw.translationDelta.y, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(tDeltaRaw.translationDelta.z, 0.0, accuracy: 1e-6)
+        XCTAssertFalse(tDeltaRaw.readoutLabel.isEmpty)
+
+        let tDeltaSnap = GizmoController.updateDrag(
+            session: tSession,
+            screenPointTopLeft: tEnd,
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            snapSettings: SnapSettings(enabled: true, gridIncrementMeters: 0.1)
+        )
+        XCTAssertEqual(tDeltaSnap.translationDelta.x, 1.4, accuracy: 1e-6)
+
+        // 3b. Local rotated frame translate: 45 deg around Y
+        let localFrame = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: 45.0).toMatrix3x3()
+        let localX = localFrame.columns.0
+        let ltSession = try XCTUnwrap(GizmoController.beginDrag(
+            screenPointTopLeft: proj2D(localX * 0.5),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            tool: .translate,
+            handle: .xAxis,
+            space: .local,
+            pivotWorld: pivot,
+            axisFrame: localFrame
+        ))
+        let ltDelta = GizmoController.updateDrag(
+            session: ltSession,
+            screenPointTopLeft: proj2D(localX * 2.0),
+            viewportSizePoints: logicalSize,
+            camera: camNear
+        )
+        XCTAssertEqual(simd_dot(ltDelta.translationDelta, localX), 1.5, accuracy: 1e-4)
+        XCTAssertEqual(simd_length(ltDelta.translationDelta - localX * 1.5), 0.0, accuracy: 1e-4)
+
+        // 3c. Planar XZ translate: drag from (0.5, 0, 0.5) to (1.75, 0, -0.25) -> delta = (+1.25, 0, -0.75)
+        let pSession = try XCTUnwrap(GizmoController.beginDrag(
+            screenPointTopLeft: proj2D(SIMD3<Double>(0.5, 0, 0.5)),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            tool: .translate,
+            handle: .xzPlane,
+            space: .world,
+            pivotWorld: pivot,
+            axisFrame: worldFrame
+        ))
+        let pDelta = GizmoController.updateDrag(
+            session: pSession,
+            screenPointTopLeft: proj2D(SIMD3<Double>(1.75, 0, -0.25)),
+            viewportSizePoints: logicalSize,
+            camera: camNear
+        )
+        XCTAssertEqual(pDelta.translationDelta.x, 1.25, accuracy: 1e-4)
+        XCTAssertEqual(pDelta.translationDelta.y, 0.0, accuracy: 1e-6)
+        XCTAssertEqual(pDelta.translationDelta.z, -0.75, accuracy: 1e-4)
+
+        // 3d. Rotate around Y axis by +32 degrees (unsnapped -> +32 deg, snapped 5 deg -> +30 deg)
+        let rStartWorld = SIMD3<Double>(1.0, 0.0, 0.0)
+        let angleRad = 32.0 * .pi / 180.0
+        // Right-handed +Y rotation rotates +X toward -Z: (cos a, 0, -sin a)
+        let rEndWorld = SIMD3<Double>(cos(angleRad), 0.0, -sin(angleRad))
+        let rSession = try XCTUnwrap(GizmoController.beginDrag(
+            screenPointTopLeft: proj2D(rStartWorld),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            tool: .rotate,
+            handle: .yAxis,
+            space: .world,
+            pivotWorld: pivot,
+            axisFrame: worldFrame
+        ))
+        let rDeltaRaw = GizmoController.updateDrag(
+            session: rSession,
+            screenPointTopLeft: proj2D(rEndWorld),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            snapSettings: SnapSettings(enabled: false)
+        )
+        XCTAssertEqual(rDeltaRaw.rotationAxis, SIMD3<Double>(0, 1, 0))
+        XCTAssertEqual(rDeltaRaw.rotationAngleRadians * 180.0 / .pi, 32.0, accuracy: 0.1)
+
+        let rDeltaSnap = GizmoController.updateDrag(
+            session: rSession,
+            screenPointTopLeft: proj2D(rEndWorld),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            snapSettings: SnapSettings(enabled: true, rotationIncrementDegrees: 5.0)
+        )
+        XCTAssertEqual(rDeltaSnap.rotationAngleRadians * 180.0 / .pi, 30.0, accuracy: 1e-6)
+
+        // 3e. Axis scale along Y: drag from (0, 1.0, 0) to (0, 1.73, 0) -> 1.73x unsnapped, 1.7x snapped (0.1)
+        let sSession = try XCTUnwrap(GizmoController.beginDrag(
+            screenPointTopLeft: proj2D(SIMD3<Double>(0, 1.0, 0)),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            tool: .scale,
+            handle: .yAxis,
+            space: .world,
+            pivotWorld: pivot,
+            axisFrame: worldFrame
+        ))
+        let sDeltaRaw = GizmoController.updateDrag(
+            session: sSession,
+            screenPointTopLeft: proj2D(SIMD3<Double>(0, 1.73, 0)),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            snapSettings: SnapSettings(enabled: false)
+        )
+        XCTAssertEqual(sDeltaRaw.scaleFactor.x, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(sDeltaRaw.scaleFactor.y, 1.73, accuracy: 1e-4)
+        XCTAssertEqual(sDeltaRaw.scaleFactor.z, 1.0, accuracy: 1e-6)
+
+        let sDeltaSnap = GizmoController.updateDrag(
+            session: sSession,
+            screenPointTopLeft: proj2D(SIMD3<Double>(0, 1.73, 0)),
+            viewportSizePoints: logicalSize,
+            camera: camNear,
+            snapSettings: SnapSettings(enabled: true, scaleIncrement: 0.1)
+        )
+        XCTAssertEqual(sDeltaSnap.scaleFactor.y, 1.7, accuracy: 1e-6)
     }
 }

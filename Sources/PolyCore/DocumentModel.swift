@@ -464,6 +464,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
         for mat in materials.values {
             set.formUnion(mat.referencedImageIDs)
         }
+        if let hdriID = environment.hdriImageID {
+            set.insert(hdriID)
+        }
         return set
     }
 

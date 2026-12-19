@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import PolyCore
 import PolyJobs
+import PolyMetal
 
 // MARK: - Main Studio Root View (5 Workspaces, UI-01 / UI-03 / UI-04 / ARCH-03)
 
@@ -154,13 +155,35 @@ public struct StudioRootView: View {
 
                 Divider().frame(height: 18)
 
-                // Active Tool quick buttons
-                HStack(spacing: 3) {
-                    toolButton(.select, help: "Select Tool")
-                    toolButton(.move, help: "Move (G)") { editorState.beginModalTransform(.move) }
-                    toolButton(.rotate, help: "Rotate (R)") { editorState.beginModalTransform(.rotate) }
-                    toolButton(.scale, help: "Scale (S)") { editorState.beginModalTransform(.scale) }
-                    if editorState.selection.mode == .edit {
+                // Segmented 3D Gizmo Tool Selector (Select / Move / Rotate / Scale)
+                Picker("Gizmo", selection: Binding(
+                    get: { editorState.activeGizmoTool },
+                    set: { editorState.setActiveGizmoTool($0) }
+                )) {
+                    Image(systemName: "cursorarrow")
+                        .help("Select Tool")
+                        .tag(GizmoToolKind.select)
+                    Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                        .help("Move Gizmo (W)")
+                        .tag(GizmoToolKind.translate)
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .help("Rotate Gizmo (E)")
+                        .tag(GizmoToolKind.rotate)
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .help("Scale Gizmo (R)")
+                        .tag(GizmoToolKind.scale)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 148)
+                .controlSize(.small)
+                .help("Active 3D Gizmo Tool: Select / Move (W) / Rotate (E) / Scale (R)")
+                .accessibilityLabel("3D Gizmo Tool")
+                .accessibilityIdentifier("macpoly.toolbar.gizmoPicker")
+
+                // Edit-mode modeling quick tools
+                if editorState.selection.mode == .edit {
+                    HStack(spacing: 3) {
                         toolButton(.extrude, help: "Extrude (E)") { editorState.beginExtrudePreview() }
                         toolButton(.inset, help: "Inset (I)") { editorState.beginInsetPreview() }
                         toolButton(.bevel, help: "Bevel (⌘B)") { editorState.beginBevelPreview() }
@@ -249,6 +272,34 @@ public struct StudioRootView: View {
                 .help("Toggle X-Ray Selection (⌥Z)")
                 .accessibilityLabel("Toggle X-Ray")
                 .accessibilityIdentifier("macpoly.toolbar.xRayToggle")
+
+                Toggle(isOn: Binding(
+                    get: { editorState.isTurntableActive },
+                    set: { editorState.setTurntableActive($0) }
+                )) {
+                    Image(systemName: "rotate.3d")
+                }
+                .toggleStyle(.button)
+                .controlSize(.small)
+                .help("Toggle 30°/s Turntable Camera Orbit (Non-Destructive)")
+                .accessibilityLabel("Toggle Turntable Orbit")
+                .accessibilityIdentifier("macpoly.toolbar.turntableToggle")
+
+                Button {
+                    editorState.togglePieMenu()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "circle.grid.cross")
+                        Text("Q")
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .tint(editorState.isPieMenuOpen ? .accentColor : .secondary)
+                .controlSize(.small)
+                .help("Open Quick Radial Pie Menu (Q)")
+                .accessibilityLabel("Quick Radial Pie Menu")
+                .accessibilityIdentifier("macpoly.toolbar.pieMenuButton")
 
                 Toggle(isOn: $editorState.viewportOnly) {
                     Image(systemName: "rectangle.expand.vertical")
@@ -444,6 +495,25 @@ public struct StudioRootView: View {
                 .font(.caption.monospacedDigit())
                 .accessibilityIdentifier("macpoly.status.selection")
 
+            Divider().frame(height: 12)
+
+            Label("Gizmo: \(editorState.activeGizmoToolDisplayName)", systemImage: gizmoStatusIcon)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Active Gizmo Tool: \(editorState.activeGizmoToolDisplayName)")
+                .accessibilityIdentifier("macpoly.status.gizmoTool")
+
+            if editorState.isTurntableActive {
+                Label("Turntable", systemImage: "rotate.3d")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+                    .accessibilityLabel("Turntable Active")
+                    .accessibilityIdentifier("macpoly.status.turntableBadge")
+            }
+
             if editorState.snapSettings.enabled {
                 Label("Snap ON", systemImage: "magnet")
                     .font(.caption2.weight(.semibold))
@@ -586,5 +656,14 @@ public struct StudioRootView: View {
         }
         .padding(12)
         .frame(width: 420)
+    }
+
+    private var gizmoStatusIcon: String {
+        switch editorState.activeGizmoTool {
+        case .select: return "cursorarrow"
+        case .translate: return "arrow.up.and.down.and.arrow.left.and.right"
+        case .rotate: return "arrow.triangle.2.circlepath"
+        case .scale: return "arrow.up.left.and.arrow.down.right"
+        }
     }
 }

@@ -89,6 +89,8 @@ public enum EnvironmentPreset: String, CaseIterable, Codable, Sendable, Hashable
     case daylight
     case keyFillRim
     case transparent
+    case sunset
+    case courtyard
 }
 
 public struct EnvironmentSettings: Sendable, Hashable, Codable {
@@ -100,19 +102,79 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     public var ambientIntensity: Double
     /// Non-destructive studio preview override preserving authored lighting setup.
     public var studioPreviewOverride: Bool
+    /// Optional equirectangular HDRI environment image resource.
+    public var hdriImageID: ImageID?
+    /// Azimuth rotation of the HDRI dome in degrees.
+    public var hdriRotationDegrees: Double
+    /// Background blur factor in [0, 1] for HDRI skybox display.
+    public var hdriBackgroundBlur: Double
+    /// Whether the HDRI dome is rendered as the visible background skybox.
+    public var hdriVisibleInBackground: Bool
 
     public init(
         preset: EnvironmentPreset = .studio,
         backgroundColor: SIMD3<Double> = SIMD3<Double>(0.12, 0.125, 0.135),
         exposureStops: Double = 0.0,
         ambientIntensity: Double = 0.35,
-        studioPreviewOverride: Bool = false
+        studioPreviewOverride: Bool = false,
+        hdriImageID: ImageID? = nil,
+        hdriRotationDegrees: Double = 0.0,
+        hdriBackgroundBlur: Double = 0.15,
+        hdriVisibleInBackground: Bool = false
     ) {
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
         self.ambientIntensity = ambientIntensity
         self.studioPreviewOverride = studioPreviewOverride
+        self.hdriImageID = hdriImageID
+        self.hdriRotationDegrees = hdriRotationDegrees
+        self.hdriBackgroundBlur = hdriBackgroundBlur
+        self.hdriVisibleInBackground = hdriVisibleInBackground
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
+        case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        preset = try c.decode(EnvironmentPreset.self, forKey: .preset)
+        backgroundColor = try c.decode(SIMD3<Double>.self, forKey: .backgroundColor)
+        exposureStops = try c.decode(Double.self, forKey: .exposureStops)
+        ambientIntensity = try c.decode(Double.self, forKey: .ambientIntensity)
+        studioPreviewOverride = try c.decode(Bool.self, forKey: .studioPreviewOverride)
+        hdriImageID = try c.decodeIfPresent(ImageID.self, forKey: .hdriImageID)
+        hdriRotationDegrees = try c.decodeIfPresent(Double.self, forKey: .hdriRotationDegrees) ?? 0.0
+        hdriBackgroundBlur = try c.decodeIfPresent(Double.self, forKey: .hdriBackgroundBlur) ?? 0.15
+        hdriVisibleInBackground = try c.decodeIfPresent(Bool.self, forKey: .hdriVisibleInBackground) ?? false
+    }
+}
+
+public enum MovieOutputFormat: String, CaseIterable, Codable, Sendable, Hashable {
+    case pngSequence
+    case mp4H264
+    case mp4HEVC
+    case proRes422
+    case proRes4444
+
+    public var fileExtension: String {
+        switch self {
+        case .pngSequence: return "png"
+        case .mp4H264, .mp4HEVC: return "mp4"
+        case .proRes422, .proRes4444: return "mov"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .pngSequence: return "PNG Sequence"
+        case .mp4H264: return "MP4 (H.264)"
+        case .mp4HEVC: return "MP4 (HEVC / H.265)"
+        case .proRes422: return "QuickTime (Apple ProRes 422)"
+        case .proRes4444: return "QuickTime (Apple ProRes 4444 + Alpha)"
+        }
     }
 }
 

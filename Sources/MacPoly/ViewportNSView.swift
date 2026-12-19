@@ -26,11 +26,13 @@ public final class ViewportMTKView: MTKView {
         case pan
         case boxSelect(start: NSPoint, current: NSPoint)
         case modalDrag(start: NSPoint)
+        case gizmoDrag
         case sculpt
     }
 
     private var dragMode: DragMode = .none
     private var lastMousePoint: NSPoint = .zero
+    private var lastHoverPoint: NSPoint? = nil
     private var trackingAreaRef: NSTrackingArea?
 
     public init(editorState: DocumentEditorState) {
@@ -78,6 +80,9 @@ public final class ViewportMTKView: MTKView {
     public func syncRendererFromState() {
         let size = bounds.size
         if size.width > 1 && size.height > 1 {
+            if editorState.viewportSizePoints != size {
+                editorState.viewportSizePoints = size
+            }
             let aspect = Double(size.width / size.height)
             if abs(editorState.viewportAspectRatio - aspect) > 1e-4 {
                 editorState.viewportAspectRatio = aspect
@@ -108,7 +113,7 @@ public final class ViewportMTKView: MTKView {
         }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -119,6 +124,7 @@ public final class ViewportMTKView: MTKView {
     public override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if newSize.width > 1 && newSize.height > 1 {
+            editorState.viewportSizePoints = newSize
             editorState.viewportAspectRatio = Double(newSize.width / newSize.height)
             editorState.reevaluateScene()
         }
@@ -126,12 +132,22 @@ public final class ViewportMTKView: MTKView {
 
     // MARK: - Mouse & Trackpad Input (UI-02 / UI-03 / GEO-04)
 
+    public override func mouseExited(with event: NSEvent) {
+        lastHoverPoint = nil
+        if editorState.activeGizmoDrag == nil {
+            editorState.updateHoveredGizmoHandle(nil)
+        }
+    }
+
     public override func mouseMoved(with event: NSEvent) {
         let pt = convert(event.locationInWindow, from: nil)
+        lastHoverPoint = pt
         if editorState.selection.mode == .sculpt {
             updateSculptHoverCursor(at: pt)
         } else if editorState.modalSession != nil {
             handleModalPointerMove(to: pt)
+        } else if editorState.activeGizmoDrag == nil && !editorState.isPieMenuOpen {
+            updateGizmoHover(at: pt)
         }
     }
 
@@ -139,6 +155,11 @@ public final class ViewportMTKView: MTKView {
         window?.makeFirstResponder(self)
         let pt = convert(event.locationInWindow, from: nil)
         lastMousePoint = pt
+        lastHoverPoint = pt
+
+        if editorState.isPieMenuOpen {
+            editorState.closePieMenu()
+        }
 
         // If modal transform is active, left-click commits it (Return also commits)
         if case .transform = editorState.modalSession {
@@ -150,6 +171,7 @@ public final class ViewportMTKView: MTKView {
         let mods = event.modifierFlags
         // Option + Drag orbits; Shift + Option + Drag pans (UI-02)
         if mods.contains(.option) {
+            editorState.stopTurntable()
             dragMode = mods.contains(.shift) ? .pan : .orbit
             return
         }
@@ -161,6 +183,11 @@ public final class ViewportMTKView: MTKView {
                 let pressure = event.pressure > 0 ? Double(event.pressure) : 1.0
                 editorState.beginSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure)
             }
+            return
+        }
+
+        // Interactive 3D Gizmo hit-testing FIRST in Object or Edit mode (V1.1)
+        if tryBeginGizmoDrag(at: pt) {
             return
         }
 
@@ -193,6 +220,7 @@ public final class ViewportMTKView: MTKView {
         let dx = Double(pt.x - lastMousePoint.x)
         let dy = Double(pt.y - lastMousePoint.y)
         lastMousePoint = pt
+        lastHoverPoint = pt
 
         switch dragMode {
         case .orbit:
@@ -217,6 +245,9 @@ public final class ViewportMTKView: MTKView {
 
         case .modalDrag:
             handleModalPointerMove(to: pt)
+
+        case .gizmoDrag:
+            continueGizmoDrag(to: pt)
 
         case .sculpt:
             if let hit = pickSurfaceForSculpt(at: pt) {
@@ -248,6 +279,10 @@ public final class ViewportMTKView: MTKView {
                 editorState.clearSelection()
             }
 
+        case .gizmoDrag:
+            _ = editorState.commitGizmoPreview()
+            updateGizmoHover(at: pt)
+
         case .sculpt:
             editorState.endSculptStroke()
 
@@ -263,6 +298,7 @@ public final class ViewportMTKView: MTKView {
     // Middle-button drag orbits; Shift+middle-drag pans (optional 3-button mouse, UI-02)
     public override func otherMouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        editorState.stopTurntable()
         lastMousePoint = convert(event.locationInWindow, from: nil)
         dragMode = event.modifierFlags.contains(.shift) ? .pan : .orbit
     }
@@ -340,6 +376,32 @@ public final class ViewportMTKView: MTKView {
         let keyCode = event.keyCode
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
+        // Quick Radial Pie Menu keyboard dispatch (zero-latency selection & dismissal)
+        if editorState.isPieMenuOpen {
+            if keyCode == 53 || (chars == "q" && mods.isEmpty) {
+                editorState.closePieMenu()
+                return
+            }
+            if handlePieMenuShortcut(chars: chars, keyCode: keyCode, mods: mods) {
+                return
+            }
+        }
+
+        // Active gizmo drag: Escape cancels cleanly, Return commits
+        if editorState.activeGizmoDrag != nil {
+            if keyCode == 53 { // Escape
+                editorState.cancelGizmoPreview()
+                dragMode = .none
+                return
+            }
+            if keyCode == 36 || keyCode == 76 { // Return / Enter
+                _ = editorState.commitGizmoPreview()
+                dragMode = .none
+                return
+            }
+            return
+        }
+
         // Active modal session controls: Return commits, Escape cancels, X/Y/Z constrains, digits/units type value
         if editorState.hasActivePreview {
             if keyCode == 36 || keyCode == 76 { // Return / Enter
@@ -385,7 +447,7 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
-        // Direct viewport keys (UI-02)
+        // Direct viewport keys (UI-02 + V1.1 Gizmo & Pie Menu)
         if keyCode == 48 { // Tab
             if mods == .shift {
                 editorState.snapSettings.enabled.toggle()
@@ -397,14 +459,33 @@ public final class ViewportMTKView: MTKView {
 
         if mods.isEmpty {
             switch chars {
+            case "q":
+                let origin = lastHoverPoint ?? NSPoint(x: bounds.midX, y: bounds.midY)
+                editorState.togglePieMenu(at: CGPoint(x: origin.x, y: origin.y))
+                return
+            case "w":
+                editorState.setActiveGizmoTool(.translate)
+                return
             case "f": editorState.frameSelection(); return
             case "1": if editorState.selection.mode == .edit { editorState.setComponentDomain(.vertex); return }
             case "2": if editorState.selection.mode == .edit { editorState.setComponentDomain(.edge); return }
             case "3": if editorState.selection.mode == .edit { editorState.setComponentDomain(.face); return }
             case "g": editorState.beginModalTransform(.move); return
-            case "r": editorState.beginModalTransform(.rotate); return
+            case "r":
+                if editorState.selection.mode == .edit {
+                    editorState.beginModalTransform(.rotate)
+                } else {
+                    editorState.setActiveGizmoTool(.scale)
+                }
+                return
             case "s": editorState.beginModalTransform(.scale); return
-            case "e": if editorState.selection.mode == .edit { editorState.beginExtrudePreview(); return }
+            case "e":
+                if editorState.selection.mode == .edit {
+                    editorState.beginExtrudePreview()
+                } else {
+                    editorState.setActiveGizmoTool(.rotate)
+                }
+                return
             case "i": if editorState.selection.mode == .edit { editorState.beginInsetPreview(); return }
             case "m":
                 if editorState.selection.mode == .edit {
@@ -425,6 +506,7 @@ public final class ViewportMTKView: MTKView {
         if mods == .shift {
             switch chars {
             case "f": editorState.frameVisibleScene(); return
+            case "r": editorState.beginModalTransform(.rotate); return
             case "d":
                 if !editorState.selection.selectedObjectIDs.isEmpty {
                     _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
@@ -613,5 +695,135 @@ public final class ViewportMTKView: MTKView {
         } else {
             editorState.updateBrushCursor(worldPoint: nil, worldNormal: nil)
         }
+    }
+
+    // MARK: - Interactive 3D Gizmo Hit-Test & Drag Helpers (V1.1)
+
+    private func updateGizmoHover(at pt: NSPoint) {
+        guard editorState.overlayOptions.showGizmos,
+              editorState.selection.mode != .sculpt,
+              editorState.activeGizmoTool != .select,
+              let cam = editorState.currentPacket?.activeCamera,
+              let pivot = editorState.computeCurrentPivotWorld() else {
+            editorState.updateHoveredGizmoHandle(nil)
+            return
+        }
+
+        let screenPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
+        let vpSize = SIMD2<Double>(max(Double(bounds.width), 1.0), max(Double(bounds.height), 1.0))
+        let axisFrame = editorState.constraintBasisMatrix()
+        let hit = GizmoController.hitTest(
+            screenPointTopLeft: screenPt,
+            viewportSizePoints: vpSize,
+            camera: cam,
+            tool: editorState.activeGizmoTool,
+            pivotWorld: pivot,
+            axisFrame: axisFrame
+        )
+        editorState.updateHoveredGizmoHandle(hit)
+    }
+
+    private func tryBeginGizmoDrag(at pt: NSPoint) -> Bool {
+        guard editorState.overlayOptions.showGizmos,
+              editorState.selection.mode != .sculpt,
+              editorState.activeGizmoTool != .select,
+              editorState.modalSession == nil,
+              let cam = editorState.currentPacket?.activeCamera,
+              let pivot = editorState.computeCurrentPivotWorld() else {
+            return false
+        }
+
+        let screenPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
+        let vpSize = SIMD2<Double>(max(Double(bounds.width), 1.0), max(Double(bounds.height), 1.0))
+        let axisFrame = editorState.constraintBasisMatrix()
+
+        guard let handle = GizmoController.hitTest(
+            screenPointTopLeft: screenPt,
+            viewportSizePoints: vpSize,
+            camera: cam,
+            tool: editorState.activeGizmoTool,
+            pivotWorld: pivot,
+            axisFrame: axisFrame
+        ) else {
+            return false
+        }
+
+        guard let session = GizmoController.beginDrag(
+            screenPointTopLeft: screenPt,
+            viewportSizePoints: vpSize,
+            camera: cam,
+            tool: editorState.activeGizmoTool,
+            handle: handle,
+            space: editorState.transformSpace,
+            pivotWorld: pivot,
+            axisFrame: axisFrame
+        ) else {
+            return false
+        }
+
+        if editorState.beginGizmoPreview(session: session) {
+            dragMode = .gizmoDrag
+            return true
+        }
+        return false
+    }
+
+    private func continueGizmoDrag(to pt: NSPoint) {
+        guard let session = editorState.activeGizmoDrag,
+              let cam = editorState.currentPacket?.activeCamera else {
+            return
+        }
+        let screenPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
+        let vpSize = SIMD2<Double>(max(Double(bounds.width), 1.0), max(Double(bounds.height), 1.0))
+        let delta = GizmoController.updateDrag(
+            session: session,
+            screenPointTopLeft: screenPt,
+            viewportSizePoints: vpSize,
+            camera: cam,
+            snapSettings: editorState.snapSettings
+        )
+        editorState.updateGizmoPreview(delta: delta)
+    }
+
+    private func handlePieMenuShortcut(chars: String, keyCode: UInt16, mods: NSEvent.ModifierFlags) -> Bool {
+        if keyCode == 48 && mods.isEmpty { // Tab
+            editorState.closePieMenu()
+            editorState.toggleEditMode()
+            return true
+        }
+        if editorState.selection.mode == .edit {
+            if mods.isEmpty {
+                switch chars {
+                case "1": editorState.closePieMenu(); editorState.setComponentDomain(.vertex); return true
+                case "2": editorState.closePieMenu(); editorState.setComponentDomain(.edge); return true
+                case "3": editorState.closePieMenu(); editorState.setComponentDomain(.face); return true
+                case "e": editorState.closePieMenu(); editorState.beginExtrudePreview(); return true
+                case "i": editorState.closePieMenu(); editorState.beginInsetPreview(); return true
+                default: break
+                }
+            } else if mods == .command {
+                switch chars {
+                case "b": editorState.closePieMenu(); editorState.beginBevelPreview(); return true
+                case "r": editorState.closePieMenu(); editorState.beginLoopCutPreview(); return true
+                default: break
+                }
+            }
+        } else if mods.isEmpty {
+            switch chars {
+            case "1": editorState.closePieMenu(); editorState.shadingMode = .wireframe; editorState.reevaluateScene(); return true
+            case "2": editorState.closePieMenu(); editorState.shadingMode = .solid; editorState.reevaluateScene(); return true
+            case "3": editorState.closePieMenu(); editorState.shadingMode = .materialPreview; editorState.reevaluateScene(); return true
+            case "4": editorState.closePieMenu(); editorState.shadingMode = .sceneLit; editorState.reevaluateScene(); return true
+            case "a":
+                editorState.closePieMenu()
+                let defaultMat = editorState.snapshot.materials.keys.sorted().first
+                _ = editorState.commit(.addPrimitive(kind: .cube(), materialID: defaultMat))
+                return true
+            case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
+            case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true
+            default: break
+            }
+        }
+        return false
     }
 }

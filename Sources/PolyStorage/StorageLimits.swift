@@ -292,11 +292,13 @@ public struct ImageHeaderInfo: Sendable, Hashable {
     }
 }
 
-/// Inspects PNG IHDR and JPEG SOF headers directly from raw bytes WITHOUT allocating a decoded bitmap.
+/// Inspects PNG IHDR, JPEG SOF, and Radiance HDR headers directly from raw bytes WITHOUT allocating a decoded bitmap.
 public enum ImageHeaderInspector {
     private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    private static let hdrRadianceSignature: [UInt8] = Array("#?RADIANCE".utf8)
+    private static let hdrRGBESignature: [UInt8] = Array("#?RGBE".utf8)
 
-    /// Inspects raw encoded PNG or JPEG bytes, enforcing axis and single-image decoded size limits before any bitmap allocation.
+    /// Inspects raw encoded PNG, JPEG, or Radiance HDR bytes, enforcing axis and single-image decoded size limits before any bitmap allocation.
     public static func inspect(
         data: Data,
         expectedFormat: ImageFormat? = nil,
@@ -312,8 +314,10 @@ public enum ImageHeaderInspector {
             detectedFormat = .png
         } else if isJPEG(data) {
             detectedFormat = .jpeg
+        } else if isHDR(data) {
+            detectedFormat = .hdr
         } else {
-            throw StorageError.invalidImageHeader(member: memberName, detail: "Unrecognized image signature (expected PNG or JPEG).")
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Unrecognized image signature (expected PNG, JPEG, or Radiance HDR).")
         }
 
         if let expectedFormat, expectedFormat != detectedFormat {
@@ -329,6 +333,8 @@ public enum ImageHeaderInspector {
             dims = try parsePNGHeader(data: data, memberName: memberName)
         case .jpeg:
             dims = try parseJPEGHeader(data: data, memberName: memberName)
+        case .hdr:
+            dims = try parseHDRHeader(data: data, memberName: memberName)
         }
 
         guard dims.width > 0 && dims.height > 0 else {
@@ -348,7 +354,9 @@ public enum ImageHeaderInspector {
             )
         }
 
-        // Overflow-safe decoded RGBA8 calculation: width * height * 4
+        // Overflow-safe decoded memory calculation:
+        // RGBA8 = width * height * 4; Radiance HDR float-RGBA (RGBA32F) = width * height * 16.
+        let bytesPerPixel: UInt64 = (detectedFormat == .hdr) ? 16 : 4
         let (pixelCount, overflow1) = UInt64(dims.width).multipliedReportingOverflow(by: UInt64(dims.height))
         guard !overflow1 else {
             throw StorageError.limitExceeded(
@@ -358,7 +366,7 @@ public enum ImageHeaderInspector {
                 member: memberName
             )
         }
-        let (decodedBytes, overflow2) = pixelCount.multipliedReportingOverflow(by: 4)
+        let (decodedBytes, overflow2) = pixelCount.multipliedReportingOverflow(by: bytesPerPixel)
         guard !overflow2 else {
             throw StorageError.limitExceeded(
                 kind: "decodedTextureBytes",
@@ -393,6 +401,16 @@ public enum ImageHeaderInspector {
     public static func isJPEG(_ data: Data) -> Bool {
         guard data.count >= 3 else { return false }
         return data[data.startIndex] == 0xFF && data[data.startIndex + 1] == 0xD8 && data[data.startIndex + 2] == 0xFF
+    }
+
+    public static func isHDR(_ data: Data) -> Bool {
+        if data.count >= hdrRadianceSignature.count && data.prefix(hdrRadianceSignature.count).elementsEqual(hdrRadianceSignature) {
+            return true
+        }
+        if data.count >= hdrRGBESignature.count && data.prefix(hdrRGBESignature.count).elementsEqual(hdrRGBESignature) {
+            return true
+        }
+        return false
     }
 
     private static func readUInt16BE(_ data: Data, offset: Int) -> UInt16 {
@@ -517,5 +535,83 @@ public enum ImageHeaderInspector {
         }
 
         throw StorageError.invalidImageHeader(member: memberName, detail: "JPEG Start-Of-Frame (SOF) marker not found.")
+    }
+
+    private static func parseHDRHeader(data: Data, memberName: String) throws -> (width: Int, height: Int) {
+        let maxHeaderBytes = min(data.count, 65_536)
+        let base = data.startIndex
+        var offset = 0
+
+        func readHeaderLine() -> String? {
+            guard offset < maxHeaderBytes else { return nil }
+            let lineStart = offset
+            while offset < maxHeaderBytes && data[base + offset] != 0x0A {
+                offset += 1
+            }
+            guard offset < maxHeaderBytes else { return nil }
+            var lineEnd = offset
+            if lineEnd > lineStart && data[base + lineEnd - 1] == 0x0D {
+                lineEnd -= 1
+            }
+            offset += 1 // consume '\n'
+            let slice = data[(base + lineStart)..<(base + lineEnd)]
+            return String(decoding: slice, as: UTF8.self)
+        }
+
+        guard let magicLine = readHeaderLine(),
+              magicLine.hasPrefix("#?RADIANCE") || magicLine.hasPrefix("#?RGBE") else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Missing Radiance HDR '#?RADIANCE' or '#?RGBE' magic header.")
+        }
+
+        var foundBlankLine = false
+        while let line = readHeaderLine() {
+            if line.isEmpty {
+                foundBlankLine = true
+                break
+            }
+            if line.hasPrefix("FORMAT=") {
+                let fmt = line.dropFirst("FORMAT=".count).trimmingCharacters(in: .whitespaces).lowercased()
+                guard fmt == "32-bit_rle_rgbe" || fmt == "32-bit_rle_xyze" else {
+                    throw StorageError.invalidImageHeader(member: memberName, detail: "Unsupported Radiance HDR FORMAT '\(fmt)'.")
+                }
+            }
+        }
+
+        guard foundBlankLine else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Unterminated Radiance HDR header (missing blank separator line).")
+        }
+
+        guard let resolutionLine = readHeaderLine() else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Missing Radiance HDR resolution string.")
+        }
+
+        let tokens = resolutionLine.split(whereSeparator: { $0 == " " || $0 == "\t" })
+        guard tokens.count == 4 else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Malformed Radiance HDR resolution string '\(resolutionLine)'.")
+        }
+
+        let axis1 = tokens[0]
+        let axis2 = tokens[2]
+        guard let v1 = Int(tokens[1]), let v2 = Int(tokens[3]) else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Non-integer dimensions in Radiance HDR resolution string '\(resolutionLine)'.")
+        }
+
+        let width: Int
+        let height: Int
+        if (axis1 == "-Y" || axis1 == "+Y") && (axis2 == "+X" || axis2 == "-X") {
+            height = v1
+            width = v2
+        } else if (axis1 == "-X" || axis1 == "+X") && (axis2 == "+Y" || axis2 == "-Y") {
+            width = v1
+            height = v2
+        } else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Invalid Radiance HDR resolution axes '\(axis1) ... \(axis2)'.")
+        }
+
+        guard width > 0, height > 0, width <= Int(Int32.max), height <= Int(Int32.max) else {
+            throw StorageError.invalidImageHeader(member: memberName, detail: "Radiance HDR dimensions out of range (\(width)x\(height)).")
+        }
+
+        return (width, height)
     }
 }

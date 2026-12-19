@@ -26,12 +26,14 @@ struct PGDisplayVertexMSL {
 struct FrameUniforms {
     float4x4 viewProjMatrix;
     float4x4 viewMatrix;
+    float4x4 invViewProjMatrix;
     float4x4 lightViewProjMatrix;
     float4 backgroundColor;
     float4 envSkyColor;
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
+    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground, w = ambientIntensity
     uint lightCount;
     uint shadingMode;
     uint diagnosticMode;
@@ -52,8 +54,10 @@ struct InstanceUniforms {
 
 struct MaterialUniforms {
     float4 baseColorFactor;
-    float4 emissiveFactor; // rgb = emissive, w = alphaCutoff
-    float4 pbrParams;      // x = metallic, y = roughness, z = normalScale, w = occlusionStrength
+    float4 emissiveFactor;              // rgb = emissive, w = alphaCutoff
+    float4 pbrParams;                   // x = metallic, y = roughness, z = normalScale, w = occlusionStrength
+    float4 clearcoatTransmissionParams; // x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior
+    float4 sheenColorAndRoughness;      // xyz = sheenColor, w = sheenRoughness
     uint flags;
     uint pad0;
     uint pad1;
@@ -102,7 +106,7 @@ constant uint kResolveFlagToneMap          = 1u << 1;
 constant uint kResolveFlagEncodeSRGB       = 1u << 2;
 
 // ============================================================================
-// Helper Math
+// Helper Math, PBR 2.0 BRDF, HDRI Sampling & Soft Shadows
 // ============================================================================
 
 inline float3x3 extractNormalMatrix(constant InstanceUniforms& inst) {
@@ -119,6 +123,12 @@ inline float3 safeNormalize(float3 v, float3 fallback) {
         return v * rsqrt(lenSq);
     }
     return fallback;
+}
+
+inline void makeOrthoBasis(float3 n, thread float3& t, thread float3& b) {
+    float3 up = (abs(n.y) < 0.99f) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    t = safeNormalize(cross(up, n), float3(1.0f, 0.0f, 0.0f));
+    b = cross(n, t);
 }
 
 inline float3 fallbackCheckerLinear(float2 uv) {
@@ -147,6 +157,18 @@ inline float geometrySmith(float NdotV, float NdotL, float roughness) {
     return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
 }
 
+inline float distributionCharlie(float NdotH, float roughness) {
+    float alpha = max(roughness * roughness, 0.005f);
+    float invR = 1.0f / alpha;
+    float cos2h = NdotH * NdotH;
+    float sin2h = max(1.0f - cos2h, 0.0078125f);
+    return (2.0f + invR) * pow(sin2h, invR * 0.5f) / (2.0f * kPI);
+}
+
+inline float visibilityAshikhmin(float NdotV, float NdotL) {
+    return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
+}
+
 inline float3 fresnelSchlick(float cosTheta, float3 F0) {
     float x = saturate(1.0f - cosTheta);
     float x2 = x * x;
@@ -159,10 +181,110 @@ inline float3 fresnelSchlickRoughness(float cosTheta, float3 F0, float roughness
     return F0 + (max(float3(1.0f - roughness), F0) - F0) * (x2 * x2 * x);
 }
 
+// Equirectangular HDRI sampling (Y-up, right-handed, wrap-S / clamp-T)
+inline float2 directionToEquirectUV(float3 dir, float rotationRadians) {
+    float3 d = safeNormalize(dir, float3(0.0f, 1.0f, 0.0f));
+    float c = cos(rotationRadians);
+    float s = sin(rotationRadians);
+    float3 r = float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+    float phi = atan2(r.z, r.x);
+    float u = phi * (0.5f / kPI) + 0.5f;
+    float v = acos(clamp(r.y, -1.0f, 1.0f)) / kPI;
+    return float2(u, v);
+}
+
+inline float3 sample_hdri_equirect(
+    texture2d<float> hdriTex,
+    sampler hdriSampler,
+    float3 dir,
+    float rotationRadians
+) {
+    float2 uv = directionToEquirectUV(dir, rotationRadians);
+    return max(hdriTex.sample(hdriSampler, uv).rgb, float3(0.0f));
+}
+
+// Roughness-driven multi-tap specular IBL cone around reflection direction R
+inline float3 sampleHDRISpecular(
+    texture2d<float> hdriTex,
+    sampler hdriSampler,
+    float3 R,
+    float roughness,
+    float rotationRadians
+) {
+    float3 dir = safeNormalize(R, float3(0.0f, 1.0f, 0.0f));
+    float rClamped = saturate(roughness);
+    if (rClamped <= 0.045f) {
+        return sample_hdri_equirect(hdriTex, hdriSampler, dir, rotationRadians);
+    }
+
+    float3 T, B;
+    makeOrthoBasis(dir, T, B);
+
+    // Cone spread driven by roughness^2
+    float spread = rClamped * rClamped * 0.92f;
+    float3 accum = sample_hdri_equirect(hdriTex, hdriSampler, dir, rotationRadians) * 1.5f;
+    float weightSum = 1.5f;
+
+    const float goldenAngle = 2.39996323f;
+    for (int i = 0; i < 8; ++i) {
+        float frac = (float(i) + 0.5f) / 8.0f;
+        float rad = sqrt(frac) * spread;
+        float theta = float(i) * goldenAngle;
+        float3 offsetDir = safeNormalize(dir + (T * cos(theta) + B * sin(theta)) * rad, dir);
+        float w = max(dot(offsetDir, dir), 0.1f);
+        accum += sample_hdri_equirect(hdriTex, hdriSampler, offsetDir, rotationRadians) * w;
+        weightSum += w;
+    }
+    return accum / weightSum;
+}
+
+// 9-tap cosine-weighted hemisphere irradiance from equirectangular HDRI
+inline float3 sampleHDRIIrradiance(
+    texture2d<float> hdriTex,
+    sampler hdriSampler,
+    float3 N,
+    float rotationRadians
+) {
+    float3 normal = safeNormalize(N, float3(0.0f, 1.0f, 0.0f));
+    float3 T, B;
+    makeOrthoBasis(normal, T, B);
+
+    float3 accum = sample_hdri_equirect(hdriTex, hdriSampler, normal, rotationRadians) * 1.0f;
+    float weightSum = 1.0f;
+
+    // Inner ring at 36 deg elevation from normal (sin=0.588, cos=0.809)
+    const float sin1 = 0.587785f;
+    const float cos1 = 0.809017f;
+    for (int i = 0; i < 4; ++i) {
+        float a = float(i) * (kPI * 0.5f);
+        float3 d = normal * cos1 + (T * cos(a) + B * sin(a)) * sin1;
+        accum += sample_hdri_equirect(hdriTex, hdriSampler, d, rotationRadians) * cos1;
+        weightSum += cos1;
+    }
+
+    // Outer ring at 68 deg from normal rotated 45 deg (sin=0.927, cos=0.375)
+    const float sin2 = 0.927184f;
+    const float cos2 = 0.374607f;
+    for (int i = 0; i < 4; ++i) {
+        float a = float(i) * (kPI * 0.5f) + (kPI * 0.25f);
+        float3 d = normal * cos2 + (T * cos(a) + B * sin(a)) * sin2;
+        accum += sample_hdri_equirect(hdriTex, hdriSampler, d, rotationRadians) * cos2;
+        weightSum += cos2;
+    }
+
+    return accum / weightSum;
+}
+
+inline float interleavedGradientNoise(float2 pos) {
+    return fract(52.9829189f * fract(dot(pos, float2(0.06711056f, 0.00583715f))));
+}
+
+// 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
     float3 worldPos,
     float3 geomNormal,
     float3 lightDirToLight,
+    float2 fragCoord,
     constant FrameUniforms& frame,
     depth2d<float> shadowMap,
     sampler shadowSampler
@@ -181,38 +303,23 @@ inline float sampleShadowPCF(
         return 1.0f;
     }
 
-    float slope = 1.0f - max(dot(geomNormal, lightDirToLight), 0.0f);
-    float bias = frame.shadowParams.z * (1.0f + 2.5f * slope);
+    float NdotL = max(dot(geomNormal, lightDirToLight), 0.0f);
+    float tanSlope = sqrt(max(1.0f - NdotL * NdotL, 0.0f)) / max(NdotL, 0.15f);
+    float bias = clamp(frame.shadowParams.z * (1.0f + 0.85f * tanSlope), frame.shadowParams.z, frame.shadowParams.z * 8.0f);
     float compareDepth = ndc.z - bias;
-    float texel = frame.shadowParams.y;
+    float filterRadius = frame.shadowParams.y * 2.25f;
 
+    float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
+    const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
-    for (int dy = -1; dy <= 1; ++dy) {
-        for (int dx = -1; dx <= 1; ++dx) {
-            float2 offset = float2(float(dx), float(dy)) * texel;
-            visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth);
-        }
+
+    for (int k = 0; k < 16; ++k) {
+        float r = sqrt((float(k) + 0.5f) / 16.0f);
+        float theta = float(k) * goldenAngle + rotAngle;
+        float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth);
     }
-    return visibility / 9.0f;
-}
-
-inline float3 evalEnvironmentDiffuse(float3 N, float3 skyColor, float3 groundColor) {
-    float t = N.y * 0.5f + 0.5f;
-    return mix(groundColor, skyColor, t);
-}
-
-inline float3 evalEnvironmentSpecular(float3 R, float roughness, float3 skyColor, float3 groundColor) {
-    float horizon = pow(1.0f - abs(R.y), 3.0f);
-    float t = smoothstep(-0.35f, 0.65f, R.y);
-    float3 env = mix(groundColor, skyColor, t);
-    // Soft overhead studio softbox highlight attenuated by roughness
-    float3 softboxDir = normalize(float3(0.35f, 0.85f, 0.40f));
-    float specPower = mix(64.0f, 3.0f, roughness * roughness);
-    float softbox = pow(max(dot(R, softboxDir), 0.0f), specPower) * mix(0.65f, 0.12f, roughness);
-    float3 blurred = mix(env + skyColor * softbox + horizon * 0.12f * skyColor,
-                         mix(groundColor, skyColor, 0.5f),
-                         roughness * roughness);
-    return blurred;
+    return visibility * (1.0f / 16.0f);
 }
 
 inline float3 acesFilmicToneMap(float3 x) {
@@ -282,7 +389,50 @@ fragment void shadow_fragment(
 }
 
 // ============================================================================
-// 2. Main Scene PBR / Solid / Diagnostic Pass
+// 1b. Fullscreen HDRI Skybox Background Pass
+// ============================================================================
+
+struct SkyboxVaryings {
+    float4 position [[position]];
+    float2 ndc;
+};
+
+vertex SkyboxVaryings skybox_vertex(uint vid [[vertex_id]]) {
+    float2 positions[3] = {
+        float2(-1.0f, -1.0f),
+        float2( 3.0f, -1.0f),
+        float2(-1.0f,  3.0f)
+    };
+    SkyboxVaryings out;
+    out.position = float4(positions[vid], 1.0f, 1.0f);
+    out.ndc = positions[vid];
+    return out;
+}
+
+fragment float4 skybox_fragment(
+    SkyboxVaryings in [[stage_in]],
+    constant FrameUniforms& frame [[buffer(1)]],
+    texture2d<float> hdriTex [[texture(6)]],
+    sampler hdriSampler [[sampler(6)]]
+) {
+    float2 ndcUnjittered = in.ndc - frame.viewportParams.zw;
+    float4 nearH = frame.invViewProjMatrix * float4(ndcUnjittered, 0.0f, 1.0f);
+    float4 farH  = frame.invViewProjMatrix * float4(ndcUnjittered, 1.0f, 1.0f);
+    float3 pNear = nearH.xyz / ((abs(nearH.w) > 1e-6f) ? nearH.w : 1.0f);
+    float3 pFar  = farH.xyz  / ((abs(farH.w)  > 1e-6f) ? farH.w  : 1.0f);
+    float3 rayDir = safeNormalize(pFar - pNear, float3(0.0f, 0.0f, -1.0f));
+
+    float rotRad = frame.hdriParams.x;
+    float blur = saturate(frame.hdriParams.y);
+    float3 skyColor = (blur > 0.01f)
+        ? sampleHDRISpecular(hdriTex, hdriSampler, rayDir, blur * 0.72f, rotRad)
+        : sample_hdri_equirect(hdriTex, hdriSampler, rayDir, rotRad);
+
+    return float4(skyColor, 1.0f);
+}
+
+// ============================================================================
+// 2. Main Scene PBR 2.0 / Solid / Diagnostic Pass
 // ============================================================================
 
 struct MeshVaryings {
@@ -342,12 +492,14 @@ fragment float4 pbr_fragment(
     texture2d<float> occlusionTex [[texture(3)]],
     texture2d<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
+    texture2d<float> hdriTex [[texture(6)]],
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
     sampler occlusionSampler [[sampler(3)]],
     sampler emissiveSampler [[sampler(4)]],
-    sampler shadowSampler [[sampler(5)]]
+    sampler shadowSampler [[sampler(5)]],
+    sampler hdriSampler [[sampler(6)]]
 ) {
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor;
@@ -432,10 +584,21 @@ fragment float4 pbr_fragment(
         return float4(solidColor * alphaOut, alphaOut);
     }
 
-    // 6. Physically-Based GGX Metallic-Roughness Shading (sceneLit & materialPreview)
+    // 6. Physically-Based GGX Metallic-Roughness + Extended PBR 2.0 (Clearcoat, Charlie Sheen, Transmission/IOR)
     float NdotV = max(dot(N, V), 1e-4f);
-    float3 F0 = mix(float3(0.04f), baseColor.rgb, metallic);
+    float clearcoatFactor = saturate(mat.clearcoatTransmissionParams.x);
+    float clearcoatRoughness = max(saturate(mat.clearcoatTransmissionParams.y), 0.04f);
+    float transmissionFactor = saturate(mat.clearcoatTransmissionParams.z);
+    float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
+    float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
+    float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
+    float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));
+
+    float f0Dielectric = (ior - 1.0f) / (ior + 1.0f);
+    f0Dielectric = f0Dielectric * f0Dielectric;
+    float3 F0 = mix(float3(f0Dielectric), baseColor.rgb, metallic);
     float clampedRoughness = max(roughness, 0.04f);
+    float NdotV_cc = max(dot(geomN, V), 1e-4f);
     float3 Lo = float3(0.0f);
 
     uint count = min(frame.lightCount, kMaxLights);
@@ -458,7 +621,7 @@ fragment float4 pbr_fragment(
             // Directional light (intensity in lux)
             L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
             if (!shadowUsed && light.spotParams.z > 0.5f) {
-                shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, frame, shadowMapTex, shadowSampler);
+                shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
                 shadowUsed = true;
             }
         } else {
@@ -507,27 +670,88 @@ fragment float4 pbr_fragment(
         float3 F = fresnelSchlick(HdotV, F0);
 
         float3 kS = F;
-        float3 kD = (1.0f - kS) * (1.0f - metallic);
+        float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
         float3 diffuse = (kD * baseColor.rgb) / kPI;
         float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
-        float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
+        float3 brdf = diffuse + specular;
 
-        Lo += (diffuse + specular) * radiance * NdotL;
+        // Charlie velvet sheen lobe
+        if (sheenMax > 1e-5f) {
+            float Dsh = distributionCharlie(NdotH, sheenRoughness);
+            float Vsh = visibilityAshikhmin(NdotV, NdotL);
+            float3 sheenLobe = sheenColor * (Dsh * Vsh);
+            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+            brdf = brdf * sheenScale + sheenLobe;
+        }
+
+        float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
+        float3 directContrib = brdf * NdotL;
+
+        // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
+        if (clearcoatFactor > 1e-5f) {
+            float NdotL_cc = max(dot(geomN, L), 0.0f);
+            float NdotH_cc = max(dot(geomN, H), 0.0f);
+            float Fc = fresnelSchlick(HdotV, float3(0.04f)).r * clearcoatFactor;
+            float Dc = distributionGGX(NdotH_cc, clearcoatRoughness);
+            float Gc = geometrySmith(NdotV_cc, max(NdotL_cc, 1e-4f), clearcoatRoughness);
+            float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV_cc * max(NdotL_cc, 1e-4f), 1e-5f);
+            directContrib = directContrib * (1.0f - Fc) + float3(ccSpec) * NdotL_cc;
+        }
+
+        Lo += directContrib * radiance;
     }
 
-    // 7. Environment Diffuse + Specular IBL
-    float ambientIntensity = frame.envSkyColor.w;
-    if (ambientIntensity > 0.0f) {
+    // 7. HDRI Environment Diffuse Irradiance + Roughness-Driven Specular IBL + Clearcoat/Sheen/Transmission
+    float ambientIntensity = frame.hdriParams.w;
+    float rotRad = frame.hdriParams.x;
+    bool skyboxVisible = (frame.hdriParams.z > 0.5f);
+
+    if (ambientIntensity > 0.0f || (transmissionFactor > 1e-5f && skyboxVisible)) {
         float3 Fenv = fresnelSchlickRoughness(NdotV, F0, clampedRoughness);
-        float3 kDenv = (1.0f - Fenv) * (1.0f - metallic);
-        float3 envDiff = evalEnvironmentDiffuse(N, frame.envSkyColor.rgb, frame.envGroundColor.rgb);
+        float3 kDenv = (1.0f - Fenv) * (1.0f - metallic) * (1.0f - transmissionFactor);
+
+        float3 envDiff = sampleHDRIIrradiance(hdriTex, hdriSampler, N, rotRad);
         float3 R = reflect(-V, N);
-        float3 envSpec = evalEnvironmentSpecular(R, clampedRoughness, frame.envSkyColor.rgb, frame.envGroundColor.rgb);
-        // Specular BRDF approximation for environment term
-        float2 envBRDF = float2(1.0f - clampedRoughness * 0.55f, clampedRoughness * 0.25f);
-        float3 ibl = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
-        Lo += ibl;
+        float3 envSpec = sampleHDRISpecular(hdriTex, hdriSampler, R, clampedRoughness, rotRad);
+
+        float2 envBRDF = float2(1.0f - clampedRoughness * 0.50f, clampedRoughness * 0.20f);
+        float3 iblBase = (kDenv * baseColor.rgb * envDiff + envSpec * (Fenv * envBRDF.x + envBRDF.y)) * (ambientIntensity * ao);
+
+        // Grazing velvet sheen environment bounce
+        if (sheenMax > 1e-5f && ambientIntensity > 0.0f) {
+            float sheenGrazing = pow(1.0f - NdotV, 3.0f);
+            float3 sheenEnv = sampleHDRISpecular(hdriTex, hdriSampler, R, max(sheenRoughness, 0.35f), rotRad);
+            float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+            iblBase = iblBase * sheenScale + sheenColor * sheenEnv * (0.35f + 0.65f * sheenGrazing) * (ambientIntensity * ao);
+        }
+
+        // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
+        if (transmissionFactor > 1e-5f) {
+            float eta = 1.0f / ior;
+            float3 refrDir = refract(-V, N, eta);
+            if (dot(refrDir, refrDir) < 1e-6f) {
+                // Total internal reflection fallback
+                refrDir = R;
+            }
+            float3 refrEnv = sampleHDRISpecular(hdriTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
+            float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
+            float transScale = skyboxVisible ? max(ambientIntensity, 1.0f) : ambientIntensity;
+            float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
+            // Ensure specular reflection on glass stays bright at grazing angles
+            float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);
+            iblBase += transmitted + glassRefl;
+        }
+
+        // Clearcoat IBL specular reflection with Fresnel attenuation of base IBL
+        if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
+            float FcEnv = fresnelSchlickRoughness(NdotV_cc, float3(0.04f), clearcoatRoughness).r * clearcoatFactor;
+            float3 Rcc = reflect(-V, geomN);
+            float3 envSpecCC = sampleHDRISpecular(hdriTex, hdriSampler, Rcc, clearcoatRoughness, rotRad);
+            iblBase = iblBase * (1.0f - FcEnv) + envSpecCC * (FcEnv * ambientIntensity * ao);
+        }
+
+        Lo += iblBase;
     }
 
     // 8. Emissive

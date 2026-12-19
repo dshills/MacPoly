@@ -540,10 +540,21 @@ public enum PackageCodec {
 
     // MARK: - Material Codec (`materials/<uuid>.json`)
 
+    private static func imageFormat(forExtension ext: String) -> ImageFormat? {
+        switch ext {
+        case "png": return .png
+        case "jpg": return .jpeg
+        case "hdr": return .hdr
+        default: return nil
+        }
+    }
+
     private static let materialKnownKeys: Set<String> = [
         "id", "name", "baseColorFactor", "metallicFactor", "roughnessFactor",
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
-        "alphaMode", "alphaCutoff", "textures"
+        "alphaMode", "alphaCutoff", "textures",
+        "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
+        "transmissionFactor", "ior"
     ]
 
     public static func encodeMaterial(
@@ -599,6 +610,26 @@ public enum PackageCodec {
 
         if !texturesObj.isEmpty {
             obj["textures"] = .object(texturesObj)
+        }
+
+        // Extended PBR 2.0 properties: emit ONLY when non-default so v1.0 packages keep identical SHA-256 hashes.
+        if abs(material.clearcoatFactor - 0.0) > 1e-12 {
+            obj["clearcoatFactor"] = .double(material.clearcoatFactor)
+        }
+        if abs(material.clearcoatRoughness - 0.0) > 1e-12 {
+            obj["clearcoatRoughness"] = .double(material.clearcoatRoughness)
+        }
+        if abs(material.sheenColor.x) > 1e-12 || abs(material.sheenColor.y) > 1e-12 || abs(material.sheenColor.z) > 1e-12 {
+            obj["sheenColor"] = .vec3(material.sheenColor)
+        }
+        if abs(material.sheenRoughness - 0.5) > 1e-12 {
+            obj["sheenRoughness"] = .double(material.sheenRoughness)
+        }
+        if abs(material.transmissionFactor - 0.0) > 1e-12 {
+            obj["transmissionFactor"] = .double(material.transmissionFactor)
+        }
+        if abs(material.ior - 1.5) > 1e-12 {
+            obj["ior"] = .double(material.ior)
         }
 
         try mergeUnknownKeys(prefix: "material:\(material.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
@@ -680,7 +711,7 @@ public enum PackageCodec {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' has invalid 'imageSHA256'.")
             }
             guard let ext = bObj["imageExtension"]?.stringValue,
-                  let fmt: ImageFormat = (ext == "png" ? .png : (ext == "jpg" ? .jpeg : nil)) else {
+                  let fmt = imageFormat(forExtension: ext) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Texture slot '\(slot)' has invalid 'imageExtension'.")
             }
             guard let samplerObj = bObj["sampler"]?.objectValue else {
@@ -735,6 +766,64 @@ public enum PackageCodec {
         let occTex = try decodeBinding("occlusion")
         let emissiveTex = try decodeBinding("emissive")
 
+        // Extended PBR 2.0 optional fields (default to v1.0 values if omitted)
+        let clearcoatFactor: Double
+        if let val = dict["clearcoatFactor"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'clearcoatFactor'.")
+            }
+            clearcoatFactor = v
+        } else {
+            clearcoatFactor = 0.0
+        }
+
+        let clearcoatRoughness: Double
+        if let val = dict["clearcoatRoughness"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'clearcoatRoughness'.")
+            }
+            clearcoatRoughness = v
+        } else {
+            clearcoatRoughness = 0.0
+        }
+
+        let sheenColor: SIMD3<Double>
+        if let val = dict["sheenColor"], !val.isNull {
+            sheenColor = try val.asVec3(member: member, path: "$.sheenColor")
+        } else {
+            sheenColor = .zero
+        }
+
+        let sheenRoughness: Double
+        if let val = dict["sheenRoughness"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'sheenRoughness'.")
+            }
+            sheenRoughness = v
+        } else {
+            sheenRoughness = 0.5
+        }
+
+        let transmissionFactor: Double
+        if let val = dict["transmissionFactor"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'transmissionFactor'.")
+            }
+            transmissionFactor = v
+        } else {
+            transmissionFactor = 0.0
+        }
+
+        let ior: Double
+        if let val = dict["ior"], !val.isNull {
+            guard let v = val.doubleValue, v >= 0.0 else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'ior'.")
+            }
+            ior = v
+        } else {
+            ior = 1.5
+        }
+
         let lossless = captureUnknownKeys(
             from: dict,
             knownKeys: materialKnownKeys,
@@ -758,7 +847,13 @@ public enum PackageCodec {
             metallicRoughnessTexture: mrTex,
             normalTexture: normTex,
             occlusionTexture: occTex,
-            emissiveTexture: emissiveTex
+            emissiveTexture: emissiveTex,
+            clearcoatFactor: clearcoatFactor,
+            clearcoatRoughness: clearcoatRoughness,
+            sheenColor: sheenColor,
+            sheenRoughness: sheenRoughness,
+            transmissionFactor: transmissionFactor,
+            ior: ior
         )
         return (material, lossless)
     }
@@ -1081,7 +1176,8 @@ public enum PackageCodec {
 
     private static let environmentKnownKeys: Set<String> = [
         "preset", "backgroundColor", "ambientColor", "ambientIntensity",
-        "exposureStops", "studioPreviewOverride"
+        "exposureStops", "studioPreviewOverride",
+        "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground"
     ]
 
     public static func encodeScene(
@@ -1226,6 +1322,19 @@ public enum PackageCodec {
             "exposureStops": .double(snapshot.environment.exposureStops),
             "studioPreviewOverride": .bool(snapshot.environment.studioPreviewOverride)
         ]
+        // Optional HDRI environment fields: emit ONLY when non-default so v1.0 scenes keep identical SHA-256 hashes.
+        if let hdriID = snapshot.environment.hdriImageID {
+            envObj["hdriImageID"] = .string(hdriID.uuidString)
+        }
+        if abs(snapshot.environment.hdriRotationDegrees - 0.0) > 1e-12 {
+            envObj["hdriRotationDegrees"] = .double(snapshot.environment.hdriRotationDegrees)
+        }
+        if abs(snapshot.environment.hdriBackgroundBlur - 0.15) > 1e-12 {
+            envObj["hdriBackgroundBlur"] = .double(snapshot.environment.hdriBackgroundBlur)
+        }
+        if snapshot.environment.hdriVisibleInBackground {
+            envObj["hdriVisibleInBackground"] = .bool(true)
+        }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -1620,6 +1729,38 @@ public enum PackageCodec {
         let bgColor = try bgVal.asVec3(member: member, path: "$.environment.backgroundColor")
         let ambientIntensity = envObj["ambientIntensity"]?.doubleValue ?? 0.35
         let studioOverride = envObj["studioPreviewOverride"]?.boolValue ?? false
+        let hdriImageID: ImageID? = try decodeNullableEntityID(envObj["hdriImageID"], key: "hdriImageID", member: member)
+
+        let hdriRotationDegrees: Double
+        if let val = envObj["hdriRotationDegrees"], !val.isNull {
+            guard let v = val.doubleValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.hdriRotationDegrees'.")
+            }
+            hdriRotationDegrees = v
+        } else {
+            hdriRotationDegrees = 0.0
+        }
+
+        let hdriBackgroundBlur: Double
+        if let val = envObj["hdriBackgroundBlur"], !val.isNull {
+            guard let v = val.doubleValue, (0.0...1.0).contains(v) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.hdriBackgroundBlur'.")
+            }
+            hdriBackgroundBlur = v
+        } else {
+            hdriBackgroundBlur = 0.15
+        }
+
+        let hdriVisibleInBackground: Bool
+        if let val = envObj["hdriVisibleInBackground"], !val.isNull {
+            guard let b = val.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.hdriVisibleInBackground'.")
+            }
+            hdriVisibleInBackground = b
+        } else {
+            hdriVisibleInBackground = false
+        }
+
         if !captureUnknownKeys(from: envObj, knownKeys: environmentKnownKeys, prefix: "scene.environment:", into: &unknownOptionalJSON, limits: limits) {
             lossless = false
         }
@@ -1628,7 +1769,11 @@ public enum PackageCodec {
             backgroundColor: bgColor,
             exposureStops: exposureStops,
             ambientIntensity: ambientIntensity,
-            studioPreviewOverride: studioOverride
+            studioPreviewOverride: studioOverride,
+            hdriImageID: hdriImageID,
+            hdriRotationDegrees: hdriRotationDegrees,
+            hdriBackgroundBlur: hdriBackgroundBlur,
+            hdriVisibleInBackground: hdriVisibleInBackground
         )
 
         // Resources index
@@ -1675,7 +1820,7 @@ public enum PackageCodec {
                     guard let iObj = item.objectValue,
                           let sha = iObj["sha256"]?.stringValue, isValidSHA256Hex(sha),
                           let ext = iObj["extension"]?.stringValue,
-                          let fmt: ImageFormat = (ext == "png" ? .png : (ext == "jpg" ? .jpeg : nil)) else {
+                          let fmt = imageFormat(forExtension: ext) else {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Invalid entry in resources.imageResources.")
                     }
                     let id: ImageID

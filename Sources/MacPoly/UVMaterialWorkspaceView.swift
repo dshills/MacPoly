@@ -336,17 +336,36 @@ public struct MaterialEditorPanelView: View {
             blue: min(1, max(0, pow(mat.baseColorFactor.z, 1.0 / 2.2)))
         )
         let highlightOpacity = max(0.15, (1.0 - mat.roughnessFactor) * (0.45 + 0.55 * mat.metallicFactor))
+        let coatOpacity = mat.clearcoatFactor * (1.0 - mat.clearcoatRoughness * 0.65) * 0.75
+        let sheenColor = Color(
+            red: min(1, max(0, pow(mat.sheenColor.x, 1.0 / 2.2))),
+            green: min(1, max(0, pow(mat.sheenColor.y, 1.0 / 2.2))),
+            blue: min(1, max(0, pow(mat.sheenColor.z, 1.0 / 2.2)))
+        )
+        let hasSheen = (mat.sheenColor.x + mat.sheenColor.y + mat.sheenColor.z) > 0.01
 
         return HStack {
             Spacer()
             ZStack {
+                if mat.transmissionFactor > 0.05 {
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.secondary.opacity(0.22), Color.primary.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 78, height: 78)
+                }
+
                 Circle()
                     .fill(
                         RadialGradient(
                             colors: [
                                 Color.white.opacity(highlightOpacity),
-                                base,
-                                base.opacity(0.35)
+                                base.opacity(max(0.22, 1.0 - mat.transmissionFactor * 0.72)),
+                                base.opacity(max(0.15, 0.35 * (1.0 - mat.transmissionFactor * 0.5)))
                             ],
                             center: UnitPoint(x: 0.34, y: 0.30),
                             startRadius: 4,
@@ -354,9 +373,32 @@ public struct MaterialEditorPanelView: View {
                         )
                     )
                     .frame(width: 78, height: 78)
-                    .overlay(Circle().stroke(.secondary.opacity(0.4), lineWidth: 1))
-                    .shadow(radius: 4)
+
+                if coatOpacity > 0.05 {
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color.white.opacity(coatOpacity), Color.clear],
+                                center: UnitPoint(x: 0.28, y: 0.24),
+                                startRadius: 1,
+                                endRadius: 22
+                            )
+                        )
+                        .frame(width: 78, height: 78)
+                }
+
+                if hasSheen {
+                    Circle()
+                        .strokeBorder(sheenColor.opacity(0.75 * (1.0 - mat.sheenRoughness * 0.4)), lineWidth: 2.5)
+                        .blur(radius: 1.0)
+                        .frame(width: 76, height: 76)
+                }
+
+                Circle()
+                    .stroke(.secondary.opacity(0.4), lineWidth: 1)
+                    .frame(width: 78, height: 78)
             }
+            .shadow(radius: 4)
             Spacer()
         }
         .padding(.vertical, 4)
@@ -397,6 +439,11 @@ public struct MaterialEditorPanelView: View {
                 }
             }
 
+            // 1-Click PBR Material Presets (V1.1)
+            MaterialPresetsGridView(material: mat) { updated in
+                _ = editorState.commit(.updateMaterial(material: updated))
+            }
+
             // Base color sliders (linear RGB)
             colorChannelSlider("Base R", value: mat.baseColorFactor.x) { v in
                 var copy = mat; copy.baseColorFactor.x = v
@@ -426,6 +473,11 @@ public struct MaterialEditorPanelView: View {
             colorChannelSlider("Occlusion", value: mat.occlusionStrength) { v in
                 var copy = mat; copy.occlusionStrength = v
                 _ = editorState.commit(.updateMaterial(material: copy))
+            }
+
+            // Collapsible Extended PBR 2.0 (Clearcoat, Transmission/Glass, IOR, Sheen)
+            AdvancedPBRMaterialSectionView(material: mat) { updated in
+                _ = editorState.commit(.updateMaterial(material: updated))
             }
 
             Toggle("Double-Sided", isOn: Binding(
@@ -608,5 +660,282 @@ public struct MaterialEditorPanelView: View {
         } catch {
             editorState.reportTransientError("Failed to load image '\(url.lastPathComponent)': \(error.localizedDescription)")
         }
+    }
+}
+
+// MARK: - Extended PBR 2.0 Material Presets & Collapsible Controls (V1.1)
+
+public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
+    case brushedAluminum = "Brushed Aluminum"
+    case clearcoatRed = "Clearcoat Red"
+    case frostedGlass = "Frosted Glass"
+    case matteCeramic = "Matte Ceramic"
+    case warmOak = "Warm Oak"
+    case darkStone = "Dark Stone"
+
+    public var id: String { rawValue }
+
+    public var swatchColor: Color {
+        switch self {
+        case .brushedAluminum: return Color(red: 0.85, green: 0.87, blue: 0.90)
+        case .clearcoatRed: return Color(red: 0.82, green: 0.14, blue: 0.14)
+        case .frostedGlass: return Color(red: 0.78, green: 0.90, blue: 0.98)
+        case .matteCeramic: return Color(red: 0.91, green: 0.89, blue: 0.86)
+        case .warmOak: return Color(red: 0.64, green: 0.44, blue: 0.26)
+        case .darkStone: return Color(red: 0.28, green: 0.30, blue: 0.32)
+        }
+    }
+
+    public func apply(to material: MaterialResource) -> MaterialResource {
+        var copy = material
+        switch self {
+        case .brushedAluminum:
+            copy.baseColorFactor = SIMD4<Double>(0.84, 0.86, 0.89, 1.0)
+            copy.metallicFactor = 0.95
+            copy.roughnessFactor = 0.28
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.1
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .clearcoatRed:
+            copy.baseColorFactor = SIMD4<Double>(0.68, 0.04, 0.04, 1.0)
+            copy.metallicFactor = 0.15
+            copy.roughnessFactor = 0.32
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.06
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .frostedGlass:
+            copy.baseColorFactor = SIMD4<Double>(0.92, 0.96, 1.0, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.22
+            copy.clearcoatFactor = 0.25
+            copy.clearcoatRoughness = 0.08
+            copy.transmissionFactor = 0.92
+            copy.ior = 1.52
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = true
+        case .matteCeramic:
+            copy.baseColorFactor = SIMD4<Double>(0.86, 0.84, 0.80, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.65
+            copy.clearcoatFactor = 0.20
+            copy.clearcoatRoughness = 0.18
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.sheenColor = SIMD3<Double>(0.15, 0.14, 0.13)
+            copy.sheenRoughness = 0.6
+            copy.doubleSided = false
+        case .warmOak:
+            copy.baseColorFactor = SIMD4<Double>(0.42, 0.24, 0.11, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.52
+            copy.clearcoatFactor = 0.30
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.sheenColor = SIMD3<Double>(0.18, 0.12, 0.06)
+            copy.sheenRoughness = 0.7
+            copy.doubleSided = false
+        case .darkStone:
+            copy.baseColorFactor = SIMD4<Double>(0.14, 0.15, 0.16, 1.0)
+            copy.metallicFactor = 0.05
+            copy.roughnessFactor = 0.78
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.2
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.sheenColor = SIMD3<Double>(0.08, 0.09, 0.10)
+            copy.sheenRoughness = 0.85
+            copy.doubleSided = false
+        }
+        return copy
+    }
+}
+
+public struct MaterialPresetsGridView: View {
+    public let material: MaterialResource
+    public let onApply: @MainActor (MaterialResource) -> Void
+
+    public init(material: MaterialResource, onApply: @escaping @MainActor (MaterialResource) -> Void) {
+        self.material = material
+        self.onApply = onApply
+    }
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 5),
+        GridItem(.flexible(), spacing: 5)
+    ]
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Material Presets")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            LazyVGrid(columns: columns, spacing: 5) {
+                ForEach(StudioMaterialPreset.allCases) { preset in
+                    Button {
+                        onApply(preset.apply(to: material))
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(preset.swatchColor)
+                                .frame(width: 10, height: 10)
+                                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.5))
+                            Text(preset.rawValue)
+                                .font(.caption2.weight(.medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Apply \(preset.rawValue) PBR preset")
+                    .accessibilityLabel("Apply \(preset.rawValue) material preset")
+                    .accessibilityIdentifier("macpoly.material.preset.\(preset.rawValue.lowercased().replacingOccurrences(of: " ", with: "_"))")
+                }
+            }
+        }
+    }
+}
+
+public struct AdvancedPBRMaterialSectionView: View {
+    public let material: MaterialResource
+    public let onUpdate: @MainActor (MaterialResource) -> Void
+
+    @State private var isExpanded: Bool = false
+
+    public init(material: MaterialResource, onUpdate: @escaping @MainActor (MaterialResource) -> Void) {
+        self.material = material
+        self.onUpdate = onUpdate
+    }
+
+    public var body: some View {
+        DisclosureGroup(isExpanded: $isExpanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                pbrSlider("Clearcoat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat") { v in
+                    var copy = material; copy.clearcoatFactor = v; onUpdate(copy)
+                }
+                pbrSlider("Coat Rough", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness") { v in
+                    var copy = material; copy.clearcoatRoughness = v; onUpdate(copy)
+                }
+
+                Divider().padding(.vertical, 1)
+
+                pbrSlider("Glass Trans", value: material.transmissionFactor, range: 0...1, id: "transmission") { v in
+                    var copy = material; copy.transmissionFactor = v; onUpdate(copy)
+                }
+                pbrSlider("IOR", value: material.ior, range: 1.0...2.5, id: "ior") { v in
+                    var copy = material; copy.ior = v; onUpdate(copy)
+                }
+
+                Divider().padding(.vertical, 1)
+
+                HStack {
+                    Text("Sheen Color")
+                        .font(.caption)
+                        .frame(width: 72, alignment: .leading)
+                    ColorPicker(
+                        "",
+                        selection: Binding(
+                            get: { Self.linearToColor(material.sheenColor) },
+                            set: { newColor in
+                                MainActor.assumeIsolated {
+                                    var copy = material
+                                    copy.sheenColor = Self.colorToLinear(newColor)
+                                    onUpdate(copy)
+                                }
+                            }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .labelsHidden()
+                    .accessibilityLabel("Sheen Color")
+                    .accessibilityIdentifier("macpoly.material.advanced.sheenColor")
+                    Spacer()
+                    if material.sheenColor != .zero {
+                        Button("Reset") {
+                            var copy = material
+                            copy.sheenColor = .zero
+                            onUpdate(copy)
+                        }
+                        .controlSize(.mini)
+                    }
+                }
+
+                pbrSlider("Sheen Rough", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness") { v in
+                    var copy = material; copy.sheenRoughness = v; onUpdate(copy)
+                }
+            }
+            .padding(.top, 4)
+        } label: {
+            HStack(spacing: 5) {
+                Text("Advanced PBR (Coat / Glass / Sheen)")
+                    .font(.caption.weight(.semibold))
+                if material.usesExtendedPBR {
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 6, height: 6)
+                }
+            }
+        }
+        .accessibilityIdentifier("macpoly.material.advancedPBR")
+    }
+
+    private func pbrSlider(
+        _ title: String,
+        value: Double,
+        range: ClosedRange<Double>,
+        id: String,
+        onChange: @escaping @MainActor (Double) -> Void
+    ) -> some View {
+        HStack {
+            Text(title)
+                .font(.caption)
+                .frame(width: 72, alignment: .leading)
+            Slider(
+                value: Binding(
+                    get: { value },
+                    set: { newVal in MainActor.assumeIsolated { onChange(newVal) } }
+                ),
+                in: range
+            )
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("macpoly.material.advanced.\(id)")
+            Text(String(format: "%.2f", value))
+                .font(.caption2.monospacedDigit())
+                .frame(width: 34, alignment: .trailing)
+        }
+    }
+
+    nonisolated private static func linearToColor(_ rgb: SIMD3<Double>) -> Color {
+        Color(
+            red: min(1.0, max(0.0, pow(max(0.0, rgb.x), 1.0 / 2.2))),
+            green: min(1.0, max(0.0, pow(max(0.0, rgb.y), 1.0 / 2.2))),
+            blue: min(1.0, max(0.0, pow(max(0.0, rgb.z), 1.0 / 2.2)))
+        )
+    }
+
+    private static func colorToLinear(_ color: Color) -> SIMD3<Double> {
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .black
+        return SIMD3<Double>(
+            pow(Double(max(0.0, ns.redComponent)), 2.2),
+            pow(Double(max(0.0, ns.greenComponent)), 2.2),
+            pow(Double(max(0.0, ns.blueComponent)), 2.2)
+        )
     }
 }

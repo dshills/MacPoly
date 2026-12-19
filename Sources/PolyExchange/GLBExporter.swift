@@ -1352,6 +1352,7 @@ public enum GLBExporter {
         var materialsJSON: [[String: Any]] = []
         var materialIndexByID: [MaterialID: Int] = [:]
         var materialNameAllocator = UniqueNameAllocator()
+        var extensionsUsed = Set<String>()
 
         func ensureTexture(_ binding: TextureBinding?) -> Int? {
             guard let binding, let img = plan.snapshot.images[binding.imageID] else { return nil }
@@ -1473,6 +1474,36 @@ public enum GLBExporter {
             case .mask(let cutoff):
                 matObj["alphaMode"] = "MASK"
                 matObj["alphaCutoff"] = clamp01(cutoff)
+            }
+
+            // glTF 2.0 Extended PBR: emit extensions ONLY when non-default so v1.0 core scenes emit zero extensions.
+            var matExtensions: [String: Any] = [:]
+            if mat.clearcoatFactor.isFinite && mat.clearcoatFactor > 0.0 {
+                var clearcoatExt: [String: Any] = [
+                    "clearcoatFactor": clamp01(mat.clearcoatFactor)
+                ]
+                let ccRough = clamp01(mat.clearcoatRoughness)
+                if ccRough > 0.0 {
+                    clearcoatExt["clearcoatRoughnessFactor"] = ccRough
+                }
+                matExtensions["KHR_materials_clearcoat"] = clearcoatExt
+                extensionsUsed.insert("KHR_materials_clearcoat")
+            }
+            if mat.transmissionFactor.isFinite && mat.transmissionFactor > 0.0 {
+                matExtensions["KHR_materials_transmission"] = [
+                    "transmissionFactor": clamp01(mat.transmissionFactor)
+                ]
+                extensionsUsed.insert("KHR_materials_transmission")
+            }
+            if mat.ior.isFinite && abs(mat.ior - 1.5) > 1e-6 {
+                let safeIOR = mat.ior <= 0.0 ? 0.0 : max(1.0, mat.ior)
+                matExtensions["KHR_materials_ior"] = [
+                    "ior": safeIOR
+                ]
+                extensionsUsed.insert("KHR_materials_ior")
+            }
+            if !matExtensions.isEmpty {
+                matObj["extensions"] = matExtensions
             }
 
             let matIdx = materialsJSON.count
@@ -1668,6 +1699,7 @@ public enum GLBExporter {
             ]
         ]
 
+        if !extensionsUsed.isEmpty { gltfRoot["extensionsUsed"] = extensionsUsed.sorted() }
         if !nodesJSON.isEmpty { gltfRoot["nodes"] = nodesJSON }
         if !meshesJSON.isEmpty { gltfRoot["meshes"] = meshesJSON }
         if !camerasJSON.isEmpty { gltfRoot["cameras"] = camerasJSON }

@@ -115,26 +115,64 @@ public enum GizmoKind: Sendable, Hashable {
     case scale
 }
 
-/// Active gizmo state for overlay drawing.
+/// Active gizmo state for overlay drawing (supports both V1.0 and V1.1 interactive gizmo fields).
 public struct GizmoOverlayState: Sendable, Hashable {
     public var kind: GizmoKind
     public var worldPosition: SIMD3<Double>
     public var worldOrientation: simd_double3x3
     public var scale: Double
     public var activeAxis: Axis3D?
+    public var activeHandle: GizmoHandle?
+    public var hoveredHandle: GizmoHandle?
+
+    public var tool: GizmoToolKind {
+        get { GizmoToolKind(gizmoKind: kind) }
+        set { kind = newValue.gizmoKind }
+    }
+
+    public var axisFrame: simd_double3x3 {
+        get { worldOrientation }
+        set { worldOrientation = newValue }
+    }
+
+    public var worldScale: Double {
+        get { scale }
+        set { scale = newValue }
+    }
 
     public init(
         kind: GizmoKind = .none,
         worldPosition: SIMD3<Double> = .zero,
         worldOrientation: simd_double3x3 = matrix_identity_double3x3,
         scale: Double = 1.0,
-        activeAxis: Axis3D? = nil
+        activeAxis: Axis3D? = nil,
+        activeHandle: GizmoHandle? = nil,
+        hoveredHandle: GizmoHandle? = nil
     ) {
         self.kind = kind
         self.worldPosition = worldPosition
         self.worldOrientation = worldOrientation
         self.scale = scale
-        self.activeAxis = activeAxis
+        self.activeAxis = activeAxis ?? activeHandle?.axis3D
+        self.activeHandle = activeHandle ?? activeAxis.map { GizmoHandle(axis3D: $0) }
+        self.hoveredHandle = hoveredHandle
+    }
+
+    public init(
+        tool: GizmoToolKind,
+        worldPosition: SIMD3<Double> = .zero,
+        axisFrame: simd_double3x3 = matrix_identity_double3x3,
+        worldScale: Double = 1.0,
+        activeHandle: GizmoHandle? = nil,
+        hoveredHandle: GizmoHandle? = nil
+    ) {
+        self.kind = tool.gizmoKind
+        self.worldPosition = worldPosition
+        self.worldOrientation = axisFrame
+        self.scale = worldScale
+        self.activeAxis = activeHandle?.axis3D
+        self.activeHandle = activeHandle
+        self.hoveredHandle = hoveredHandle
     }
 
     public static func == (lhs: GizmoOverlayState, rhs: GizmoOverlayState) -> Bool {
@@ -142,6 +180,8 @@ public struct GizmoOverlayState: Sendable, Hashable {
         lhs.worldPosition == rhs.worldPosition &&
         lhs.scale == rhs.scale &&
         lhs.activeAxis == rhs.activeAxis &&
+        lhs.activeHandle == rhs.activeHandle &&
+        lhs.hoveredHandle == rhs.hoveredHandle &&
         lhs.worldOrientation.columns.0 == rhs.worldOrientation.columns.0 &&
         lhs.worldOrientation.columns.1 == rhs.worldOrientation.columns.1 &&
         lhs.worldOrientation.columns.2 == rhs.worldOrientation.columns.2
@@ -152,6 +192,8 @@ public struct GizmoOverlayState: Sendable, Hashable {
         hasher.combine(worldPosition)
         hasher.combine(scale)
         hasher.combine(activeAxis)
+        hasher.combine(activeHandle)
+        hasher.combine(hoveredHandle)
     }
 }
 
@@ -281,6 +323,7 @@ public enum ShaderTextureIndex {
     public static let occlusion: Int = 3
     public static let emissive: Int = 4
     public static let shadowMap: Int = 5
+    public static let hdriEnv: Int = 6
 }
 
 public enum ShaderConstants {
@@ -288,10 +331,11 @@ public enum ShaderConstants {
     public static let shadowMapSize: Int = 2048
 }
 
-/// Frame-wide uniforms shared between vertex and fragment stages (288 bytes).
+/// Frame-wide uniforms shared between vertex and fragment stages (368 bytes).
 public struct FrameUniforms: Sendable {
     public var viewProjMatrix: simd_float4x4
     public var viewMatrix: simd_float4x4
+    public var invViewProjMatrix: simd_float4x4
     public var lightViewProjMatrix: simd_float4x4
     /// rgb = linear background color, w = 1.0 when transparentBackground is active.
     public var backgroundColor: SIMD4<Float>
@@ -303,6 +347,8 @@ public struct FrameUniforms: Sendable {
     public var viewportParams: SIMD4<Float>
     /// x = shadowEnabled (0/1), y = shadowTexelSize, z = depthBias, w = normalBias.
     public var shadowParams: SIMD4<Float>
+    /// x = hdriRotationRadians, y = hdriBackgroundBlur, z = hdriVisibleInBackground (0/1), w = ambientIntensity.
+    public var hdriParams: SIMD4<Float>
     public var lightCount: UInt32
     /// 0 = wireframe, 1 = solid, 2 = materialPreview, 3 = sceneLit.
     public var shadingMode: UInt32
@@ -314,15 +360,40 @@ public struct FrameUniforms: Sendable {
     public static let flagStudioOverride: UInt32 = 1 << 1
     public static let flagHighContrast: UInt32 = 1 << 2
 
+    public var hdriRotationRadians: Float {
+        get { hdriParams.x }
+        set { hdriParams.x = newValue }
+    }
+    public var hdriBackgroundBlur: Float {
+        get { hdriParams.y }
+        set { hdriParams.y = newValue }
+    }
+    public var hdriVisibleInBackground: Float {
+        get { hdriParams.z }
+        set { hdriParams.z = newValue }
+    }
+    public var ambientIntensity: Float {
+        get { hdriParams.w }
+        set {
+            hdriParams.w = newValue
+            envSkyColor.w = newValue
+        }
+    }
+
     public init(
         viewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         viewMatrix: simd_float4x4 = matrix_identity_float4x4,
+        invViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         lightViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         backgroundColor: SIMD4<Float> = SIMD4<Float>(0.12, 0.125, 0.135, 0.0),
         envSkyColor: SIMD4<Float> = SIMD4<Float>(0.95, 0.97, 1.0, 0.35),
         envGroundColor: SIMD4<Float> = SIMD4<Float>(0.22, 0.21, 0.20, 1.0),
         viewportParams: SIMD4<Float> = SIMD4<Float>(1920, 1080, 0, 0),
         shadowParams: SIMD4<Float> = SIMD4<Float>(0, 1.0 / 2048.0, 0.0015, 0.01),
+        hdriRotationRadians: Float = 0.0,
+        hdriBackgroundBlur: Float = 0.15,
+        hdriVisibleInBackground: Float = 0.0,
+        ambientIntensity: Float? = nil,
         lightCount: UInt32 = 0,
         shadingMode: UInt32 = 3,
         diagnosticMode: UInt32 = 0,
@@ -330,12 +401,15 @@ public struct FrameUniforms: Sendable {
     ) {
         self.viewProjMatrix = viewProjMatrix
         self.viewMatrix = viewMatrix
+        self.invViewProjMatrix = invViewProjMatrix
         self.lightViewProjMatrix = lightViewProjMatrix
         self.backgroundColor = backgroundColor
-        self.envSkyColor = envSkyColor
+        let resolvedAmbient = ambientIntensity ?? envSkyColor.w
+        self.envSkyColor = SIMD4<Float>(envSkyColor.x, envSkyColor.y, envSkyColor.z, resolvedAmbient)
         self.envGroundColor = envGroundColor
         self.viewportParams = viewportParams
         self.shadowParams = shadowParams
+        self.hdriParams = SIMD4<Float>(hdriRotationRadians, hdriBackgroundBlur, hdriVisibleInBackground, resolvedAmbient)
         self.lightCount = lightCount
         self.shadingMode = shadingMode
         self.diagnosticMode = diagnosticMode
@@ -384,13 +458,17 @@ public struct InstanceUniforms: Sendable {
     }
 }
 
-/// Per-material PBR uniforms (64 bytes).
+/// Per-material PBR 2.0 uniforms (96 bytes).
 public struct MaterialUniforms: Sendable {
     public var baseColorFactor: SIMD4<Float>
     /// rgb = linear emissive factor, w = alphaCutoff.
     public var emissiveFactor: SIMD4<Float>
     /// x = metallicFactor, y = roughnessFactor, z = normalScale, w = occlusionStrength.
     public var pbrParams: SIMD4<Float>
+    /// x = clearcoatFactor, y = clearcoatRoughness, z = transmissionFactor, w = ior.
+    public var clearcoatTransmissionParams: SIMD4<Float>
+    /// xyz = sheenColor, w = sheenRoughness.
+    public var sheenColorAndRoughness: SIMD4<Float>
     public var flags: UInt32
     public var pad0: UInt32
     public var pad1: UInt32
@@ -413,11 +491,19 @@ public struct MaterialUniforms: Sendable {
         roughnessFactor: Float = 0.5,
         normalScale: Float = 1.0,
         occlusionStrength: Float = 1.0,
+        clearcoatFactor: Float = 0.0,
+        clearcoatRoughness: Float = 0.0,
+        sheenColor: SIMD3<Float> = .zero,
+        sheenRoughness: Float = 0.5,
+        transmissionFactor: Float = 0.0,
+        ior: Float = 1.5,
         flags: UInt32 = 0
     ) {
         self.baseColorFactor = baseColorFactor
         self.emissiveFactor = SIMD4<Float>(emissiveFactor, alphaCutoff)
         self.pbrParams = SIMD4<Float>(metallicFactor, roughnessFactor, normalScale, occlusionStrength)
+        self.clearcoatTransmissionParams = SIMD4<Float>(clearcoatFactor, clearcoatRoughness, transmissionFactor, ior)
+        self.sheenColorAndRoughness = SIMD4<Float>(sheenColor, sheenRoughness)
         self.flags = flags
         self.pad0 = 0
         self.pad1 = 0

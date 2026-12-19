@@ -54,6 +54,8 @@ internal enum CLIOutputKind: String, Sendable, Codable {
     case obj
     case png
     case renderManifest
+    case mp4
+    case mov
 }
 
 internal struct CLIOutputRecord: Sendable, Codable, Equatable {

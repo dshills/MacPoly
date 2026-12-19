@@ -660,6 +660,18 @@ public struct InspectorView: View {
                     }
                     .controlSize(.small)
                 }
+
+                if let activeMatID = meshData.materialSlots.compactMap({ $0 }).first,
+                   let activeMat = editorState.snapshot.materials[activeMatID] {
+                    Divider().padding(.vertical, 2)
+                    MaterialPresetsGridView(material: activeMat) { updated in
+                        _ = editorState.commit(.updateMaterial(material: updated))
+                    }
+                    Divider().padding(.vertical, 2)
+                    AdvancedPBRMaterialSectionView(material: activeMat) { updated in
+                        _ = editorState.commit(.updateMaterial(material: updated))
+                    }
+                }
             }
         }
     }
@@ -907,12 +919,14 @@ public struct InspectorView: View {
         }
     }
 
-    // MARK: - Environment & Studio Preview (SURF-03)
+    // MARK: - Environment & HDRI Look-Dev (SURF-03 / V1.1)
 
     private var environmentSection: some View {
         let env = editorState.snapshot.environment
-        return GroupBox("Environment") {
-            VStack(alignment: .leading, spacing: 6) {
+        let activeHDRI = env.hdriImageID.flatMap { editorState.snapshot.images[$0] }
+
+        return GroupBox("Environment & HDRI") {
+            VStack(alignment: .leading, spacing: 8) {
                 Picker("Preset", selection: Binding(
                     get: { env.preset },
                     set: { p in
@@ -924,12 +938,17 @@ public struct InspectorView: View {
                     Text("Studio").tag(EnvironmentPreset.studio)
                     Text("Daylight").tag(EnvironmentPreset.daylight)
                     Text("Key/Fill/Rim").tag(EnvironmentPreset.keyFillRim)
+                    Text("Sunset").tag(EnvironmentPreset.sunset)
+                    Text("Courtyard").tag(EnvironmentPreset.courtyard)
                     Text("Transparent").tag(EnvironmentPreset.transparent)
                 }
                 .controlSize(.small)
+                .accessibilityLabel("Environment Preset")
+                .accessibilityIdentifier("macpoly.inspector.env.preset")
 
                 HStack {
-                    Text("Exposure (EV)").font(.caption)
+                    Text("Exposure (EV)")
+                        .font(.caption)
                     Slider(value: Binding(
                         get: { env.exposureStops },
                         set: { v in
@@ -938,8 +957,105 @@ public struct InspectorView: View {
                             _ = editorState.commit(.updateEnvironment(copy))
                         }
                     ), in: -4.0...4.0)
-                    Text(String(format: "%+.1f", env.exposureStops)).font(.caption.monospacedDigit())
+                    .accessibilityLabel("Exposure Stops")
+                    .accessibilityIdentifier("macpoly.inspector.env.exposure")
+                    Text(String(format: "%+.1f", env.exposureStops))
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 34, alignment: .trailing)
                 }
+
+                Divider()
+
+                // HDRI Import & Status
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.importHDRIWithOpenPanel()
+                    } label: {
+                        Label("Import HDRI (.hdr)…", systemImage: "photo.badge.plus")
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Import HDRI Environment Map")
+                    .accessibilityIdentifier("macpoly.inspector.env.importHDRI")
+
+                    Spacer()
+
+                    if activeHDRI != nil {
+                        Button("Clear") {
+                            var copy = env
+                            copy.hdriImageID = nil
+                            copy.hdriVisibleInBackground = false
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                        .controlSize(.mini)
+                        .accessibilityLabel("Clear HDRI Map")
+                        .accessibilityIdentifier("macpoly.inspector.env.clearHDRI")
+                    }
+                }
+
+                if let hdri = activeHDRI {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe.americas.fill")
+                            .font(.caption2)
+                            .foregroundStyle(Color.accentColor)
+                        Text("\(hdri.name) (\(hdri.width)×\(hdri.height))")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+
+                Toggle("Show HDRI Skybox", isOn: Binding(
+                    get: { env.hdriVisibleInBackground },
+                    set: { v in
+                        var copy = env
+                        copy.hdriVisibleInBackground = v
+                        _ = editorState.commit(.updateEnvironment(copy))
+                    }
+                ))
+                .font(.caption)
+                .accessibilityLabel("Show HDRI Skybox")
+                .accessibilityIdentifier("macpoly.inspector.env.showSkybox")
+
+                HStack {
+                    Text("HDRI Rotation")
+                        .font(.caption)
+                        .frame(width: 82, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { env.hdriRotationDegrees },
+                        set: { v in
+                            var copy = env
+                            copy.hdriRotationDegrees = v
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ), in: 0.0...360.0)
+                    .accessibilityLabel("HDRI Rotation Degrees")
+                    .accessibilityIdentifier("macpoly.inspector.env.hdriRotation")
+                    Text(String(format: "%.0f°", env.hdriRotationDegrees))
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 34, alignment: .trailing)
+                }
+
+                HStack {
+                    Text("BG Blur")
+                        .font(.caption)
+                        .frame(width: 82, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { env.hdriBackgroundBlur },
+                        set: { v in
+                            var copy = env
+                            copy.hdriBackgroundBlur = v
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ), in: 0.0...1.0)
+                    .accessibilityLabel("HDRI Background Blur")
+                    .accessibilityIdentifier("macpoly.inspector.env.hdriBlur")
+                    Text(String(format: "%.0f%%", env.hdriBackgroundBlur * 100.0))
+                        .font(.caption.monospacedDigit())
+                        .frame(width: 34, alignment: .trailing)
+                }
+
+                Divider()
 
                 Toggle("Studio Preview Override", isOn: Binding(
                     get: { env.studioPreviewOverride },
@@ -951,8 +1067,10 @@ public struct InspectorView: View {
                 ))
                 .font(.caption)
                 .help("Temporarily preview with neutral studio lighting without changing authored scene lights.")
+                .accessibilityIdentifier("macpoly.inspector.env.studioOverride")
             }
         }
+        .accessibilityIdentifier("macpoly.inspector.environment")
     }
 
     // MARK: - Precision Measurements (SCN-04)
