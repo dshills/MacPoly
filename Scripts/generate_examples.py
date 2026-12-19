@@ -1453,6 +1453,64 @@ def build_stradivarius_luthier_atelier():
     run_mcp_session("StradivariusLuthierAtelier", calls)
 
 
+def build_mediterranean_sailing_sunset():
+    macpoly_path = os.path.join(EXAMPLES, "MediterraneanSailingSunset.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "MediterraneanSailingSunset.usdz")
+    png_path = os.path.join(EXAMPLES, "MediterraneanSailingSunset.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "MediterraneanSailingSunset"}),
+        # Mediterranean Golden-Hour Harbor PBR 2.0 + SSS Backlit Sails + V4.6 Anamorphic Cinema Glare!
+        ("material_create", {"name": "AegeanSunsetWater", "baseColor": [0.012, 0.036, 0.068, 1.0], "metallic": 0.08, "roughness": 0.03, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "NavyYachtHull", "baseColor": [0.03, 0.08, 0.22, 1.0], "metallic": 0.18, "roughness": 0.08, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
+        ("material_create", {"name": "CarbonSparMast", "baseColor": [0.05, 0.055, 0.065, 1.0], "metallic": 0.55, "roughness": 0.24, "surfacePattern": "carbonWeave", "patternScale": 4.5}),
+        ("material_create", {"name": "BacklitCanvasSail", "baseColor": [0.96, 0.93, 0.86, 1.0], "metallic": 0.0, "roughness": 0.42, "subsurface": 0.85, "subsurfaceColor": [1.0, 0.72, 0.34]}),
+        ("material_create", {"name": "WeatheredPierTimber", "baseColor": [0.24, 0.16, 0.095, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "CastIronBollard", "baseColor": [0.06, 0.065, 0.075, 1.0], "metallic": 0.88, "roughness": 0.38}),
+        ("material_create", {"name": "HarborLanternGlass", "baseColor": [1.0, 0.84, 0.44, 1.0], "metallic": 0.0, "roughness": 0.08, "emissive": [18.0, 10.5, 2.8]}),
+        ("material_create", {"name": "CoastalLimestone", "baseColor": [0.42, 0.36, 0.29, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "marble", "patternScale": 0.45}),
+        ("material_create", {"name": "WhitewashLighthouse", "baseColor": [0.92, 0.90, 0.86, 1.0], "metallic": 0.0, "roughness": 0.48}),
+        ("material_create", {"name": "TerracottaRoof", "baseColor": [0.68, 0.22, 0.12, 1.0], "metallic": 0.0, "roughness": 0.56}),
+        # Mirror-calm Aegean Sea catching blazing golden sunset & sail reflections
+        ("object_add_primitive", {"kind": "plane", "name": "AegeanSea", "size": 140.0, "translation": [0.0, 0.0, -18.0], "material": "AegeanSunsetWater"}),
+        # Foreground Weathered Timber Harbor Pier extending from lower-left cleanly into frame + Harbor Lantern mounted squarely on pier deck!
+        ("object_add_harbor_pier", {"name": "HarborTimberPier", "length": 8.8, "width": 2.8, "deckHeight": 0.72, "pilings": 5, "translation": [-4.2, 0.0, 2.8], "rotationDegrees": [0.0, 22.0, 0.0], "woodMaterial": "WeatheredPierTimber", "ironMaterial": "CastIronBollard"}),
+        ("object_add_lantern_post", {"name": "PierBeaconLantern", "height": 2.65, "baseRadius": 0.14, "armReach": 0.34, "translation": [-3.45, 0.72, 2.35], "rotationDegrees": [0.0, -35.0, 0.0], "ironMaterial": "CastIronBollard", "glassMaterial": "HarborLanternGlass"}),
+        # HERO: Luxury Sailing Yacht gliding across the cove with billowing golden-backlit SSS sails!
+        ("object_add_sailing_yacht", {"name": "AegeanStarYacht", "length": 7.4, "beam": 2.15, "mastHeight": 8.0, "segments": 28, "translation": [2.2, 0.0, -5.8], "rotationDegrees": [0.0, -56.0, 5.5], "hullMaterial": "NavyYachtHull", "mastMaterial": "CarbonSparMast", "sailMaterial": "BacklitCanvasSail"}),
+        # Secondary Distant Sailing Yacht silhouetted near the golden horizon!
+        ("object_add_sailing_yacht", {"name": "HorizonSloop", "length": 5.2, "beam": 1.55, "mastHeight": 5.8, "segments": 20, "translation": [-9.5, 0.0, -22.5], "rotationDegrees": [0.0, 48.0, -4.0], "hullMaterial": "WhitewashLighthouse", "mastMaterial": "CarbonSparMast", "sailMaterial": "BacklitCanvasSail"}),
+        # Distant Mediterranean Limestone Headland & Beacon Lighthouse across the bay!
+        ("object_add_cliff_island", {"name": "CapeLimestoneHeadland", "radius": 14.0, "height": 6.4, "plateauRadius": 4.2, "seed": 619, "segments": 36, "translation": [17.5, -0.4, -27.0], "material": "CoastalLimestone"}),
+        ("object_add_lighthouse", {"name": "CapeHarborLighthouse", "height": 7.4, "baseRadius": 1.25, "segments": 28, "translation": [16.2, 5.75, -25.8], "towerMaterial": "WhitewashLighthouse", "accentMaterial": "TerracottaRoof", "beaconMaterial": "HarborLanternGlass"}),
+        # Golden Mediterranean Sunset Sky + V4.6 Panavision Anamorphic Streak Glare + Subtle Chromatic Aberration + AgX Cinema!
+        ("environment_set", {
+            "preset": "sunset",
+            "backgroundColor": [0.18, 0.10, 0.08],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.34,
+            "hdriRotationDegrees": 152.0,
+            "hdriBackgroundBlur": 0.04,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "MediterraneanSunsetKey", "kind": "directional", "position": [-18.0, 7.5, -28.0], "target": [1.5, 2.5, -4.0], "color": [1.0, 0.64, 0.28], "intensity": 3.4, "castsShadows": True}),
+        ("object_add_light", {"name": "PierLanternWarmth", "kind": "point", "position": [-2.55, 3.15, -0.20], "color": [1.0, 0.72, 0.30], "intensity": 16.0, "range": 10.0, "castsShadows": True}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "anamorphicGlare": 0.68, "chromaticAberration": 0.20, "vignetteIntensity": 0.20}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.014,
+            "fogColor": [0.52, 0.34, 0.28],
+            "fogHeightFalloff": 0.14,
+            "fogBaseHeight": 0.5,
+            "fogStartDistance": 11.0,
+            "fogMaxOpacity": 0.72
+        }),
+        ("object_add_camera", {"name": "HarborSunsetCam", "position": [-1.2, 2.95, 11.8], "target": [1.3, 3.85, -5.8], "focalLengthMM": 27.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "HarborSunsetCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 17.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("MediterraneanSailingSunset", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -1481,6 +1539,7 @@ if __name__ == "__main__":
         ("HighlandCastleKeep", build_highland_castle_keep),
         ("LeicaOpticalAtelier", build_leica_optical_atelier),
         ("StradivariusLuthierAtelier", build_stradivarius_luthier_atelier),
+        ("MediterraneanSailingSunset", build_mediterranean_sailing_sunset),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -1488,4 +1547,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V4.5 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V4.6 showcase example(s) successfully!")

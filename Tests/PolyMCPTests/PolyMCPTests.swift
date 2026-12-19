@@ -1512,5 +1512,33 @@ final class PolyMCPTests: XCTestCase {
         ])
         XCTAssertFalse(auroraPT.isError, "V4.5 Aurora Night Path Tracer render failed: \(auroraPT.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 120, "Expected 120+ native MCP tools in V4.5")
+
+        // V4.6 Anamorphic Cinema Glare & Chromatic Aberration + Sailing Yacht & Harbor Pier (122 Tools!)
+        let anamPP = try await callTool(server: server, name: "configure_post_process", arguments: [
+            "preset": .string("cinema"),
+            "toneMapper": .string("agx"),
+            "anamorphicGlare": .double(0.65),
+            "chromaticAberration": .double(0.25)
+        ])
+        XCTAssertFalse(anamPP.isError, "V4.6 configure_post_process failed: \(anamPP.parsedText ?? .null)")
+        XCTAssertEqual(anamPP.parsedText?["anamorphicGlare"]?.doubleValue ?? 0.0, 0.65, accuracy: 1e-4)
+        XCTAssertEqual(anamPP.parsedText?["chromaticAberration"]?.doubleValue ?? 0.0, 0.25, accuracy: 1e-4)
+        let yachtRes = try await callTool(server: server, name: "object_add_sailing_yacht", arguments: [
+            "name": .string("AegeanSloop")
+        ])
+        XCTAssertFalse(yachtRes.isError, "object_add_sailing_yacht failed: \(yachtRes.parsedText ?? .null)")
+        let pierRes = try await callTool(server: server, name: "object_add_harbor_pier", arguments: [
+            "name": .string("SantoriniJetty")
+        ])
+        XCTAssertFalse(pierRes.isError, "object_add_harbor_pier failed: \(pierRes.parsedText ?? .null)")
+        let anamPT = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("MacroHeroCam"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(8)
+        ])
+        XCTAssertFalse(anamPT.isError, "V4.6 Anamorphic Glare Path Tracer render failed: \(anamPT.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 122, "Expected 122+ native MCP tools in V4.6")
     }
 }

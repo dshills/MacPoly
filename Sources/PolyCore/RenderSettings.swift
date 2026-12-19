@@ -136,6 +136,10 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
     public var vignetteIntensity: Double
     /// V4.2 Active cinema view transform (default `.aces`).
     public var toneMapper: ToneMapperMode
+    /// V4.6 Cinema anamorphic horizontal streak glare off ultra-bright HDR highlights [0..1] (default 0.0).
+    public var anamorphicGlare: Double
+    /// V4.6 Subtle optical lateral chromatic aberration toward frame edges [0..1] (default 0.0).
+    public var chromaticAberration: Double
 
     public init(
         ssaoEnabled: Bool = false,
@@ -146,7 +150,9 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         bloomIntensity: Double = 0.28,
         fxaaEnabled: Bool = false,
         vignetteIntensity: Double = 0.0,
-        toneMapper: ToneMapperMode = .aces
+        toneMapper: ToneMapperMode = .aces,
+        anamorphicGlare: Double = 0.0,
+        chromaticAberration: Double = 0.0
     ) {
         self.ssaoEnabled = ssaoEnabled
         self.ssaoIntensity = max(0.0, min(2.0, ssaoIntensity))
@@ -157,11 +163,13 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         self.fxaaEnabled = fxaaEnabled
         self.vignetteIntensity = max(0.0, min(1.0, vignetteIntensity))
         self.toneMapper = toneMapper
+        self.anamorphicGlare = max(0.0, min(1.0, anamorphicGlare))
+        self.chromaticAberration = max(0.0, min(1.0, chromaticAberration))
     }
 
     private enum CodingKeys: String, CodingKey {
         case ssaoEnabled, ssaoIntensity, ssaoRadius, bloomEnabled, bloomThreshold, bloomIntensity
-        case fxaaEnabled, vignetteIntensity, toneMapper
+        case fxaaEnabled, vignetteIntensity, toneMapper, anamorphicGlare, chromaticAberration
     }
 
     public init(from decoder: any Decoder) throws {
@@ -175,6 +183,8 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         fxaaEnabled = try c.decodeIfPresent(Bool.self, forKey: .fxaaEnabled) ?? false
         vignetteIntensity = try c.decodeIfPresent(Double.self, forKey: .vignetteIntensity) ?? 0.0
         toneMapper = try c.decodeIfPresent(ToneMapperMode.self, forKey: .toneMapper) ?? .aces
+        anamorphicGlare = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .anamorphicGlare) ?? 0.0))
+        chromaticAberration = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .chromaticAberration) ?? 0.0))
     }
 
     public static let studioCinema = PostProcessSettings(
@@ -186,11 +196,13 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         bloomIntensity: 0.32,
         fxaaEnabled: true,
         vignetteIntensity: 0.14,
-        toneMapper: .aces
+        toneMapper: .aces,
+        anamorphicGlare: 0.0,
+        chromaticAberration: 0.0
     )
 
     public var isActive: Bool {
-        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5 || toneMapper != .aces
+        ssaoEnabled || bloomEnabled || fxaaEnabled || vignetteIntensity > 1e-5 || toneMapper != .aces || anamorphicGlare > 1e-5 || chromaticAberration > 1e-5
     }
 }
 

@@ -1433,7 +1433,45 @@ fragment float4 resolve_linear_to_srgb_fragment(
     // Unpremultiply strictly in linear HDR light BEFORE exposure & tone mapping
     // so transparent edges carry true straight alpha without dark halos!
     float3 linearColor = transparentBg ? (accum.rgb / max(alpha, 1e-5f)) : accum.rgb;
+
+    // V4.6 Cinema Optical Lens FX: Lateral Chromatic Aberration + Panavision Anamorphic Streak Glare
+    float glareStrength = float((resolve.flags >> 8u) & 0xFFu) / 255.0f;
+    float caStrength    = float((resolve.flags >> 16u) & 0xFFu) / 255.0f;
+    int texW = int(linearHDR.get_width());
+    int texH = int(linearHDR.get_height());
+    if (caStrength > 0.002f && !transparentBg && texW > 2 && texH > 2) {
+        float2 uv = (float2(coord) + 0.5f) / float2(float(texW), float(texH));
+        float2 d = uv - 0.5f;
+        float r2 = dot(d, d);
+        float2 shiftPx = d * (r2 * caStrength * 0.024f) * float2(float(texW), float(texH));
+        int2 cR = clamp(int2(round(float2(coord) + shiftPx)), int2(0), int2(texW - 1, texH - 1));
+        int2 cB = clamp(int2(round(float2(coord) - shiftPx)), int2(0), int2(texW - 1, texH - 1));
+        linearColor.r = linearHDR.read(uint2(cR)).r;
+        linearColor.b = linearHDR.read(uint2(cB)).b;
+    }
+
     linearColor = max(linearColor, float3(0.0f)) * resolve.exposureLinear;
+
+    if (glareStrength > 0.002f && texW > 4) {
+        // Silky-smooth continuous 24-tap horizontal Panavision anamorphic lens streak (zero stepping!)
+        float3 streak = float3(0.0f);
+        float weightSum = 0.0f;
+        for (int dx = 1; dx <= 24; ++dx) {
+            float w = exp(-float(dx) * 0.135f);
+            uint2 cL = uint2(uint(clamp(int(coord.x) - dx * 2, 0, texW - 1)), coord.y);
+            uint2 cR = uint2(uint(clamp(int(coord.x) + dx * 2, 0, texW - 1)), coord.y);
+            float3 sL = max(linearHDR.read(cL).rgb, float3(0.0f)) * resolve.exposureLinear;
+            float3 sR = max(linearHDR.read(cR).rgb, float3(0.0f)) * resolve.exposureLinear;
+            float3 exL = max(sL - float3(1.25f), float3(0.0f));
+            float3 exR = max(sR - float3(1.25f), float3(0.0f));
+            streak += (exL + exR) * w;
+            weightSum += 2.0f * w;
+        }
+        streak /= max(weightSum * 0.28f, 1.0f);
+        // Subtle Panavision blue-gold anamorphic optical coating tint
+        float3 anamTint = mix(streak, streak * float3(0.76f, 0.94f, 1.32f), 0.36f);
+        linearColor += anamTint * (glareStrength * 0.36f);
+    }
 
     uint toneMapperCode = (resolve.flags >> 3u) & 3u;
     float3 mapped = applyToneMap ? applySelectedToneMap(linearColor, toneMapperCode) : saturate(linearColor);

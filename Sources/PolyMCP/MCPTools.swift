@@ -978,6 +978,8 @@ internal struct MCPToolRegistry: Sendable {
                     "fxaaEnabled": MCPSchemaBuilder.boolean("Enable FXAA 3.11 post-tonemap edge anti-aliasing."),
                     "vignetteIntensity": MCPSchemaBuilder.number("Subtle radial studio vignette [0..1]."),
                     "toneMapper": MCPSchemaBuilder.string("V4.2 view transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
+                    "anamorphicGlare": MCPSchemaBuilder.number("V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
+                    "chromaticAberration": MCPSchemaBuilder.number("V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
                 ]
             )
@@ -1865,6 +1867,42 @@ internal struct MCPToolRegistry: Sendable {
                     "hairMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (white horsehair ribbon & silver hardware).")
                 ]
             )
+        ),
+        // V4.6 Maritime & Nautical Generators (122 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_sailing_yacht",
+            description: "Add a watertight 3-slot Luxury Sailing Yacht resting on waterline Y = 0 facing +Z (slot 0 = sculpted hull & cabin coachroof; slot 1 = carbon mast, boom, spreaders & rigging; slot 2 = billowing aerodynamic 3D mainsail & jib headsail).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Hull overall length along Z in meters (default 7.4)."),
+                    "beam": MCPSchemaBuilder.number("Maximum hull beam along X in meters (default 2.05)."),
+                    "mastHeight": MCPSchemaBuilder.number("Mast height above deck in meters (default 8.2)."),
+                    "segments": MCPSchemaBuilder.integer("Hull longitudinal loft slices (12..40, default 24)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (hull & cabin coachroof)."),
+                    "mastMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (carbon mast, boom & standing rigging)."),
+                    "sailMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (billowing 3D mainsail & jib).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_harbor_pier",
+            description: "Add a watertight 2-slot Weathered Timber Harbor Pier / Jetty resting on pilings with deck at Y = deckHeight (slot 0 = planked timber deck, stringer beams & pilings; slot 1 = cast-iron mooring bollards & piling caps).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Pier length along Z in meters (default 8.0)."),
+                    "width": MCPSchemaBuilder.number("Pier width along X in meters (default 2.6)."),
+                    "deckHeight": MCPSchemaBuilder.number("Deck top elevation above waterline Y = 0 in meters (default 0.72)."),
+                    "pilings": MCPSchemaBuilder.integer("Number of piling pairs along the pier (2..12, default 5)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (timber deck planks & pilings)."),
+                    "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cast-iron bollards & cap rings).")
+                ]
+            )
         )
     ]
 
@@ -2060,6 +2098,10 @@ internal struct MCPToolRegistry: Sendable {
             // V4.5 Classical Luthier & Stringed Instrument Generators (120 Native MCP Tools Milestone!)
             case "object_add_violin": return try await handleObjectAddViolin(arguments)
             case "object_add_violin_bow": return try await handleObjectAddViolinBow(arguments)
+
+            // V4.6 Maritime & Nautical Generators (122 Native MCP Tools!)
+            case "object_add_sailing_yacht": return try await handleObjectAddSailingYacht(arguments)
+            case "object_add_harbor_pier": return try await handleObjectAddHarborPier(arguments)
 
             default:
                 return .error(
@@ -6178,6 +6220,8 @@ internal struct MCPToolRegistry: Sendable {
             }
             env.postProcess.toneMapper = parsedTM
         }
+        if let v = args["anamorphicGlare"]?.doubleValue { env.postProcess.anamorphicGlare = max(0.0, min(1.0, v)) }
+        if let v = args["chromaticAberration"]?.doubleValue { env.postProcess.chromaticAberration = max(0.0, min(1.0, v)) }
         if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
 
         let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
@@ -6194,6 +6238,8 @@ internal struct MCPToolRegistry: Sendable {
             "fxaaEnabled": .bool(pp.fxaaEnabled),
             "vignetteIntensity": .double(pp.vignetteIntensity),
             "toneMapper": .string(pp.toneMapper.rawValue),
+            "anamorphicGlare": .double(pp.anamorphicGlare),
+            "chromaticAberration": .double(pp.chromaticAberration),
             "exposureStops": .double(env.exposureStops),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
@@ -8434,6 +8480,81 @@ internal struct MCPToolRegistry: Sendable {
         let (updated, _, _) = try await host.applyCommand(
             .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
             label: "Add Violin Bow (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddSailingYacht(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MaritimeVesselGenerators.sailingYacht(
+            length: args["length"]?.doubleValue ?? 7.4,
+            beam: args["beam"]?.doubleValue ?? 2.05,
+            mastHeight: args["mastHeight"]?.doubleValue ?? 8.2,
+            segments: Int(args["segments"]?.intValue ?? 24)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SailingYacht", in: snapshot)
+        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mastSlot: MaterialID? = try args["mastMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let sailSlot: MaterialID? = try args["sailMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, mastSlot, sailSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Sailing Yacht (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddHarborPier(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try MaritimeVesselGenerators.harborPier(
+            length: args["length"]?.doubleValue ?? 8.0,
+            width: args["width"]?.doubleValue ?? 2.6,
+            deckHeight: args["deckHeight"]?.doubleValue ?? 0.72,
+            pilings: Int(args["pilings"]?.intValue ?? 5)
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HarborPier", in: snapshot)
+        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, ironSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Harbor Pier (\(uniqueName))"
         )
         let hist = await host.readHistorySummary()
         return .json(.object([

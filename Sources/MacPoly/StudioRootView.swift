@@ -1131,6 +1131,18 @@ public struct StudioRootView: View {
             }
 
             HStack {
+                Text("Anamorphic").font(.caption2).frame(width: 62, alignment: .leading)
+                Slider(value: Binding(get: { pp.anamorphicGlare }, set: { v in updatePP { $0.anamorphicGlare = v } }), in: 0...1.0)
+                Text(String(format: "%.2f", pp.anamorphicGlare)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+            }
+
+            HStack {
+                Text("Chromatic").font(.caption2).frame(width: 62, alignment: .leading)
+                Slider(value: Binding(get: { pp.chromaticAberration }, set: { v in updatePP { $0.chromaticAberration = v } }), in: 0...1.0)
+                Text(String(format: "%.2f", pp.chromaticAberration)).font(.caption2.monospacedDigit()).frame(width: 34, alignment: .trailing)
+            }
+
+            HStack {
                 Text("Exposure").font(.caption2).frame(width: 62, alignment: .leading)
                 Slider(value: Binding(
                     get: { env.exposureStops },

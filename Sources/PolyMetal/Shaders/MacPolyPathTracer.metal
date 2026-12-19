@@ -1602,8 +1602,56 @@ kernel void pathtrace_resolve_srgb_kernel(
     }
 
     float3 linearColor = transparentBg ? (accum.rgb / max(alpha, 1e-5f)) : accum.rgb;
+
+    // V4.6 Cinema Optical Lens FX: Lateral Chromatic Aberration + Panavision Anamorphic Streak Glare + Vignette
+    float glareStrength = float((params.flags >> 8u) & 0xFFu) / 255.0f;
+    float caStrength    = float((params.flags >> 16u) & 0xFFu) / 255.0f;
+    float vigStrength   = float((params.flags >> 24u) & 0xFFu) / 255.0f;
+    int texW = int(params.width);
+    int texH = int(params.height);
+    float2 uv = (float2(gid) + 0.5f) / float2(max(float(texW), 1.0f), max(float(texH), 1.0f));
+    if (caStrength > 0.002f && !transparentBg && texW > 2 && texH > 2) {
+        float2 d = uv - 0.5f;
+        float r2 = dot(d, d);
+        float2 shiftPx = d * (r2 * caStrength * 0.024f) * float2(float(texW), float(texH));
+        int2 cR = clamp(int2(round(float2(gid) + shiftPx)), int2(0), int2(texW - 1, texH - 1));
+        int2 cB = clamp(int2(round(float2(gid) - shiftPx)), int2(0), int2(texW - 1, texH - 1));
+        float rSample = linearHDR.read(uint2(cR)).r;
+        float bSample = linearHDR.read(uint2(cB)).b;
+        if (isfinite(rSample)) { linearColor.r = rSample; }
+        if (isfinite(bSample)) { linearColor.b = bSample; }
+    }
+
     linearColor = all(isfinite(linearColor)) ? max(linearColor, float3(0.0f)) : float3(0.0f);
     linearColor *= params.exposureLinear;
+
+    if (glareStrength > 0.002f && texW > 4) {
+        // Silky-smooth continuous 24-tap horizontal Panavision anamorphic lens streak (zero stepping!)
+        float3 streak = float3(0.0f);
+        float weightSum = 0.0f;
+        for (int dx = 1; dx <= 24; ++dx) {
+            float w = exp(-float(dx) * 0.135f);
+            uint2 cL = uint2(uint(clamp(int(gid.x) - dx * 2, 0, texW - 1)), gid.y);
+            uint2 cR = uint2(uint(clamp(int(gid.x) + dx * 2, 0, texW - 1)), gid.y);
+            float3 sL = linearHDR.read(cL).rgb;
+            float3 sR = linearHDR.read(cR).rgb;
+            sL = all(isfinite(sL)) ? max(sL, float3(0.0f)) * params.exposureLinear : float3(0.0f);
+            sR = all(isfinite(sR)) ? max(sR, float3(0.0f)) * params.exposureLinear : float3(0.0f);
+            float3 exL = max(sL - float3(1.25f), float3(0.0f));
+            float3 exR = max(sR - float3(1.25f), float3(0.0f));
+            streak += (exL + exR) * w;
+            weightSum += 2.0f * w;
+        }
+        streak /= max(weightSum * 0.28f, 1.0f);
+        float3 anamTint = mix(streak, streak * float3(0.76f, 0.94f, 1.32f), 0.36f);
+        linearColor += anamTint * (glareStrength * 0.36f);
+    }
+
+    if (vigStrength > 0.002f && !transparentBg) {
+        float2 d = (uv - 0.5f) * 2.0f;
+        float vig = saturate(1.0f - dot(d, d) * vigStrength * 0.42f);
+        linearColor *= vig;
+    }
 
     uint toneMapperCode = (params.flags >> 3u) & 3u;
     float3 mapped = applyToneMap ? ptApplySelectedToneMap(linearColor, toneMapperCode) : saturate(linearColor);

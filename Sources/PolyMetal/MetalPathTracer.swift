@@ -553,7 +553,10 @@ public final class MetalPathTracer: @unchecked Sendable {
             transparentBackground: effectiveTransparent,
             applyToneMap: true,
             encodeSRGB: true,
-            toneMapper: packet.environment.postProcess.toneMapper
+            toneMapper: packet.environment.postProcess.toneMapper,
+            anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+            chromaticAberration: packet.environment.postProcess.chromaticAberration,
+            vignetteIntensity: packet.environment.postProcess.vignetteIntensity
         )
 
         postCmdBuf.commit()
@@ -1568,7 +1571,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         transparentBackground: Bool,
         applyToneMap: Bool,
         encodeSRGB: Bool,
-        toneMapper: ToneMapperMode = .aces
+        toneMapper: ToneMapperMode = .aces,
+        anamorphicGlare: Double = 0.0,
+        chromaticAberration: Double = 0.0,
+        vignetteIntensity: Double = 0.0
     ) {
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
         encoder.label = "MacPoly.PT.ResolveSRGB"
@@ -1579,6 +1585,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         if applyToneMap { flags |= PTResolveUniforms.flagToneMap }
         if encodeSRGB { flags |= PTResolveUniforms.flagEncodeSRGB }
         flags |= ((toneMapper.shaderCode & 0x3) << 3)
+        let glareByte = UInt32(max(0.0, min(1.0, anamorphicGlare)) * 255.0 + 0.5)
+        let caByte = UInt32(max(0.0, min(1.0, chromaticAberration)) * 255.0 + 0.5)
+        let vigByte = UInt32(max(0.0, min(1.0, vignetteIntensity)) * 255.0 + 0.5)
+        flags |= ((glareByte & 0xFF) << 8)
+        flags |= ((caByte & 0xFF) << 16)
+        flags |= ((vigByte & 0xFF) << 24)
 
         var uniforms = PTResolveUniforms(
             width: UInt32(outputSRGB.width),

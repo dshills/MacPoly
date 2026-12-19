@@ -1498,6 +1498,12 @@ public enum PackageCodec {
             if pp.toneMapper != .aces {
                 ppDict["toneMapper"] = .string(pp.toneMapper.rawValue)
             }
+            if pp.anamorphicGlare > 1e-5 {
+                ppDict["anamorphicGlare"] = .double(pp.anamorphicGlare)
+            }
+            if pp.chromaticAberration > 1e-5 {
+                ppDict["chromaticAberration"] = .double(pp.chromaticAberration)
+            }
             envObj["postProcess"] = .object(ppDict)
         }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
@@ -1977,7 +1983,9 @@ public enum PackageCodec {
                 bloomIntensity: ppObj["bloomIntensity"]?.doubleValue ?? 0.28,
                 fxaaEnabled: ppObj["fxaaEnabled"]?.boolValue ?? false,
                 vignetteIntensity: ppObj["vignetteIntensity"]?.doubleValue ?? 0.0,
-                toneMapper: tm
+                toneMapper: tm,
+                anamorphicGlare: ppObj["anamorphicGlare"]?.doubleValue ?? 0.0,
+                chromaticAberration: ppObj["chromaticAberration"]?.doubleValue ?? 0.0
             )
         }
 

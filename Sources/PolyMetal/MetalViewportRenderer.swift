@@ -470,7 +470,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 transparentBackground: false,
                 applyToneMap: true,
                 encodeSRGB: true,
-                toneMapper: packet.environment.postProcess.toneMapper
+                toneMapper: packet.environment.postProcess.toneMapper,
+                anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+                chromaticAberration: packet.environment.postProcess.chromaticAberration
             )
             encoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -486,7 +488,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 transparentBackground: false,
                 applyToneMap: diagnosticMode == .none,
                 encodeSRGB: true,
-                toneMapper: packet.environment.postProcess.toneMapper
+                toneMapper: packet.environment.postProcess.toneMapper,
+                anamorphicGlare: (diagnosticMode == .none) ? packet.environment.postProcess.anamorphicGlare : 0.0,
+                chromaticAberration: (diagnosticMode == .none) ? packet.environment.postProcess.chromaticAberration : 0.0
             )
         }
 
@@ -705,7 +709,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             transparentBackground: setup.frame.backgroundColor.w > 0.5,
             applyToneMap: true,
             encodeSRGB: true,
-            toneMapper: packet.environment.postProcess.toneMapper
+            toneMapper: packet.environment.postProcess.toneMapper,
+            anamorphicGlare: packet.environment.postProcess.anamorphicGlare,
+            chromaticAberration: packet.environment.postProcess.chromaticAberration
         )
 
         cmdBuf.commit()

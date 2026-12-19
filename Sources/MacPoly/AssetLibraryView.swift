@@ -194,6 +194,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Pernambuco Bow", subtitle: "Cambered wood stick, frog, winding & horsehair", icon: "line.diagonal", tint: .brown) {
                 spawnMeshAsset(name: "ViolinBow") { try StringInstrumentGenerators.violinBow() }
             }
+            assetCard(title: "Luxury Sailing Yacht", subtitle: "Sculpted hull, carbon mast & billowing 3D sails", icon: "sailboat.fill", tint: .blue) {
+                spawnMeshAsset(name: "SailingYacht") { try MaritimeVesselGenerators.sailingYacht() }
+            }
+            assetCard(title: "Timber Harbor Pier", subtitle: "Planked dock, pilings & cast-iron bollards", icon: "ferry.fill", tint: .brown) {
+                spawnMeshAsset(name: "HarborPier") { try MaritimeVesselGenerators.harborPier() }
+            }
         }
     }
 
@@ -308,6 +314,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "MediterraneanSailingSunset": ("Mediterranean Sailing Sunset", "Backlit SSS sailing yacht, timber harbor pier, lighthouse & V4.6 Anamorphic Cinema Glare"),
             "StradivariusLuthierAtelier": ("Stradivarius & Aurora Atelier", "Arched Cremona violin, Pernambuco bow, SSS beeswax candle & Arctic Aurora starfield sky"),
             "LeicaOpticalAtelier": ("Leica Optical Atelier", "Satin-titanium & 2×2 twill carbon rangefinder camera, iridescent multi-coated cinema lenses & AgX bokeh"),
             "HighlandCastleKeep": ("Highland Castle Keep", "3D ashlar-stone masonry keep, spire turrets, loch causeway bridge & AgX twilight mist"),
@@ -357,7 +364,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]
