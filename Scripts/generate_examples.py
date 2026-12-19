@@ -2912,6 +2912,69 @@ def build_atlantis_bioluminescent_temple():
     run_mcp_session("AtlantisBioluminescentTemple", calls)
 
 
+def build_swiss_alpine_chalet_motorcycle():
+    macpoly_path = os.path.join(EXAMPLES, "SwissAlpineChaletMotorcycle.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "SwissAlpineChaletMotorcycle.usdz")
+    png_path = os.path.join(EXAMPLES, "SwissAlpineChaletMotorcycle.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "SwissAlpineChaletMotorcycle"}),
+        # V6.9 49th Flagship Showcase (192 Native MCP Tools · 38 Built-In 3D Metal Shaders!)
+        # Cozy Blue-Hour Swiss Alps Chalet featuring `stainedOakPlanks` (#38) carved alpine timber, snow-mantled eaves,
+        # blazing hearth windows & a gleaming 1950s Café Racer Chrome Motorcycle with `quiltedLeather` (#37) saddle!
+        ("material_create", {"name": "SnowyAlpineCobbles", "baseColor": [0.76, 0.82, 0.90, 1.0], "metallic": 0.0, "roughness": 0.42, "clearcoat": 0.45, "surfacePattern": "cobblestone", "patternScale": 0.72}),
+        ("material_create", {"name": "SwissOakChaletTimber", "baseColor": [0.46, 0.24, 0.10, 1.0], "metallic": 0.0, "roughness": 0.44, "clearcoat": 0.22, "surfacePattern": "stainedOakPlanks", "patternScale": 0.72}),
+        ("material_create", {"name": "AlpineSnowRoofMantle", "baseColor": [0.64, 0.68, 0.76, 1.0], "metallic": 0.0, "roughness": 0.64, "surfacePattern": "brick", "patternScale": 1.15}),
+        ("material_create", {"name": "ChaletHearthGoldGlow", "baseColor": [1.0, 0.68, 0.22, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [4.4, 2.0, 0.42]}),
+        ("material_create", {"name": "MotoQuiltedCognac", "baseColor": [0.44, 0.14, 0.05, 1.0], "metallic": 0.12, "roughness": 0.24, "clearcoat": 0.80, "clearcoatRoughness": 0.05, "surfacePattern": "quiltedLeather", "patternScale": 2.6}),
+        ("material_create", {"name": "MirrorMotoChrome", "baseColor": [0.94, 0.96, 0.99, 1.0], "metallic": 0.99, "roughness": 0.06}),
+        ("material_create", {"name": "VintageHeadlampTungsten", "baseColor": [1.0, 0.90, 0.62, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [8.5, 6.2, 2.4]}),
+        ("material_create", {"name": "GraniteAlpineCliff", "baseColor": [0.28, 0.30, 0.36, 1.0], "metallic": 0.04, "roughness": 0.82}),
+        ("material_create", {"name": "AlpineSnowPeak", "baseColor": [0.92, 0.95, 1.0, 1.0], "metallic": 0.0, "roughness": 0.70}),
+        ("material_create", {"name": "PineTrunkBark", "baseColor": [0.24, 0.14, 0.07, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "woodGrain", "patternScale": 2.2}),
+        ("material_create", {"name": "EvergreenSpruce", "baseColor": [0.06, 0.20, 0.10, 1.0], "metallic": 0.0, "roughness": 0.74}),
+        # Snow-Dusted Cobblestone Chalet Forecourt & Towering Distant Swiss Alps!
+        ("object_add_primitive", {"kind": "plane", "name": "ChaletSnowForecourt", "size": 150.0, "translation": [0.0, 0.0, -22.0], "material": "SnowyAlpineCobbles"}),
+        ("object_add_terrain", {"name": "MatterhornBackdrop_L", "style": "alpinePeaks", "width": 44.0, "depth": 28.0, "maxHeight": 16.0, "resolution": 56, "seed": 691, "translation": [-18.0, -0.4, -34.0], "valleyMaterial": "AlpineSnowPeak", "rockMaterial": "GraniteAlpineCliff", "snowMaterial": "AlpineSnowPeak"}),
+        ("object_add_terrain", {"name": "MatterhornBackdrop_R", "style": "alpinePeaks", "width": 46.0, "depth": 28.0, "maxHeight": 17.5, "resolution": 56, "seed": 697, "translation": [19.0, -0.4, -36.0], "valleyMaterial": "AlpineSnowPeak", "rockMaterial": "GraniteAlpineCliff", "snowMaterial": "AlpineSnowPeak"}),
+        # V6.9 HERO 1: Cozy Carved-Timber Swiss Mountain Chalet glowing warmly in the alpine twilight!
+        ("object_add_swiss_chalet", {"name": "ZermattTimberChalet", "width": 8.4, "depth": 7.2, "height": 6.6, "translation": [-2.6, 0.0, -6.2], "rotationDegrees": [0.0, 20.0, 0.0], "timberMaterial": "SwissOakChaletTimber", "roofStoneMaterial": "AlpineSnowRoofMantle", "windowMaterial": "ChaletHearthGoldGlow"}),
+        # V6.9 HERO 2: Gleaming 1950s Café Racer Chrome Motorcycle parked heroically on the snowy forecourt!
+        ("object_add_vintage_motorcycle", {"name": "AlpineCafeRacer", "length": 2.85, "height": 1.48, "translation": [2.45, 0.0, 4.35], "rotationDegrees": [0.0, -56.0, 0.0], "bodyMaterial": "MotoQuiltedCognac", "chromeMaterial": "MirrorMotoChrome", "lampMaterial": "VintageHeadlampTungsten"}),
+        # Flanking Alpine Spruces & Glowing Wrought-Iron Street Lantern Post!
+        ("object_add_lantern_post", {"name": "ChaletDriveLantern", "height": 3.6, "translation": [4.45, 0.0, -1.2], "metalMaterial": "MirrorMotoChrome", "glassMaterial": "ChaletHearthGoldGlow"}),
+        ("object_add_procedural_tree", {"name": "AlpineSpruce_L", "height": 6.8, "trunkRadius": 0.22, "branchDepth": 2, "seed": 692, "translation": [-8.4, 0.0, -5.8], "barkMaterial": "PineTrunkBark", "foliageMaterial": "EvergreenSpruce"}),
+        ("object_add_procedural_tree", {"name": "AlpineSpruce_R", "height": 6.4, "trunkRadius": 0.20, "branchDepth": 2, "seed": 695, "translation": [7.2, 0.0, -7.8], "barkMaterial": "PineTrunkBark", "foliageMaterial": "EvergreenSpruce"}),
+        # Arctic Aurora Borealis Twilight Sky + Warm Chalet Hearth Spill + Motorcycle Headlamp + Cool Alpine Moonlight!
+        ("environment_set", {
+            "preset": "auroraNight",
+            "backgroundColor": [0.008, 0.016, 0.036],
+            "exposureStops": -0.45,
+            "ambientIntensity": 0.18,
+            "hdriRotationDegrees": 210.0,
+            "hdriBackgroundBlur": 0.01,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "AlpineMoonKey", "kind": "directional", "position": [-14.0, 14.0, 10.0], "target": [0.0, 2.0, -4.0], "color": [0.64, 0.80, 1.0], "intensity": 3.0, "castsShadows": True}),
+        ("object_add_light", {"name": "ChaletHearthSpill", "kind": "point", "position": [-1.2, 2.6, -1.8], "color": [1.0, 0.68, 0.26], "intensity": 26.0, "range": 15.0, "castsShadows": True}),
+        ("object_add_light", {"name": "MotoChromeRim", "kind": "area", "position": [5.2, 3.0, 7.6], "target": [2.2, 0.9, 4.2], "color": [1.0, 0.86, 0.68], "intensity": 18.0, "areaWidth": 2.4, "areaHeight": 1.8, "castsShadows": False}),
+        # Kodak 2383 + AgX + 6-Point Starburst Headlamp Flare + Crisp Alpine Evening Mist!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.46, "chromaticAberration": 0.10, "vignetteIntensity": 0.26}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.009,
+            "fogColor": [0.06, 0.12, 0.22],
+            "fogHeightFalloff": 0.07,
+            "fogBaseHeight": 3.0,
+            "fogStartDistance": 14.0,
+            "fogMaxOpacity": 0.52
+        }),
+        ("object_add_camera", {"name": "ChaletMotoHeroCam", "position": [1.25, 2.30, 11.4], "target": [-0.35, 2.55, -5.0], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "ChaletMotoHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 7.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("SwissAlpineChaletMotorcycle", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2963,6 +3026,7 @@ if __name__ == "__main__":
         ("KintsugiCelestialSanctuary", build_kintsugi_celestial_sanctuary),
         ("SantoriniSunsetVilla", build_santorini_sunset_villa),
         ("AtlantisBioluminescentTemple", build_atlantis_bioluminescent_temple),
+        ("SwissAlpineChaletMotorcycle", build_swiss_alpine_chalet_motorcycle),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2970,4 +3034,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.8 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.9 showcase example(s) successfully!")

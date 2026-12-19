@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2900,6 +2900,64 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputDirectory"]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_vintage_motorcycle",
+            description: "Add a watertight 3-slot 1950s Classic Café Racer Chrome Motorcycle resting on Y = 0, facing +Z (slot 0 = sculpted teardrop fuel tank, mudguard & quilted café saddle; slot 1 = mirror-chrome telescopic forks, finned V-twin engine, twin megaphone exhausts, handlebars & spoked wheels; slot 2 = glowing vintage round headlamp & tail lamp).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Motorcycle wheelbase length in meters (1.4..5.0, default 2.25)."),
+                    "height": MCPSchemaBuilder.number("Handlebar height in meters (0.75..3.0, default 1.15)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (teardrop tank, mudguard & quilted saddle)."),
+                    "chromeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (chrome forks, engine, twin exhausts & spoked wheels)."),
+                    "lampMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing vintage headlamp & tail lamp).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_swiss_chalet",
+            description: "Add a watertight 3-slot Cozy Carved-Timber Swiss Alpine Mountain Chalet resting on Y = 0, facing +Z (slot 0 = carved wide-plank timber upper story, wraparound balcony & ridge purlins; slot 1 = alpine stone masonry base, chimney & overhanging snow-mantled gable roof; slot 2 = warm glowing hearth mullioned windows).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Chalet width in meters (4.2..20.0, default 8.4)."),
+                    "depth": MCPSchemaBuilder.number("Chalet depth in meters (4.0..18.0, default 7.4)."),
+                    "height": MCPSchemaBuilder.number("Roof ridge height in meters (4.0..16.0, default 6.8)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "timberMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved timber walls, balcony & rafters)."),
+                    "roofStoneMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (alpine stone base, chimney & snow-capped roof)."),
+                    "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing hearth windows).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_normalize_scale",
+            description: "Atomically rescale an existing object uniformly so its world-space height (Y extent) matches an exact real-world target height in meters while keeping its base grounded cleanly.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target object name or UUID."),
+                    "targetHeightMeters": MCPSchemaBuilder.number("Desired world-space vertical height in meters (0.01..500.0)."),
+                    "keepGrounded": MCPSchemaBuilder.boolean("Snap object base back to its original Y minimum after scaling (default true).")
+                ],
+                required: ["object", "targetHeightMeters"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_rename_objects_batch",
+            description: "Atomically rename multiple objects in a single undoable transaction (great for organizing large procedural scenes and kitbashes).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "renames": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+                        "object": MCPSchemaBuilder.string("Current object name or UUID."),
+                        "newName": MCPSchemaBuilder.string("New name to assign.")
+                    ], required: ["object", "newName"]), description: "List of {object, newName} rename pairs.")
+                ],
+                required: ["renames"]
+            )
         )
     ]
 
@@ -3209,6 +3267,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_guardian_dragon": return try await handleObjectAddGuardianDragon(arguments)
             case "material_list_patterns": return handleMaterialListPatterns()
             case "scene_export_glb_and_usdz": return try await handleSceneExportGLBAndUSDZ(arguments)
+
+            // V6.9 Golden Age Transport, Swiss Alpine Chalet, Scale Normalizer & 38-Shader Suite (192 Native MCP Tools!)
+            case "object_add_vintage_motorcycle": return try await handleObjectAddVintageMotorcycle(arguments)
+            case "object_add_swiss_chalet": return try await handleObjectAddSwissChalet(arguments)
+            case "scene_normalize_scale": return try await handleSceneNormalizeScale(arguments)
+            case "scene_rename_objects_batch": return try await handleSceneRenameObjectsBatch(arguments)
 
             default:
                 return .error(
@@ -4601,7 +4665,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -12404,6 +12468,120 @@ internal struct MCPToolRegistry: Sendable {
             "usdzPath": .string(usdzURL.path),
             "usdzBytes": .int(Int64(usdzData.count)),
             "usdzSHA256": .string(hexDigest(usdzData))
+        ]))
+    }
+
+    // MARK: - V6.9 Golden Age Transport, Swiss Alpine Chalet & Precision Layout Utilities (192 Native MCP Tools!)
+
+    private func handleObjectAddVintageMotorcycle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let length = args["length"]?.doubleValue ?? 2.25
+        let height = args["height"]?.doubleValue ?? 1.15
+        let bodyMat: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let chromeMat: MaterialID? = try args["chromeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lampMat: MaterialID? = try args["lampMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try GoldenAgeTransportGenerators.vintageMotorcycle(length: length, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageMotorcycle", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodyMat, chromeMat, lampMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Vintage Motorcycle"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddSwissChalet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 8.4
+        let depth = args["depth"]?.doubleValue ?? 7.4
+        let height = args["height"]?.doubleValue ?? 6.8
+        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let roofMat: MaterialID? = try args["roofStoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try GoldenAgeTransportGenerators.swissChalet(width: width, depth: depth, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SwissChalet", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timberMat, roofMat, winMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Swiss Alpine Chalet"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneNormalizeScale(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let ref = try requireString("object", in: args)
+        let obj = try resolveObject(ref, in: snapshot)
+        let targetH = max(0.01, min(500.0, args["targetHeightMeters"]?.doubleValue ?? 2.0))
+        let keepGrounded = args["keepGrounded"]?.boolValue ?? true
+        let bounds = computeWorldBounds(of: obj.id, in: snapshot)
+        let curH = bounds.isValid ? max(1e-4, bounds.extents.y) : 1.0
+        let factor = targetH / curH
+        var xf = obj.transform
+        xf.scale *= factor
+        if keepGrounded && bounds.isValid {
+            let newMinY = xf.translation.y + (bounds.min.y - obj.transform.translation.y) * factor
+            xf.translation.y += (bounds.min.y - newMinY)
+        }
+        let (updated, _, _) = try await host.applyCommand(.setTransform(objectID: obj.id, transform: xf), label: "Normalize Scale (\(obj.name))")
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "scaleFactorApplied": .double(factor),
+            "targetHeightMeters": .double(targetH),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneRenameObjectsBatch(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        guard let list = args["renames"]?.arrayValue, !list.isEmpty else {
+            throw MCPToolError(code: "MISSING_RENAMES", message: "'renames' must be a non-empty array of {object, newName}.")
+        }
+        var cmds: [DocumentCommand] = []
+        for entry in list {
+            guard let dict = entry.objectValue,
+                  let ref = dict["object"]?.stringValue,
+                  let newName = dict["newName"]?.stringValue, !newName.isEmpty else { continue }
+            let obj = try resolveObject(ref, in: snapshot)
+            cmds.append(.renameObject(objectID: obj.id, newName: newName))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Batch Rename Objects"), label: "Batch Rename Objects")
+        return .json(.object([
+            "renamedCount": .int(Int64(cmds.count)),
+            "revision": .int(Int64(updated.revision))
         ]))
     }
 

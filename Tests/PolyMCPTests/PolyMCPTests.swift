@@ -2711,4 +2711,74 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.starryOpal.shaderCode, 36)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 188, "Expected 188+ native MCP tools in V6.8!")
     }
+
+    func testV69_192ToolsMotorcycleChaletNormalizeScaleBatchRenameAndShaders37_38() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("AlpineTest")])
+
+        let leathRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("QuiltedCognac"),
+            "baseColor": .array([.double(0.38), .double(0.15), .double(0.06), .double(1.0)]),
+            "surfacePattern": .string("quiltedLeather"),
+            "patternScale": .double(2.2)
+        ])
+        XCTAssertFalse(leathRes.isError)
+
+        let plankRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("AlpineTimber"),
+            "baseColor": .array([.double(0.44), .double(0.24), .double(0.10), .double(1.0)]),
+            "surfacePattern": .string("stainedOakPlanks"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(plankRes.isError)
+
+        let motoRes = try await callTool(server: server, name: "object_add_vintage_motorcycle", arguments: [
+            "name": .string("TriumphCafe"),
+            "bodyMaterial": .string("QuiltedCognac")
+        ])
+        XCTAssertFalse(motoRes.isError, "object_add_vintage_motorcycle failed: \(motoRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(motoRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let chalRes = try await callTool(server: server, name: "object_add_swiss_chalet", arguments: [
+            "name": .string("ZermattChalet"),
+            "translation": .array([.double(-3.0), .double(0.0), .double(-6.0)]),
+            "timberMaterial": .string("AlpineTimber")
+        ])
+        XCTAssertFalse(chalRes.isError, "object_add_swiss_chalet failed: \(chalRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(chalRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let scaleRes = try await callTool(server: server, name: "scene_normalize_scale", arguments: [
+            "object": .string("TriumphCafe"),
+            "targetHeightMeters": .double(1.35)
+        ])
+        XCTAssertFalse(scaleRes.isError, "scene_normalize_scale failed: \(scaleRes.parsedText ?? .null)")
+
+        let renRes = try await callTool(server: server, name: "scene_rename_objects_batch", arguments: [
+            "renames": .array([
+                .object(["object": .string("TriumphCafe"), "newName": .string("CafeRacer_1959")]),
+                .object(["object": .string("ZermattChalet"), "newName": .string("MatterhornChalet")])
+            ])
+        ])
+        XCTAssertFalse(renRes.isError, "scene_rename_objects_batch failed: \(renRes.parsedText ?? .null)")
+        XCTAssertEqual(renRes.parsedText?["renamedCount"]?.intValue, 2)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("ChaletCam"),
+            "position": .array([.double(0.0), .double(2.2), .double(7.5)]),
+            "target": .array([.double(0.0), .double(1.6), .double(-2.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("ChaletCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.9 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.quiltedLeather.shaderCode, 37)
+        XCTAssertEqual(ProceduralSurfacePattern.stainedOakPlanks.shaderCode, 38)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 192, "Expected 192+ native MCP tools in V6.9!")
+    }
 }

@@ -1286,6 +1286,38 @@ static inline float3 applyProceduralSurfacePattern(
         float3 deepOpal = baseColor * (0.18f + 0.22f * procFBM3(p * 3.5f)) + float3(0.01f, 0.03f, 0.08f);
         baseColor = saturate(mix(deepOpal, fireFlash * 1.15f, fleck * 0.92f));
         roughness = clamp(0.04f + (1.0f - fleck) * 0.08f, 0.02f, 0.22f);
+    } else if (patternCode == 37u) {
+        // V6.9 37th Built-In 3D Shader: Luxury Chesterfield Diamond-Tufted Quilted Leather with Brass Buttons!
+        float2 uvQ = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 3.8f;
+        float2 rotQ = float2(uvQ.x + uvQ.y, uvQ.x - uvQ.y) * 0.70710678f;
+        float2 f = fract(rotQ) - 0.5f;
+        float2 af = abs(f);
+        float seam = 1.0f - smoothstep(0.025f, 0.095f, min(0.5f - af.x, 0.5f - af.y));
+        float tuftButton = 1.0f - smoothstep(0.045f, 0.105f, length(af - float2(0.5f, 0.5f)));
+        float pillow = sin((0.5f - af.x) * 3.14159265f) * sin((0.5f - af.y) * 3.14159265f);
+        float leatherPores = 0.92f + 0.16f * procNoise3(p * 22.0f);
+        float3 leatherCol = saturate(baseColor * (0.64f + 0.44f * pillow) * leatherPores);
+        float3 creaseCol = baseColor * 0.22f;
+        float3 brassStud = float3(0.95f, 0.76f, 0.28f);
+        float3 col = mix(leatherCol, creaseCol, seam * 0.85f);
+        baseColor = mix(col, brassStud, tuftButton * 0.88f);
+        roughness = clamp(mix(mix(max(roughness, 0.34f), 0.72f, seam), 0.16f, tuftButton), 0.12f, 0.88f);
+    } else if (patternCode == 38u) {
+        // V6.9 38th Built-In 3D Shader: Hand-Scraped Wide-Plank Alpine Stained Oak Decking & Peg Joints!
+        float plankRow = floor((p.y + p.z * 0.7071f) * 3.4f);
+        float rowFrac = fract((p.y + p.z * 0.7071f) * 3.4f);
+        float along = (p.x + p.z * 0.7071f) * 0.72f + procHash3(float3(plankRow, 13.7f, 5.1f)) * 3.5f;
+        float colIdx = floor(along);
+        float colFrac = fract(along);
+        float grooveY = smoothstep(0.025f, 0.085f, min(rowFrac, 1.0f - rowFrac));
+        float grooveX = smoothstep(0.008f, 0.032f, min(colFrac, 1.0f - colFrac));
+        float plankMask = grooveY * grooveX;
+        float boardTone = 0.74f + 0.44f * procHash3(float3(plankRow, colIdx, 29.3f));
+        float warp = procNoise3(p * float3(1.2f, 5.0f, 5.0f));
+        float grain = 0.82f + 0.30f * sin((p.y * 18.0f + p.z * 14.0f) + warp * 5.2f);
+        float3 oakCol = saturate(baseColor * boardTone * grain);
+        baseColor = mix(baseColor * 0.18f, oakCol, plankMask);
+        roughness = clamp(mix(0.92f, max(roughness, 0.38f) + (boardTone - 1.0f) * 0.12f, plankMask), 0.24f, 0.95f);
     }
     return float3(0.0f);
 }
@@ -1641,6 +1673,15 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         return procNoise3(p * 2.4f) * 0.65f + procNoise3(p * 6.5f) * 0.35f;
     } else if (patternCode == 36u) {
         return procNoise3(p * 5.2f) * 0.5f;
+    } else if (patternCode == 37u) {
+        float2 uvQ = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 3.8f;
+        float2 rotQ = float2(uvQ.x + uvQ.y, uvQ.x - uvQ.y) * 0.70710678f;
+        float2 af = abs(fract(rotQ) - 0.5f);
+        return sin((0.5f - af.x) * 3.14159265f) * sin((0.5f - af.y) * 3.14159265f);
+    } else if (patternCode == 38u) {
+        float rowFrac = fract((p.y + p.z * 0.7071f) * 3.4f);
+        float groove = smoothstep(0.025f, 0.095f, min(rowFrac, 1.0f - rowFrac));
+        return groove * (0.78f + 0.22f * procNoise3(p * float3(1.5f, 14.0f, 14.0f)));
     }
     return 0.0f;
 }
@@ -1700,6 +1741,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 34u) ? 0.024f :
                 (patternCode == 35u) ? 0.009f :
                 (patternCode == 36u) ? 0.008f :
+                (patternCode == 37u) ? 0.024f :
+                (patternCode == 38u) ? 0.018f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

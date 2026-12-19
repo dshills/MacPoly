@@ -911,6 +911,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case bioluminescentReefCoral = "Bio-Coral Glow"
     case venetianMarmorino = "Venetian Plaster"
     case australianFireOpal = "Black Fire Opal"
+    case chesterfieldQuilted = "Quilted Leather"
+    case alpineStainedPlanks = "Alpine Oak Planks"
 
     public var id: String { rawValue }
 
@@ -961,6 +963,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .bioluminescentReefCoral: return Color(red: 0.12, green: 0.88, blue: 0.74)
         case .venetianMarmorino: return Color(red: 0.86, green: 0.82, blue: 0.76)
         case .australianFireOpal: return Color(red: 0.16, green: 0.24, blue: 0.56)
+        case .chesterfieldQuilted: return Color(red: 0.42, green: 0.18, blue: 0.08)
+        case .alpineStainedPlanks: return Color(red: 0.46, green: 0.28, blue: 0.14)
         }
     }
 
@@ -1651,6 +1655,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .starryOpal
             copy.patternScale = 2.0
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .chesterfieldQuilted:
+            copy.baseColorFactor = SIMD4<Double>(0.36, 0.14, 0.06, 1.0)
+            copy.metallicFactor = 0.05
+            copy.roughnessFactor = 0.36
+            copy.clearcoatFactor = 0.35
+            copy.clearcoatRoughness = 0.24
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .quiltedLeather
+            copy.patternScale = 2.2
+            copy.sheenColor = SIMD3<Double>(0.68, 0.34, 0.16)
+            copy.sheenRoughness = 0.58
+            copy.doubleSided = false
+        case .alpineStainedPlanks:
+            copy.baseColorFactor = SIMD4<Double>(0.44, 0.24, 0.11, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.48
+            copy.clearcoatFactor = 0.20
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .stainedOakPlanks
+            copy.patternScale = 1.2
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false
