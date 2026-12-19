@@ -216,6 +216,7 @@
 		B8DD3AB5DDB0CD9BA963C8CA /* AcceptanceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3DC858624FB697131177B83 /* AcceptanceIntegrationTests.swift */; };
 		BBAAE3DDE8D58A09116DA216 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F54670CC35F4DCED3D3E7A75 /* AVFoundation.framework */; };
 		BBACDB8AD88A23AEABE372A9 /* PolyMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AFCDE3FCD6FD78C255D26C0 /* PolyMetalTests.swift */; };
+		BC62B05D75A89D3E9A7EDA4A /* CyberMetropolisGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FCDA872FD4FDE360ECC24FB /* CyberMetropolisGenerators.swift */; };
 		BCAD6EDE29CFC37F1857FF3A /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F11FF7843D8E0599FC8E2E /* AppDelegate.swift */; };
 		BCC432A77FFD81BF9D86E17B /* MaritimeVesselGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0877E1B0E1B64F31B2A6E7 /* MaritimeVesselGenerators.swift */; };
 		BD015D9DA6BCDB6FBC080494 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
@@ -935,6 +936,7 @@
 		1A87CF0F57BC76850687C8B0 /* pg_modeling.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_modeling.cpp; sourceTree = "<group>"; };
 		1E1CFABB5D3879A0FDD49335 /* PolyEvaluationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyEvaluationTests.swift; sourceTree = "<group>"; };
 		1E7B3FB9DF4CB9A156962701 /* ExchangeSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeSheets.swift; sourceTree = "<group>"; };
+		1FCDA872FD4FDE360ECC24FB /* CyberMetropolisGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CyberMetropolisGenerators.swift; sourceTree = "<group>"; };
 		214A48D4FCF3FB3EB8AC5641 /* TurntableGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurntableGenerator.swift; sourceTree = "<group>"; };
 		253232EDB064F0B38443F805 /* SceneTreeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneTreeView.swift; sourceTree = "<group>"; };
 		25DAFD0EF4716F4F67A95B14 /* Snapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapping.swift; sourceTree = "<group>"; };
@@ -1622,6 +1624,7 @@
 				AD8DD992DB4D6A4F80E46841 /* ChessAndPrecisionGenerators.swift */,
 				A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */,
 				6B948E0CF3A16950F6232714 /* CommandRegistry.swift */,
+				1FCDA872FD4FDE360ECC24FB /* CyberMetropolisGenerators.swift */,
 				8C0010C458CC2E79765030AD /* CyberpunkMetropolisGenerators.swift */,
 				3E70B80FBBC6CA59838227F3 /* DeepSeaExplorationGenerators.swift */,
 				E01EF89908EE94D529959E5F /* Diagnostics.swift */,
@@ -2549,6 +2552,7 @@
 				94DA0000574EBC6BAE736C40 /* ChessAndPrecisionGenerators.swift in Sources */,
 				9573A8D30A7CADB1DFC027C1 /* CoastalLighthouseGenerator.swift in Sources */,
 				0466BD0927CED2985C0EEB29 /* CommandRegistry.swift in Sources */,
+				BC62B05D75A89D3E9A7EDA4A /* CyberMetropolisGenerators.swift in Sources */,
 				D086A9EA953B53B2545AA20E /* CyberpunkMetropolisGenerators.swift in Sources */,
 				972D4A62CF48F98B9B9CC051 /* DeepSeaExplorationGenerators.swift in Sources */,
 				2CEC152C96D22608043F9765 /* Diagnostics.swift in Sources */,

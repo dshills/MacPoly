@@ -3024,4 +3024,74 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(EnvironmentPreset.allCases.count, 14)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 208, "Expected 208+ native MCP tools in MacPoly V7.2!")
     }
+
+    func testV73CyberMonorailHoloBillboardNeonSkylineAndRandomizer() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matRain = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("NeonRainCurtain"),
+            "baseColor": .array([.double(0.04), .double(0.08), .double(0.16), .double(1.0)]),
+            "surfacePattern": .string("neonRainStreaks"),
+            "patternScale": .double(0.55)
+        ])
+        XCTAssertFalse(matRain.isError)
+
+        let matTi = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("AerospaceTiHex"),
+            "baseColor": .array([.double(0.64), .double(0.68), .double(0.74), .double(1.0)]),
+            "metallic": .double(0.94),
+            "roughness": .double(0.22),
+            "surfacePattern": .string("brushedTitaniumHex"),
+            "patternScale": .double(1.4)
+        ])
+        XCTAssertFalse(matTi.isError)
+
+        let railRes = try await callTool(server: server, name: "object_add_cyber_monorail", arguments: [
+            "name": .string("MaglevExpress"),
+            "length": .double(16.0),
+            "hullMaterial": .string("AerospaceTiHex")
+        ])
+        XCTAssertFalse(railRes.isError, "object_add_cyber_monorail failed: \(railRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(railRes.parsedText?["faceCount"]?.intValue ?? 0, 150)
+
+        let holoRes = try await callTool(server: server, name: "object_add_holo_billboard_tower", arguments: [
+            "name": .string("ShibuyaHoloPylon"),
+            "height": .double(12.0),
+            "screenMaterial": .string("NeonRainCurtain"),
+            "translation": .array([.double(7.5), .double(0.0), .double(-6.0)])
+        ])
+        XCTAssertFalse(holoRes.isError, "object_add_holo_billboard_tower failed: \(holoRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(holoRes.parsedText?["faceCount"]?.intValue ?? 0, 100)
+
+        let skyRes = try await callTool(server: server, name: "scene_create_neon_skyline", arguments: [
+            "count": .int(6),
+            "spanWidth": .double(36.0),
+            "zPosition": .double(-24.0),
+            "facadeMaterial": .string("NeonRainCurtain"),
+            "namePrefix": .string("NeoTower")
+        ])
+        XCTAssertFalse(skyRes.isError, "scene_create_neon_skyline failed: \(skyRes.parsedText ?? .null)")
+        XCTAssertEqual(skyRes.parsedText?["towerCount"]?.intValue, 6)
+
+        let rndRes = try await callTool(server: server, name: "scene_randomize_transforms", arguments: [
+            "prefix": .string("NeoTower"),
+            "yawJitterDegrees": .double(10.0),
+            "scaleJitter": .double(0.08),
+            "seed": .int(73)
+        ])
+        XCTAssertFalse(rndRes.isError, "scene_randomize_transforms failed: \(rndRes.parsedText ?? .null)")
+        XCTAssertGreaterThanOrEqual(rndRes.parsedText?["updatedCount"]?.intValue ?? 0, 6)
+
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V7.3 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.neonRainStreaks.shaderCode, 45)
+        XCTAssertEqual(ProceduralSurfacePattern.brushedTitaniumHex.shaderCode, 46)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 212, "Expected 212+ native MCP tools in MacPoly V7.3!")
+    }
 }

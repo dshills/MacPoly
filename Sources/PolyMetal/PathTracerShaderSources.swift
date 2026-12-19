@@ -1389,6 +1389,40 @@ static inline float3 ptApplyProceduralSurfacePattern(
         baseColor = saturate(mix(lagoonBase, causticGlow, causticWeb * 0.85f));
         roughness = clamp(0.05f + (1.0f - causticWeb) * 0.08f, 0.02f, 0.24f);
         return causticGlow * (causticWeb * shimmer * 2.1f);
+    } else if (patternCode == 45u) {
+        // V7.3 45th Built-In 3D Shader (7th Self-Illuminated Shader!): Neon Rain-Streaked Cyber Skyscraper Curtain Glass!
+        float2 winUV = float2((p.x + p.z) * 2.6f, p.y * 3.4f);
+        float2 cell = floor(winUV);
+        float2 f = fract(winUV);
+        float mullionX = smoothstep(0.05f, 0.10f, min(f.x, 1.0f - f.x));
+        float mullionY = smoothstep(0.08f, 0.14f, min(f.y, 1.0f - f.y));
+        float glassMask = mullionX * mullionY;
+        float litSeed = ptProcHash3(float3(cell.x, cell.y, 83.7f));
+        float hueSeed = ptProcHash3(float3(cell.x * 1.7f, cell.y * 2.3f, 19.1f));
+        float isLit = smoothstep(0.46f, 0.56f, litSeed) * glassMask;
+        float rainStreak = smoothstep(0.72f, 0.94f, ptProcNoise3(float3(p.x * 18.0f, p.y * 2.2f, p.z * 18.0f)));
+        float3 darkGlass = mix(float3(0.02f, 0.04f, 0.09f), baseColor * 0.32f, 0.5f);
+        float3 mullionSteel = float3(0.04f, 0.05f, 0.07f);
+        float3 winColor = (hueSeed < 0.45f) ? float3(0.10f, 0.86f, 1.0f) : ((hueSeed < 0.78f) ? float3(1.0f, 0.68f, 0.24f) : float3(1.0f, 0.16f, 0.72f));
+        baseColor = saturate(mix(mullionSteel, mix(darkGlass, winColor, isLit), glassMask) + float3(0.14f, 0.22f, 0.34f) * rainStreak * glassMask);
+        roughness = clamp(mix(0.42f, 0.05f + rainStreak * 0.08f, glassMask), 0.03f, 0.65f);
+        return winColor * (isLit * (1.2f + 1.8f * litSeed));
+    } else if (patternCode == 46u) {
+        // V7.3 46th Built-In 3D Shader: Aerospace Machined Titanium Hexagonal Honeycomb Armor Plating!
+        float2 uvH = float2(p.x + p.y * 0.5f, p.z + p.y * 0.8660254f) * 3.2f;
+        float2 r = float2(1.0f, 1.7320508f);
+        float2 h = r * 0.5f;
+        float2 a = uvH - r * floor(uvH / r) - h;
+        float2 b = (uvH - h) - r * floor((uvH - h) / r) - h;
+        float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+        float2 cellId = uvH - gv;
+        float edgeD = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
+        float panelMask = smoothstep(0.022f, 0.068f, edgeD);
+        float tileTone = 0.82f + 0.30f * ptProcHash3(float3(cellId.x, cellId.y, 41.3f));
+        float brush = 0.90f + 0.18f * ptProcNoise3(p * float3(2.0f, 36.0f, 36.0f));
+        float3 titanium = saturate(baseColor * tileTone * brush);
+        baseColor = mix(baseColor * 0.20f, titanium, panelMask);
+        roughness = clamp(mix(0.68f, max(roughness, 0.16f) + (1.0f - tileTone) * 0.10f, panelMask), 0.10f, 0.82f);
     }
     return float3(0.0f);
 }
@@ -1745,6 +1779,19 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         return strata * 0.55f + ptProcNoise3(p * 9.0f) * 0.45f;
     } else if (patternCode == 44u) {
         return 0.45f * sin(p.x * 3.1f + p.z * 2.4f) + 0.35f * sin(-p.x * 2.2f + p.z * 3.8f) + 0.20f * ptProcNoise3(p * 5.0f);
+    } else if (patternCode == 45u) {
+        float2 f = fract(float2((p.x + p.z) * 2.6f, p.y * 3.4f));
+        float pane = smoothstep(0.05f, 0.10f, min(f.x, 1.0f - f.x)) * smoothstep(0.08f, 0.14f, min(f.y, 1.0f - f.y));
+        return (1.0f - pane) * 0.70f + ptProcNoise3(float3(p.x * 18.0f, p.y * 2.2f, p.z * 18.0f)) * 0.30f;
+    } else if (patternCode == 46u) {
+        float2 uvH = float2(p.x + p.y * 0.5f, p.z + p.y * 0.8660254f) * 3.2f;
+        float2 r = float2(1.0f, 1.7320508f);
+        float2 h = r * 0.5f;
+        float2 a = uvH - r * floor(uvH / r) - h;
+        float2 b = (uvH - h) - r * floor((uvH - h) / r) - h;
+        float2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+        float edgeD = 0.5f - max(dot(abs(gv), normalize(r)), abs(gv.x));
+        return smoothstep(0.022f, 0.072f, edgeD);
     }
     return 0.0f;
 }
@@ -1813,6 +1860,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 42u) ? 0.014f :
                 (patternCode == 43u) ? 0.022f :
                 (patternCode == 44u) ? 0.018f :
+                (patternCode == 45u) ? 0.015f :
+                (patternCode == 46u) ? 0.018f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

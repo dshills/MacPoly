@@ -362,6 +362,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Roman Aqueduct", subtitle: "Two-tier Pont-du-Gard arched stone aqueduct & canal", icon: "bridge", tint: .orange) {
                 spawnMeshAsset(name: "RomanAqueduct") { try PastoralWondersGenerators.romanAqueduct() }
             }
+            assetCard(title: "Cyber Monorail", subtitle: "Elevated maglev bullet train, guideway & neon rails", icon: "tram.fill", tint: .cyan) {
+                spawnMeshAsset(name: "CyberMonorail") { try CyberMetropolisGenerators.cyberMonorailTrain() }
+            }
+            assetCard(title: "Holo Billboard Tower", subtitle: "Steel truss cyber communications tower & neon screens", icon: "antenna.radiowaves.left.and.right", tint: .pink) {
+                spawnMeshAsset(name: "HoloBillboardTower") { try CyberMetropolisGenerators.holoBillboardTower() }
+            }
         }
     }
 
@@ -483,6 +489,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "CyberRainStormSkyline": ("Cyber Rainstorm Skyline (V7.3)", "53rd Showcase (212 Native MCP Tools · 46 3D Shaders · 1-Click Quick-Material Bar!): Blade-Runner Neon Storm HDRI, Maglev Cyber Monorail, Titanium Hex Armor, Neon Rain Curtain Glass & Holo Billboard Tower"),
             "DutchWindmillTulipCanals": ("Dutch Windmill & Tulip Canals (V7.2)", "52nd Showcase (208 Native MCP Tools · 44 3D Shaders · 14 HDRI Domes!): Tropical Lagoon Sky, Kinderdijk Dutch Windmill, Lagoon Caustic Water, Petra Carved Roman Aqueduct & Vibrant Tulip Fields"),
             "GoldenGateTwilightBay": ("Golden Gate Twilight Bay (V7.1)", "51st Showcase (204 Native MCP Tools · 42 3D Shaders · 3× Faster Voronoi Bump!): Imperial Twilight Dusk, Twin-Tower Suspension Bridge, Verdigris Patina Copper Gate, Edo Seigaiha Silk & Crystal Fountain"),
             "TajMahalAlpenglowPalace": ("Taj Mahal Alpenglow Palace (V7.0)", "50TH FLAGSHIP SHOWCASE (200 Native MCP Tools · 40 3D Metal Shaders · 12 HDRI Domes!): Rose-Gold Alpine Dawn, Taj Mahal Onion-Dome Mausoleum, Ming Cloisonné, Lapis Starfield & Imperial Crown"),
@@ -559,7 +566,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "DutchWindmillTulipCanals", "GoldenGateTwilightBay", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "CyberRainStormSkyline", "DutchWindmillTulipCanals", "GoldenGateTwilightBay", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

@@ -21,6 +21,7 @@ public struct StudioRootView: View {
     @State private var showingPostFXPopover: Bool = false
     @State private var showingLensPopover: Bool = false
     @State private var showingSkyPopover: Bool = false
+    @State private var showingQuickMatPopover: Bool = false
     @State private var showingBeautySnapPopover: Bool = false
     @State private var beautySnapSamples: Int = 64
     @State private var beautySnapStatus: String? = nil
@@ -410,6 +411,21 @@ public struct StudioRootView: View {
                 .help("Toggle Wireframe-on-Shaded Topology Overlay")
                 .accessibilityLabel("Toggle Wireframe Overlay")
                 .accessibilityIdentifier("macpoly.toolbar.wireframeOverlayButton")
+
+                Button {
+                    showingQuickMatPopover.toggle()
+                } label: {
+                    Label("Mat", systemImage: "paintpalette.fill")
+                }
+                .buttonStyle(.bordered)
+                .tint(showingQuickMatPopover ? .accentColor : .secondary)
+                .controlSize(.small)
+                .help("1-Click Quick PBR 2.0 Material Swatches for Selected Objects")
+                .accessibilityLabel("Quick Material Swatches")
+                .accessibilityIdentifier("macpoly.toolbar.quickMatButton")
+                .popover(isPresented: $showingQuickMatPopover) {
+                    quickMaterialSwatchPopover
+                }
 
                 Button {
                     showingPostFXPopover.toggle()
@@ -1151,6 +1167,66 @@ public struct StudioRootView: View {
         }
         .padding(14)
         .frame(width: 310)
+    }
+
+    private var quickMaterialSwatchPopover: some View {
+        let curated: [StudioMaterialPreset] = [
+            .roseGold, .brushedAluminum, .diamondFire, .carraraMarble,
+            .imperialJade, .twillCarbon, .verdigrisPatinaCopper, .edoSeigaihaBrocade,
+            .cyberNeonMatrix, .neonRainGlass, .aerospaceTitaniumHex, .lagoonCausticWater,
+            .petraCarvedSandstone, .kintsugiGoldPorcelain, .celestialLapisVault, .volcanicMagmaBasalt
+        ]
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Quick PBR 2.0 Swatches", systemImage: "paintpalette.fill")
+                    .font(.headline)
+                Spacer()
+                Text("Apply to Selection")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Divider()
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                ForEach(curated) { preset in
+                    Button {
+                        applyQuickMaterialPreset(preset)
+                        showingQuickMatPopover = false
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(preset.swatchColor)
+                                .frame(width: 12, height: 12)
+                                .overlay(Circle().stroke(Color.primary.opacity(0.25), lineWidth: 0.75))
+                            Text(preset.rawValue)
+                                .font(.caption)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 310)
+    }
+
+    private func applyQuickMaterialPreset(_ preset: StudioMaterialPreset) {
+        let mat = preset.apply(to: MaterialResource(name: preset.rawValue))
+        var cmds: [DocumentCommand] = [.createMaterial(material: mat)]
+        var targets = Array(editorState.selection.selectedObjectIDs)
+        if targets.isEmpty, let activeID = editorState.selection.activeObjectID {
+            targets = [activeID]
+        }
+        for id in targets {
+            if case .mesh = editorState.snapshot.objects[id]?.kind {
+                cmds.append(.assignMaterial(objectID: id, slotIndex: 0, materialID: mat.id))
+            }
+        }
+        _ = editorState.commit(.batch(commands: cmds, label: "Apply \(preset.rawValue)"))
     }
 
     private func toggleLiveTurntableSpin() {

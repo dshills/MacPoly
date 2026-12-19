@@ -3331,6 +3331,132 @@ def build_dutch_windmill_tulip_canals():
     run_mcp_session("DutchWindmillTulipCanals", calls)
 
 
+def build_cyber_rain_storm_skyline():
+    """Example 53 (V7.3): Cyber Rainstorm Skyline — 212 Native MCP Tools · 46 Built-In 3D Shaders · 14 Procedural HDRI Domes!
+    Showcases V7.2 `cyberRainStorm` (#14) 1024px Blade-Runner neon lightning sky dome, V7.3 `object_add_cyber_monorail`
+    armored in V7.3 Shader #46 `brushedTitaniumHex` gliding over a rain-slicked expressway, V7.3 `object_add_holo_billboard_tower`,
+    V7.3 `scene_create_neon_skyline` wrapped in V7.3 Shader #45 self-illuminated `neonRainStreaks` glass curtain facades,
+    and a foreground `holographicPrism` Hover-Bike reflecting across mirror-wet asphalt!"""
+    macpoly_path = os.path.join(EXAMPLES, "CyberRainStormSkyline.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CyberRainStormSkyline.usdz")
+    png_path = os.path.join(EXAMPLES, "CyberRainStormSkyline.png")
+
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CyberRainStormSkyline"}),
+        # V7.3 Shader #45 (7th Self-Illuminated Shader!): Neon Rain-Streaked Cyber Skyscraper Curtain Glass!
+        ("material_create", {"name": "CyberSkylineRainGlass", "baseColor": [0.03, 0.06, 0.14, 1.0], "metallic": 0.34, "roughness": 0.07, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "neonRainStreaks", "patternScale": 0.42}),
+        # V7.3 Shader #46: Aerospace Machined Titanium Hexagonal Honeycomb Armor!
+        ("material_create", {"name": "TitaniumHexArmor", "baseColor": [0.58, 0.64, 0.72, 1.0], "metallic": 0.94, "roughness": 0.22, "clearcoat": 0.28, "surfacePattern": "brushedTitaniumHex", "patternScale": 1.6}),
+        # Wet Mirror Cyberpunk Street & Neon Materials
+        ("material_create", {"name": "WetMirrorAsphalt", "baseColor": [0.05, 0.06, 0.09, 1.0], "metallic": 0.12, "roughness": 0.08, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "surfacePattern": "cobblestone", "patternScale": 0.75}),
+        ("material_create", {"name": "DarkTrussSteel", "baseColor": [0.10, 0.12, 0.16, 1.0], "metallic": 0.88, "roughness": 0.34, "surfacePattern": "brushedMetal", "patternScale": 1.8}),
+        ("material_create", {"name": "TintedCockpitGlass", "baseColor": [0.04, 0.14, 0.24, 1.0], "metallic": 0.20, "roughness": 0.04, "clearcoat": 1.0, "iridescence": 0.65}),
+        ("material_create", {"name": "NeonCyanMaglev", "baseColor": [0.12, 0.92, 1.0, 1.0], "metallic": 0.0, "roughness": 0.12, "emissive": [0.08, 0.88, 1.0], "emissiveStrength": 6.5}),
+        ("material_create", {"name": "NeonMagentaBeacon", "baseColor": [1.0, 0.16, 0.68, 1.0], "metallic": 0.0, "roughness": 0.14, "emissive": [1.0, 0.14, 0.64], "emissiveStrength": 6.2}),
+        ("material_create", {"name": "NeonAmberSign", "baseColor": [1.0, 0.64, 0.14, 1.0], "metallic": 0.0, "roughness": 0.16, "emissive": [1.0, 0.56, 0.10], "emissiveStrength": 5.5}),
+        ("material_create", {"name": "HoloBillboardMatrix", "baseColor": [0.06, 0.12, 0.24, 1.0], "metallic": 0.20, "roughness": 0.10, "surfacePattern": "bioluminescentCircuit", "patternScale": 1.3}),
+        ("material_create", {"name": "PrismBikeShell", "baseColor": [0.76, 0.52, 0.98, 1.0], "metallic": 0.88, "roughness": 0.12, "clearcoat": 1.0, "surfacePattern": "holographicPrism", "patternScale": 2.4}),
+
+        # Wide Rain-Slicked Obsidian Boulevard & Glowing Roadway Divider Strips
+        ("object_add_primitive", {"kind": "plane", "name": "WetCyberPlaza", "size": 160.0, "translation": [0.0, 0.0, -24.0], "material": "WetMirrorAsphalt"}),
+        ("object_add_primitive", {"kind": "cube", "name": "RoadNeonDividerL", "size": 1.0, "translation": [-4.2, 0.02, -4.0], "scale": [0.10, 0.04, 34.0], "material": "NeonCyanMaglev"}),
+        ("object_add_primitive", {"kind": "cube", "name": "RoadNeonDividerR", "size": 1.0, "translation": [4.2, 0.02, -4.0], "scale": [0.10, 0.04, 34.0], "material": "NeonMagentaBeacon"}),
+
+        # Centerpiece Elevated V7.3 Cyber Maglev Monorail Train in Titanium Hex Armor (#46)!
+        ("object_add_cyber_monorail", {
+            "name": "NeoExpressMonorail",
+            "length": 16.5,
+            "hullMaterial": "TitaniumHexArmor",
+            "glassMaterial": "TintedCockpitGlass",
+            "neonMaterial": "NeonCyanMaglev",
+            "translation": [0.0, 0.0, -8.5],
+            "rotationDegrees": [0.0, -8.0, 0.0]
+        }),
+
+        # Towering Left & Right V7.3 Holographic Billboard & Communications Megatowers!
+        ("object_add_holo_billboard_tower", {
+            "name": "HoloTowerLeft",
+            "height": 12.6,
+            "steelMaterial": "DarkTrussSteel",
+            "screenMaterial": "HoloBillboardMatrix",
+            "neonMaterial": "NeonMagentaBeacon",
+            "translation": [-8.2, 0.0, -14.2],
+            "rotationDegrees": [0.0, 24.0, 0.0]
+        }),
+        ("object_add_holo_billboard_tower", {
+            "name": "HoloTowerRight",
+            "height": 11.8,
+            "steelMaterial": "DarkTrussSteel",
+            "screenMaterial": "HoloBillboardMatrix",
+            "neonMaterial": "NeonAmberSign",
+            "translation": [8.4, 0.0, -13.6],
+            "rotationDegrees": [0.0, -26.0, 0.0]
+        }),
+
+        # One-Click Procedural Cyber Megacity Skyline via V7.3 `scene_create_neon_skyline` (Shader #45 `neonRainStreaks`!)
+        ("scene_create_neon_skyline", {
+            "count": 10,
+            "spanWidth": 46.0,
+            "zPosition": -29.0,
+            "minHeight": 13.0,
+            "maxHeight": 25.0,
+            "seed": 73,
+            "facadeMaterial": "CyberSkylineRainGlass",
+            "beaconMaterial": "NeonMagentaBeacon",
+            "namePrefix": "NeoSkyline"
+        }),
+
+        # Foreground Hero: Hovering Holographic Prism Anti-Gravity Speeder Bike + Street Kiosk
+        ("object_add_hover_bike", {
+            "name": "RainRunnerBike",
+            "bodyMaterial": "PrismBikeShell",
+            "frameMaterial": "TitaniumHexArmor",
+            "glowMaterial": "NeonCyanMaglev",
+            "translation": [-2.1, 0.42, 3.2],
+            "rotationDegrees": [0.0, 42.0, 0.0]
+        }),
+        ("object_add_cyber_kiosk", {
+            "name": "StormRamenStall",
+            "structureMaterial": "DarkTrussSteel",
+            "metalMaterial": "TitaniumHexArmor",
+            "neonMaterial": "NeonAmberSign",
+            "translation": [5.4, 0.0, 2.4],
+            "rotationDegrees": [0.0, -38.0, 0.0]
+        }),
+
+        # V7.2 `cyberRainStorm` (#14) 1024x512 Blade-Runner Violet Storm & Neon Lightning HDRI Dome!
+        ("environment_set", {
+            "preset": "cyberRainStorm",
+            "backgroundColor": [0.04, 0.04, 0.14],
+            "exposureStops": -0.52,
+            "ambientIntensity": 0.16,
+            "hdriRotationDegrees": 14.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        # Atmospheric Cyan/Magenta Neon City Rim Lights + Warm Kiosk Accent
+        ("object_add_light", {"name": "StormCyanRim", "kind": "directional", "position": [-20.0, 14.0, -16.0], "target": [0.0, 4.0, -8.0], "color": [0.22, 0.80, 1.0], "intensity": 2.4, "castsShadows": True}),
+        ("object_add_light", {"name": "BikeCyanKey", "kind": "area", "position": [-4.5, 3.0, 6.2], "target": [-2.1, 0.8, 3.2], "color": [0.30, 0.90, 1.0], "intensity": 16.0, "areaWidth": 2.4, "areaHeight": 1.6, "castsShadows": False}),
+        ("object_add_light", {"name": "KioskAmberFill", "kind": "point", "position": [3.6, 2.4, 3.2], "color": [1.0, 0.64, 0.22], "intensity": 24.0, "castsShadows": False}),
+        ("object_add_light", {"name": "MonorailMagentaGlow", "kind": "point", "position": [-2.0, 6.2, -6.5], "color": [1.0, 0.20, 0.72], "intensity": 55.0, "castsShadows": False}),
+        # AgX + Cyber Noir LUT + Panavision Anamorphic Glare + Electric Storm Fog
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "cyberNoir", "filmGrain": 0.14, "anamorphicGlare": 0.54, "chromaticAberration": 0.12, "vignetteIntensity": 0.28}),
+        ("configure_atmosphere", {
+            "fogDensity": 0.011,
+            "fogColor": [0.08, 0.10, 0.22],
+            "fogHeightFalloff": 0.09,
+            "fogBaseHeight": 2.2,
+            "fogStartDistance": 10.0,
+            "fogMaxOpacity": 0.52
+        }),
+        ("object_add_camera", {"name": "CyberStormCam", "position": [0.15, 2.35, 11.6], "target": [0.25, 3.85, -14.0], "focalLengthMM": 24.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CyberStormCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 12.0, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CyberRainStormSkyline", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -3386,6 +3512,7 @@ if __name__ == "__main__":
         ("TajMahalAlpenglowPalace", build_taj_mahal_alpenglow_palace),
         ("GoldenGateTwilightBay", build_golden_gate_twilight_bay),
         ("DutchWindmillTulipCanals", build_dutch_windmill_tulip_canals),
+        ("CyberRainStormSkyline", build_cyber_rain_storm_skyline),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -3393,4 +3520,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V7.2 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V7.3 showcase example(s) successfully!")

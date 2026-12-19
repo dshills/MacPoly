@@ -919,6 +919,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case edoSeigaihaBrocade = "Edo Seigaiha Wave"
     case petraCarvedSandstone = "Petra Sandstone"
     case lagoonCausticWater = "Lagoon Caustics"
+    case neonRainGlass = "Neon Rain Glass"
+    case aerospaceTitaniumHex = "Titanium Hex Armor"
 
     public var id: String { rawValue }
 
@@ -977,6 +979,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .edoSeigaihaBrocade: return Color(red: 0.12, green: 0.22, blue: 0.48)
         case .petraCarvedSandstone: return Color(red: 0.80, green: 0.50, blue: 0.36)
         case .lagoonCausticWater: return Color(red: 0.16, green: 0.82, blue: 0.84)
+        case .neonRainGlass: return Color(red: 0.12, green: 0.64, blue: 0.92)
+        case .aerospaceTitaniumHex: return Color(red: 0.56, green: 0.62, blue: 0.70)
         }
     }
 
@@ -1795,6 +1799,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .crystalWaterCaustics
             copy.patternScale = 0.65
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .neonRainGlass:
+            copy.baseColorFactor = SIMD4<Double>(0.04, 0.08, 0.16, 1.0)
+            copy.metallicFactor = 0.32
+            copy.roughnessFactor = 0.08
+            copy.clearcoatFactor = 1.0
+            copy.clearcoatRoughness = 0.02
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.52
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .neonRainStreaks
+            copy.patternScale = 0.8
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .aerospaceTitaniumHex:
+            copy.baseColorFactor = SIMD4<Double>(0.64, 0.68, 0.74, 1.0)
+            copy.metallicFactor = 0.94
+            copy.roughnessFactor = 0.22
+            copy.clearcoatFactor = 0.20
+            copy.clearcoatRoughness = 0.10
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .brushedTitaniumHex
+            copy.patternScale = 1.4
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

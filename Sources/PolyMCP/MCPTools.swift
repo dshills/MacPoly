@@ -3192,6 +3192,70 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputDirectory"]
             )
+        ),
+        // V7.3 Cyber Metropolis Transit, Holo Billboard Tower, Transform Randomizer, Procedural Neon Skyline & 46-Shader Suite (212 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_cyber_monorail",
+            description: "Create an aerodynamic elevated maglev cyber monorail bullet train hovering above its twin-neon guideway track & support pylons (3 material slots: 0=aerospace hull/track, 1=panoramic glass, 2=neon maglev strips).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default CyberMonorail)."),
+                    "length": MCPSchemaBuilder.number("Train length in meters (default 16.0)."),
+                    "hullMaterial": MCPSchemaBuilder.string("Material for slot 0 (aerospace titanium hull & guideway)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Material for slot 1 (tinted panoramic windows & nose glass)."),
+                    "neonMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing maglev rail & headlight strips)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_holo_billboard_tower",
+            description: "Create a towering cyberpunk steel-truss communications pylon with cantilevered neon holographic billboard displays, vertical signage fins & summit aviation beacon (3 material slots: 0=dark truss steel, 1=holographic billboard screen, 2=neon trim/beacon).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default HoloBillboardTower)."),
+                    "height": MCPSchemaBuilder.number("Total tower height in meters (default 12.0)."),
+                    "steelMaterial": MCPSchemaBuilder.string("Material for slot 0 (dark steel truss frame)."),
+                    "screenMaterial": MCPSchemaBuilder.string("Material for slot 1 (holographic display screens)."),
+                    "neonMaterial": MCPSchemaBuilder.string("Material for slot 2 (neon bezel & summit beacon)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_randomize_transforms",
+            description: "Apply deterministic seeded organic micro-variation (position jitter, Y-axis yaw jitter, and uniform scale variation) to a list or name-prefix of objects in a single undoable batch.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "objects": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "Optional explicit list of object names or UUIDs."),
+                    "prefix": MCPSchemaBuilder.string("Optional case-insensitive name prefix to match objects."),
+                    "positionJitter": MCPSchemaBuilder.vec3("Max +/- [dx, dy, dz] meters jitter (default [0.25, 0.0, 0.25])."),
+                    "yawJitterDegrees": MCPSchemaBuilder.number("Max +/- yaw rotation jitter in degrees (default 15.0)."),
+                    "scaleJitter": MCPSchemaBuilder.number("Max +/- proportional uniform scale factor (default 0.12)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic RNG seed (default 42).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_neon_skyline",
+            description: "One-click procedural cyberpunk/metropolis city skyline generator: spawns `count` varied stepped megatowers with illuminated `neonRainStreaks` glass curtain facades & rooftop aviation beacons in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "count": MCPSchemaBuilder.integer("Number of skyline towers (3..24, default 9)."),
+                    "spanWidth": MCPSchemaBuilder.number("Total horizontal skyline span along X in meters (default 46.0)."),
+                    "zPosition": MCPSchemaBuilder.number("Base Z depth for the skyline backdrop (default -28.0)."),
+                    "minHeight": MCPSchemaBuilder.number("Minimum tower height in meters (default 11.0)."),
+                    "maxHeight": MCPSchemaBuilder.number("Maximum tower height in meters (default 24.0)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic layout seed (default 73)."),
+                    "facadeMaterial": MCPSchemaBuilder.string("Optional custom facade material (defaults to auto-created NeonRainSkylineGlass)."),
+                    "beaconMaterial": MCPSchemaBuilder.string("Optional custom rooftop beacon material."),
+                    "namePrefix": MCPSchemaBuilder.string("Optional name prefix (default SkylineTower).")
+                ]
+            )
         )
     ]
 
@@ -3529,6 +3593,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_roman_aqueduct": return try await handleObjectAddRomanAqueduct(arguments)
             case "scene_create_boulevard": return try await handleSceneCreateBoulevard(arguments)
             case "scene_compare_render_modes": return try await handleSceneCompareRenderModes(arguments)
+
+            // V7.3 Cyber Metropolis Transit, Holo Billboard Tower, Transform Randomizer, Procedural Neon Skyline & 46-Shader Suite (212 Native MCP Tools!)
+            case "object_add_cyber_monorail": return try await handleObjectAddCyberMonorail(arguments)
+            case "object_add_holo_billboard_tower": return try await handleObjectAddHoloBillboardTower(arguments)
+            case "scene_randomize_transforms": return try await handleSceneRandomizeTransforms(arguments)
+            case "scene_create_neon_skyline": return try await handleSceneCreateNeonSkyline(arguments)
 
             default:
                 return .error(
@@ -13041,7 +13111,7 @@ internal struct MCPToolRegistry: Sendable {
         let hasMeshes = snapshot.objects.values.contains { $0.kind.meshData != nil }
         let hasCamera = snapshot.objects.values.contains { if case .camera = $0.kind { return true } else { return false } }
         return .json(.object([
-            "studioVersion": .string("MacPoly V7.2"),
+            "studioVersion": .string("MacPoly V7.3"),
             "nativeMCPToolCount": .int(Int64(toolCount)),
             "builtIn3DMetalShaderCount": .int(Int64(shaderCount)),
             "proceduralHDRIDomeCount": .int(Int64(hdriCount)),
@@ -13363,6 +13433,213 @@ internal struct MCPToolRegistry: Sendable {
             "width": .int(Int64(width)),
             "height": .int(Int64(height)),
             "spp": .int(Int64(spp))
+        ]))
+    }
+
+    // MARK: - V7.3 Cyber Metropolis Transit, Holo Billboard Tower, Randomizer & Neon Skyline (212 Native MCP Tools!)
+
+    private func handleObjectAddCyberMonorail(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let length = args["length"]?.doubleValue ?? 16.0
+        let hullMat: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let neonMat: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try CyberMetropolisGenerators.cyberMonorailTrain(length: length)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CyberMonorail", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullMat, glassMat, neonMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Cyber Monorail")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddHoloBillboardTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let height = args["height"]?.doubleValue ?? 12.0
+        let steelMat: MaterialID? = try args["steelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let screenMat: MaterialID? = try args["screenMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let neonMat: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try CyberMetropolisGenerators.holoBillboardTower(height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HoloBillboardTower", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [steelMat, screenMat, neonMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Holo Billboard Tower")
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "name": .string(uniqueName),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneRandomizeTransforms(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var targets: [SceneObject] = []
+        var seen = Set<ObjectID>()
+        if let arr = args["objects"]?.arrayValue {
+            for item in arr {
+                if let s = item.stringValue, let obj = try? resolveObject(s, in: snapshot), seen.insert(obj.id).inserted {
+                    targets.append(obj)
+                }
+            }
+        }
+        if let prefix = args["prefix"]?.stringValue, !prefix.isEmpty {
+            let lower = prefix.lowercased()
+            for obj in snapshot.objects.values.sorted(by: { $0.name < $1.name }) {
+                if obj.name.lowercased().hasPrefix(lower), seen.insert(obj.id).inserted {
+                    targets.append(obj)
+                }
+            }
+        }
+        guard !targets.isEmpty else {
+            throw MCPToolError(code: "NO_MATCHING_OBJECTS", message: "No scene objects matched the given objects list or prefix.")
+        }
+        let posJitter = args["positionJitter"]?.vec3Value ?? SIMD3<Double>(0.25, 0.0, 0.25)
+        let yawJitter = args["yawJitterDegrees"]?.doubleValue ?? 15.0
+        let scaleJitter = max(0.0, min(0.5, args["scaleJitter"]?.doubleValue ?? 0.12))
+        var state = UInt64(bitPattern: Int64(args["seed"]?.intValue ?? 42)) ^ 0x9E3779B97F4A7C15
+        func nextUnit() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            let u = Double((state >> 33) & 0x7FFFFFFF) / Double(0x7FFFFFFF)
+            return u * 2.0 - 1.0
+        }
+
+        var cmds: [DocumentCommand] = []
+        var names: [JSONValue] = []
+        for obj in targets {
+            var t = obj.transform
+            t.translation += SIMD3(nextUnit() * posJitter.x, nextUnit() * posJitter.y, nextUnit() * posJitter.z)
+            let yawRad = (nextUnit() * yawJitter) * .pi / 180.0
+            t.rotation = Quatd(xyzw: SIMD4<Double>(0.0, sin(yawRad * 0.5), 0.0, cos(yawRad * 0.5))) * t.rotation
+            let sf = max(0.25, 1.0 + nextUnit() * scaleJitter)
+            t.scale *= sf
+            cmds.append(.setTransform(objectID: obj.id, transform: t))
+            names.append(.string(obj.name))
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Randomize Transforms"), label: "Randomize Transforms")
+        return .json(.object([
+            "updatedCount": .int(Int64(targets.count)),
+            "updatedObjects": .array(names),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateNeonSkyline(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let count = max(3, min(24, Int(args["count"]?.intValue ?? 9)))
+        let spanW = max(12.0, min(160.0, args["spanWidth"]?.doubleValue ?? 46.0))
+        let zPos = args["zPosition"]?.doubleValue ?? -28.0
+        let minH = max(4.0, args["minHeight"]?.doubleValue ?? 11.0)
+        let maxH = max(minH + 2.0, args["maxHeight"]?.doubleValue ?? 24.0)
+        let prefix = args["namePrefix"]?.stringValue ?? "SkylineTower"
+        var state = UInt64(bitPattern: Int64(args["seed"]?.intValue ?? 73)) ^ 0xA0761D6478BD642F
+        func next01() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double((state >> 33) & 0x7FFFFFFF) / Double(0x7FFFFFFF)
+        }
+
+        var cmds: [DocumentCommand] = []
+        let facadeMatID: MaterialID
+        if let mName = args["facadeMaterial"]?.stringValue {
+            facadeMatID = try resolveMaterial(mName, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "NeonRainSkylineGlass")
+            mat.baseColorFactor = SIMD4<Double>(0.04, 0.08, 0.16, 1.0)
+            mat.metallicFactor = 0.30
+            mat.roughnessFactor = 0.08
+            mat.clearcoatFactor = 1.0
+            mat.clearcoatRoughness = 0.02
+            mat.surfacePattern = .neonRainStreaks
+            mat.patternScale = 0.45
+            cmds.append(.createMaterial(material: mat))
+            facadeMatID = mat.id
+        }
+        let beaconMatID: MaterialID
+        if let bName = args["beaconMaterial"]?.stringValue {
+            beaconMatID = try resolveMaterial(bName, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "SkylineAviationBeacon")
+            mat.baseColorFactor = SIMD4<Double>(1.0, 0.18, 0.48, 1.0)
+            mat.emissiveFactor = SIMD3<Double>(1.0, 0.22, 0.56) * 8.0
+            cmds.append(.createMaterial(material: mat))
+            beaconMatID = mat.id
+        }
+
+        var usedNames = Set(snapshot.objects.values.map(\.name))
+        var createdNames: [JSONValue] = []
+        let unitCube = MeshHandle.cube(size: SIMD3<Double>(repeating: 1.0))
+
+        for i in 0..<count {
+            let t = count == 1 ? 0.5 : Double(i) / Double(count - 1)
+            let x = -spanW * 0.5 + t * spanW + (next01() - 0.5) * 1.6
+            let z = zPos + (next01() - 0.5) * 9.0
+            let h = minH + next01() * (maxH - minH)
+            let w = 2.6 + next01() * 2.8
+            let d = 2.6 + next01() * 2.8
+
+            var tName = String(format: "%@_%02d", prefix, i + 1)
+            var s = 1
+            while usedNames.contains(tName) { tName = String(format: "%@_%02d_%d", prefix, i + 1, s); s += 1 }
+            usedNames.insert(tName)
+
+            let bodyObj = SceneObject(
+                id: ObjectID(),
+                name: tName,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(x, h * 0.5, z), scale: SIMD3(w, h, d)),
+                kind: .mesh(MeshObjectData(meshID: unitCube.meshID, materialSlots: [facadeMatID]))
+            )
+            cmds.append(.addObject(object: bodyObj, mesh: i == 0 ? unitCube : nil, meshName: i == 0 ? "SkylineUnitCube" : nil))
+            createdNames.append(.string(tName))
+
+            // Stepped upper crown + glowing rooftop neon strip!
+            let crownH = h * (0.14 + next01() * 0.12)
+            let crownName = "\(tName)_Crown"
+            usedNames.insert(crownName)
+            let crownObj = SceneObject(
+                id: ObjectID(),
+                name: crownName,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(x, h + crownH * 0.5, z), scale: SIMD3(w * 0.66, crownH, d * 0.66)),
+                kind: .mesh(MeshObjectData(meshID: unitCube.meshID, materialSlots: [facadeMatID]))
+            )
+            cmds.append(.addObject(object: crownObj, mesh: nil, meshName: nil))
+
+            let trimName = "\(tName)_Beacon"
+            usedNames.insert(trimName)
+            let trimObj = SceneObject(
+                id: ObjectID(),
+                name: trimName,
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(x, h + crownH + 0.16, z), scale: SIMD3(w * 0.70, 0.24, d * 0.70)),
+                kind: .mesh(MeshObjectData(meshID: unitCube.meshID, materialSlots: [beaconMatID]))
+            )
+            cmds.append(.addObject(object: trimObj, mesh: nil, meshName: nil))
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Neon Skyline"), label: "Create Neon Skyline")
+        return .json(.object([
+            "towerCount": .int(Int64(count)),
+            "createdTowers": .array(createdNames),
+            "revision": .int(Int64(updated.revision))
         ]))
     }
 
