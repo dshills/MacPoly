@@ -2290,6 +2290,65 @@ internal struct MCPToolRegistry: Sendable {
                     "bulbMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing Edison tungsten bulb).")
                 ]
             )
+        ),
+        // V5.7 Grand Symphony, Celestial Observatory & Studio Director Tools (150 NATIVE MCP TOOLS MILESTONE!)
+        MCPToolSchema(
+            name: "object_add_concert_harp",
+            description: "Add a watertight 3-slot Gilded Lyon & Healy Concert Grand Harp resting on lion-paw feet at Y = 0 (slot 0 = fluted classical pillar column, baroque scroll crown, S-curved harmonic neck arch, base pedestal & 7 pedals; slot 1 = tapered acoustic spruce soundboard body; slot 2 = 24 taut shimmering gold concert harp strings).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "height": MCPSchemaBuilder.number("Total harp height to crown scroll in meters (0.8..5, default 1.88)."),
+                    "width": MCPSchemaBuilder.number("Harp front-to-back span along Z in meters (0.45..3, default 0.98)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (gilded column, scroll crown, neck arch & pedestal)."),
+                    "soundboardMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (tapered spruce soundboard resonator)."),
+                    "stringMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (24 taut shimmering gold concert strings).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_observatory_dome",
+            description: "Add a watertight 3-slot Grand Astronomical Observatory Rotunda & Split-Slit Telescope Dome resting on Y = 0, facing +Z (slot 0 = circular neoclassical masonry drum, pilasters, cornice & portico; slot 1 = ribbed copper/bronze hemispherical observatory dome & shutter track arch ribs; slot 2 = tilted brass equatorial refracting telescope emerging through the dome slit).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "radius": MCPSchemaBuilder.number("Rotunda drum radius in meters (1.2..14, default 3.2)."),
+                    "height": MCPSchemaBuilder.number("Total observatory height to dome apex in meters (default 6.4)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "masonryMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (neoclassical masonry drum & portico)."),
+                    "domeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (ribbed copper/bronze observatory dome)."),
+                    "telescopeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (tilted brass equatorial refractor barrel).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "camera_create_orbit_ring",
+            description: "Atomically create a bounds-calibrated 5-angle studio camera rig (OrbitFront, OrbitThreeQuarter, OrbitProfile, OrbitRear, OrbitTop) aimed precisely at the visible scene center, activating the hero three-quarter camera.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "prefix": MCPSchemaBuilder.string("Optional camera name prefix (default 'Orbit')."),
+                    "distanceScale": MCPSchemaBuilder.number("Distance multiplier relative to scene diagonal (0.6..4.0, default 1.45)."),
+                    "focalLengthMM": MCPSchemaBuilder.number("Cinema lens focal length in millimeters (18..135, default 35.0).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_export_showcase_bundle",
+            description: "One-click client-ready showcase delivery bundle: atomically writes native .macpoly source, Apple Quick Look .usdz, Khronos .glb, Hardware Metal Path-Traced Beauty .png, and bundle-manifest.json with SHA-256 checksums into a target directory.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputDirectory": MCPSchemaBuilder.string("Destination directory path for the showcase bundle."),
+                    "bundleName": MCPSchemaBuilder.string("Base filename stem (defaults to document name)."),
+                    "width": MCPSchemaBuilder.integer("Beauty PNG width in pixels (160..2048, default 960)."),
+                    "height": MCPSchemaBuilder.integer("Beauty PNG height in pixels (120..2048, default 600)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (4..128, default 32)."),
+                    "bounces": MCPSchemaBuilder.integer("Path tracer max ray bounces (2..12, default 6).")
+                ],
+                required: ["outputDirectory"]
+            )
         )
     ]
 
@@ -2533,6 +2592,12 @@ internal struct MCPToolRegistry: Sendable {
             // V5.6 Golden-Age Aviation & Art-Nouveau Atelier Generators (146 Native MCP Tools!)
             case "object_add_biplane": return try await handleObjectAddBiplane(arguments)
             case "object_add_tiffany_lamp": return try await handleObjectAddTiffanyLamp(arguments)
+
+            // V5.7 Grand Symphony, Celestial Observatory & Studio Director Tools (150 NATIVE MCP TOOLS MILESTONE!)
+            case "object_add_concert_harp": return try await handleObjectAddConcertHarp(arguments)
+            case "object_add_observatory_dome": return try await handleObjectAddObservatoryDome(arguments)
+            case "camera_create_orbit_ring": return try await handleCameraCreateOrbitRing(arguments)
+            case "scene_export_showcase_bundle": return try await handleSceneExportShowcaseBundle(arguments)
 
             default:
                 return .error(
@@ -9970,6 +10035,223 @@ internal struct MCPToolRegistry: Sendable {
             "revision": .int(Int64(updated.revision)),
             "history": historySummaryJSON(hist)
         ]))
+    }
+
+    private func handleObjectAddConcertHarp(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try SymphonyAtelierGenerators.concertHarp(
+            height: args["height"]?.doubleValue ?? 1.88,
+            width: args["width"]?.doubleValue ?? 0.98
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ConcertGrandHarp", in: snapshot)
+        let frameSlot: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let sbSlot: MaterialID? = try args["soundboardMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let strSlot: MaterialID? = try args["stringMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [frameSlot, sbSlot, strSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Concert Grand Harp (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleObjectAddObservatoryDome(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let mesh = try SymphonyAtelierGenerators.observatoryDome(
+            radius: args["radius"]?.doubleValue ?? 3.2,
+            height: args["height"]?.doubleValue ?? 6.4
+        )
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ObservatoryDome", in: snapshot)
+        let masonrySlot: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let domeSlot: MaterialID? = try args["domeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let scopeSlot: MaterialID? = try args["telescopeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let transform = try parseTransform(from: args)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonrySlot, domeSlot, scopeSlot]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Observatory Dome (\(uniqueName))"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleCameraCreateOrbitRing(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let prefix = args["prefix"]?.stringValue ?? "Orbit"
+        let distScale = max(0.6, min(4.0, args["distanceScale"]?.doubleValue ?? 1.45))
+        let focalMM = max(18.0, min(135.0, args["focalLengthMM"]?.doubleValue ?? 35.0))
+
+        let evaluator = SceneEvaluator()
+        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .viewport)
+        let bounds = pkt.sceneBounds
+        let center = bounds.isValid ? bounds.center : SIMD3<Double>(0, 0.8, 0)
+        let diag = bounds.isValid ? max(1.2, simd_length(bounds.extents)) : 4.0
+        let d = diag * distScale
+
+        let specs: [(String, SIMD3<Double>)] = [
+            ("\(prefix)Front",        center + SIMD3(0.0, d * 0.24,  d)),
+            ("\(prefix)ThreeQuarter", center + SIMD3(d * 0.72, d * 0.34, d * 0.72)),
+            ("\(prefix)Profile",      center + SIMD3(d, d * 0.22, 0.0)),
+            ("\(prefix)Rear",         center + SIMD3(-d * 0.55, d * 0.30, -d * 0.85)),
+            ("\(prefix)Top",          center + SIMD3(0.0, d * 1.15, d * 0.18))
+        ]
+
+        var cmds: [DocumentCommand] = []
+        var createdNames: [String] = []
+        var heroCamID: ObjectID? = nil
+        for (rawName, eye) in specs {
+            let camID = ObjectID()
+            let uniqueName = makeUniqueName(base: rawName, in: snapshot)
+            let lookTransform = CameraMath.cameraWorldTransform(eye: eye, target: center)
+            let camData = CameraData(
+                projection: .perspective(focalLengthMM: focalMM),
+                nearClip: 0.05,
+                farClip: max(500.0, d * 25.0),
+                showSafeFrame: true,
+                lockedToView: false
+            )
+            let obj = SceneObject(
+                id: camID,
+                name: uniqueName,
+                collectionID: snapshot.rootCollectionID,
+                transform: lookTransform,
+                kind: .camera(camData)
+            )
+            cmds.append(.addObject(object: obj, mesh: nil, meshName: nil))
+            createdNames.append(uniqueName)
+            if rawName.hasSuffix("ThreeQuarter") {
+                heroCamID = camID
+            }
+        }
+        if let heroCamID {
+            cmds.append(.setActiveCamera(heroCamID))
+        }
+
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: cmds, label: "Create 5-Angle Orbit Camera Rig"),
+            label: "Create 5-Angle Orbit Camera Rig"
+        )
+        let hist = await host.readHistorySummary()
+        return .json(.object([
+            "cameras": .array(createdNames.map { .string($0) }),
+            "activeCamera": .string(createdNames.first(where: { $0.contains("ThreeQuarter") }) ?? createdNames[0]),
+            "targetCenter": .array([.double(center.x), .double(center.y), .double(center.z)]),
+            "orbitDistance": .double(d),
+            "revision": .int(Int64(updated.revision)),
+            "history": historySummaryJSON(hist)
+        ]))
+    }
+
+    private func handleSceneExportShowcaseBundle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let outDirStr = try requireString("outputDirectory", in: args)
+        let outDir = resolvePathURL(outDirStr)
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+
+        let rawStem = args["bundleName"]?.stringValue ?? snapshot.name
+        let stem = rawStem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "MacPolyShowcase" : rawStem
+        let width = max(160, min(2048, args["width"]?.intValue ?? 960))
+        let height = max(120, min(2048, args["height"]?.intValue ?? 600))
+        let spp = max(4, min(128, args["spp"]?.intValue ?? 32))
+        let bounces = max(2, min(12, args["bounces"]?.intValue ?? 6))
+
+        func sha256Hex(_ data: Data) -> String {
+            SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+
+        let startTime = CFAbsoluteTimeGetCurrent()
+        let evaluator = SceneEvaluator()
+        let allLosses = Set(ExchangeLossCode.allCases)
+
+        // 1. Native .macpoly package
+        let macpolyURL = outDir.appendingPathComponent("\(stem).macpoly")
+        _ = try PackageWriter().write(snapshot: snapshot, to: macpolyURL)
+
+        // 2. Apple Quick Look / RealityKit .usdz
+        let (usdzData, _) = try USDExporter.exportUSDZ(
+            snapshot: snapshot,
+            options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: evaluator)
+        )
+        let usdzURL = outDir.appendingPathComponent("\(stem).usdz")
+        try usdzData.write(to: usdzURL, options: .atomic)
+
+        // 3. Khronos glTF 2.0 .glb
+        let glbURL = outDir.appendingPathComponent("\(stem).glb")
+        _ = try GLBExporter.exportGLB(
+            snapshot: snapshot,
+            to: glbURL,
+            options: GLBExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+        )
+        let glbData = try Data(contentsOf: glbURL)
+
+        // 4. Hardware Metal Path-Traced Beauty PNG
+        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
+        let tracer = try MetalPathTracer()
+        let ptOut = try tracer.renderFrame(
+            packet: pkt,
+            width: width,
+            height: height,
+            settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: bounces, enableDenoiser: true)
+        )
+        let pngURL = outDir.appendingPathComponent("\(stem)_Beauty.png")
+        try ptOut.pngData.write(to: pngURL, options: .atomic)
+
+        let totalMs = (CFAbsoluteTimeGetCurrent() - startTime) * 1000.0
+        let manifest: JSONValue = .object([
+            "bundleName": .string(stem),
+            "macpolyPath": .string(macpolyURL.path),
+            "usdzPath": .string(usdzURL.path),
+            "usdzSHA256": .string(sha256Hex(usdzData)),
+            "glbPath": .string(glbURL.path),
+            "glbSHA256": .string(sha256Hex(glbData)),
+            "beautyPNGPath": .string(pngURL.path),
+            "beautyPNGSHA256": .string(sha256Hex(ptOut.pngData)),
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "spp": .int(Int64(spp)),
+            "visibleTriangles": .int(Int64(pkt.stats.visibleTriangleCount)),
+            "renderTimeMs": .double(ptOut.renderTimeMilliseconds),
+            "totalBundleTimeMs": .double(totalMs)
+        ])
+        let manifestURL = outDir.appendingPathComponent("bundle-manifest.json")
+        let manifestData = try JSONEncoder().encode(manifest)
+        try manifestData.write(to: manifestURL, options: .atomic)
+
+        return .json(manifest)
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

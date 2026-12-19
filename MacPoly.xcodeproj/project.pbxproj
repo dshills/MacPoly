@@ -116,6 +116,7 @@
 		642DED7476C3960332E4500A /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3DA1AD2D4A5F4A1CA018B0D1 /* ImageIO.framework */; };
 		65F8793E487870FF776190C5 /* MCPLiveBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2285BB619E65822C9D0985 /* MCPLiveBridge.swift */; };
 		67DDF8D8368895B42177223C /* RecoveryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA655A2FB8D7ECDEAB284071 /* RecoveryManager.swift */; };
+		680CC78FCCBD8BA47A594288 /* SymphonyAtelierGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C8636D568F23535E3B4BFB7 /* SymphonyAtelierGenerators.swift */; };
 		68A0C825AFB51DFEFB2B34E7 /* StudioStageBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A195C6AC423667E1462AA24 /* StudioStageBuilder.swift */; };
 		68AB605245BF11864CD82410 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA22EA921FC4D4EFF5C6A7F9 /* MetalKit.framework */; };
 		6A84A3B9066709A65949DEE7 /* Shaders in Resources */ = {isa = PBXBuildFile; fileRef = B406FCE8B7B053708D314CA3 /* Shaders */; };
@@ -955,6 +956,7 @@
 		4A0877E1B0E1B64F31B2A6E7 /* MaritimeVesselGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaritimeVesselGenerators.swift; sourceTree = "<group>"; };
 		4A9DE96C107F5C4150419A54 /* libPolyGeometry.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPolyGeometry.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		4ADB86051E6037E3E180D7D7 /* MetalPathTracer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalPathTracer.swift; sourceTree = "<group>"; };
+		4C8636D568F23535E3B4BFB7 /* SymphonyAtelierGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymphonyAtelierGenerators.swift; sourceTree = "<group>"; };
 		4D7FA02590A721B586CB714E /* PolyExchangeBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyExchangeBootstrap.swift; sourceTree = "<group>"; };
 		4E6BB5C5BEBD994A07502C4C /* RiggingExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiggingExchangeTests.swift; sourceTree = "<group>"; };
 		4EAD97A8A5C70888798C4417 /* ShaderSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderSources.swift; sourceTree = "<group>"; };
@@ -1617,6 +1619,7 @@
 				3DC0AA8162EB90837D95079C /* SteampunkAviationGenerators.swift */,
 				FF81A65B2D4EC324DE341D55 /* StringInstrumentGenerators.swift */,
 				0A195C6AC423667E1462AA24 /* StudioStageBuilder.swift */,
+				4C8636D568F23535E3B4BFB7 /* SymphonyAtelierGenerators.swift */,
 				7BCA173B3B65399A63A01B96 /* TerrainGenerator.swift */,
 				AF945AB07EAD219B38C4DC1F /* Text3DGenerator.swift */,
 				F9E83FDEDFFCEC2A3229EDC2 /* TexturePaintEngine.swift */,
@@ -2528,6 +2531,7 @@
 				A0A36D5BEC48CC572E41A3A3 /* SteampunkAviationGenerators.swift in Sources */,
 				C790884448F01FDC88834CD2 /* StringInstrumentGenerators.swift in Sources */,
 				68A0C825AFB51DFEFB2B34E7 /* StudioStageBuilder.swift in Sources */,
+				680CC78FCCBD8BA47A594288 /* SymphonyAtelierGenerators.swift in Sources */,
 				50A907BDECA8EDDB3E6F8EEE /* TerrainGenerator.swift in Sources */,
 				9F7D64F02204F51C0EB95377 /* Text3DGenerator.swift in Sources */,
 				7B5C9D221F7E67006CE822ED /* TexturePaintEngine.swift in Sources */,

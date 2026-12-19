@@ -2165,6 +2165,63 @@ def build_cosmic_biplane_odyssey():
     run_mcp_session("CosmicBiplaneOdyssey", calls)
 
 
+def build_celestial_harp_observatory():
+    macpoly_path = os.path.join(EXAMPLES, "CelestialHarpObservatory.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "CelestialHarpObservatory.usdz")
+    png_path = os.path.join(EXAMPLES, "CelestialHarpObservatory.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "CelestialHarpObservatory"}),
+        # V5.7 37th Flagship Showcase celebrating 150 NATIVE MCP TOOLS! Gilded Concert Grand Harp + Copper Observatory Dome + Tiffany Stained-Glass Lamp + Hubble Cosmic Nebula!
+        ("material_create", {"name": "TerraceCarraraMarble", "baseColor": [0.86, 0.84, 0.82, 1.0], "metallic": 0.0, "roughness": 0.10, "clearcoat": 0.90, "clearcoatRoughness": 0.04, "surfacePattern": "marble", "patternScale": 0.85}),
+        ("material_create", {"name": "InlaidOakHerringbone", "baseColor": [0.38, 0.22, 0.10, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.85, "clearcoatRoughness": 0.05, "surfacePattern": "herringbone", "patternScale": 2.2}),
+        ("material_create", {"name": "GildedHarpGold", "baseColor": [0.98, 0.78, 0.30, 1.0], "metallic": 0.98, "roughness": 0.13, "surfacePattern": "hammeredMetal", "patternScale": 4.5}),
+        ("material_create", {"name": "ConcertSpruceWood", "baseColor": [0.58, 0.34, 0.14, 1.0], "metallic": 0.0, "roughness": 0.20, "clearcoat": 0.85, "surfacePattern": "woodGrain", "patternScale": 3.2}),
+        ("material_create", {"name": "HarpGoldStrings", "baseColor": [1.0, 0.88, 0.48, 1.0], "metallic": 0.99, "roughness": 0.06}),
+        ("material_create", {"name": "ObservatoryLimestone", "baseColor": [0.64, 0.60, 0.54, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "brick", "patternScale": 0.85}),
+        ("material_create", {"name": "ScaledCopperDome", "baseColor": [0.22, 0.54, 0.46, 1.0], "metallic": 0.72, "roughness": 0.24, "clearcoat": 0.55, "iridescence": 0.25, "surfacePattern": "scales", "patternScale": 1.35}),
+        ("material_create", {"name": "BrassTelescopeTube", "baseColor": [0.92, 0.70, 0.24, 1.0], "metallic": 0.97, "roughness": 0.14, "surfacePattern": "brushedMetal", "patternScale": 2.6}),
+        ("material_create", {"name": "TiffanyShadeGlass", "baseColor": [0.78, 0.44, 0.82, 1.0], "metallic": 0.04, "roughness": 0.10, "clearcoat": 1.0, "subsurface": 0.24, "subsurfaceColor": [0.95, 0.58, 0.26], "surfacePattern": "stainedGlass", "patternScale": 4.2}),
+        ("material_create", {"name": "AntiqueLampBronze", "baseColor": [0.18, 0.12, 0.07, 1.0], "metallic": 0.92, "roughness": 0.28}),
+        ("material_create", {"name": "WarmBulbFlame", "baseColor": [1.0, 0.86, 0.50, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [5.5, 3.4, 1.1]}),
+        ("material_create", {"name": "StarlightMountainPool", "baseColor": [0.008, 0.012, 0.026, 1.0], "metallic": 0.14, "roughness": 0.018, "clearcoat": 1.0, "surfacePattern": "waterRipples", "patternScale": 0.55}),
+        # Stargazing Marble Terrace overlooking Rippled Starlight Mountain Lake!
+        ("object_add_primitive", {"kind": "plane", "name": "MountainStarlightLake", "size": 160.0, "translation": [0.0, -0.45, -25.0], "material": "StarlightMountainPool"}),
+        ("object_add_primitive", {"kind": "cube", "name": "MarbleTerraceDeck", "size": 1.0, "translation": [0.0, -0.20, 0.5], "scale": [11.5, 0.40, 8.0], "material": "TerraceCarraraMarble"}),
+        ("object_add_primitive", {"kind": "cylinder", "name": "HarpOakStagePlinth", "radius": 1.08, "height": 0.12, "segments": 36, "translation": [-0.95, 0.06, 0.35], "material": "InlaidOakHerringbone"}),
+        # Classical Fluted Marble Columns framing the Celestial Terrace
+        ("object_add_fluted_column", {"name": "TerraceCol_L", "radius": 0.24, "height": 4.4, "flutes": 18, "translation": [-4.4, 0.0, -2.6], "material": "TerraceCarraraMarble"}),
+        ("object_add_fluted_column", {"name": "TerraceCol_R", "radius": 0.24, "height": 4.4, "flutes": 18, "translation": [4.4, 0.0, -2.6], "material": "TerraceCarraraMarble"}),
+        # V5.7 HERO 1: Gilded Lyon & Healy Concert Grand Harp with 24 gleaming gold strings on oak herringbone plinth!
+        ("object_add_concert_harp", {"name": "CelestialConcertHarp", "height": 2.05, "width": 1.08, "translation": [-0.95, 0.12, 0.35], "rotationDegrees": [0.0, 58.0, 0.0], "frameMaterial": "GildedHarpGold", "soundboardMaterial": "ConcertSpruceWood", "stringMaterial": "HarpGoldStrings"}),
+        # Companion Art-Nouveau Tiffany Stained-Glass Table Lamp on a Marble Pedestal beside the Harp!
+        ("object_add_primitive", {"kind": "cylinder", "name": "LampPedestal", "radius": 0.34, "height": 0.88, "segments": 28, "translation": [-2.55, 0.44, 0.55], "material": "TerraceCarraraMarble"}),
+        ("object_add_tiffany_lamp", {"name": "TerraceTiffanyLamp", "height": 0.84, "shadeRadius": 0.34, "translation": [-2.55, 0.88, 0.55], "bronzeMaterial": "AntiqueLampBronze", "shadeMaterial": "TiffanyShadeGlass", "bulbMaterial": "WarmBulbFlame"}),
+        # V5.7 HERO 2: Grand Astronomical Observatory Rotunda & Split-Slit Copper Dome with Brass Telescope aimed at the Milky Way!
+        ("object_add_observatory_dome", {"name": "CelestialObservatory", "radius": 3.0, "height": 6.0, "translation": [3.0, -0.35, -12.4], "rotationDegrees": [0.0, -52.0, 0.0], "masonryMaterial": "ObservatoryLimestone", "domeMaterial": "ScaledCopperDome", "telescopeMaterial": "BrassTelescopeTube"}),
+        # Hubble Cosmic Nebula Sky Dome + Warm Stage Key + Tiffany Lamp Glow + Sapphire Rim!
+        ("environment_set", {
+            "preset": "cosmicNebula",
+            "backgroundColor": [0.003, 0.004, 0.012],
+            "exposureStops": -0.78,
+            "ambientIntensity": 0.10,
+            "hdriRotationDegrees": 105.0,
+            "hdriBackgroundBlur": 0.0,
+            "hdriVisibleInBackground": True
+        }),
+        ("object_add_light", {"name": "WarmConcertKey", "kind": "area", "position": [-3.4, 3.2, 4.4], "target": [-1.0, 1.0, 0.3], "color": [1.0, 0.82, 0.56], "intensity": 18.0, "areaWidth": 2.0, "areaHeight": 1.8, "castsShadows": True}),
+        ("object_add_light", {"name": "ObservatoryStarRim", "kind": "directional", "position": [12.0, 10.0, 8.0], "target": [1.0, 2.5, -6.0], "color": [0.54, 0.74, 1.0], "intensity": 1.9, "castsShadows": True}),
+        ("object_add_light", {"name": "TiffanyWarmGlow", "kind": "point", "position": [-2.55, 1.40, 0.55], "color": [1.0, 0.70, 0.28], "intensity": 4.2, "range": 5.5, "castsShadows": False}),
+        ("object_add_light", {"name": "ObservatoryWarmUpLight", "kind": "point", "position": [0.8, 2.6, -8.8], "color": [1.0, 0.74, 0.36], "intensity": 34.0, "range": 16.0, "castsShadows": False}),
+        # V5.1 Kodak 2383 + AgX Cinema + Silky Panavision Anamorphic Flares!
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.50, "chromaticAberration": 0.12, "vignetteIntensity": 0.26}),
+        ("object_add_camera", {"name": "CelestialHeroCam", "position": [-0.35, 1.68, 5.45], "target": [0.30, 2.20, -4.5], "focalLengthMM": 22.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "CelestialHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 5.1, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("CelestialHarpObservatory", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2204,6 +2261,7 @@ if __name__ == "__main__":
         ("LunarCraterOutpost", build_lunar_crater_outpost),
         ("VictorianClocktowerFog", build_victorian_clocktower_fog),
         ("CosmicBiplaneOdyssey", build_cosmic_biplane_odyssey),
+        ("CelestialHarpObservatory", build_celestial_harp_observatory),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2211,4 +2269,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V5.6 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V5.7 showcase example(s) successfully!")

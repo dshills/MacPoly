@@ -1918,4 +1918,47 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertFalse(ptRes.isError, "V5.6 cosmicNebula Path Tracer render failed: \(ptRes.parsedText ?? .null)")
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 146, "Expected 146+ native MCP tools in V5.6!")
     }
+
+    func testV57_150ToolsMilestoneHarpObservatoryOrbitAndBundle() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let harpRes = try await callTool(server: server, name: "object_add_concert_harp", arguments: [
+            "name": .string("LyonHealyHarp")
+        ])
+        XCTAssertFalse(harpRes.isError, "object_add_concert_harp failed: \(harpRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(harpRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let obsRes = try await callTool(server: server, name: "object_add_observatory_dome", arguments: [
+            "name": .string("GriffithRotunda"),
+            "translation": .array([.double(5.5), .double(0.0), .double(-6.0)])
+        ])
+        XCTAssertFalse(obsRes.isError, "object_add_observatory_dome failed: \(obsRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(obsRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let rigRes = try await callTool(server: server, name: "camera_create_orbit_ring", arguments: [
+            "prefix": .string("StudioOrbit"),
+            "focalLengthMM": .double(32.0)
+        ])
+        XCTAssertFalse(rigRes.isError, "camera_create_orbit_ring failed: \(rigRes.parsedText ?? .null)")
+        XCTAssertEqual(rigRes.parsedText?["cameras"]?.arrayValue?.count, 5)
+
+        let tmpBundle = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v57-bundle-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpBundle) }
+        let bundleRes = try await callTool(server: server, name: "scene_export_showcase_bundle", arguments: [
+            "outputDirectory": .string(tmpBundle.path),
+            "bundleName": .string("HarpObservatoryTest"),
+            "width": .int(160),
+            "height": .int(120),
+            "spp": .int(4),
+            "bounces": .int(4)
+        ])
+        XCTAssertFalse(bundleRes.isError, "scene_export_showcase_bundle failed: \(bundleRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("HarpObservatoryTest.usdz").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("HarpObservatoryTest.glb").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("HarpObservatoryTest_Beauty.png").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpBundle.appendingPathComponent("bundle-manifest.json").path))
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 150, "Expected 150+ native MCP tools in V5.7 Milestone!")
+    }
 }
