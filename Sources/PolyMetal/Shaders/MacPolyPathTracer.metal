@@ -999,6 +999,46 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float3 carvedCol = saturate(baseColor * mix(0.56f, 1.12f, relief) * stoneAge * blockTint);
         baseColor = carvedCol;
         roughness = clamp(mix(0.88f, max(roughness, 0.58f), relief), 0.35f, 0.96f);
+    } else if (patternCode == 23u) {
+        // V6.2 Self-Illuminated Cyber Neon Matrix (Electric Cyan & Magenta Holographic Circuit Conduits!)
+        float2 uvN = float2(p.x + p.y * 0.7071f, p.z + p.y * 0.7071f) * 3.0f;
+        float2 cell = floor(uvN);
+        float2 f = fract(uvN);
+        float h = ptProcHash3(float3(cell.x, cell.y, 61.3f));
+        float h2 = ptProcHash3(float3(cell.x - 5.1f, cell.y + 9.7f, 17.9f));
+        float dH = abs(f.y - 0.5f);
+        float dV = abs(f.x - 0.5f);
+        float dDiag = abs((f.x - 0.5f) + ((h > 0.5f) ? (f.y - 0.5f) : -(f.y - 0.5f))) * 0.7071f;
+        float traceD = (h < 0.35f) ? min(dH, dV) : ((h < 0.70f) ? min(dH, dDiag) : min(dV, dDiag));
+        float traceMask = 1.0f - smoothstep(0.032f, 0.068f, traceD);
+        float nodeMask = (h2 > 0.52f) ? (1.0f - smoothstep(0.09f, 0.14f, length(f - float2(0.5f)))) : 0.0f;
+        float glowMask = saturate(max(traceMask, nodeMask));
+        float3 neonTint = (h2 > 0.78f) ? float3(1.0f, 0.16f, 0.78f) : float3(0.08f, 0.92f, 1.0f);
+        float3 panelDark = baseColor * (0.16f + 0.08f * ptProcNoise3(p * 8.0f));
+        baseColor = mix(panelDark, neonTint, glowMask);
+        roughness = clamp(mix(0.32f, 0.08f, glowMask), 0.05f, 0.85f);
+        return neonTint * (glowMask * 4.8f);
+    } else if (patternCode == 24u) {
+        // V6.2 Great Gatsby Art-Deco Gilded Sunburst Fan & Chevron Lacquer Inlay!
+        float2 uvD = float2((p.x + p.z) * 2.2f, p.y * 2.4f);
+        float row = floor(uvD.y);
+        float2 f0 = float2(fract(uvD.x + fmod(abs(row), 2.0f) * 0.5f) - 0.5f, fract(uvD.y));
+        float2 f1 = float2(fract(uvD.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f) - 0.5f, fract(uvD.y) - 0.5f);
+        float r0 = length(f0);
+        float r1 = length(f1);
+        bool useTop = (r1 < 0.52f && f1.y >= -0.05f);
+        float2 fv = useTop ? f1 : f0;
+        float rv = useTop ? r1 : r0;
+        float ang = atan2(max(fv.y, 0.001f), fv.x);
+        float arcOuter = 1.0f - smoothstep(0.025f, 0.060f, abs(rv - 0.49f));
+        float arcMid   = 1.0f - smoothstep(0.020f, 0.050f, abs(rv - 0.34f));
+        float arcInner = 1.0f - smoothstep(0.020f, 0.048f, abs(rv - 0.19f));
+        float spokes   = (1.0f - smoothstep(0.05f, 0.11f, abs(sin(ang * 7.0f)))) * smoothstep(0.16f, 0.22f, rv) * (1.0f - smoothstep(0.47f, 0.51f, rv));
+        float goldMask = saturate(max(max(arcOuter, arcMid), max(arcInner, spokes * 0.88f)));
+        float3 gatsbyGold = float3(0.98f, 0.80f, 0.32f) * (0.90f + 0.14f * ptProcNoise3(p * 6.0f));
+        float3 lacquerCol = baseColor * (0.48f + 0.14f * smoothstep(0.18f, 0.50f, rv));
+        baseColor = mix(lacquerCol, gatsbyGold, goldMask);
+        roughness = clamp(mix(max(roughness, 0.16f), 0.12f, goldMask), 0.04f, 0.86f);
     }
     return float3(0.0f);
 }
@@ -1242,6 +1282,29 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float boxInner = 1.0f - smoothstep(0.22f, 0.30f, max(f.x, f.y));
         float crossBar = (1.0f - smoothstep(0.08f, 0.14f, min(f.x, f.y))) * boxOuter;
         return saturate(max(max(boxMid, boxInner), crossBar * 0.85f));
+    } else if (patternCode == 23u) {
+        float2 uvN = float2(p.x + p.y * 0.7071f, p.z + p.y * 0.7071f) * 3.0f;
+        float2 cell = floor(uvN);
+        float2 f = fract(uvN);
+        float h = ptProcHash3(float3(cell.x, cell.y, 61.3f));
+        float dH = abs(f.y - 0.5f);
+        float dV = abs(f.x - 0.5f);
+        float dDiag = abs((f.x - 0.5f) + ((h > 0.5f) ? (f.y - 0.5f) : -(f.y - 0.5f))) * 0.7071f;
+        float traceD = (h < 0.35f) ? min(dH, dV) : ((h < 0.70f) ? min(dH, dDiag) : min(dV, dDiag));
+        return smoothstep(0.032f, 0.075f, traceD);
+    } else if (patternCode == 24u) {
+        float2 uvD = float2((p.x + p.z) * 2.2f, p.y * 2.4f);
+        float row = floor(uvD.y);
+        float2 f0 = float2(fract(uvD.x + fmod(abs(row), 2.0f) * 0.5f) - 0.5f, fract(uvD.y));
+        float2 f1 = float2(fract(uvD.x + fmod(abs(row + 1.0f), 2.0f) * 0.5f) - 0.5f, fract(uvD.y) - 0.5f);
+        bool useTop = (length(f1) < 0.52f && f1.y >= -0.05f);
+        float2 fv = useTop ? f1 : f0;
+        float rv = length(fv);
+        float ang = atan2(max(fv.y, 0.001f), fv.x);
+        float arcO = 1.0f - smoothstep(0.025f, 0.060f, abs(rv - 0.49f));
+        float arcM = 1.0f - smoothstep(0.020f, 0.050f, abs(rv - 0.34f));
+        float spk  = (1.0f - smoothstep(0.05f, 0.11f, abs(sin(ang * 7.0f)))) * smoothstep(0.16f, 0.22f, rv) * (1.0f - smoothstep(0.47f, 0.51f, rv));
+        return saturate(max(max(arcO, arcM), spk * 0.85f));
     }
     return 0.0f;
 }
@@ -1288,6 +1351,8 @@ static inline float3 ptApplyProceduralSurfaceBump(
                 (patternCode == 20u) ? 0.016f :
                 (patternCode == 21u) ? 0.028f :
                 (patternCode == 22u) ? 0.024f :
+                (patternCode == 23u) ? 0.014f :
+                (patternCode == 24u) ? 0.018f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

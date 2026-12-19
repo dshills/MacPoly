@@ -2237,4 +2237,61 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.aztecCarving.shaderCode, 22)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 162, "Expected 162+ native MCP tools in V6.1!")
     }
+
+    func testV62_164ToolsJukeboxEspressoCyberNeonAndArtDecoChevron() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let decoRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("GatsbyFanWall"),
+            "baseColor": .array([.double(0.04), .double(0.28), .double(0.22), .double(1.0)]),
+            "metallic": .double(0.45),
+            "roughness": .double(0.18),
+            "surfacePattern": .string("artDecoChevron"),
+            "patternScale": .double(1.5)
+        ])
+        XCTAssertFalse(decoRes.isError)
+
+        let neonRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("CyberMatrix"),
+            "baseColor": .array([.double(0.10), .double(0.12), .double(0.18), .double(1.0)]),
+            "roughness": .double(0.22),
+            "surfacePattern": .string("bioluminescentCircuit"),
+            "patternScale": .double(1.8)
+        ])
+        XCTAssertFalse(neonRes.isError)
+
+        let jukeRes = try await callTool(server: server, name: "object_add_jukebox", arguments: [
+            "name": .string("Wurlitzer1015"),
+            "woodMaterial": .string("GatsbyFanWall")
+        ])
+        XCTAssertFalse(jukeRes.isError, "object_add_jukebox failed: \(jukeRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(jukeRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        let espRes = try await callTool(server: server, name: "object_add_espresso_machine", arguments: [
+            "name": .string("FaemaE61"),
+            "chromeMaterial": .string("CyberMatrix"),
+            "translation": .array([.double(1.6), .double(0.0), .double(0.0)])
+        ])
+        XCTAssertFalse(espRes.isError, "object_add_espresso_machine failed: \(espRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(espRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("JazzCam"),
+            "position": .array([.double(0.8), .double(1.2), .double(3.6)]),
+            "target": .array([.double(0.8), .double(0.7), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("JazzCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.2 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.bioluminescentCircuit.shaderCode, 23)
+        XCTAssertEqual(ProceduralSurfacePattern.artDecoChevron.shaderCode, 24)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 164, "Expected 164+ native MCP tools in V6.2!")
+    }
 }

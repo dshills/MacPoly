@@ -897,6 +897,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case moroccanZelligeTile = "Moroccan Zellige"
     case volcanicMagmaBasalt = "Volcanic Magma"
     case aztecTempleCarving = "Aztec Stone Relief"
+    case cyberNeonMatrix = "Cyber Neon Matrix"
+    case gatsbyArtDecoFan = "Gatsby Art-Deco"
 
     public var id: String { rawValue }
 
@@ -933,6 +935,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .moroccanZelligeTile: return Color(red: 0.08, green: 0.56, blue: 0.64)
         case .volcanicMagmaBasalt: return Color(red: 0.96, green: 0.32, blue: 0.06)
         case .aztecTempleCarving: return Color(red: 0.56, green: 0.48, blue: 0.36)
+        case .cyberNeonMatrix: return Color(red: 0.08, green: 0.88, blue: 0.98)
+        case .gatsbyArtDecoFan: return Color(red: 0.08, green: 0.42, blue: 0.32)
         }
     }
 
@@ -1394,6 +1398,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .aztecCarving
             copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .cyberNeonMatrix:
+            copy.baseColorFactor = SIMD4<Double>(0.10, 0.12, 0.18, 1.0)
+            copy.metallicFactor = 0.65
+            copy.roughnessFactor = 0.24
+            copy.clearcoatFactor = 0.80
+            copy.clearcoatRoughness = 0.05
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.25
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .bioluminescentCircuit
+            copy.patternScale = 1.8
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .gatsbyArtDecoFan:
+            copy.baseColorFactor = SIMD4<Double>(0.04, 0.30, 0.24, 1.0)
+            copy.metallicFactor = 0.48
+            copy.roughnessFactor = 0.16
+            copy.clearcoatFactor = 0.95
+            copy.clearcoatRoughness = 0.04
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .artDecoChevron
+            copy.patternScale = 1.6
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

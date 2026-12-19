@@ -2484,6 +2484,67 @@ def build_volcanic_mayan_sanctuary():
     run_mcp_session("VolcanicMayanSanctuary", calls)
 
 
+def build_gatsby_jazz_lounge():
+    macpoly_path = os.path.join(EXAMPLES, "GatsbyJazzLounge.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "GatsbyJazzLounge.usdz")
+    png_path = os.path.join(EXAMPLES, "GatsbyJazzLounge.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "GatsbyJazzLounge"}),
+        # V6.2 42nd Flagship Showcase! Opulent 1920s-1940s Art-Deco Speakeasy Lounge featuring `artDecoChevron` (#24) emerald-and-gold Gatsby sunburst walls, 1946 Wurlitzer Neon Jukebox, 1910s Brass-Horn Gramophone & 1950s Italian Chrome Lever Espresso Machine!
+        ("material_create", {"name": "GatsbyEmeraldWalls", "baseColor": [0.03, 0.24, 0.19, 1.0], "metallic": 0.48, "roughness": 0.16, "clearcoat": 0.92, "clearcoatRoughness": 0.04, "surfacePattern": "artDecoChevron", "patternScale": 0.85}),
+        ("material_create", {"name": "LoungeOakParquet", "baseColor": [0.34, 0.18, 0.08, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.85, "clearcoatRoughness": 0.05, "surfacePattern": "herringbone", "patternScale": 1.65}),
+        ("material_create", {"name": "NeroMarquinaBarTop", "baseColor": [0.06, 0.06, 0.08, 1.0], "metallic": 0.04, "roughness": 0.06, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "marble", "patternScale": 1.4}),
+        ("material_create", {"name": "SpeakeasyMahogany", "baseColor": [0.28, 0.09, 0.04, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.90, "clearcoatRoughness": 0.04, "surfacePattern": "woodGrain", "patternScale": 2.4}),
+        ("material_create", {"name": "MirrorBarChrome", "baseColor": [0.94, 0.95, 0.98, 1.0], "metallic": 0.99, "roughness": 0.04}),
+        ("material_create", {"name": "ArtDecoPolishedBrass", "baseColor": [0.98, 0.78, 0.30, 1.0], "metallic": 0.98, "roughness": 0.11, "surfacePattern": "brushedMetal", "patternScale": 3.2}),
+        ("material_create", {"name": "WurlitzerAmberNeon", "baseColor": [1.0, 0.62, 0.24, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [5.8, 2.4, 0.65]}),
+        ("material_create", {"name": "ShellacVinylBlack", "baseColor": [0.03, 0.03, 0.04, 1.0], "metallic": 0.05, "roughness": 0.10, "clearcoat": 1.0, "clearcoatRoughness": 0.03}),
+        ("material_create", {"name": "BakeliteCrimson", "baseColor": [0.46, 0.05, 0.06, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.90}),
+        ("material_create", {"name": "LeadCrystalCoupe", "baseColor": [0.96, 0.98, 1.0, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.96, "ior": 1.56, "dispersion": 0.30}),
+        ("material_create", {"name": "VelvetLoungeCrimson", "baseColor": [0.48, 0.04, 0.08, 1.0], "metallic": 0.0, "roughness": 0.78, "sheenColor": [0.98, 0.56, 0.60], "sheenRoughness": 0.55, "surfacePattern": "knittedFabric", "patternScale": 3.2}),
+        # Enclosed Speakeasy Jazz Room (Oak Herringbone Floor, Gatsby Emerald & Gold Sunburst Back/Side Walls, Ceiling)
+        ("object_add_primitive", {"kind": "plane", "name": "JazzParquetFloor", "size": 14.0, "translation": [0.0, 0.0, -1.0], "material": "LoungeOakParquet"}),
+        ("object_add_primitive", {"kind": "cube", "name": "GatsbyBackWall", "size": 1.0, "translation": [0.0, 2.2, -2.55], "scale": [9.0, 4.5, 0.30], "material": "GatsbyEmeraldWalls"}),
+        ("object_add_primitive", {"kind": "cube", "name": "GatsbyLeftWall", "size": 1.0, "translation": [-4.2, 2.2, 0.5], "scale": [0.30, 4.5, 8.0], "material": "GatsbyEmeraldWalls"}),
+        ("object_add_primitive", {"kind": "cube", "name": "GatsbyRightWall", "size": 1.0, "translation": [4.2, 2.2, 0.5], "scale": [0.30, 4.5, 8.0], "material": "GatsbyEmeraldWalls"}),
+        ("object_add_primitive", {"kind": "cube", "name": "JazzCeiling", "size": 1.0, "translation": [0.0, 4.35, 0.5], "scale": [9.0, 0.30, 8.0], "material": "SpeakeasyMahogany"}),
+        # Mahogany & Nero Marquina Marble Speakeasy Credenza / Espresso Bar Counter with Brass Footrail & Trim!
+        ("object_add_primitive", {"kind": "cube", "name": "SpeakeasyBarBody", "size": 1.0, "translation": [0.78, 0.45, -1.55], "scale": [2.85, 0.90, 0.88], "material": "SpeakeasyMahogany"}),
+        ("object_add_primitive", {"kind": "cube", "name": "SpeakeasyMarbleSlab", "size": 1.0, "translation": [0.78, 0.93, -1.55], "scale": [2.98, 0.06, 0.96], "material": "NeroMarquinaBarTop"}),
+        ("object_add_primitive", {"kind": "cube", "name": "BarBrassKickTrim", "size": 1.0, "translation": [0.78, 0.06, -1.09], "scale": [2.88, 0.12, 0.04], "material": "ArtDecoPolishedBrass"}),
+        ("object_add_primitive", {"kind": "cube", "name": "BarBrassBandTop", "size": 1.0, "translation": [0.78, 0.86, -1.09], "scale": [2.88, 0.04, 0.04], "material": "ArtDecoPolishedBrass"}),
+        # V6.2 HERO 1: 1946 Wurlitzer Cathedral-Arch Neon Jukebox glowing warmly on the left!
+        ("object_add_jukebox", {"name": "Wurlitzer1015Jukebox", "height": 1.62, "width": 0.86, "translation": [-1.45, 0.0, -1.52], "rotationDegrees": [0.0, 22.0, 0.0], "woodMaterial": "SpeakeasyMahogany", "chromeMaterial": "MirrorBarChrome", "neonMaterial": "WurlitzerAmberNeon"}),
+        # V6.1 HERO 2: 1910s Victor Brass-Horn Phonograph / Gramophone gleaming on left half of the marble credenza!
+        ("object_add_gramophone", {"name": "VictorBrassGramophone", "scale": 0.92, "translation": [-0.04, 0.96, -1.52], "rotationDegrees": [0.0, 20.0, 0.0], "woodMaterial": "SpeakeasyMahogany", "brassMaterial": "ArtDecoPolishedBrass", "vinylMaterial": "ShellacVinylBlack"}),
+        # V6.2 HERO 3: 1950s Italian Mirror-Chrome Twin Lever Café Espresso Machine on right half of the marble bar!
+        ("object_add_espresso_machine", {"name": "FaemaChromeEspresso", "width": 0.72, "height": 0.62, "translation": [1.34, 0.96, -1.52], "rotationDegrees": [0.0, -18.0, 0.0], "chromeMaterial": "MirrorBarChrome", "brassMaterial": "ArtDecoPolishedBrass", "accentMaterial": "BakeliteCrimson"}),
+        # Lead-Crystal Cocktail Glasses on Marble Bar + Foreground Crimson Velvet Mid-Century Lounge Chair + Suspended Brass Pendant!
+        ("object_add_wine_glass", {"name": "BarGlass_1", "height": 0.24, "bowlRadius": 0.055, "translation": [0.64, 0.96, -1.32], "material": "LeadCrystalCoupe"}),
+        ("object_add_wine_glass", {"name": "BarGlass_2", "height": 0.24, "bowlRadius": 0.055, "translation": [0.80, 0.96, -1.40], "material": "LeadCrystalCoupe"}),
+        ("object_add_midcentury_chair", {"name": "SpeakeasyLoungeChair", "width": 0.82, "height": 0.84, "depth": 0.80, "translation": [1.82, 0.0, 0.15], "rotationDegrees": [0.0, -138.0, 0.0], "woodMaterial": "SpeakeasyMahogany", "upholsteryMaterial": "VelvetLoungeCrimson"}),
+        ("object_add_pendant_lamp", {"name": "JazzBarPendant", "shadeRadius": 0.26, "cordLength": 1.75, "translation": [0.55, 4.20, -1.35], "metalMaterial": "ArtDecoPolishedBrass", "bulbMaterial": "WurlitzerAmberNeon"}),
+        # Moody Warm Speakeasy Lighting + Overhead Brass Pendant Softbox + Jukebox Warm Neon Bounce + Kodak 2383 + 6-Point Starburst!
+        ("environment_set", {
+            "preset": "studio",
+            "backgroundColor": [0.02, 0.02, 0.02],
+            "exposureStops": -0.25,
+            "ambientIntensity": 0.08,
+            "hdriVisibleInBackground": False
+        }),
+        ("object_add_light", {"name": "SpeakeasyWarmKey", "kind": "area", "position": [0.6, 2.55, 1.4], "target": [0.2, 1.0, -1.5], "color": [1.0, 0.86, 0.64], "intensity": 16.0, "areaWidth": 2.4, "areaHeight": 1.4, "castsShadows": True}),
+        ("object_add_light", {"name": "JukeboxNeonBounce", "kind": "point", "position": [-1.25, 1.05, -0.95], "color": [1.0, 0.62, 0.24], "intensity": 12.0, "range": 6.5, "castsShadows": False}),
+        ("object_add_light", {"name": "PendantBarGlow", "kind": "point", "position": [0.55, 2.15, -1.35], "color": [1.0, 0.80, 0.44], "intensity": 10.0, "range": 5.5, "castsShadows": True}),
+        ("object_add_light", {"name": "CoolCyanRim", "kind": "area", "position": [-3.0, 2.2, 1.2], "target": [0.4, 1.0, -1.4], "color": [0.46, 0.78, 1.0], "intensity": 5.5, "areaWidth": 1.4, "areaHeight": 1.4, "castsShadows": False}),
+        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.56, "chromaticAberration": 0.12, "vignetteIntensity": 0.28}),
+        ("object_add_camera", {"name": "GatsbyHeroCam", "position": [-0.22, 1.50, 2.95], "target": [0.22, 1.08, -1.50], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "GatsbyHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 3.5, "focusDistance": 4.4, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("GatsbyJazzLounge", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2528,6 +2589,7 @@ if __name__ == "__main__":
         ("NotreDamePipeOrgan", build_notre_dame_pipe_organ),
         ("AlhambraZelligeCourtyard", build_alhambra_zellige_courtyard),
         ("VolcanicMayanSanctuary", build_volcanic_mayan_sanctuary),
+        ("GatsbyJazzLounge", build_gatsby_jazz_lounge),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2535,4 +2597,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.1 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.2 showcase example(s) successfully!")

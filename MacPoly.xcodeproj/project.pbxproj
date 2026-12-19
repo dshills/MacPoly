@@ -262,6 +262,7 @@
 		E9A7483A1F7E5904F54D7A5B /* RenderJobQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C306C0461A5F27C2222B60 /* RenderJobQueue.swift */; };
 		EA3AB2DC04E5FF8941A05CA0 /* RenderJobTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0118A7EEE3CDD96FE4B45DD1 /* RenderJobTypes.swift */; };
 		EADE3E128A4808BAC3D25965 /* PolyJobsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5BF7815C9076991CD667BB5 /* PolyJobsTests.swift */; };
+		EB877E552261E51F6E4FE984 /* JazzAgeAtelierGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 960F2368BE5D22CD67318AFC /* JazzAgeAtelierGenerators.swift */; };
 		EC8C47A1F069DD6474CA58AC /* TimelineWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF3967EB9AF77F3D7643C4BD /* TimelineWorkspaceView.swift */; };
 		EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 967B881D73DF50964236076F /* Identifiers.swift */; };
 		ECD707FF77C8123A1E98F820 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 29A689806948BB72A007CDA8 /* SwiftUI.framework */; };
@@ -1028,6 +1029,7 @@
 		914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPolyEvaluation.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		916D42668DECD7B08B64C10C /* GPUResourceCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPUResourceCache.swift; sourceTree = "<group>"; };
 		9357AA1A2986DDFEBFEC021C /* AncientMonumentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AncientMonumentGenerators.swift; sourceTree = "<group>"; };
+		960F2368BE5D22CD67318AFC /* JazzAgeAtelierGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JazzAgeAtelierGenerators.swift; sourceTree = "<group>"; };
 		967B881D73DF50964236076F /* Identifiers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Identifiers.swift; sourceTree = "<group>"; };
 		9708A8771AB3871FB4E3D8CC /* GizmoController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GizmoController.swift; sourceTree = "<group>"; };
 		97210C9E22BF7C30369BF9BC /* PolyMCPTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyMCPTypes.swift; sourceTree = "<group>"; };
@@ -1606,6 +1608,7 @@
 				FCF75F017A77E24FE40CE685 /* GoldenAgeAtelierGenerators.swift */,
 				967B881D73DF50964236076F /* Identifiers.swift */,
 				0572EDB812631C4E6F8E017E /* JapaneseArchitectureGenerators.swift */,
+				960F2368BE5D22CD67318AFC /* JazzAgeAtelierGenerators.swift */,
 				66EEA9385A920F58C97513E6 /* MaritimeFantasyGenerators.swift */,
 				4A0877E1B0E1B64F31B2A6E7 /* MaritimeVesselGenerators.swift */,
 				06DCB4E9914F994ADD07957C /* MasterCraftGenerators.swift */,
@@ -2522,6 +2525,7 @@
 				9AC0F76D7B77704D01B10011 /* GoldenAgeAtelierGenerators.swift in Sources */,
 				EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */,
 				150C81E2A0AA3B38E7DCEE12 /* JapaneseArchitectureGenerators.swift in Sources */,
+				EB877E552261E51F6E4FE984 /* JazzAgeAtelierGenerators.swift in Sources */,
 				6CBE66DACFC4314039BFDF96 /* MaritimeFantasyGenerators.swift in Sources */,
 				BCC432A77FFD81BF9D86E17B /* MaritimeVesselGenerators.swift in Sources */,
 				B6DD6F37B9FA163B7832CCDC /* MasterCraftGenerators.swift in Sources */,

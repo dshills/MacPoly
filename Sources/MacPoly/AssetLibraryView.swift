@@ -290,6 +290,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Brass Gramophone", subtitle: "1910s mahogany cabinet & 12-petal morning-glory brass horn", icon: "hifispeaker.fill", tint: .yellow) {
                 spawnMeshAsset(name: "VintageGramophone") { try AncientCivilizationsGenerators.vintageGramophone() }
             }
+            assetCard(title: "Wurlitzer Jukebox", subtitle: "1946 cathedral-arch neon bubbler jukebox & chrome grille", icon: "music.note.tv.fill", tint: .pink) {
+                spawnMeshAsset(name: "WurlitzerJukebox") { try JazzAgeAtelierGenerators.vintageJukebox() }
+            }
+            assetCard(title: "Italian Espresso", subtitle: "1950s mirror-chrome twin lever café espresso machine", icon: "cup.and.saucer.fill", tint: .orange) {
+                spawnMeshAsset(name: "ItalianEspressoMachine") { try JazzAgeAtelierGenerators.classicEspressoMachine() }
+            }
         }
     }
 
@@ -405,6 +411,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "GatsbyJazzLounge": ("Gatsby Jazz Lounge (V6.2)", "42nd Showcase: Art-Deco Gatsby Fan walls, Wurlitzer Neon Jukebox, Brass-Horn Gramophone, Italian Chrome Espresso Machine & 6-Point Starburst"),
             "VolcanicMayanSanctuary": ("Volcanic Mayan Sanctuary (V6.1)", "41st Showcase: Self-Illuminated Volcanic Magma River (obsidianLava), Chichen Itza Pyramid (aztecCarving), Moonlight Teal LUT & 1024px Nebula"),
             "AlhambraZelligeCourtyard": ("Alhambra Zellige Courtyard (V6.0)", "40th Flagship Showcase (160 MCP Tools · 20 3D Shaders · 8 Film LUTs!): Moroccan Zellige pool, Art-Nouveau Gazebo, Moon Bridge & 6-Point Starburst"),
             "NotreDamePipeOrgan": ("Notre-Dame Pipe Organ (V5.9)", "39th Showcase: Real Colored Stained-Glass Caustic Shadows, Grand Cathedral Pipe Organ, Rose Window, Cashmere Knit & Cobblestone"),
@@ -470,7 +477,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]
