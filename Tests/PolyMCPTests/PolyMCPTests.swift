@@ -2573,4 +2573,73 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.bioluminescentRunes.shaderCode, 32)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 180, "Expected 180+ native MCP tools in V6.6!")
     }
+
+    func testV67_184ToolsMediterraneanVillaCarriageGridStudioLookAndShaders33_34() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("SantoriniTest")])
+
+        let tileRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("TerracottaTiles"),
+            "baseColor": .array([.double(0.74), .double(0.30), .double(0.14), .double(1.0)]),
+            "surfacePattern": .string("terracottaRoofTile"),
+            "patternScale": .double(1.6)
+        ])
+        XCTAssertFalse(tileRes.isError, "terracottaRoofTile failed: \(tileRes.parsedText ?? .null)")
+
+        let coralRes = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("BioCoral"),
+            "baseColor": .array([.double(0.18), .double(0.28), .double(0.36), .double(1.0)]),
+            "surfacePattern": .string("bioluminescentCoral"),
+            "patternScale": .double(1.5)
+        ])
+        XCTAssertFalse(coralRes.isError, "bioluminescentCoral failed: \(coralRes.parsedText ?? .null)")
+
+        let villaRes = try await callTool(server: server, name: "object_add_mediterranean_villa", arguments: [
+            "name": .string("AegeanVilla"),
+            "domeRoofMaterial": .string("TerracottaTiles")
+        ])
+        XCTAssertFalse(villaRes.isError, "object_add_mediterranean_villa failed: \(villaRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(villaRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        let coachRes = try await callTool(server: server, name: "object_add_baroque_carriage", arguments: [
+            "name": .string("RoyalCoach"),
+            "translation": .array([.double(3.5), .double(0.0), .double(4.0)]),
+            "cabinMaterial": .string("BioCoral")
+        ])
+        XCTAssertFalse(coachRes.isError, "object_add_baroque_carriage failed: \(coachRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(coachRes.parsedText?["faceCount"]?.intValue ?? 0, 500)
+
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: ["kind": .string("cube"), "name": .string("Bollard"), "size": .double(0.4)])
+        let gridRes = try await callTool(server: server, name: "scene_clone_object_grid", arguments: [
+            "object": .string("Bollard"),
+            "rows": .int(2),
+            "columns": .int(3),
+            "spacingX": .double(2.0),
+            "spacingZ": .double(2.0)
+        ])
+        XCTAssertFalse(gridRes.isError, "scene_clone_object_grid failed: \(gridRes.parsedText ?? .null)")
+        XCTAssertEqual(gridRes.parsedText?["createdCount"]?.intValue, 6)
+
+        let lookRes = try await callTool(server: server, name: "scene_apply_studio_look", arguments: ["look": .string("mediterraneanSunset")])
+        XCTAssertFalse(lookRes.isError, "scene_apply_studio_look failed: \(lookRes.parsedText ?? .null)")
+
+        _ = try await callTool(server: server, name: "object_add_camera", arguments: [
+            "name": .string("AegeanCam"),
+            "position": .array([.double(0.0), .double(2.6), .double(11.0)]),
+            "target": .array([.double(0.0), .double(2.2), .double(0.0)]),
+            "setActive": .bool(true)
+        ])
+        let ptRes = try await callTool(server: server, name: "render_frame", arguments: [
+            "engine": .string("pathtracer"),
+            "camera": .string("AegeanCam"),
+            "width": .int(128),
+            "height": .int(96),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(ptRes.isError, "V6.7 Path Tracer render failed: \(ptRes.parsedText ?? .null)")
+        XCTAssertEqual(ProceduralSurfacePattern.terracottaRoofTile.shaderCode, 33)
+        XCTAssertEqual(ProceduralSurfacePattern.bioluminescentCoral.shaderCode, 34)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 184, "Expected 184+ native MCP tools in V6.7!")
+    }
 }

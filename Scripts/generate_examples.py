@@ -2805,6 +2805,54 @@ def build_kintsugi_celestial_sanctuary():
     run_mcp_session("KintsugiCelestialSanctuary", calls)
 
 
+def build_santorini_sunset_villa():
+    macpoly_path = os.path.join(EXAMPLES, "SantoriniSunsetVilla.macpoly")
+    usdz_path = os.path.join(EXAMPLES, "SantoriniSunsetVilla.usdz")
+    png_path = os.path.join(EXAMPLES, "SantoriniSunsetVilla.png")
+    calls = [
+        ("scene_new", {"template": "empty", "name": "SantoriniSunsetVilla"}),
+        # V6.7 47th Flagship Showcase (184 Native MCP Tools · 34 Built-In 3D Metal Shaders!)
+        # Sun-Drenched Aegean Cliffside Santorini Villa with Cycladic Whitewash, Terracotta Barrel-Tile Roof (#33),
+        # Cobalt Aegean Dome, Royal Gilded Baroque State Carriage & Shimmering Golden-Hour Mediterranean Sea!
+        ("material_create", {"name": "AegeanSunsetSea", "baseColor": [0.02, 0.14, 0.34, 1.0], "metallic": 0.14, "roughness": 0.04, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "waterRipples", "patternScale": 0.42}),
+        ("material_create", {"name": "SantoriniCobbleTerrace", "baseColor": [0.76, 0.70, 0.62, 1.0], "metallic": 0.0, "roughness": 0.48, "surfacePattern": "cobblestone", "patternScale": 0.92}),
+        ("material_create", {"name": "CycladicWhiteStucco", "baseColor": [0.96, 0.94, 0.90, 1.0], "metallic": 0.0, "roughness": 0.78}),
+        ("material_create", {"name": "AegeanCobaltDome", "baseColor": [0.04, 0.22, 0.72, 1.0], "metallic": 0.06, "roughness": 0.20, "clearcoat": 0.85}),
+        ("material_create", {"name": "TuscanTerracottaTiles", "baseColor": [0.76, 0.28, 0.13, 1.0], "metallic": 0.0, "roughness": 0.66, "surfacePattern": "terracottaRoofTile", "patternScale": 1.45}),
+        ("material_create", {"name": "VillaWarmWindowGlow", "baseColor": [1.0, 0.72, 0.28, 1.0], "metallic": 0.0, "roughness": 0.06, "emissive": [3.8, 1.85, 0.42]}),
+        ("material_create", {"name": "RoyalCrimsonCoach", "baseColor": [0.54, 0.04, 0.08, 1.0], "metallic": 0.10, "roughness": 0.16, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "surfacePattern": "goldFiligree", "patternScale": 1.65}),
+        ("material_create", {"name": "Versailles24kGold", "baseColor": [0.98, 0.78, 0.26, 1.0], "metallic": 0.99, "roughness": 0.10, "surfacePattern": "brushedMetal", "patternScale": 2.8}),
+        ("material_create", {"name": "OliveTrunk", "baseColor": [0.28, 0.20, 0.12, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "woodGrain", "patternScale": 2.2}),
+        ("material_create", {"name": "MediterraneanCypress", "baseColor": [0.12, 0.28, 0.12, 1.0], "metallic": 0.0, "roughness": 0.72, "subsurface": 0.22, "subsurfaceColor": [0.36, 0.64, 0.20]}),
+        # Shimmering Rippled Aegean Sea + Elevated Coastal Cobblestone Promenade Terrace + Low Parapet Wall!
+        ("object_add_primitive", {"kind": "plane", "name": "AegeanSeaPlane", "size": 160.0, "translation": [0.0, -0.45, -25.0], "material": "AegeanSunsetSea"}),
+        ("object_add_primitive", {"kind": "cube", "name": "CliffsideTerraceDeck", "size": 1.0, "translation": [0.0, -0.22, 0.5], "scale": [20.0, 0.44, 15.0], "material": "SantoriniCobbleTerrace"}),
+        # Whitewashed coastal parapet wall overlooking the sea on the right edge
+        ("object_add_primitive", {"kind": "cube", "name": "CoastalParapetWall", "size": 1.0, "translation": [6.8, 0.44, -6.6], "scale": [6.6, 0.88, 0.42], "material": "CycladicWhiteStucco"}),
+        # V6.7 HERO 1: Sun-Drenched Santorini Whitewashed Domed Villa with Cobalt Dome!
+        ("object_add_mediterranean_villa", {"name": "SantoriniCobaltVilla", "width": 8.6, "depth": 6.2, "height": 6.9, "translation": [-2.6, 0.0, -3.4], "rotationDegrees": [0.0, 18.0, 0.0], "stuccoMaterial": "CycladicWhiteStucco", "domeRoofMaterial": "AegeanCobaltDome", "windowMaterial": "VillaWarmWindowGlow"}),
+        # Companion Terracotta Barrel-Tile (#33) Guest Pavilion Wing on left-midground showcasing curved clay roof tiles!
+        ("object_add_mediterranean_villa", {"name": "AmalfiTerracottaPavilion", "width": 6.4, "depth": 5.0, "height": 5.2, "translation": [5.4, 0.0, -7.8], "rotationDegrees": [0.0, -28.0, 0.0], "stuccoMaterial": "CycladicWhiteStucco", "domeRoofMaterial": "TuscanTerracottaTiles", "windowMaterial": "VillaWarmWindowGlow"}),
+        # V6.7 HERO 2: Ornate Gilded Baroque Royal State Carriage parked heroically on the sunlit cobblestone terrace!
+        ("object_add_baroque_carriage", {"name": "RoyalBaroqueCoach", "length": 4.5, "height": 2.7, "translation": [2.85, 0.0, 1.85], "rotationDegrees": [0.0, -52.0, 0.0], "cabinMaterial": "RoyalCrimsonCoach", "goldMaterial": "Versailles24kGold", "lanternMaterial": "VillaWarmWindowGlow"}),
+        # Terracotta Planter Urns & Sunlit Olive/Cypress Trees framing the Aegean terrace!
+        ("object_add_planter", {"name": "TerracottaUrn_L", "height": 0.95, "radius": 0.44, "translation": [-4.8, 0.0, 1.4], "potMaterial": "TuscanTerracottaTiles"}),
+        ("object_add_planter", {"name": "TerracottaUrn_R", "height": 0.95, "radius": 0.44, "translation": [5.6, 0.0, -2.6], "potMaterial": "TuscanTerracottaTiles"}),
+        ("object_add_procedural_tree", {"name": "AegeanOliveTree_L", "height": 4.6, "trunkRadius": 0.17, "branchDepth": 2, "seed": 671, "translation": [-7.4, 0.0, -1.8], "barkMaterial": "OliveTrunk", "foliageMaterial": "MediterraneanCypress"}),
+        ("object_add_procedural_tree", {"name": "AegeanOliveTree_R", "height": 4.2, "trunkRadius": 0.15, "branchDepth": 2, "seed": 677, "translation": [7.8, 0.0, -4.4], "barkMaterial": "OliveTrunk", "foliageMaterial": "MediterraneanCypress"}),
+        # 1-Click V6.7 `scene_apply_studio_look` ("mediterraneanSunset") + Low Golden Aegean Sun Key + Warm Villa/Coach Bounce!
+        ("scene_apply_studio_look", {"look": "mediterraneanSunset"}),
+        ("object_add_light", {"name": "AegeanGoldenSun", "kind": "directional", "position": [18.0, 7.5, -14.0], "target": [0.0, 2.0, -1.0], "color": [1.0, 0.78, 0.48], "intensity": 6.4, "castsShadows": True}),
+        ("object_add_light", {"name": "CoachLanternWarmth", "kind": "point", "position": [2.4, 1.9, 2.4], "color": [1.0, 0.76, 0.34], "intensity": 12.0, "range": 7.5, "castsShadows": False}),
+        ("object_add_light", {"name": "AegeanSkyFill", "kind": "area", "position": [-7.0, 5.5, 8.5], "target": [0.5, 2.0, -1.0], "color": [0.58, 0.78, 1.0], "intensity": 16.0, "areaWidth": 4.5, "areaHeight": 3.0, "castsShadows": False}),
+        ("object_add_camera", {"name": "SantoriniHeroCam", "position": [0.85, 2.70, 9.5], "target": [0.15, 2.25, -2.5], "focalLengthMM": 25.0, "setActive": True}),
+        ("scene_save", {"path": macpoly_path}),
+        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
+        ("render_frame", {"engine": "pathtracer", "camera": "SantoriniHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 9.5, "outputPath": png_path, "includeBase64Image": False}),
+    ]
+    run_mcp_session("SantoriniSunsetVilla", calls)
+
+
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
@@ -2854,6 +2902,7 @@ if __name__ == "__main__":
         ("RedPlanetColonyOutpost", build_red_planet_colony_outpost),
         ("EmeraldForestVikingFjord", build_emerald_forest_viking_fjord),
         ("KintsugiCelestialSanctuary", build_kintsugi_celestial_sanctuary),
+        ("SantoriniSunsetVilla", build_santorini_sunset_villa),
     ]
     requested = set(sys.argv[1:])
     ran = 0
@@ -2861,4 +2910,4 @@ if __name__ == "__main__":
         if not requested or name in requested:
             fn()
             ran += 1
-    print(f"Generated {ran} MacPoly V6.6 showcase example(s) successfully!")
+    print(f"Generated {ran} MacPoly V6.7 showcase example(s) successfully!")

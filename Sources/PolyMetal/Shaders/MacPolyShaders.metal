@@ -1232,6 +1232,32 @@ static inline float3 applyProceduralSurfacePattern(
         baseColor = mix(stoneCol, runeHue, glow);
         roughness = clamp(mix(0.82f, 0.14f, glow), 0.10f, 0.95f);
         return runeHue * (glow * 4.2f);
+    } else if (patternCode == 33u) {
+        // V6.7 33rd Built-In 3D Shader: Mediterranean Terracotta Curved Barrel Roof Tiles (Spanish / Tuscan Clay)!
+        float2 uvT = float2((p.x + p.z * 0.7071f) * 3.8f, (p.y + p.z * 0.7071f) * 2.4f);
+        float2 cell = floor(uvT);
+        float2 f = fract(uvT);
+        float arch = sin(f.x * 3.14159265f);
+        float overlapLip = smoothstep(0.0f, 0.14f, f.y);
+        float clayID = procHash3(float3(cell.x, cell.y, 19.7f));
+        float kilnShade = 0.80f + 0.36f * clayID;
+        float sunDust = 0.92f + 0.16f * procNoise3(p * 8.5f);
+        float3 bakedClay = saturate(baseColor * kilnShade * sunDust * (0.68f + 0.38f * arch) * (0.72f + 0.28f * overlapLip));
+        float groove = smoothstep(0.06f, 0.18f, arch) * overlapLip;
+        baseColor = mix(baseColor * 0.26f, bakedClay, groove);
+        roughness = clamp(mix(0.92f, max(roughness, 0.58f) + (clayID - 0.5f) * 0.14f, groove), 0.40f, 0.96f);
+    } else if (patternCode == 34u) {
+        // V6.7 34th Built-In 3D Shader (4th Self-Illuminated Shader!): Bioluminescent Labyrinth Brain-Coral Reef!
+        float3 w = p * 2.8f + float3(procFBM3(p * 1.9f) * 1.85f);
+        float wave = sin(w.x * 3.6f + cos(w.y * 3.2f + sin(w.z * 3.4f)));
+        float ridge = smoothstep(-0.25f, 0.45f, wave);
+        float grooveGlow = 1.0f - smoothstep(0.0f, 0.38f, abs(wave));
+        float huePick = procNoise3(p * 1.6f);
+        float3 coralBody = mix(baseColor * 0.45f, baseColor * 1.18f, ridge);
+        float3 bioGlow = mix(float3(0.08f, 0.95f, 0.78f), float3(0.98f, 0.22f, 0.72f), huePick);
+        baseColor = saturate(mix(coralBody, bioGlow, grooveGlow * 0.85f));
+        roughness = clamp(mix(0.76f, 0.24f, grooveGlow), 0.18f, 0.92f);
+        return bioGlow * (grooveGlow * 3.8f);
     }
     return float3(0.0f);
 }
@@ -1582,6 +1608,13 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float2 f = fract(uvR) - 0.5f;
         float dRune = min(abs(f.x), abs(abs(f.y) - 0.45f));
         return smoothstep(0.025f, 0.075f, dRune) * (0.75f + 0.25f * procNoise3(p * 6.0f));
+    } else if (patternCode == 33u) {
+        float2 uvT = float2((p.x + p.z * 0.7071f) * 3.8f, (p.y + p.z * 0.7071f) * 2.4f);
+        float2 f = fract(uvT);
+        return sin(f.x * 3.14159265f) * smoothstep(0.0f, 0.16f, f.y);
+    } else if (patternCode == 34u) {
+        float3 w = p * 2.8f + float3(procNoise3(p * 1.9f) * 1.65f);
+        return 0.5f + 0.5f * sin(w.x * 3.6f + cos(w.y * 3.2f + sin(w.z * 3.4f)));
     }
     return 0.0f;
 }
@@ -1637,6 +1670,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 30u) ? 0.008f :
                 (patternCode == 31u) ? 0.016f :
                 (patternCode == 32u) ? 0.022f :
+                (patternCode == 33u) ? 0.026f :
+                (patternCode == 34u) ? 0.024f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :

@@ -320,6 +320,12 @@ public struct AssetLibraryView: View {
             assetCard(title: "Parisian Carousel", subtitle: "Belle-Époque pavilion, 24 marquee bulbs & 8 steeds", icon: "sparkles", tint: .pink) {
                 spawnMeshAsset(name: "ParisianCarousel") { try MythicRelicGenerators.victorianCarousel() }
             }
+            assetCard(title: "Santorini Villa", subtitle: "Cycladic whitewashed villa, cobalt dome & bell-gable", icon: "building.columns.fill", tint: .blue) {
+                spawnMeshAsset(name: "SantoriniVilla") { try MediterraneanHeritageGenerators.mediterraneanVilla() }
+            }
+            assetCard(title: "Baroque Carriage", subtitle: "Royal gilded state coach, spoked wheels & side lanterns", icon: "crown.fill", tint: .orange) {
+                spawnMeshAsset(name: "BaroqueCarriage") { try MediterraneanHeritageGenerators.baroqueCarriage() }
+            }
         }
     }
 
@@ -437,6 +443,7 @@ public struct AssetLibraryView: View {
 
     private func discoverExamples() -> [ExampleGalleryEntry] {
         let descriptions: [String: (title: String, subtitle: String)] = [
+            "SantoriniSunsetVilla": ("Santorini Sunset Villa (V6.7)", "47th Showcase (184 Native MCP Tools · 34 Built-In 3D Shaders!): Cycladic Domed Villa, Terracotta Barrel Tiles, Royal Baroque State Coach & Golden Hour Aegean Sea"),
             "KintsugiCelestialSanctuary": ("Kintsugi Celestial Sanctuary (V6.6)", "46th Showcase (180 Native MCP Tools · 32 Built-In 3D Shaders!): Japanese Kintsugi Gold Porcelain, Self-Illuminated Arcane Runes, Brass Astrolabe & Parisian Carousel"),
             "EmeraldForestVikingFjord": ("Emerald Forest Viking Fjord (V6.5)", "45th Showcase (30 3D Shaders · 176 MCP Tools!): Sunlit Emerald Canopy HDRI, Dragon-Prow Viking Longship, Stave Mead Hall, Emerald Moss, Celtic Knotwork & Mother-of-Pearl"),
             "RedPlanetColonyOutpost": ("Red Planet Colony Outpost (V6.4)", "44th Showcase (172 MCP Tools · 10 HDRI Domes · 27 3D Shaders!): Martian Dust Sky, Cracked Earth regolith, Mars Habitat Dome & Heavy Exo-Mech Walker"),
@@ -507,7 +514,7 @@ public struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
-            "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
+            "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
             "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]

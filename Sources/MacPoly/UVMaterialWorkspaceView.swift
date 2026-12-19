@@ -907,6 +907,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case lustrousMotherOfPearl = "Mother of Pearl"
     case kintsugiGoldPorcelain = "Kintsugi Gold"
     case glowingArcaneRunes = "Arcane Runes"
+    case mediterraneanBarrelTile = "Terracotta Tile"
+    case bioluminescentReefCoral = "Bio-Coral Glow"
 
     public var id: String { rawValue }
 
@@ -953,6 +955,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .lustrousMotherOfPearl: return Color(red: 0.88, green: 0.92, blue: 0.94)
         case .kintsugiGoldPorcelain: return Color(red: 0.14, green: 0.26, blue: 0.44)
         case .glowingArcaneRunes: return Color(red: 0.24, green: 0.68, blue: 0.96)
+        case .mediterraneanBarrelTile: return Color(red: 0.76, green: 0.34, blue: 0.18)
+        case .bioluminescentReefCoral: return Color(red: 0.12, green: 0.88, blue: 0.74)
         }
     }
 
@@ -1577,6 +1581,39 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.subsurfaceFactor = 0.0
             copy.surfacePattern = .bioluminescentRunes
             copy.patternScale = 1.4
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .mediterraneanBarrelTile:
+            copy.baseColorFactor = SIMD4<Double>(0.72, 0.28, 0.14, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.68
+            copy.clearcoatFactor = 0.0
+            copy.clearcoatRoughness = 0.2
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .terracottaRoofTile
+            copy.patternScale = 1.6
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
+            copy.doubleSided = false
+        case .bioluminescentReefCoral:
+            copy.baseColorFactor = SIMD4<Double>(0.18, 0.26, 0.34, 1.0)
+            copy.metallicFactor = 0.05
+            copy.roughnessFactor = 0.62
+            copy.clearcoatFactor = 0.35
+            copy.clearcoatRoughness = 0.12
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.20
+            copy.subsurfaceColor = SIMD3<Double>(0.10, 0.92, 0.76)
+            copy.surfacePattern = .bioluminescentCoral
+            copy.patternScale = 1.6
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.5
             copy.doubleSided = false

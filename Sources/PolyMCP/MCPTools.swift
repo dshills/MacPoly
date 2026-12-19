@@ -452,7 +452,7 @@ internal struct MCPToolRegistry: Sendable {
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("V3.4 thin-film thickness in nanometers [100..1200] (default 420.0)."),
                 "surfacePattern": MCPSchemaBuilder.string(
                     "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
-                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes"]
+                    enumValues: ["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral"]
                 ),
                 "patternScale": MCPSchemaBuilder.number("V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5)."),
                 "subsurface": MCPSchemaBuilder.number("V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0)."),
@@ -2794,6 +2794,64 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["targetObject"]
             )
+        ),
+        MCPToolSchema(
+            name: "object_add_mediterranean_villa",
+            description: "Add a watertight 3-slot Sun-Drenched Santorini / Amalfi Mediterranean Domed Villa resting on Y = 0, facing +Z (slot 0 = whitewashed Cycladic stucco walls, arches, colonnade & bell-gable; slot 1 = Aegean cobalt dome, sloped terracotta barrel-tile roof & shutters; slot 2 = warm glowing evening interior windows & doorway).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "width": MCPSchemaBuilder.number("Villa width in meters (4.0..20.0, default 8.4)."),
+                    "depth": MCPSchemaBuilder.number("Villa depth in meters (3.5..16.0, default 6.2)."),
+                    "height": MCPSchemaBuilder.number("Total dome height in meters (3.6..16.0, default 6.8)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "stuccoMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (whitewashed Cycladic plaster & arches)."),
+                    "domeRoofMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (Aegean dome, barrel-tile roof & shutters)."),
+                    "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing evening interior windows).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_baroque_carriage",
+            description: "Add a watertight 3-slot Royal Gilded Baroque / Versailles Horse-Drawn State Coach resting on Y = 0, facing +Z (slot 0 = royal crimson/navy lacquered coach cabin & roof; slot 1 = 24k gilded spoked wheels, C-springs, axles, hitch shafts & roof crown; slot 2 = glowing arched cabin windows & twin brass side coach lanterns).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Optional object name."),
+                    "length": MCPSchemaBuilder.number("Coach chassis length in meters (2.4..10.0, default 4.4)."),
+                    "height": MCPSchemaBuilder.number("Total crown height in meters (1.6..6.0, default 2.65)."),
+                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "cabinMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (lacquered royal coach cabin & roof)."),
+                    "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gilded wheels, C-springs & roof crown)."),
+                    "lanternMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing cabin windows & twin coach lanterns).")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_clone_object_grid",
+            description: "Atomically generate a rows × columns architectural grid of mesh-sharing instances of an existing object (zero mesh memory duplication), ideal for colonnades, amphitheaters, lamp avenues & tiled facades.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Source object name or UUID."),
+                    "rows": MCPSchemaBuilder.integer("Number of rows along Z (1..16, default 3)."),
+                    "columns": MCPSchemaBuilder.integer("Number of columns along X (1..16, default 3)."),
+                    "spacingX": MCPSchemaBuilder.number("Column spacing along X in meters (default 3.0)."),
+                    "spacingZ": MCPSchemaBuilder.number("Row spacing along Z in meters (default 3.0)."),
+                    "centered": MCPSchemaBuilder.boolean("Center the grid around the source object's position (default true).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_apply_studio_look",
+            description: "1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "look": MCPSchemaBuilder.string("Curated studio mood preset.", enumValues: ["mediterraneanSunset", "cyberNoir", "nordicForest", "marsFrontier", "palaceCandlelight", "studioClean"])
+                ],
+                required: ["look"]
+            )
         )
     ]
 
@@ -3091,6 +3149,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_victorian_carousel": return try await handleObjectAddVictorianCarousel(arguments)
             case "scene_replace_object_materials": return try await handleSceneReplaceObjectMaterials(arguments)
             case "scene_create_showcase_pedestal": return try await handleSceneCreateShowcasePedestal(arguments)
+
+            // V6.7 Mediterranean Heritage, Baroque Coachwork & 1-Click Studio Look Director (184 Native MCP Tools!)
+            case "object_add_mediterranean_villa": return try await handleObjectAddMediterraneanVilla(arguments)
+            case "object_add_baroque_carriage": return try await handleObjectAddBaroqueCarriage(arguments)
+            case "scene_clone_object_grid": return try await handleSceneCloneObjectGrid(arguments)
+            case "scene_apply_studio_look": return try await handleSceneApplyStudioLook(arguments)
 
             default:
                 return .error(
@@ -4483,7 +4547,7 @@ internal struct MCPToolRegistry: Sendable {
                 throw MCPToolError(
                     code: "INVALID_SURFACE_PATTERN",
                     message: "Unsupported surfacePattern '\(patStr)'.",
-                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes."
+                    suggestedAction: "Use one of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral."
                 )
             }
             mat.surfacePattern = parsedPat
@@ -12003,6 +12067,171 @@ internal struct MCPToolRegistry: Sendable {
             "pedestalRadius": .double(footR),
             "pedestalHeight": .double(h),
             "heroObject": .string(hero.name),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    // MARK: - V6.7 Mediterranean Heritage, Baroque Coachwork & 1-Click Studio Look Director (184 Native MCP Tools!)
+
+    private func handleObjectAddMediterraneanVilla(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 8.4
+        let depth = args["depth"]?.doubleValue ?? 6.2
+        let height = args["height"]?.doubleValue ?? 6.8
+        let stuccoMat: MaterialID? = try args["stuccoMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let domeMat: MaterialID? = try args["domeRoofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MediterraneanHeritageGenerators.mediterraneanVilla(width: width, depth: depth, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MediterraneanVilla", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stuccoMat, domeMat, winMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Mediterranean Villa"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddBaroqueCarriage(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let length = args["length"]?.doubleValue ?? 4.4
+        let height = args["height"]?.doubleValue ?? 2.65
+        let cabMat: MaterialID? = try args["cabinMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try MediterraneanHeritageGenerators.baroqueCarriage(length: length, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BaroqueCarriage", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [cabMat, goldMat, lanMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Baroque State Carriage"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCloneObjectGrid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let srcRef = try requireString("object", in: args)
+        let srcObj = try resolveObject(srcRef, in: snapshot)
+        let rows = max(1, min(16, args["rows"]?.intValue ?? 3))
+        let cols = max(1, min(16, args["columns"]?.intValue ?? 3))
+        let dx = args["spacingX"]?.doubleValue ?? 3.0
+        let dz = args["spacingZ"]?.doubleValue ?? 3.0
+        let centered = args["centered"]?.boolValue ?? true
+        let offX = centered ? (Double(cols - 1) * dx * 0.5) : 0.0
+        let offZ = centered ? (Double(rows - 1) * dz * 0.5) : 0.0
+
+        var cmds: [DocumentCommand] = []
+        var names: [String] = []
+        for r in 0..<rows {
+            for c in 0..<cols {
+                if !centered && r == 0 && c == 0 { continue }
+                let offset = SIMD3<Double>(Double(c) * dx - offX, 0.0, Double(r) * dz - offZ)
+                if centered && simd_length(offset) < 1e-6 { continue }
+                var t = srcObj.transform
+                t.translation += offset
+                let cname = makeUniqueName(base: "\(srcObj.name)_R\(r + 1)C\(c + 1)", in: snapshot)
+                let copy = SceneObject(
+                    id: ObjectID(),
+                    name: cname,
+                    collectionID: srcObj.collectionID,
+                    parentID: srcObj.parentID,
+                    transform: t,
+                    kind: srcObj.kind
+                )
+                cmds.append(.addObject(object: copy, mesh: nil, meshName: nil))
+                names.append(cname)
+            }
+        }
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Clone Grid (\(rows)×\(cols) \(srcObj.name))"), label: "Clone Grid")
+        return .json(.object([
+            "sourceObject": .string(srcObj.name),
+            "rows": .int(Int64(rows)),
+            "columns": .int(Int64(cols)),
+            "createdCount": .int(Int64(names.count)),
+            "createdObjects": .array(names.map { .string($0) }),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneApplyStudioLook(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let look = try requireString("look", in: args)
+        var env = snapshot.environment
+        var pp = env.postProcess
+        var atm = env.atmosphere
+        pp.toneMapper = .agx
+        pp.ssaoEnabled = true
+        pp.bloomEnabled = true
+        pp.fxaaEnabled = true
+
+        switch look {
+        case "mediterraneanSunset":
+            env.preset = .sunset; env.exposureStops = -0.25; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
+            pp.colorLook = .goldenHour; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.44; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
+            atm = AtmosphereSettings(fogDensity: 0.008, fogColor: SIMD3(0.86, 0.56, 0.34), fogHeightFalloff: 0.09, fogBaseHeight: 2.0, fogStartDistance: 12.0, fogMaxOpacity: 0.46)
+        case "cyberNoir":
+            env.preset = .cosmicNebula; env.exposureStops = -0.50; env.ambientIntensity = 0.08; env.hdriVisibleInBackground = true
+            pp.colorLook = .cyberNoir; pp.filmGrain = 0.14; pp.anamorphicGlare = 0.52; pp.chromaticAberration = 0.14; pp.vignetteIntensity = 0.30
+            atm = AtmosphereSettings(fogDensity: 0.014, fogColor: SIMD3(0.05, 0.09, 0.18), fogHeightFalloff: 0.10, fogBaseHeight: 1.8, fogStartDistance: 8.0, fogMaxOpacity: 0.58)
+        case "nordicForest":
+            env.preset = .emeraldForest; env.exposureStops = -0.28; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
+            pp.colorLook = .fujiVelvia; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.34; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
+            atm = AtmosphereSettings(fogDensity: 0.010, fogColor: SIMD3(0.30, 0.42, 0.38), fogHeightFalloff: 0.09, fogBaseHeight: 2.2, fogStartDistance: 12.0, fogMaxOpacity: 0.48)
+        case "marsFrontier":
+            env.preset = .marsDustSky; env.exposureStops = -0.45; env.ambientIntensity = 0.30; env.hdriVisibleInBackground = true
+            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.38; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.26
+            atm = AtmosphereSettings(fogDensity: 0.011, fogColor: SIMD3(0.58, 0.24, 0.11), fogHeightFalloff: 0.08, fogBaseHeight: 2.4, fogStartDistance: 9.5, fogMaxOpacity: 0.54)
+        case "palaceCandlelight":
+            env.preset = .studio; env.exposureStops = -0.22; env.ambientIntensity = 0.10; env.hdriVisibleInBackground = false
+            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.48; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.28
+            atm = AtmosphereSettings()
+        case "studioClean":
+            env.preset = .studio; env.exposureStops = 0.0; env.ambientIntensity = 0.45; env.hdriVisibleInBackground = false
+            pp.toneMapper = .neutral; pp.colorLook = .neutral; pp.filmGrain = 0.0; pp.anamorphicGlare = 0.0; pp.chromaticAberration = 0.0; pp.vignetteIntensity = 0.12
+            atm = AtmosphereSettings()
+        default:
+            throw MCPToolError(code: "INVALID_STUDIO_LOOK", message: "Unknown studio look '\(look)'.", suggestedAction: "Use mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, or studioClean.")
+        }
+        env.postProcess = pp
+        env.atmosphere = atm
+        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Apply Studio Look (\(look))")
+        return .json(.object([
+            "look": .string(look),
+            "preset": .string(env.preset.rawValue),
+            "toneMapper": .string(pp.toneMapper.rawValue),
+            "colorLook": .string(pp.colorLook.rawValue),
             "revision": .int(Int64(updated.revision))
         ]))
     }
