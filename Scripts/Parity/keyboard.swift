@@ -232,6 +232,46 @@ struct KeyboardSmoke {
         var body: some View { PythonConsolePane(editor: editor, session: $session, close: {}) }
     }
 
+    static func checkDocumentText() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.textBlocks = [.init(name: "Local.py", language: .python, body: "# Initial")]
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        let panel = try host(TextStudioView(editor: editor, close: {}))
+        defer { panel.orderOut(nil) }
+        guard let input = find(panel.contentView, NSTextView.self),
+              input.accessibilityIdentifier() == "textStudio.source", panel.makeFirstResponder(input),
+              input.usesFindBar, input.enclosingScrollView?.rulersVisible == true else {
+            throw Failure("Missing document text area, Find bar support or line numbers")
+        }
+        func replace(_ body: String) {
+            input.insertText(body, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+            pump()
+        }
+        replace("# Note 📐\nimport os")
+        try keyboard(panel, code: 36, text: "\r", flags: .command, shortcut: true)
+        try wait("Expected line two to be selected for unsupported input") {
+            input.accessibilityHelp()?.hasPrefix("Line 2") == true &&
+            input.selectedRange() == (input.string as NSString).range(of: "import os")
+        }
+        let body = "import bpy\nbpy.ops.mesh.primitive_cube_add()"
+        replace(body)
+        try require(editor.snapshot == scene && !editor.canUndo, "Local edit changed the document")
+        try keyboard(panel, code: 1, text: "s", flags: .command, shortcut: true)
+        try wait("Document text was not committed") { editor.snapshot.textBlocks.first?.body == body }
+        try require(editor.snapshot.objects.isEmpty, "Text was executed on apply")
+        try keyboard(panel, code: 36, text: "\r", flags: .command, shortcut: true)
+        try wait("Text review did not finish") { input.accessibilityHelp()?.hasPrefix("Review ready") == true }
+        try require(editor.snapshot.objects.isEmpty, "Text review executed the code")
+        try keyboard(panel, code: 15, text: "r", flags: [.command, .option], shortcut: true)
+        try wait("Text execution did not apply the reviewed request") { editor.snapshot.objects.count == 1 }
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.objects.isEmpty && editor.snapshot.textBlocks.first?.body == body,
+                    "Undo mixed the text and automation transactions")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.textBlocks == scene.textBlocks && !editor.canUndo && !NSApp.isActive,
+                    "Text undo did not restore the original buffer or activated the host")
+    }
+
     static func checkConsole() throws {
         let scene = DocumentSnapshot.makeEmpty()
         let editor = DocumentEditorState(initialSnapshot: scene)
@@ -279,6 +319,7 @@ struct KeyboardSmoke {
         scene.renderSettings.activeClipID = clip.id
         try checkProject(scene)
         try checkConsole()
+        try checkDocumentText()
         try checkAreas(scene)
         try checkStudios(scene)
         let a = DocumentEditorState(initialSnapshot: scene)
@@ -335,7 +376,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"projectSave":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

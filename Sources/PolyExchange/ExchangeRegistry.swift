@@ -73,6 +73,7 @@ public enum ExchangeRegistry {
         if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
             extras.append("Gaussian splats (sampled opaque proxy mesh only, no opacity or spherical harmonics)")
         }
+        if !snapshot.textBlocks.isEmpty { extras.append("Document text blocks") }
         if snapshot.drawing != nil { extras.append("Drawing layers and exposures") }
         if snapshot.tracking != nil { extras.append("Tracking markers and solves") }
         if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }

@@ -172,6 +172,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
+    public var textBlocks: [TextBlock]
     public var drawing: DrawingProject?
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
@@ -208,6 +209,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
+        textBlocks: [TextBlock] = [],
         drawing: DrawingProject? = nil,
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
@@ -242,6 +244,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.collections = collections
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
+        self.textBlocks = textBlocks
         self.drawing = drawing
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
@@ -661,6 +664,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedString(displayUnit.rawValue)
         feedString(rootCollectionID.uuidString)
 
+        for text in textBlocks {
+            feedTag("text-blocks.v1")
+            feedString(text.id.uuidString)
+            feedString(text.name)
+            feedString(text.language.rawValue)
+            feedString(text.body)
+        }
         if let drawing {
             feedTag("drawing.v1")
             feedString(drawing.digest)

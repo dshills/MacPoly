@@ -99,6 +99,7 @@ public enum DocumentCommand: Sendable {
     // Two snapshots inline would enlarge every command, including unrelated
     // edits on the constrained stack of a cooperative worker.
     indirect case applyLibrary(LibraryTransition)
+    case setTextBlocks([TextBlock])
     case setDrawing(DrawingProject?)
     case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
@@ -230,6 +231,7 @@ public enum DocumentCommand: Sendable {
         case .setCollectionFlags: return "Update Collection"
         case .applyLibrary(let transition): return transition.label
         case .setSceneLayout: return "Update Scenes and View Layers"
+        case .setTextBlocks: return "Edit Text Blocks"
         case .setDrawing: return "Edit Drawing"
         case .setShaderAOVs: return "Edit Shader Passes"
         case .setFilmColor: return "Set Film Color"
@@ -981,6 +983,10 @@ public enum DocumentReducer {
                     let node = CollectionNode(id: id, name: trimmed, parentID: parent)
                     next.collections[id] = node
                     next.collections[parent]?.childCollectionIDs.append(id)
+
+                case .setTextBlocks(let blocks):
+                    try TextBlock.validate(blocks)
+                    next.textBlocks = blocks
 
                 case .setDrawing(let drawing):
                     _ = try drawing?.encoded()
@@ -2005,7 +2011,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
-                 .setLocked, .createCollection, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setTextBlocks, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2430,6 +2436,10 @@ public enum DocumentReducer {
             bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
         }
 
+        if before.textBlocks != after.textBlocks {
+            bytes += before.textBlocks.reduce(0) { $0 + $1.byteCount }
+            bytes += after.textBlocks.reduce(0) { $0 + $1.byteCount }
+        }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0
             bytes += (try? after.drawing?.encoded().count) ?? 0

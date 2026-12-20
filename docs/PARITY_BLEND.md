@@ -66,7 +66,7 @@ The Q32 probe starts with a Blender-authored project. An independent Blender pro
 | Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
 | Motion | Single-layer, single-slot root location and scale curves at integral fps. Preserves constant, linear and weighted cubic controls. | Rotation channels, NLA, drivers, constraints and multi-slot actions stay in Blender. |
 | Rigs | Rest hierarchy, bind transforms, direct authorized linked armatures and four strongest normalized vertex weights | Rig poses, constraints, masks and live external resync stay in Blender. Binding assumes aligned armature and mesh space. |
-| Bundled scripts | Text stays inert in the original or Blender copy. Native conversion excludes code. | No Python execution or third-party add-on compatibility is inferred. |
+| Bundled scripts | Text stays inert on import. Native conversion preserves local embedded text as [document blocks](PARITY_TEXT.md). It ignores module flags and never resolves external script paths. | No Python execution or third-party add-on compatibility is inferred. |
 
 ## Native Zstandard decoding
 

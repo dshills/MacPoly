@@ -1378,7 +1378,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "drawing", "tracking", "sequenceTimeline",
+        "textBlocks", "drawing", "tracking", "sequenceTimeline",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1675,6 +1675,13 @@ public enum PackageCodec {
                 data: JSONEncoder().encode(snapshot.shaderAOVs), memberName: member, limits: limits)
         }
         if snapshot.calibratedLighting { sceneObj["calibratedLighting"] = .bool(true) }
+        if !snapshot.textBlocks.isEmpty {
+            try TextBlock.validate(snapshot.textBlocks)
+            sceneObj["textBlocks"] = .array(snapshot.textBlocks.map { text in
+                .object(["id": .string(text.id.uuidString.lowercased()), "name": .string(text.name),
+                         "language": .string(text.language.rawValue), "body": .string(text.body)])
+            })
+        }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
                 data: drawing.encoded(), memberName: member, limits: limits))
@@ -1731,6 +1738,7 @@ public enum PackageCodec {
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
+        let textBlocks: [TextBlock]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
@@ -2397,6 +2405,23 @@ public enum PackageCodec {
                 grooms[host] = groom
             }
         }
+        var textBlocks: [TextBlock] = []
+        if let value = dict["textBlocks"] {
+            guard let array = value.arrayValue, (1...TextBlock.maximumCount).contains(array.count) else {
+                throw StorageError.schemaValidationFailed(member:member,detail:"Invalid text block list.")
+            }
+            for entry in array {
+                guard let text = entry.objectValue, Set(text.keys) == ["id","name","language","body"],
+                      let raw = text["id"]?.stringValue, let id = UUID(uuidString:raw),
+                      let name = text["name"]?.stringValue, let body = text["body"]?.stringValue,
+                      let syntax = text["language"]?.stringValue, let language = TextBlock.Language(rawValue:syntax) else {
+                    throw StorageError.schemaValidationFailed(member:member,detail:"Malformed or unsupported text block.")
+                }
+                textBlocks.append(TextBlock(id:id,name:name,language:language,body:body))
+            }
+            do { try TextBlock.validate(textBlocks) }
+            catch { throw StorageError.schemaValidationFailed(member:member,detail:error.localizedDescription) }
+        }
         var libraryLinks: [LibraryLink] = []
         if let item = dict["libraryLinks"] {
             guard let entries = item.arrayValue, entries.count <= 512 else {
@@ -2451,6 +2476,7 @@ public enum PackageCodec {
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
+            textBlocks: textBlocks,
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,

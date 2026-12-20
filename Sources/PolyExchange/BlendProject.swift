@@ -90,7 +90,7 @@ public struct BlendProject {
                 case "bAction": losses.insert("Only single-layer, single-slot root location and scale actions at integer fps convert. NLA, drivers and other channels stay in the Blender copy.")
                 case "bArmature": losses.insert("Rig conversion retains rest joints and up to four weights per vertex. Constraints and poses stay in the Blender copy.")
                 case "bNodeTree": losses.insert("Only direct scalar value groups on Principled inputs are converted.")
-                case "Text": losses.insert("Text blocks remain inert and are excluded from conversion.")
+                case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
                 case "Material": losses.insert("Only viewport factors or a direct Principled surface are converted.")
                 case "Camera","Light","Lamp": losses.insert("Optics and lighting data become empty transforms.")
                 case "Collection": losses.insert("Collection membership is flattened.")

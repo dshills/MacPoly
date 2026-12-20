@@ -23,6 +23,20 @@
         "properties": { "generation": { "type": "integer", "minimum": 0 }, "records": { "type": "array" } }
       }
     },
+    "textBlocks": {
+      "description": "Inert UTF-8 content. No implicit execution, paths or privileges. Native limits are 256 KiB per block and 2 MiB including names.",
+      "type": "array", "minItems": 1, "maxItems": 128,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "name", "language", "body"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "language": { "enum": ["plain", "python"] },
+          "body": { "type": "string", "maxLength": 262144 }
+        }
+      }
+    },
     "drawing": {
       "type": "object", "required": ["version", "width", "height", "rate", "start", "end", "layers", "materials"],
       "properties": { "version": { "const": 1 }, "layers": { "type": "array" }, "materials": { "type": "array" } }

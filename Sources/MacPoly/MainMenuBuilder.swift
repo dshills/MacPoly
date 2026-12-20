@@ -168,6 +168,7 @@ public enum MainMenuBuilder {
         palette.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(palette)
         menu.addItem(withTitle: "Extensions…", action: #selector(StudioWindowController.extensionManagerAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Text Editor…", action: #selector(StudioWindowController.textStudioAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Automation Console…", action: #selector(StudioWindowController.automationConsoleAction(_:)), keyEquivalent: "")
 
         item.submenu = menu

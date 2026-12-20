@@ -14,6 +14,7 @@ extension BlendProject {
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
         var actionUsers = [UInt64:[ObjectID]]()
         let a = archive
+        doc.textBlocks = try a.localTextBlocks()
         for b in a.blocks where ["OB","MA","SC"].contains(b.code) {
             let r = try a.record(b)
             let id = try r.nested("id")
@@ -30,7 +31,8 @@ extension BlendProject {
                 materials[b.address] = mat.id
             }
         }
-        try BlendLimits.check(!objects.isEmpty && objects.count <= 100_000,"No local editable objects or too many objects.")
+        try BlendLimits.check((!objects.isEmpty || !doc.textBlocks.isEmpty) && objects.count <= 100_000,
+                              "No editable local objects or texts, or too many objects.")
         var cornersLeft = 12_000_000
         for b in a.blocks where b.code == "OB" {
             guard let id = objects[b.address] else { continue }

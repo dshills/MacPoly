@@ -268,6 +268,7 @@ private extension DocumentCommand {
         case .setCollectionFlags: return "Update Collection"
         case .applyLibrary: return "Update Library"
         case .setSceneLayout: return "Update Scenes and View Layers"
+        case .setTextBlocks: return "Edit Text Blocks"
         case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
         case .setShaderAOVs: return "Edit Shader Passes"

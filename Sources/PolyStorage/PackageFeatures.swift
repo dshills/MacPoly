@@ -8,6 +8,7 @@ import PolyGeometry
 public enum PackageFeature: String, CaseIterable, Sendable {
     case childOf = "child-of.v1"
     case assetLibraries = "asset-libraries.v1"
+    case textBlocks = "text-blocks.v1"
     case drawing = "drawing.v1"
     case tracking = "tracking.v1"
     case sequenceFraming = "sequence-timeline.v2"
@@ -40,6 +41,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .childOf, .geometrySockets: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
+        case .textBlocks: return "1.12.0"
         case .drawing: return "1.10.0"
         case .tracking: return "1.10.0"
         case .sequenceTimeline: return "1.10.0"
@@ -64,6 +66,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
+        case .textBlocks: return "Keep inert text blocks, their names and syntax."
         case .drawing: return "Keep drawing layers, stroke timing and pressure."
         case .tracking: return "Keep calibrated markers, masks and camera tracking."
         case .sequenceFraming: return "Keep per-strip picture framing and time maps."
@@ -119,6 +122,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
+        }
+        if !snapshot.textBlocks.isEmpty {
+            try TextBlock.validate(snapshot.textBlocks)
+            features.append(.textBlocks)
         }
         if let resource = snapshot.drawing {
             try resource.validate()
