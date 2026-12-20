@@ -43,6 +43,7 @@
         "bindRevision": { "type": "integer", "minimum": 0 },
         "collections": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
         "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
+        "connectedJoints": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "lockedJoints": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "constraints": { "type": "array", "items": {
           "type": "object", "required": ["id", "channel", "space", "jointID", "target", "influence"],

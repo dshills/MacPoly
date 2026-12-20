@@ -1922,6 +1922,10 @@ public enum DocumentReducer {
                     guard skel.joints.contains(where: { $0.id == jointID }) else {
                         throw PolyCoreError.invalidOperation("Joint not found: \(jointID.uuidString)")
                     }
+                    if skel.isConnected(jointID),
+                       skel.joints.first(where: { $0.id == jointID })?.restLocalTransform.translation != transform.translation {
+                        throw PolyCoreError.invalidOperation("Disconnect the bone in Edit mode before translating its head.")
+                    }
                     skel.poseOverrides[jointID] = try validateTransform(transform)
                     next.skeletons[skeletonID] = skel
 

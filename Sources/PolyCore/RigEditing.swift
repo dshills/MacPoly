@@ -85,6 +85,9 @@ public struct RigAuthoring: Sendable, Codable, Hashable {
     public var collections: [BoneCollection]
     public var poses: [RigPose]
     public var lockedJoints: [JointID]
+    /// Only explicitly attached heads are pinned. Legacy aligned offsets are
+    /// intentionally left unconnected, so old poses and clips play unchanged.
+    public var connectedJoints: [JointID]? = nil
     public var constraints: [BoneConstraint]
     public var correctives: [RigCorrective]
 
@@ -144,6 +147,19 @@ public extension SkeletonResource {
         func validIDs(_ values: [JointID]) -> Bool {
             Set(values).count == values.count && values.allSatisfy(ids.contains)
         }
+        if let connected = rig.connectedJoints {
+            guard !connected.isEmpty, validIDs(connected) else {
+                throw PolyCoreError.invalidOperation("Invalid connected bone references.")
+            }
+            let lengths = Dictionary(uniqueKeysWithValues: joints.map { ($0.id, $0.boneLength) })
+            let attached = Set(connected)
+            for bone in joints where attached.contains(bone.id) {
+                guard let parent = bone.parentJointID, let length = lengths[parent],
+                      bone.restLocalTransform.translation == SIMD3<Double>(0, length, 0) else {
+                    throw PolyCoreError.invalidOperation("A connected bone head must coincide with its parent’s tail.")
+                }
+            }
+        }
         guard validIDs(rig.lockedJoints),
               Set(rig.collections.map(\.id)).count == rig.collections.count,
               Set(rig.poses.map(\.id)).count == rig.poses.count,
@@ -190,6 +206,17 @@ public extension SkeletonResource {
             throw PolyCoreError.invalidOperation("Choose a bone and a valid length.")
         }
         var next = self
+        let connected = Set(rigAuthoring?.connectedJoints ?? [])
+        if connected.contains(id), (parent != joints[i].parentJointID || rest.translation != joints[i].restLocalTransform.translation) {
+            throw PolyCoreError.invalidOperation("Disconnect this bone before changing its parent or head position.")
+        }
+        if length != joints[i].boneLength {
+            for child in joints.indices where joints[child].parentJointID == id && connected.contains(joints[child].id) {
+                let head = SIMD3<Double>(0, length, 0)
+                next.joints[child].restLocalTransform.translation = head
+                next.poseOverrides[joints[child].id]?.translation = head
+            }
+        }
         let pose = poseOverrides[id].map { RigJointPose($0, relativeTo: joints[i]) }
         next.joints[i].name = name
         next.joints[i].parentJointID = parent
@@ -234,6 +261,7 @@ public extension SkeletonResource {
         reflection.columns.0.x = -1
         var next = self
         var mapping: [JointID: JointID] = [:]
+        let connected = Set(rigAuthoring?.connectedJoints ?? [])
         for i in try jointOrder() {
             let source = joints[i]
             let mirroredParent = source.parentJointID.flatMap { mapping[$0] }
@@ -241,13 +269,21 @@ public extension SkeletonResource {
             let reflected = reflection * worlds[source.id]! * reflection
             var parentWorld = source.parentJointID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
             if mirroredParent != nil { parentWorld = reflection * parentWorld * reflection }
-            let rest = try Transform.decompose(matrix: parentWorld.inverse * reflected)
+            var rest = try Transform.decompose(matrix: parentWorld.inverse * reflected)
+            let attached = connected.contains(source.id)
+            if attached {
+                guard mirroredParent != nil || simd_distance(rest.translation, source.restLocalTransform.translation) < 1e-9 else {
+                    throw PolyCoreError.invalidOperation("Mirror the connected parent as well, or disconnect this branch first.")
+                }
+                rest.translation = source.restLocalTransform.translation
+            }
             let name = Self.mirroredName(source.name)
             try next.checkBoneName(name)
             let copy = JointNode(name: name, parentJointID: mirroredParent ?? source.parentJointID,
                                  restLocalTransform: rest, boneLength: source.boneLength)
             next.joints.append(copy)
             mapping[source.id] = copy.id
+            if attached { next.rigAuthoring?.connectedJoints?.append(copy.id) }
         }
         guard !mapping.isEmpty else { throw PolyCoreError.invalidOperation("Select a branch to mirror.") }
         if var rig = next.rigAuthoring {

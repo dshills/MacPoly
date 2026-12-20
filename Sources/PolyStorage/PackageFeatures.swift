@@ -17,6 +17,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case filmColor = "film-color.v1"
     case calibratedLighting = "calibrated-lighting.v1"
     case layeredActions = "layered-actions.v1"
+    case connectedBones = "connected-bones.v1"
     case rigAuthoring = "rig-authoring.v1"
     case propertyAnimation = "property-animation.v1"
     case emptyGroom = "empty-groom.v1"
@@ -42,6 +43,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .compositeDenoise: return "1.12.0"
         case .compositeGraph: return "1.9.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
+        case .connectedBones: return "1.12.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
         case .emptyGroom: return "1.12.0"
         case .grooms, .multires: return "1.6.0"
@@ -66,6 +68,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
         case .layeredActions: return "Evaluate action strips, weighted channels and rational frame rates."
+        case .connectedBones: return "Keep connected bone heads attached to their parent tails."
         case .rigAuthoring: return "Keep bone collections, constraints, corrective dependencies and pose libraries."
         case .propertyAnimation: return "Evaluate animated properties and their driver dependencies."
         case .emptyGroom: return "Keep empty groom layers and their strand settings."
@@ -142,6 +145,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.skeletons.values.contains(where: { $0.rigAuthoring != nil }) {
             for rig in snapshot.skeletons.values where rig.rigAuthoring != nil { try rig.validateRig() }
             features.append(.rigAuthoring)
+            if snapshot.skeletons.values.contains(where: { $0.rigAuthoring?.connectedJoints != nil }) {
+                features.append(.connectedBones)
+            }
         }
         if !snapshot.grooms.isEmpty {
             guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {

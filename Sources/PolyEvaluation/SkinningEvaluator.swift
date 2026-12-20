@@ -33,11 +33,14 @@ public enum SkinningEvaluator {
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
 
         // 1. Seed local transforms: rest -> interactive poseOverrides -> animated clip pose.
+        let connected = Set(skeleton.rigAuthoring?.connectedJoints ?? [])
         var localTransforms: [JointID: Transform] = [:]
         localTransforms.reserveCapacity(skeleton.joints.count)
         for joint in skeleton.joints {
             var local = skeleton.poseOverrides[joint.id] ?? joint.restLocalTransform
-            if let animT = pose.jointTranslations[joint.id], animT.isFinite {
+            if connected.contains(joint.id) {
+                local.translation = joint.restLocalTransform.translation
+            } else if let animT = pose.jointTranslations[joint.id], animT.isFinite {
                 local.translation = animT
             }
             if let animR = pose.jointRotations[joint.id], let normR = animR.normalized() {
@@ -136,12 +139,7 @@ public enum SkinningEvaluator {
 
         // 4. Build EvaluatedBoneSegments in authored joint index order & capture inverse bind matrices.
         let endEffectorIDs = Set(skeleton.ikConstraints.map(\.endEffectorJointID))
-        var firstChildByParent: [JointID: JointID] = [:]
-        for joint in skeleton.joints {
-            if let parentID = joint.parentJointID, firstChildByParent[parentID] == nil {
-                firstChildByParent[parentID] = joint.id
-            }
-        }
+        let firstChildByParent = skeleton.boneTailJoints()
 
         var bones: [EvaluatedBoneSegment] = []
         bones.reserveCapacity(skeleton.joints.count)

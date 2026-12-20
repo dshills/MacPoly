@@ -5,6 +5,7 @@ import simd
 extension SkinningEvaluator {
     static func constrainBones(_ skeleton: SkeletonResource, order: [Int], constraints: [BoneConstraint],
                                locals: inout [JointID: Transform]) throws(WorldEvaluationError) {
+        let connected = Set(skeleton.rigAuthoring?.connectedJoints ?? [])
         let grouped = Dictionary(grouping: constraints, by: \.jointID)
         guard grouped.keys.allSatisfy({ locals[$0] != nil }) else {
             throw WorldEvaluationError("EVAL_INVALID_RIG", skeleton.id, "Bone constraint has a missing joint.")
@@ -30,7 +31,7 @@ extension SkinningEvaluator {
                     throw WorldEvaluationError("EVAL_INVALID_RIG", bone.id, "Bone target cannot be represented without shear.")
                 }
                 let channel = constraint.channel
-                if channel == .transform || channel == .location {
+                if !connected.contains(bone.id), channel == .transform || channel == .location {
                     local.translation += w * (target.translation - local.translation)
                 }
                 if channel == .transform || channel == .rotation {

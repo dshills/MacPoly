@@ -274,14 +274,12 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
             return MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: [:], useDualQuaternion: useDualQuaternion)
         }
         let worldByID = skeleton.restWorldMatrices()
+        let tails = skeleton.boneTailJoints()
         var boneSegments: [(idx: Int, a: SIMD3<Double>, b: SIMD3<Double>)] = []
         for (idx, joint) in skeleton.joints.enumerated() {
             let mat = worldByID[joint.id] ?? matrix_identity_double4x4
             let a = SIMD3<Double>(mat.columns.3.x, mat.columns.3.y, mat.columns.3.z)
-            let childPos = skeleton.joints.first(where: { $0.parentJointID == joint.id }).flatMap { child -> SIMD3<Double>? in
-                let cm = worldByID[child.id] ?? matrix_identity_double4x4
-                return SIMD3<Double>(cm.columns.3.x, cm.columns.3.y, cm.columns.3.z)
-            }
+            let childPos = tails[joint.id].flatMap { worldByID[$0]?.transformPoint(.zero) }
             let b: SIMD3<Double>
             if let cp = childPos {
                 b = cp

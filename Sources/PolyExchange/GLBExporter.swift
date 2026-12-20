@@ -755,6 +755,11 @@ public enum GLBExporter {
         var bakedClips: [BakedClipPlan] = []
         var clipNameAllocator = UniqueNameAllocator()
 
+        for id in referencedSkeletonIDs {
+            if let rig = snapshot.skeletons[id], let connected = rig.rigAuthoring?.connectedJoints {
+                informationalNotes.append("‘\(rig.name)’ exports \(connected.count) connected heads as fixed local offsets. Edit connections and inactive head translation keys stay in the native rig.")
+            }
+        }
         let controlled = referencedSkeletonIDs.compactMap { snapshot.skeletons[$0] }.filter { skeleton in
             skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
                 skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.rigAuthoring?.correctives.isEmpty == false
@@ -920,6 +925,9 @@ public enum GLBExporter {
                               let skel = snapshot.skeletons[skelID],
                               let joint = skel.joints.first(where: { $0.id == jointID }) else { continue }
 
+                        // The rest node already stores the fixed offset. Passing
+                        // through inactive translations would detach the head.
+                        if case .jointTranslation = track.target, skel.isConnected(jointID) { continue }
                         if case .jointRotation = track.target {
                             for key in track.keyframes where key.interpolation == .cubicHermite {
                                 errors.append(DiagnosticItem(

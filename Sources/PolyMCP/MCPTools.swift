@@ -840,6 +840,21 @@ internal struct MCPToolRegistry: Sendable {
             )
         ),
         MCPToolSchema(
+            name: "rig_extrude_bone",
+            description: "Extrude a bone from a selected rest endpoint, preserving existing skin indices. A tail creates a connected child. A head creates a sibling or a root.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "skeleton": MCPSchemaBuilder.string("Armature name or UUID."),
+                    "joint": MCPSchemaBuilder.string("Selected source bone name or UUID."),
+                    "endpoint": MCPSchemaBuilder.string("Selected endpoint", enumValues: ["head", "tail"]),
+                    "delta": MCPSchemaBuilder.vec3("Tail offset from the endpoint in armature rest coordinates, meters."),
+                    "name": MCPSchemaBuilder.string("Optional unique name. Omit to auto-number."),
+                    "rollDegrees": MCPSchemaBuilder.number("Additional twist around the new local Y axis, default 0.")
+                ],
+                required: ["skeleton", "joint", "endpoint", "delta"]
+            )
+        ),
+        MCPToolSchema(
             name: "rig_bind_automatic_weights",
             description: "Bind a mesh object to a skeleton with automatic smooth distance-envelope skin weights (Linear Blend Skinning or Dual-Quaternion Skinning).",
             inputSchema: MCPSchemaBuilder.object(
@@ -4294,6 +4309,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
+            case "rig_extrude_bone": return try await handleRigExtrudeBone(arguments)
             case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
@@ -7449,6 +7465,31 @@ internal struct MCPToolRegistry: Sendable {
             "jointCount": .int(Int64(skeleton.joints.count)),
             "jointIDs": .object(jointIDMap),
             "joints": .array(jointsJSON)
+        ]))
+    }
+
+    private func handleRigExtrudeBone(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let rig = try resolveSkeleton(try requireString("skeleton", in: args), in: snapshot)
+        let source = try resolveJoint(try requireString("joint", in: args), in: rig)
+        guard let endpoint = BoneEndpoint(rawValue: try requireString("endpoint", in: args)),
+              let delta = args["delta"]?.vec3Value,
+              args["rollDegrees"] == nil || args["rollDegrees"]?.doubleValue != nil,
+              args["name"] == nil || args["name"]?.stringValue != nil else {
+            throw MCPToolError(code: "INVALID_EXTRUSION", message: "Choose head or tail, an XYZ offset in meters and optional roll in degrees.")
+        }
+        let edit = try snapshot.extrudeBone(skeletonID: rig.id, from: source.id, endpoint: endpoint,
+            delta: delta, name: args["name"]?.stringValue, rollDegrees: args["rollDegrees"]?.doubleValue ?? 0)
+        _ = try await host.applyCommand(edit.command, label: "Extrude Bone " + edit.joint.name)
+        return .json(.object([
+            "skeletonID": .string(rig.id.uuidString),
+            "jointID": .string(edit.joint.id.uuidString),
+            "name": .string(edit.joint.name),
+            "parentJointID": edit.joint.parentJointID.map { .string($0.uuidString) } ?? .null,
+            "connected": .bool(edit.connected),
+            "head": .from(edit.head), "tail": .from(edit.tail),
+            "localRotationXYZW": .from(edit.joint.restLocalTransform.rotation.xyzw),
+            "length": .double(edit.joint.boneLength)
         ]))
     }
 

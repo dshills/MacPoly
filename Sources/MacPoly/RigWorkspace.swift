@@ -9,6 +9,11 @@ struct RigWorkspace: View {
     let skeletonID: SkeletonID
     @Environment(\.dismiss) private var dismiss
     @State private var selected: JointID?
+    @State private var endpoint = BoneEndpoint.tail
+    @State private var delta = SIMD3<Double>(0,1,0)
+    @State private var twist = 0.0
+    @State private var newName = ""
+    @State private var lastBranch: (source: JointID, created: JointID)?
     @State private var group: UUID?
     @State private var search = ""
     @State private var message = ""
@@ -51,6 +56,10 @@ struct RigWorkspace: View {
                 }
                 .pickerStyle(.segmented).frame(width: 250)
                 Spacer()
+                Button { editor.performUndo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(!editor.canUndo).help("Undo document edit")
+                Button { editor.performRedo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .disabled(!editor.canRedo).help("Redo document edit")
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             Divider()
@@ -87,6 +96,17 @@ struct RigWorkspace: View {
         .frame(width: 790, height: 530).padding(20)
         .onAppear { selected = rig?.joints.first?.id; load() }
         .onChange(of: selected) { _,_ in load() }
+        .onChange(of: rig?.joints.map(\.id)) { before, after in
+            if let lastBranch, before?.contains(lastBranch.created) == false,
+               after?.contains(lastBranch.created) == true {
+                selected = lastBranch.created
+            } else if let selected, after?.contains(selected) != true {
+                if let source = lastBranch?.source, after?.contains(source) == true { self.selected = source }
+                else { self.selected = after?.first }
+            }
+            load()
+        }
+        .onChange(of: editor.snapshot.revision) { _, _ in load() }
     }
 
     private func sidebar(_ rig: SkeletonResource) -> some View {
@@ -121,7 +141,10 @@ struct RigWorkspace: View {
         let local = settings.mode == .pose ? rig?.poseOverrides[bone.id] ?? bone.restLocalTransform : bone.restLocalTransform
         offset = local.translation
         rotation = local.rotation.toEulerXYZDegrees()
-        if let mat = rig?.restWorldMatrices()[bone.id] { center = mat.transformPoint(.zero) }
+        if let mat = rig?.restWorldMatrices()[bone.id] {
+            center = mat.transformPoint(.zero)
+            delta = mat.transformDirection([0, bone.boneLength, 0])
+        }
         if let constraint = rig?.ikConstraints.first(where: { $0.endEffectorJointID == bone.id }) {
             pole = constraint.poleTargetPosition ?? [0,0,1]
         }
@@ -184,7 +207,13 @@ struct RigWorkspace: View {
             }
             Button("Keep World Pose") { update { try $0.reparentBone(bone.id, to: parent) } }
         }
-        vector("Rest offset (m)", $offset)
+        if rig.isConnected(bone.id) {
+            HStack {
+                Label("Head pinned to parent tail", systemImage: "link")
+                Button("Disconnect") { update { try $0.disconnectBone(bone.id) } }
+            }
+        }
+        vector("Rest offset (m)", $offset).disabled(rig.isConnected(bone.id))
         vector("Rotation (°)", $rotation)
         HStack {
             Button("Apply Rest") {
@@ -202,6 +231,8 @@ struct RigWorkspace: View {
             Button("Mirror Branch X") { update { _ = try $0.mirrorBranch(bone.id) } }
             Button("Repair Bind") { update { try $0.repairBindMatrices() } }
         }
+        Divider()
+        extrusion(rig, bone)
         Divider()
         Text("Bone collections").font(.headline)
         ForEach(settings.collections) { c in
@@ -222,8 +253,53 @@ struct RigWorkspace: View {
         }
     }
 
+    @ViewBuilder private func extrusion(_ rig: SkeletonResource, _ bone: JointNode) -> some View {
+        if let frame = rig.restWorldMatrices()[bone.id] {
+            let head = frame.transformPoint(.zero)
+            let tail = frame.transformPoint([0, bone.boneLength, 0])
+            HStack {
+                Text("Extrude bone").font(.headline)
+                Picker("Endpoint", selection: $endpoint) {
+                    Text("Head").tag(BoneEndpoint.head)
+                    Text("Tail").tag(BoneEndpoint.tail)
+                }.pickerStyle(.segmented).frame(width: 230)
+            }
+            Text(endpoint == .tail ? "Create a connected child." :
+                bone.parentJointID == nil ? "Create a new root." : "Branch from this head under the same parent.")
+                .font(.caption).foregroundStyle(.secondary)
+            BoneExtrusionPreview(head: head, tail: tail, endpoint: endpoint, delta: $delta)
+            vector("Delta (m)", $delta)
+            HStack {
+                TextField("Auto name", text: $newName)
+                Text("Extra roll (°)")
+                TextField("Roll", value: $twist, format: .number).frame(width: 68)
+                Button("Continue") { delta = tail - head }
+                    .help("Use the selected bone’s direction and length.")
+                Button("Extrude") {
+                    do {
+                        let edit = try editor.snapshot.extrudeBone(skeletonID: skeletonID, from: bone.id,
+                            endpoint: endpoint, delta: delta, name: newName.isEmpty ? nil : newName, rollDegrees: twist)
+                        guard editor.commit(edit.command) else {
+                            message = editor.statusBannerMessage ?? "Could not extrude this bone."
+                            return
+                        }
+                        search = ""
+                        lastBranch = (bone.id, edit.joint.id)
+                        selected = edit.joint.id
+                        newName = ""
+                        twist = 0
+                        endpoint = .tail
+                        message = ""
+                    } catch { message = error.localizedDescription }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("macpoly.rig.extrude")
+            }.textFieldStyle(.roundedBorder)
+        }
+    }
+
     @ViewBuilder private func pose(_ rig: SkeletonResource, _ bone: JointNode) -> some View {
-        vector("Offset (m)", $offset)
+        vector("Offset (m)", $offset).disabled(rig.isConnected(bone.id))
         vector("Rotation (°)", $rotation)
         HStack {
             Button("Set Pose") { update { $0.poseOverrides[bone.id] = transform(bone) } }
@@ -401,6 +477,66 @@ struct RigWorkspace: View {
             }
         } else {
             Text("Select a mesh bound to this armature to inspect, paint or transfer weights.")
+        }
+    }
+}
+
+/// Preview the selected bone and drag the new tip in a rest-space plane.
+/// Freeze the zoom for each gesture so changing length cannot move the scale.
+private struct BoneExtrusionPreview: View {
+    let head: SIMD3<Double>
+    let tail: SIMD3<Double>
+    let endpoint: BoneEndpoint
+    @Binding var delta: SIMD3<Double>
+    @State private var plane = 0
+    @State private var drag: (start: SIMD3<Double>, scale: Double)?
+
+    var body: some View {
+        let axes = [(0,1), (0,2), (1,2)][plane]
+        let origin = endpoint == .tail ? tail : head
+        let offset = delta.isFinite && delta.length.isFinite ? delta : .zero
+        let scale = drag?.scale ?? 47 / max(0.01, (tail - head).length, offset.length)
+        HStack {
+            Canvas { context, size in
+                func point(_ v: SIMD3<Double>) -> CGPoint {
+                    let p = (v - origin) * scale
+                    return CGPoint(x: size.width / 2 + p[axes.0], y: size.height / 2 - p[axes.1])
+                }
+                func segment(_ from: SIMD3<Double>, _ to: SIMD3<Double>, _ color: Color) {
+                    var path = Path()
+                    path.move(to: point(from))
+                    path.addLine(to: point(to))
+                    context.stroke(path, with: .color(color), lineWidth: 3)
+                    for p in [point(from), point(to)] {
+                        let circle = CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)
+                        context.fill(Path(ellipseIn: circle), with: .color(color))
+                    }
+                }
+                segment(head, tail, .secondary)
+                segment(origin, origin + offset, .accentColor)
+            }
+            .frame(height: 110)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                if drag == nil { drag = (offset, scale) }
+                guard let drag else { return }
+                var next = drag.start
+                next[axes.0] += value.translation.width / drag.scale
+                next[axes.1] -= value.translation.height / drag.scale
+                if next.isFinite && next.length.isFinite { delta = next }
+            }.onEnded { _ in drag = nil })
+            .accessibilityLabel("Drag to move extruded tail")
+            VStack(alignment: .leading) {
+                Picker("Plane", selection: $plane) {
+                    Text("XY").tag(0)
+                    Text("XZ").tag(1)
+                    Text("YZ").tag(2)
+                }.pickerStyle(.segmented).labelsHidden()
+                Text("Drag to offset the tip in armature space.").font(.caption)
+                Text("\(offset.length, format: .number.precision(.fractionLength(0...5))) m")
+                    .font(.caption.monospacedDigit())
+            }.frame(width: 155)
         }
     }
 }

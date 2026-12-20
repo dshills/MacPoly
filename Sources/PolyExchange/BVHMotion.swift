@@ -398,7 +398,7 @@ private struct BVHWriter {
         self.clip = clip
         self.coordinates = coordinates
         self.last = last
-        self.positionJoints = positions
+        self.positionJoints = positions.subtracting(rig.rigAuthoring?.connectedJoints ?? [])
     }
 
     // BVH's intrinsic Z,Y,X channel order is Rz * Ry * Rx. Choose an
@@ -491,9 +491,12 @@ private struct BVHWriter {
             }
             try emit(row.joined(separator:" "))
         }
-        let notes = ["The selected take spans frames \(clip.startFrame)–\(last) inclusive at \(clip.preciseFPS) fps. BVH starts at sample one.",
+        var notes = ["The selected take spans frames \(clip.startFrame)–\(last) inclusive at \(clip.preciseFPS) fps. BVH starts at sample one.",
                      "Only the hierarchy and sampled joint motion travel. Keep the native package for skin, pose libraries and curve interpolation.",
                      "\(coordinates.positions.rawValue) position channels and Z, Y, X rotations. Use matching reader settings."]
+        if skeleton.rigAuthoring?.connectedJoints != nil {
+            notes.append("Connected heads use fixed offsets. Connectivity and inactive head translations stay in the native armature.")
+        }
         return BVHExport(data:data,sampleCount:frames,notes:notes)
     }
 }
