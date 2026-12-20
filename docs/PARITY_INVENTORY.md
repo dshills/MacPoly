@@ -85,9 +85,9 @@ The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revi
 | Q30 | [Gaussian splats](PARITY_SPLATS.md) | Read SPZ and inspect the source separately from the scene mesh |
 | Q30 | [Draco](PARITY_EXCHANGE.md) | Compressed glTF and GLB using a sequential codec |
 | Q31 | [Console](PARITY_AUTOMATION.md) and [Text Editor](PARITY_TEXT.md) | Edit, review and apply a bounded subset of Python from console input, stored text or a local file |
-| Q32 | [New Blender scenes](PARITY_BLEND.md) | Editable static model with explicit loss review |
+| Q32 | [New Blender scenes](PARITY_BLEND.md) | Editable geometry and one object transform timeline with explicit loss review |
 | Q32 | [Relative remap](PARITY_BLEND.md) | Move supported Blender copies while preserving asset resolution |
 | Q33 | [Split areas](PARITY_KEYBOARD.md#split-and-rejoin-a-workspace) | Switch editors and return focus to the viewport |
 | Q33 | [Info & Reports](PARITY_INFO_REPORTS.md) | Session history, diagnostic filters and scoped replay |
 
-Each of the initial 31 gaps now has a scoped candidate, bringing this sample to 218 candidates with **17,994 IDs still unreviewed**. The new routes have significant limits. For instance, the console can build the [Pendulum model](milestones/Pendulum.py), but arbitrary Python extensions and animation in newly authored Blender files remain unsupported. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
+Each of the initial 31 gaps now has a scoped candidate, bringing this sample to 218 candidates with **17,994 IDs still unreviewed**. The new routes have significant limits. For instance, the console can build the [Pendulum model](milestones/Pendulum.py), but arbitrary Python extensions and layered rig animation in newly authored Blender files remain unsupported. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
