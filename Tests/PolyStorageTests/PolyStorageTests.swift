@@ -799,7 +799,7 @@ final class PolyStorageTests: XCTestCase {
         try minReaderBytes.write(to: manifestURL)
 
         XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
-            XCTAssertEqual(error as? StorageError, .unsupportedMinimumReaderVersion(required: "2.5.0", current: "1.9.0"))
+            XCTAssertEqual(error as? StorageError, .unsupportedMinimumReaderVersion(required: "2.5.0", current: "1.10.0"))
         }
         XCTAssertEqual(try Data(contentsOf: manifestURL), minReaderBytes)
 

@@ -1378,6 +1378,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
+        "drawing", "tracking", "sequenceTimeline",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "compositeGraph", "propertyAnimation", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1670,6 +1671,10 @@ public enum PackageCodec {
             sceneObj["geometrySources"] = try encodeGeometrySources(snapshot, limits: limits)
         }
         if snapshot.calibratedLighting { sceneObj["calibratedLighting"] = .bool(true) }
+        if let drawing = snapshot.drawing {
+            sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
+                data: drawing.encoded(), memberName: member, limits: limits))
+        }
         if let film = snapshot.filmColor {
             sceneObj["filmColor"] = .object(try CanonicalJSONParser.parseObject(
                 data: film.encoded(), memberName: member, limits: limits))
@@ -1682,6 +1687,10 @@ public enum PackageCodec {
             try animation.validate(in: snapshot)
             sceneObj["propertyAnimation"] = .object(try CanonicalJSONParser.parseObject(
                 data: animation.encoded(), memberName: member, limits: limits))
+        }
+        if let tracking = snapshot.tracking {
+            sceneObj["tracking"] = .object(try CanonicalJSONParser.parseObject(
+                data: tracking.encoded(), memberName: member, limits: limits))
         }
         if !snapshot.grooms.isEmpty {
             sceneObj["grooms"] = .array(try snapshot.grooms.keys.sorted().map { host in
@@ -1696,21 +1705,28 @@ public enum PackageCodec {
             sceneObj["sceneLayout"] = .object(try CanonicalJSONParser.parseObject(
                 data: layout.encoded(), memberName: member, limits: limits))
         }
+        if let timeline = snapshot.sequenceTimeline {
+            sceneObj["sequenceTimeline"] = .object(try CanonicalJSONParser.parseObject(
+                data: timeline.encoded(), memberName: member, limits: limits))
+        }
         try mergeUnknownKeys(prefix: "scene:", from: snapshot.unknownOptionalJSON, into: &sceneObj, limits: limits)
         return try CanonicalJSONEncoder.encode(.object(sceneObj), memberName: member, limits: limits)
     }
 
     internal struct DecodedScenePayload {
+        let sequenceTimeline: SequenceTimeline?
         let name: String
         let displayUnit: LengthUnit
         let activeCameraID: ObjectID?
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
+        let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
         let calibratedLighting: Bool
         let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
+        let tracking: TrackingProject?
         let grooms: [ObjectID: GroomResource]
         let collections: [CollectionID: CollectionNode]
         let objects: [ObjectID: SceneObject]
@@ -2273,7 +2289,18 @@ public enum PackageCodec {
                                                         limits: limits, lossless: &lossless)
         let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
+        let tracking: TrackingProject?
         let filmColor: FilmColorConfiguration?
+        let drawing: DrawingProject?
+        if let item = dict["drawing"] {
+            let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+            let project = try JSONDecoder().decode(DrawingProject.self, from: bytes)
+            let canonical = try CanonicalJSONParser.parseObject(data: project.encoded(), memberName: member, limits: limits)
+            if try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits) != bytes {
+                lossless = false
+            }
+            drawing = project
+        } else { drawing = nil }
         if let item = dict["filmColor"] {
             let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
             let color = try JSONDecoder().decode(FilmColorConfiguration.self, from: bytes)
@@ -2313,6 +2340,19 @@ public enum PackageCodec {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid property animation. \(error.localizedDescription)")
             }
         } else { propertyAnimation = nil }
+        if let item = dict["tracking"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+                let project = try JSONDecoder().decode(TrackingProject.self, from: bytes)
+                let canonical = try CanonicalJSONParser.parseObject(data: project.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                tracking = project
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid tracking resource. \(error.localizedDescription)")
+            }
+        } else { tracking = nil }
         var grooms: [ObjectID: GroomResource] = [:]
         if let item = dict["grooms"] {
             guard let values = item.arrayValue, values.count <= objects.count else {
@@ -2346,16 +2386,33 @@ public enum PackageCodec {
         } else {
             layout = nil
         }
+        let sequenceTimeline: SequenceTimeline?
+        if let item = dict["sequenceTimeline"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+                let edit = try JSONDecoder().decode(SequenceTimeline.self, from: bytes)
+                let known = try CanonicalJSONParser.parseObject(data: edit.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(known), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                sequenceTimeline = edit
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid sequence. \(error.localizedDescription)")
+            }
+        } else { sequenceTimeline = nil }
         return DecodedScenePayload(
+            sequenceTimeline: sequenceTimeline,
             name: name,
             displayUnit: displayUnit,
             activeCameraID: activeCameraID,
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
+            drawing: drawing,
             filmColor: filmColor, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
             compositeGraph: compositeGraph,
             propertyAnimation: propertyAnimation,
+            tracking: tracking,
             grooms: grooms,
             collections: collections,
             objects: objects,

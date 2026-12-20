@@ -6,6 +6,9 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case drawing = "drawing.v1"
+    case tracking = "tracking.v1"
+    case sequenceTimeline = "sequence-timeline.v1"
     case compositeGraph = "composite-graph.v1"
     case filmColor = "film-color.v1"
     case calibratedLighting = "calibrated-lighting.v1"
@@ -25,6 +28,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .drawing: return "1.10.0"
+        case .tracking: return "1.10.0"
+        case .sequenceTimeline: return "1.10.0"
         case .compositeGraph: return "1.9.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
@@ -39,6 +45,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .drawing: return "Keep drawing layers, stroke timing and pressure."
+        case .tracking: return "Keep calibrated markers, masks and camera tracking."
+        case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
@@ -79,6 +88,18 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if let resource = snapshot.drawing {
+            try resource.validate()
+            features.append(.drawing)
+        }
+        if let resource = snapshot.tracking {
+            try resource.validate()
+            features.append(.tracking)
+        }
+        if let resource = snapshot.sequenceTimeline {
+            try resource.validate()
+            features.append(.sequenceTimeline)
+        }
         if let graph = snapshot.compositeGraph {
             try graph.validate()
             features.append(.compositeGraph)

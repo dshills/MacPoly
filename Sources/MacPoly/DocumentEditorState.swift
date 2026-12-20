@@ -285,6 +285,7 @@ public final class DocumentEditorState {
     // Document callbacks wired by MacPolyDocument
     public var onCommittedRevisionChanged: ((DocumentSnapshot) -> Void)?
     public var onRequestSaveCopy: (() -> Bool)?
+    @ObservationIgnored var mediaDirectory: (() -> URL?)?
     public var onDirtyStateChanged: ((Bool) -> Void)?
     public var onRequestViewportRedraw: (() -> Void)?
 

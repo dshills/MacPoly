@@ -16,6 +16,8 @@ public struct RenderWorkspaceView: View {
     @State private var outputFormat: MovieOutputFormat = .mp4H264
     @State private var collisionPolicy: RenderCollisionPolicy = .refuseExisting
     @State private var submissionFeedback: String?
+    @State private var showTracking = false
+    @State private var showTimeline = false
     @State private var showingCompositorStudio: Bool = false
 
     public init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared) {
@@ -49,6 +51,15 @@ public struct RenderWorkspaceView: View {
                 }
 
                 FilmSettingsView(editor: editorState)
+                GroupBox("Finishing") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button("Track and stabilize…") { showTracking = true }
+                            .sheet(isPresented: $showTracking) { TrackingWorkspaceView(editor: editorState) }
+                        DrawingStudioButton(editor: editorState)
+                        Button("Edit video and audio…") { showTimeline = true }
+                            .sheet(isPresented: $showTimeline) { SequenceSheet(editorState: editorState) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 GroupBox("Render Engine & Sampling (REND-02 / V1.4)") {
                     VStack(alignment: .leading, spacing: 8) {

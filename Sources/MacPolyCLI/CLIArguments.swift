@@ -109,6 +109,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case render(RenderOptions)
     case deliver(DeliveryOptions)
     case renderTiles(TileOptions)
+    case sequence(SequenceOptions)
     case benchmark(BenchmarkOptions)
     case fluid(FluidOptions)
     case mcp(MCPOptions)
@@ -166,6 +167,9 @@ internal enum CLIArgumentParser {
         case "render":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "render") }
             return try .render(parseRender(Array(args.dropFirst())))
+        case "sequence":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "sequence") }
+            return try .sequence(SequenceOptions(Array(args.dropFirst())))
         case "benchmark":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "benchmark") }
             return try .benchmark(parseBenchmark(Array(args.dropFirst())))
@@ -1121,6 +1125,7 @@ internal enum CLIArgumentParser {
               --json                    Emit structured JSON envelope on stdout (progress goes to stderr).
               -h, --help                Show this help message.
             """
+        case "sequence": return SequenceOptions.help
         case "benchmark":
             return """
             Usage: macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
@@ -1161,6 +1166,7 @@ internal enum CLIArgumentParser {
               macpoly deliver <job.json> [--resume] [--json]
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
+              macpoly sequence <edit.mpsequence> --output <directory> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]
               macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]

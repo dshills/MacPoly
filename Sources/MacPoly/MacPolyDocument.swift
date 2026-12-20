@@ -421,6 +421,7 @@ public final class MacPolyDocument: NSDocument {
 
     private func configureEditorStateCallbacks() {
         editorState.undoManager = undoManager
+        editorState.mediaDirectory = { [weak self] in self?.fileURL?.deletingLastPathComponent() }
         editorState.onCommittedRevisionChanged = { [weak self] committedSnap in
             guard let self else { return }
             self.saveState.recordCommit(revision: committedSnap.revision)

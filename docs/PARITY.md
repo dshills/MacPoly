@@ -481,3 +481,35 @@ Regatta baked two cloth sails and one 28³ liquid tank in 0.71 s combined. The t
 ### Q26 · Fluids and volumes
 
 The initial solver pushed water up through an obstacle's column. A 16³ tank test stranded 16 cells of water above the surface layer. Local redistribution removed that column and conserved 2,048 cells of liquid within 0.000001. The two 240-frame tank tests measured relative volume drift below 10⁻⁸, and both smoke tests showed a rising centroid. OpenVDB round trips and independent Blender 5.3.0 reads checked the transforms and fields. See [measurements and profile limits](PARITY_FLUIDS.md). Working grids remain dense, OpenVDB needs an external adapter, the gas preview omits multiple scattering, and continuous cloth contact, production scale and paired performance remain open.
+
+## P13 · Finishing integrated, qualification open
+
+[Signal still](milestones/P13-Signal.png) · [four-second film with sound](milestones/P13-Signal.mp4) · [project and media](milestones/P13-Signal) · [edit](milestones/P13-Signal/Signal.mpsequence)
+
+### Q27 · Tracked camera, mask and drawing
+
+A 240-frame calibrated synthetic survey placed four independent held-out landmarks per frame. Across all 960 projections, median error was 0.00499 px, p95 0.01068 px and maximum 0.01845 px. One fitting marker was obscured for four frames and reacquired. Separate tests verify planar stabilization, rectification, animated feather, occlusion, underconstrained input, drawing cels, undo and pressure. The tracking editor keeps markers driving masks enabled and separate from the holdout set. See [tracking](PARITY_TRACKING.md) and [drawing](PARITY_DRAWING.md) for the calibration and depth conventions.
+
+Signal is a separate 960 × 600 shot. Its 19 tracked stars include four left out of the fit. The 384 held-out observations measured 0.0128 px median and 0.0224 px p95 against the tracked observations. The camera drives native 3D geometry. A tracked matte and two layers of pressure-sensitive drawing mark the constellation. Synthetic inputs, known survey coordinates and modeled pressure leave handheld footage, unsurveyed reconstruction and physical tablet behavior unqualified.
+
+### Q28 · Picture and sound
+
+The [long-form sync runs](PARITY_SEQUENCER.md) decoded 14,388 and 17,985 frames at 24000/1001 and 30000/1001 fps, respectively, with 28,804,776 samples per channel, the expected cuts and zero offset on the ten reference pulses in each PCM and AAC stream. The 32 × 32 timing fixture leaves 4K performance open.
+
+Signal placed its rendered insert over an image sequence in a nested edit and mixed eight original bell tones at 48 kHz. Changing the optics for the final second required rendering 24 replacement frames in 1.67 s. The full 96-frame insert had taken 7.63 s. The author selected the changed range. Earlier insert frames, the plate and music stayed unchanged. The final mix and H.264 encode took 5.11 s. FFmpeg independently confirmed 96 distinct decoded frames and zero measured displacement of the eight attacks in the WAV and AAC. Exporting again with the CLI after relocation gave identical decoded picture and sound. Times are individual M4 Pro runs under load.
+
+```sh
+d=.build/parity/new-signal
+cli=.build/DerivedData/Build/Products/Release/macpoly
+bash Scripts/Parity/signal.sh "$d" Release 96
+python3 Scripts/Parity/signal_notes.py "$d"
+"$cli" deliver "$d/job.json" --json
+bash Scripts/Parity/signal.sh "$d" Release revise
+"$cli" deliver "$d/contact.json" --json
+bash Scripts/Parity/signal.sh "$d" Release export
+/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13 Scripts/Parity/signal_verify.py "$d"
+```
+
+### Regression and rerun
+
+The first complete run exhausted a Debug MCP worker stack when a studio-stage batch called the full reducer recursively. Nested operations now execute in order through an iterative transaction wrapper. A 128-level test checks rollback, ordering, one revision and one-step undo. The isolated studio-stage case and the full rerun passed, with 464 distinct native tests and 40 Python tests. The rebuilt Release CLI reproduced all 24 revised insert frames byte for byte.

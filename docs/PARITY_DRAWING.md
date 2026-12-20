@@ -1,0 +1,13 @@
+# Drawing Studio
+
+Open Drawing Studio in the render workspace, or choose Draw Overlay in the tracking workspace. The tracking entry supplies the current plate, mask, calibrated lens and solved pose. The render entry uses the scene camera for the selected drawing frame. Pencil accepts tablet pressure, with a mouse-pressure slider for a mouse or trackpad. Line uses two endpoints. Move and Erase act on the stroke with the nearest control point. Escape cancels a drag. Each completed stroke is an editable action.
+
+Add layers, choose ink and fill materials, and use New Key to copy the evaluated cel. Change the earlier key's transition to interpolate compatible paths. Blank starts an empty hold. Onion skin previews neighbouring keys. Stroke smoothing, thickness, offsets and trim retain the source paths. Locked layers prevent drawing edits. Material edits affect every use of that ink.
+
+World placement lifts each pixel through the camera at the chosen depth. A matching EXR depth pass hides covered strokes. The native camera uses the primary-ray distance recorded in ViewLayer.Depth.Z. Tracking's calibrated projection uses positive camera Z distance. Use a matching depth convention. For a pen overlay independent of scene occlusion, leave world placement off.
+
+**Apply to Document** stores the editable drawing with the package in one undoable edit. **Save As** creates a portable versioned `.mpdraw` project. External plates and depth files serve as preview inputs. Save the tracking project separately in the document when using its animated masks. The drawing file contains the stroke data only.
+
+**Export Frame** writes a display PNG or linear EXR. EXR preserves the source passes and adds premultiplied `ViewLayer.Drawing` beside the composited `ViewLayer.Combined`. Onion skins stay in the editor. The delivery panel can include the document drawing in a source shot with matching dimensions. In JSON use `"includeDrawing": true`. World strokes require `"image": "exr"` and `"passes": true`. Masked layers request the saved tracking matte at the frame mapped to the tracking rate. Standalone screen-space drawings without external dependencies also work as graph file sources or sequencer media.
+
+The renderer currently rasterizes pressure-scaled round segments and even-odd fills on CPU. It rejects world points outside the scene camera clipping range. Stroke interpolation holds incompatible contours until the next key. The tracking preview uses one supplied plate and pose. Hardware pressure calibration, large-canvas interactive latency and occlusion at near-plane crossings still need qualification.

@@ -182,6 +182,10 @@ public struct DocumentChangeSet: Sendable {
             domains.formUnion([.transforms, .bindings, .shading, .camera, .modifiers])
             objects.formUnion(new.objects.keys)
         }
+        if old.tracking != new.tracking {
+            record(.document, documentID.rawValue, .animation, .camera)
+            domains.formUnion([.time, .metadata])
+        }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)
             record(.object, id.rawValue, .geometry, .topology)
@@ -200,9 +204,16 @@ public struct DocumentChangeSet: Sendable {
         for id in changes(old.images, new.images) { record(.image, id.rawValue, .contents, .externalInputs) }
         for id in changes(old.clips, new.clips) { record(.clip, id.rawValue, .animation, .time) }
         for id in changes(old.skeletons, new.skeletons) { record(.skeleton, id.rawValue, .rig, .bindings) }
+        if old.drawing != new.drawing {
+            record(.document, documentID.rawValue, .renderSettings, .settings)
+            domains.insert(.time)
+        }
         if old.filmColor != new.filmColor || old.calibratedLighting != new.calibratedLighting {
             record(.document, documentID.rawValue, .renderSettings, .shading)
             domains.insert(.settings)
+        }
+        if old.sequenceTimeline != new.sequenceTimeline {
+            record(.document, documentID.rawValue, .renderSettings, .settings)
         }
         if old.renderSettings != new.renderSettings { record(.document, documentID.rawValue, .renderSettings, .settings) }
         if old.environment != new.environment { record(.document, documentID.rawValue, .environment, .shading) }

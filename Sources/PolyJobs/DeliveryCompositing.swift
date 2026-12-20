@@ -99,12 +99,36 @@ struct DeliveryCompositing {
                     throw DeliveryError("External file changed during delivery: \(path).")
                 }
             } else { throw DeliveryError("Unbound source \(reference.source).") }
-            inputs[key] = try CompositeIO.read(from: url)
+            if url.pathExtension.lowercased() == "mpdraw" {
+                let drawing = try DrawingProject.load(url)
+                let frame = files.plan.rate.convert(Int64(at), to: drawing.rate)
+                inputs[key] = try DrawingRenderer.render(drawing, frame: Int(frame))
+            } else {
+                inputs[key] = try CompositeIO.read(from: url)
+            }
         }
         let outputs = try processor.render(graph: graph, frame: frame, inputs: inputs,
                                                        cancelled: { cancellation.isCancelled })
         guard let output = outputs[name] else { throw DeliveryError("Missing composite result '\(name)'.") }
         try CompositeIO.write(output, to: target)
+    }
+
+    func overlay(_ drawing: DrawingProject, packet: RenderPacket, at frame: Int, image: URL,
+                 tracking: TrackingProject?) throws {
+        let camera = DrawingCamera(packet.activeCamera, width: drawing.width, height: drawing.height)
+        let source = try CompositeIO.read(from: image)
+        let key = files.plan.rate.convert(Int64(frame), to: drawing.rate)
+        var matte: LinearFilm?
+        if drawing.requiresMatte, let tracking {
+            let sample = files.plan.rate.convert(Int64(frame), to: tracking.rate)
+            matte = try TrackingFilm.matte(tracking, frame: Int(sample))
+        }
+        let film = try DrawingRenderer.render(drawing, frame: Int(key), plate: source, matte: matte,
+            depth: drawing.hasWorldStrokes ? source : nil, project: camera.project)
+        let next = image.deletingLastPathComponent().appendingPathComponent(".ink-\(UUID().uuidString).\(image.pathExtension)")
+        defer { try? FileManager.default.removeItem(at: next) }
+        try CompositeIO.write(film, to: next)
+        try DeliveryFiles.publish(next, at: image)
     }
 
     func renderEXR(packet: RenderPacket, shot: DeliveryShot, at url: URL,

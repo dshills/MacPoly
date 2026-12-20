@@ -71,6 +71,7 @@ struct DeliveryPanel: View {
     @State private var movie = MovieOutputFormat.pngSequence
     @State private var exr = false
     @State private var passes = false
+    @State private var includeDrawing = false
     @State private var cutFrame = 24
 
     var body: some View {
@@ -90,6 +91,9 @@ struct DeliveryPanel: View {
                             TextField("FPS", value: $numerator, format: .number)
                             Text("/")
                             TextField("Denominator", value: $denominator, format: .number).labelsHidden()
+                        }
+                        if editor.snapshot.drawing != nil {
+                            Toggle("Composite document drawing", isOn: $includeDrawing)
                         }
                         Toggle("Linear EXR", isOn: $exr)
                         if exr {
@@ -155,7 +159,8 @@ struct DeliveryPanel: View {
         shots.append(.init(name: "Shot-\(shots.count + 1)", start: start, end: end, scene: scene?.id,
             layer: scene?.activeLayerID, clip: source.renderSettings.activeClipID,
             camera: source.renderSettings.activeCameraID, image: exr ? .exr : .png,
-            passes: exr && passes, movie: exr || movie == .pngSequence ? nil : movie))
+            passes: exr && passes, movie: exr || movie == .pngSequence ? nil : movie,
+            includeDrawing: includeDrawing && source.drawing != nil))
     }
 
     private func addCut() {

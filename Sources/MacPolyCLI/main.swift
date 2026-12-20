@@ -72,6 +72,9 @@ private func runCLI() -> CLIExitCode {
     case .render(let options):
         return RenderCommand.run(options)
 
+    case .sequence(let options):
+        return SequenceCommand.run(options)
+
     case .benchmark(let options):
         return BenchmarkCommand.run(options)
 

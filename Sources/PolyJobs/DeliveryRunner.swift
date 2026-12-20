@@ -87,6 +87,18 @@ public enum DeliveryRunner {
                 return directory.appendingPathComponent(plan.stem(shot, task.frame) + "." + (shot.image ?? .png).rawValue)
             }
             for shot in plan.shots where shot.graph == nil { _ = try selected(snapshot, shot) }
+            for shot in plan.shots where shot.includeDrawing == true {
+                guard let drawing = snapshot.drawing, drawing.width == plan.width,
+                      drawing.height == plan.height else {
+                    throw DeliveryError("Create a document drawing matching the delivery dimensions.")
+                }
+                if drawing.requiresMatte && snapshot.tracking?.masks.isEmpty != false {
+                    throw DeliveryError("Drawing layers require a tracked mask saved in the same document.")
+                }
+                if drawing.hasWorldStrokes && (shot.image != .exr || shot.passes != true) {
+                    throw DeliveryError("World drawing needs the EXR depth pass. Select EXR and enable passes.")
+                }
+            }
             var old: DeliveryManifest?
             if published || pending {
                 let previous = try DeliveryFiles.decode(DeliveryManifest.self, at: metadata, limit: 128 << 20)
@@ -169,6 +181,10 @@ public enum DeliveryRunner {
                                     throw DeliveryError("Renderer emitted invalid PNG for \(task).")
                                 }
                                 try png.write(to: target, options: .withoutOverwriting)
+                            }
+                            if shot.includeDrawing == true, let drawing = snapshot.drawing {
+                                try composite.overlay(drawing, packet: packet, at: task.frame, image: target,
+                                                      tracking: snapshot.tracking)
                             }
                         }
                     }

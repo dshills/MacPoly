@@ -96,10 +96,12 @@ public enum DocumentCommand: Sendable {
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
     case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
     case setSceneLayout(SceneLayout?)
+    case setDrawing(DrawingProject?)
     case setFilmColor(FilmColorConfiguration?)
     case setCalibratedLighting(Bool)
     case setCompositeGraph(CompositeGraph?)
     case setPropertyAnimation(PropertyAnimation?)
+    case setTracking(TrackingProject?)
     case setGroom(objectID: ObjectID, groom: GroomResource?)
     case reparentCollection(collectionID: CollectionID, parentID: CollectionID)
     case renameCollection(collectionID: CollectionID, name: String)
@@ -144,6 +146,7 @@ public enum DocumentCommand: Sendable {
     case updateCamera(objectID: ObjectID, camera: CameraData)
     case updateLight(objectID: ObjectID, light: LightData)
     case updateEnvironment(EnvironmentSettings)
+    case setSequenceTimeline(SequenceTimeline?)
     case updateRenderSettings(RenderSettings)
     case setActiveCamera(ObjectID?)
 
@@ -218,10 +221,12 @@ public enum DocumentCommand: Sendable {
         case .moveObjectToCollection: return "Move to Collection"
         case .setCollectionFlags: return "Update Collection"
         case .setSceneLayout: return "Update Scenes and View Layers"
+        case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
+        case .setTracking: return "Edit Tracking and Masks"
         case .setGroom: return "Edit Groom"
         case .reparentCollection: return "Move Collection"
         case .renameCollection: return "Rename Collection"
@@ -249,6 +254,7 @@ public enum DocumentCommand: Sendable {
         case .updateCamera: return "Edit Camera"
         case .updateLight: return "Edit Light"
         case .updateEnvironment: return "Edit Environment"
+        case .setSequenceTimeline: return "Edit Sequence"
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
         case .setAction: return "Edit Action Layers"
@@ -341,6 +347,45 @@ public enum DocumentReducer {
         to snapshot: DocumentSnapshot,
         selection: SelectionState,
         nextRevision: UInt64? = nil
+    ) -> Result<TransactionOutcome, PolyCoreError> {
+        guard nextRevision != nil || snapshot.revision < UInt64.max else {
+            return .failure(.invalidOperation("Document revision cannot advance."))
+        }
+        guard case .batch(let commands, let label) = command else {
+            return applyOne(command: command, to: snapshot, selection: selection, nextRevision: nextRevision)
+        }
+        guard !snapshot.isReadOnly else { return .failure(.readOnlyDocument) }
+        // The single-command reducer has large Debug stack frames. Flatten
+        // nested groups here so a cooperative worker never nests those frames.
+        var pending = Array(commands.reversed())
+        var next = snapshot, current = selection
+        var diagnostics = [DiagnosticItem](), affected = [ObjectID](), created = [ObjectID]()
+        while let operation = pending.popLast() {
+            if case .batch(let children, _) = operation {
+                pending.append(contentsOf: children.reversed())
+                continue
+            }
+            switch applyOne(command: operation, to: next, selection: current, nextRevision: snapshot.revision) {
+            case .failure(let error): return .failure(error)
+            case .success(let applied):
+                next = applied.snapshot
+                current = applied.selection
+                diagnostics.append(contentsOf: applied.diagnostics)
+                affected.append(contentsOf: applied.inversePatch.affectedObjectIDs)
+                created.append(contentsOf: applied.createdObjectIDs)
+            }
+        }
+        next.revision = nextRevision ?? (snapshot.revision + 1)
+        let inverse = InversePatch(label: label, previousSnapshot: snapshot, previousSelection: selection,
+                                   affectedObjectIDs: orderedUnique(affected))
+        return .success(TransactionOutcome(snapshot: next, selection: current, inversePatch: inverse, label: label,
+            estimatedDeltaBytes: estimateDeltaBytes(from: snapshot, to: next), diagnostics: diagnostics,
+            createdObjectIDs: orderedUnique(created)))
+    }
+
+    @inline(never)
+    private static func applyOne(
+        command: DocumentCommand, to snapshot: DocumentSnapshot, selection: SelectionState, nextRevision: UInt64?
     ) -> Result<TransactionOutcome, PolyCoreError> {
         if snapshot.isReadOnly {
             return .failure(.readOnlyDocument)
@@ -910,6 +955,10 @@ public enum DocumentReducer {
                 next.collections[id] = node
                 next.collections[parent]?.childCollectionIDs.append(id)
 
+            case .setDrawing(let drawing):
+                _ = try drawing?.encoded()
+                next.drawing = drawing
+
             case .setFilmColor(let color):
                 try color?.validate()
                 next.filmColor = color
@@ -924,6 +973,10 @@ public enum DocumentReducer {
             case .setPropertyAnimation(let animation):
                 next.propertyAnimation = animation?.isEmpty == true ? nil : animation
                 affectedObjectIDs = next.objectOrder
+
+            case .setTracking(let project):
+                try project?.validate()
+                next.tracking = project
 
             case .setGroom(let id, let groom):
                 try ensureUnlocked(id, in: next)
@@ -1387,6 +1440,10 @@ public enum DocumentReducer {
                     throw PolyCoreError.invalidOperation("Environment settings contain invalid or non-finite values.")
                 }
                 next.environment = env
+
+            case .setSequenceTimeline(let timeline):
+                try timeline?.validate()
+                next.sequenceTimeline = timeline
 
             case .updateRenderSettings(let settings):
                 try settings.validate()
@@ -1890,22 +1947,8 @@ public enum DocumentReducer {
                 try validateMaterial(mat, in: next)
                 next.materials[materialID] = mat
 
-            case .batch(let commands, _):
-                for sub in commands {
-                    let subOutcome = try DocumentReducer.apply(
-                        command: sub,
-                        to: next,
-                        selection: nextSelection,
-                        nextRevision: next.revision
-                    ).get()
-                    next = subOutcome.snapshot
-                    nextSelection = subOutcome.selection
-                    diagnostics.append(contentsOf: subOutcome.diagnostics)
-                    affectedObjectIDs.append(contentsOf: subOutcome.inversePatch.affectedObjectIDs)
-                    createdObjectIDs.append(contentsOf: subOutcome.createdObjectIDs)
-                }
-                affectedObjectIDs = orderedUnique(affectedObjectIDs)
-                createdObjectIDs = orderedUnique(createdObjectIDs)
+            case .batch:
+                throw PolyCoreError.invalidOperation("Expected an individual document command.")
             }
 
             if let data = next.unknownOptionalJSON["manifest:sourceInventory"],
@@ -2252,6 +2295,10 @@ public enum DocumentReducer {
     private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
+        if before.sequenceTimeline != after.sequenceTimeline {
+            bytes += (try? before.sequenceTimeline?.encoded().count) ?? 0
+            bytes += (try? after.sequenceTimeline?.encoded().count) ?? 0
+        }
         for id in Set(before.sculpts.keys).union(after.sculpts.keys) where before.sculpts[id] != after.sculpts[id] {
             bytes += before.sculpts[id]?.record.memoryBytes ?? 0
             bytes += after.sculpts[id]?.record.memoryBytes ?? 0
@@ -2262,6 +2309,10 @@ public enum DocumentReducer {
             bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
         }
 
+        if before.drawing != after.drawing {
+            bytes += (try? before.drawing?.encoded().count) ?? 0
+            bytes += (try? after.drawing?.encoded().count) ?? 0
+        }
         if before.filmColor != after.filmColor {
             bytes += (before.filmColor?.cube.count ?? 0) + (after.filmColor?.cube.count ?? 0)
         }
@@ -2272,6 +2323,10 @@ public enum DocumentReducer {
         if before.propertyAnimation != after.propertyAnimation {
             bytes += (try? before.propertyAnimation?.encoded().count) ?? 0
             bytes += (try? after.propertyAnimation?.encoded().count) ?? 0
+        }
+        if before.tracking != after.tracking {
+            bytes += (try? before.tracking?.encoded().count) ?? 0
+            bytes += (try? after.tracking?.encoded().count) ?? 0
         }
         for id in Set(before.grooms.keys).union(after.grooms.keys) where before.grooms[id] != after.grooms[id] {
             for case let groom? in [before.grooms[id], after.grooms[id]] {

@@ -171,10 +171,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var collections: [CollectionID: CollectionNode]
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
+    public var drawing: DrawingProject?
     public var filmColor: FilmColorConfiguration?
     public var calibratedLighting: Bool
     public var compositeGraph: CompositeGraph?
     public var propertyAnimation: PropertyAnimation?
+    public var tracking: TrackingProject?
     public var grooms: [ObjectID: GroomResource]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
@@ -188,6 +190,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var skeletons: [SkeletonID: SkeletonResource]
     public var environment: EnvironmentSettings
     public var renderSettings: RenderSettings
+    public var sequenceTimeline: SequenceTimeline?
     /// Unknown optional JSON members preserved round-trip per `DOC-02`.
     public var unknownOptionalJSON: [String: Data]
     public var isReadOnly: Bool
@@ -202,10 +205,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         rootCollectionID: CollectionID,
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
+        drawing: DrawingProject? = nil,
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
         compositeGraph: CompositeGraph? = nil,
         propertyAnimation: PropertyAnimation? = nil,
+        tracking: TrackingProject? = nil,
         grooms: [ObjectID: GroomResource] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
@@ -219,6 +224,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         skeletons: [SkeletonID: SkeletonResource] = [:],
         environment: EnvironmentSettings = EnvironmentSettings(),
         renderSettings: RenderSettings = RenderSettings(),
+        sequenceTimeline: SequenceTimeline? = nil,
         unknownOptionalJSON: [String: Data] = [:],
         isReadOnly: Bool = false,
         repairIssues: [DiagnosticItem] = []
@@ -231,10 +237,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.rootCollectionID = rootCollectionID
         self.collections = collections
         self.sceneLayout = sceneLayout
+        self.drawing = drawing
         self.filmColor = filmColor
         self.calibratedLighting = calibratedLighting
         self.compositeGraph = compositeGraph
         self.propertyAnimation = propertyAnimation
+        self.tracking = tracking
         self.grooms = grooms
         self.objects = objects
         self.objectOrder = objectOrder
@@ -248,6 +256,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.skeletons = skeletons
         self.environment = environment
         self.renderSettings = renderSettings
+        self.sequenceTimeline = sequenceTimeline
         self.unknownOptionalJSON = unknownOptionalJSON
         self.isReadOnly = isReadOnly
         self.repairIssues = repairIssues
@@ -646,6 +655,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedString(displayUnit.rawValue)
         feedString(rootCollectionID.uuidString)
 
+        if let drawing {
+            feedTag("drawing.v1")
+            feedString(drawing.digest)
+        }
         if calibratedLighting { feedTag("calibrated-lighting.v1") }
         if let filmColor {
             feedTag("film-color.v1")
@@ -663,6 +676,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let propertyAnimation {
             feedTag("property-animation.v1")
             feedString((try? propertyAnimation.encoded().base64EncodedString()) ?? "invalid")
+        }
+        if let tracking {
+            feedTag("tracking.v1")
+            feedString((try? tracking.encoded().base64EncodedString()) ?? "invalid")
         }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
@@ -1029,6 +1046,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
 
+        if let sequenceTimeline {
+            feedTag("sequence-timeline.v1")
+            feedString((try? sequenceTimeline.encoded().base64EncodedString()) ?? "invalid")
+        }
         feedTag("renderSettings")
         feedInt64(Int64(renderSettings.width))
         feedInt64(Int64(renderSettings.height))

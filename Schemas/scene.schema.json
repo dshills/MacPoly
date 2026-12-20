@@ -15,6 +15,18 @@
   ],
   "properties": {
     "sceneLayout": { "$ref": "#/$defs/sceneLayout" },
+    "drawing": {
+      "type": "object", "required": ["version", "width", "height", "rate", "start", "end", "layers", "materials"],
+      "properties": { "version": { "const": 1 }, "layers": { "type": "array" }, "materials": { "type": "array" } }
+    },
+    "tracking": {
+      "type": "object", "required": ["version", "camera", "rate", "sourceName", "sourceDigest", "markers", "masks", "initialCamera"],
+      "properties": { "version": { "const": 1 }, "markers": { "type": "array" }, "masks": { "type": "array" } }
+    },
+    "sequenceTimeline": {
+      "type": "object", "required": ["formatVersion", "width", "height", "rate", "timecodeStart", "assets", "root", "nested"],
+      "properties": { "formatVersion": { "const": 1 }, "assets": { "type": "array" }, "nested": { "type": "array" } }
+    },
     "compositeGraph": {
       "type": "object",
       "required": ["formatVersion", "canvas", "nodes", "links", "outputs"],

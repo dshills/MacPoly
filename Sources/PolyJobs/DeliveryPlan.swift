@@ -25,6 +25,7 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
     public var image: DeliveryImage?
     public var simulation: String?
     public var passes: Bool?
+    public var includeDrawing: Bool?
     public var graph: String?
     public var output: String?
     /// Graph source names map either to other shots or to relative still or
@@ -40,7 +41,8 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
                 clip: ClipID? = nil, camera: ObjectID? = nil, cuts: [DeliveryCut]? = nil,
                 image: DeliveryImage = .png, passes: Bool = false, graph: String? = nil,
                 output: String? = nil, inputs: [String: String]? = nil, files: [String: String]? = nil,
-                movie: MovieOutputFormat? = nil, transfer: MovieTransfer? = nil, audio: String? = nil, timecodeStart: Int? = nil) {
+                movie: MovieOutputFormat? = nil, transfer: MovieTransfer? = nil, audio: String? = nil, timecodeStart: Int? = nil,
+                includeDrawing: Bool = false) {
         self.name = name
         self.start = start
         self.end = end
@@ -51,6 +53,7 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
         self.cuts = cuts
         self.image = image
         self.passes = passes
+        self.includeDrawing = includeDrawing ? true : nil
         self.graph = graph
         self.output = output
         self.inputs = inputs
@@ -151,6 +154,9 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
                 }
             } else if shot.audio != nil || shot.timecodeStart != nil || shot.transfer != nil {
                 throw DeliveryError("Audio and timecode require a movie in '\(shot.name)'.")
+            }
+            if shot.includeDrawing == true && shot.graph != nil {
+                throw DeliveryError("Enable drawing on a source shot, or bind an .mpdraw file to the graph.")
             }
             if shot.graph != nil && (shot.scene != nil || shot.layer != nil || shot.clip != nil ||
                 shot.camera != nil || shot.cuts != nil) {
