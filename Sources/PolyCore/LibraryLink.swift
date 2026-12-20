@@ -104,7 +104,11 @@ enum LibraryCoding {
 
 struct LibraryNamespace: Sendable {
     let id: UUID
-    init(_ id: UUID) { self.id = id }
+    let reuseSource: DocumentID?
+    init(_ id: UUID, reuseSource: DocumentID? = nil) {
+        self.id = id
+        self.reuseSource = reuseSource
+    }
 
     /// Only globally scoped entity references change. Bone, key, node and
     /// shape IDs remain stable within their remapped owner. Text is untouched.
@@ -123,7 +127,14 @@ struct LibraryNamespace: Sendable {
         case is ClipID.Type: tag = "clip"
         default: return source
         }
-        let input = "macpoly.library.v1/\(id.uuidString)/\(tag)/\(source.uuidString)"
+        // Root objects, collections and animation get fresh identities on each
+        // append. Only dependencies from this source may have stable local IDs.
+        let input: String
+        if let reuseSource, tag == "mesh" || tag == "material" || tag == "image" {
+            input = "macpoly.append.v1/\(reuseSource.uuidString)/\(tag)/\(source.uuidString)"
+        } else {
+            input = "macpoly.library.v1/\(id.uuidString)/\(tag)/\(source.uuidString)"
+        }
         var bytes = Array(SHA256.hash(data:Data(input.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 15) | 0x80
         bytes[8] = (bytes[8] & 63) | 0x80
@@ -174,10 +185,12 @@ public struct LibraryChange: Sendable {
     public let updated: Int
     public let removed: Int
     public let retainedOverrides: Int
+    public let reused: Int
 }
 
 public enum LibraryImport: Sendable {
     case append
+    case appendReuse
     case link
     case resync(UUID)
 }

@@ -62,7 +62,7 @@ private struct LibraryMerge {
     let old: [LibraryRecord]
     let choices: [String:LibraryResolution]
     var conflicts = [LibraryConflict]()
-    var added = 0, updated = 0, removed = 0, kept = 0
+    var added = 0, updated = 0, removed = 0, kept = 0, reused = 0
     var records = [LibraryRecord]()
 
     /// Changes are computed from upstream-vs-baseline and local-vs-baseline
@@ -97,6 +97,13 @@ private struct LibraryMerge {
                 records.append(.init(remoteID:sourceID.rawValue,kind:kind,localID:key.rawValue,fields:incoming))
             }
             guard let base else {
+                if ns.reuseSource != nil, [.mesh,.material,.image].contains(kind), let current {
+                    guard incoming == current else {
+                        throw LibraryError("The local and source copies of \(label) differ. Use Append for independent resources.")
+                    }
+                    reused += 1
+                    continue
+                }
                 guard here == nil else { throw LibraryError("A local resource already owns the ID for \(label). Make a separate append.") }
                 local[key] = next
                 added += 1
@@ -154,6 +161,7 @@ public enum LibraryService {
         var link: LibraryLink
         let label: String
         let append: Bool
+        var reuse = false
         switch mode {
         case .resync(let id):
             guard let existing = destination.libraryLinks.first(where:{ $0.id == id }), existing.sourceID == source.documentID else {
@@ -166,16 +174,31 @@ public enum LibraryService {
             link = existing
             label = "Resync Library"
             append = false
+        case .appendReuse:
+            reuse = true
+            fallthrough
         case .append, .link:
-            if case .append = mode { append = true } else { append = false }
+            if case .link = mode { append = false } else { append = true }
             if !append && destination.libraryLinks.contains(where:{ $0.sourceID == source.documentID }) {
                 throw LibraryError("Already linked. Resync the existing link or append an independent copy.")
             }
             link = LibraryLink(id:UUID(),sourceID:source.documentID,name:source.name,path:path,
                                generation:source.generation,sourceHash:hash,pinned:false,packed:false,records:[])
-            label = append ? "Append Library" : "Link Library"
+            label = reuse ? "Append and Reuse" : (append ? "Append Library" : "Link Library")
         }
-        let ns = LibraryNamespace(link.id)
+        let ns = LibraryNamespace(link.id, reuseSource: reuse ? source.documentID : nil)
+        if reuse {
+            func animated(_ snapshot: DocumentSnapshot, owners: Set<UUID>) -> Bool {
+                guard let tracks = snapshot.propertyAnimation else { return false }
+                return tracks.curves.contains { owners.contains($0.target.owner) }
+                    || tracks.drivers.contains { owners.contains($0.target.owner) }
+            }
+            let remoteMaterials = Set(source.materials.keys.map { $0.rawValue })
+            let localMaterials = Set(source.materials.keys.map { ns.map($0).rawValue })
+            guard !animated(source, owners: remoteMaterials), !animated(destination, owners: localMaterials) else {
+                throw LibraryError("Use Append for animated materials. Reuse would share their driven values between objects.")
+            }
+        }
         var merge = LibraryMerge(ns:ns,old:link.records,choices:resolutions)
         var target = destination
         let root = destination.rootCollectionID
@@ -249,7 +272,7 @@ public enum LibraryService {
             try validateSkinOrders(local:destination,source:source,merged:target,ns:ns)
             try target.validateLibraryClosure()
         }
-        let changes = LibraryChange(added:merge.added,updated:merge.updated,removed:merge.removed,retainedOverrides:merge.kept)
+        let changes = LibraryChange(added:merge.added,updated:merge.updated,removed:merge.removed,retainedOverrides:merge.kept,reused:merge.reused)
         return LibraryPlan(conflicts:merge.conflicts,changes:changes,sourceID:source.documentID,
                            sourceGeneration:source.generation,sourceHash:hash,linkID:append ? nil : link.id,
                            transition:.init(before:destination,after:target,label:label))

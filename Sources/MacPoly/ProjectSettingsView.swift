@@ -206,6 +206,8 @@ struct ProjectSettingsView: View {
             switch plan.library.method {
             case .link: Text("Link path  \(plan.reference ?? "")").textSelection(.enabled)
             case .pack: Text("Embed this library with a packed link. Existing links keep their locations.")
+            case .appendReuse:
+                Text("Make editable objects and reuse \(plan.item.plan.changes.reused) local dependencies. Editing shared data affects every user.")
             case .append: Text("Copy editable assets into the shot without retaining a link.")
             }
             HStack {

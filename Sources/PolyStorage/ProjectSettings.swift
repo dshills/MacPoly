@@ -6,7 +6,7 @@ import PolyCore
 /// authorization tokens are inherited from an opened shot or a parent folder.
 public struct ProjectSettings: Codable, Equatable, Sendable {
     public enum Method: String, Codable, CaseIterable, Sendable {
-        case pack = "Pack", link = "Link", append = "Append"
+        case pack = "Pack", link = "Link", append = "Append", appendReuse = "Append Reuse"
     }
 
     public struct Library: Codable, Identifiable, Equatable, Sendable {
@@ -305,7 +305,12 @@ public struct ProjectAssetReview: Sendable {
         self.library = library
         self.shotURL = shot
         self.reference = library.method == .link ? path : nil
-        self.item = try LibraryReview(url:source,mode:library.method == .append ? .append : .link,
+        let mode: LibraryImport = switch library.method {
+        case .link, .pack: .link
+        case .append: .append
+        case .appendReuse: .appendReuse
+        }
+        self.item = try LibraryReview(url:source,mode:mode,
                                       destination:destination,shotURL:shot)
     }
 

@@ -167,3 +167,73 @@ final class ProjectSettingsTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.objects.count,count)
     }
 }
+
+extension ProjectSettingsTests {
+    func testReuseSharesOnlyDependenciesAndSurvivesReopen() throws {
+        let root = try workspace()
+        let created = try project(in: root, method: .appendReuse)
+        let file = try ProjectFile.open(created.url)
+        let library = file.settings.libraries[0]
+        XCTAssertEqual(library.method, .appendReuse)
+        let asset = root.appending(path: "Assets/Cube.macpoly")
+        let shot = root.appending(path: "Shot.macpoly")
+        let source = DocumentSnapshot.makeDefault()
+        _ = try PackageWriter().write(snapshot: source, to: asset)
+        func review(_ doc: DocumentSnapshot) throws -> ProjectAssetReview {
+            try ProjectAssetReview(project: file, libraryID: library.id, package: "Cube.macpoly",
+                                   destination: doc, shotURL: nil)
+        }
+        let history = TransactionHistory(initialSnapshot: .makeEmpty())
+        for count in 0..<2 {
+            let plan = try review(history.currentSnapshot)
+            XCTAssertEqual(plan.item.plan.changes.reused, count == 0 ? 0 : 2)
+            XCTAssertTrue(history.commit(command: try plan.command(active: file,shotURL: nil)).isCommitted)
+        }
+        let second = history.currentSnapshot
+        XCTAssertEqual(second.objects.count, source.objects.count*2)
+        XCTAssertEqual(second.meshes.count, 1)
+        XCTAssertEqual(second.materials.count, 1)
+        XCTAssertTrue(second.libraryLinks.isEmpty)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.objects.count,source.objects.count)
+        XCTAssertEqual(history.currentSnapshot.meshes.count,1)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.objects.count,second.objects.count)
+        _ = try PackageWriter().write(snapshot: second, to: shot)
+        let saved = try LibraryArchive.read(shot)
+        let plan = try review(saved)
+        XCTAssertEqual(plan.item.plan.changes.reused, 2)
+        let third = try DocumentReducer.apply(command:plan.command(active:file,shotURL:nil),
+                                               to:saved,selection:.init()).get().snapshot
+        let users = third.objects.values.compactMap { $0.kind.meshData }
+        XCTAssertEqual(users.count,3)
+        XCTAssertEqual(Set(users.map(\.meshID)).count,1)
+        XCTAssertEqual(Set(users.flatMap(\.materialSlots)).count,1)
+        XCTAssertEqual(try ProjectFile.open(file.url),file)
+        let plain = try LibraryReview(url:asset,mode:.append,destination:third)
+        let fourth = try DocumentReducer.apply(command:plain.command(),to:third,selection:.init()).get().snapshot
+        XCTAssertEqual(fourth.materials.count,2)
+        XCTAssertEqual(fourth.meshes.count,2)
+    }
+
+    func testReuseRejectsDivergentDependenciesWithoutMutatingExistingUsers() throws {
+        let source = DocumentSnapshot.makeDefault()
+        func append(_ asset: DocumentSnapshot,_ target: DocumentSnapshot) throws -> DocumentSnapshot {
+            let plan = try LibraryService.prepare(.appendReuse,source:asset,path:"Asset.macpoly",destination:target)
+            return try DocumentReducer.apply(command:plan.command(),to:target,selection:.init()).get().snapshot
+        }
+        let initial = try append(source,.makeEmpty())
+        var edited = initial
+        let id = try XCTUnwrap(edited.materials.keys.first)
+        edited.materials[id]?.roughnessFactor = 0.173
+        XCTAssertThrowsError(try append(source,edited))
+        XCTAssertEqual(edited.materials[id]?.roughnessFactor,0.173)
+        var modified = source
+        let mesh = try XCTUnwrap(modified.meshes.keys.first)
+        modified.meshes[mesh] = MeshHandle.cube(id:mesh,size:.init(repeating:0.6))
+        XCTAssertThrowsError(try append(modified,initial))
+        let independent = try append(.makeDefault(),initial)
+        XCTAssertEqual(independent.meshes.count,2)
+        XCTAssertEqual(independent.materials.count,2)
+    }
+}

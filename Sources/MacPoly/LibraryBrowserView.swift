@@ -121,6 +121,7 @@ struct LibraryBrowserView: View {
             Button("Link") { inspect(entry.url,mode:.link) }
             Button("Append") { inspect(entry.url,mode:.append) }
             Menu {
+                Button("Append Reuse") { inspect(entry.url,mode:.appendReuse) }
                 Button("Refresh") { index(entry.url,keeping:entry.tags) }
                 Button("Replace tags from field") { index(entry.url) }
                 Button("Forget entry") { save(entries.filter { $0.id != entry.id }) }
@@ -150,6 +151,9 @@ struct LibraryBrowserView: View {
                 Text(item.url.path).font(.caption).textSelection(.enabled)
                 Text("\(counts.added) new · \(counts.updated) updated · \(counts.removed) removed · \(counts.retainedOverrides) local fields kept before choices")
                     .foregroundStyle(.secondary)
+                if counts.reused > 0 {
+                    Text("\(counts.reused) existing dependencies will be shared. Edits affect all their users.")
+                }
                 ForEach(plan.conflicts) { conflict in
                     HStack {
                         VStack(alignment:.leading) {
