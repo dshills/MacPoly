@@ -89,6 +89,19 @@ public enum GLBImporter {
             return try importGLB(data: unpacked, name: name, options: options)
         }
 
+        if let required = root["extensionsRequired"] as? [String], required.contains(DracoMesh.name) {
+            let buffers = try parseBuffers(root: root, binChunk: binChunk)
+            let views = try parseBufferViews(root: root, buffers: buffers)
+            let unpacked = try DracoMesh.unpack(root, bytes: binChunk ?? Data()) { id in
+                guard views.indices.contains(id), views[id].byteStride == nil, views[id].target == nil else {
+                    throw ExchangeError.invalidInput("Invalid Draco buffer view.")
+                }
+                let view = views[id]
+                return view.byteOffset..<(view.byteOffset + view.byteLength)
+            }
+            return try importGLB(data: unpacked, name: name, options: options)
+        }
+
         // 4. Reject unknown required extensions
         if let reqExts = root["extensionsRequired"] as? [Any] {
             var unknownReq: [String] = []
@@ -1586,10 +1599,10 @@ public enum GLBImporter {
                 throw ExchangeError.invalidInput("glTF mesh[\(meshIndex)].primitives[\(primIdx)] must be an object.")
             }
 
-            // Reject compressed geometry
+            // An optional Draco stream without a supported required profile is not decoded.
             if let exts = prim["extensions"] as? [String: Any] {
                 if exts["KHR_draco_mesh_compression"] != nil {
-                    let msg = "Compressed primitive (KHR_draco_mesh_compression) in mesh '\(meshName)' is not supported."
+                    let msg = "Optional Draco compression without a required sequential profile in mesh '\(meshName)' is not supported."
                     if allowPartialPreview {
                         isPartialPreview = true
                         warnings.append(DiagnosticItem(code: "GLB_UNSUPPORTED_DRACO", severity: .warning, message: msg))

@@ -34,6 +34,26 @@ final class PlacementExportTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data[20..<(20 + length)]) as? JSON)
     }
 
+    func testDracoSharedPrototypeWithMaterialVariants() throws {
+        let doc = scene(.makeForestPreset(count: 8, coverage: 1), moving: true)
+        let options = GLBExportOptions(approvedLosses: [.lighting], dracoBits: 16)
+        let data = try exportGLB(snapshot: doc, options: options).data
+        let glb = try decode(data)
+        let meshes = try XCTUnwrap(glb["meshes"] as? [JSON])
+        var views = [Int]()
+        for mesh in meshes {
+            for primitive in try XCTUnwrap(mesh["primitives"] as? [JSON]) {
+                let extensions = try XCTUnwrap(primitive["extensions"] as? JSON)
+                let compressed = try XCTUnwrap(extensions["KHR_draco_mesh_compression"] as? JSON)
+                views.append(try XCTUnwrap(compressed["bufferView"] as? Int))
+            }
+        }
+        XCTAssertLessThan(Set(views).count, views.count)
+        let restored = try importGLB(data: data).snapshot
+        XCTAssertEqual(restored.objects.count, 9)
+        XCTAssertEqual(restored.clips.count, 1)
+    }
+
     func testSharedPrototypeWithColorsAndHostAnimation() throws {
         let doc = scene(.makeForestPreset(count: 8, coverage: 1), moving: true)
         let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0)

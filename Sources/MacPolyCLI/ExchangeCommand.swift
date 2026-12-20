@@ -6,9 +6,9 @@ import PolyStorage
 struct ExchangeOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly exchange profiles [--json]
-           macpoly exchange preflight <scene.macpoly> --format <extension> [--frame N] [--sidecars] [--json]
+           macpoly exchange preflight <scene.macpoly> --format <extension> [--frame N] [--sidecars | --draco-bits N] [--json]
            macpoly exchange export <scene.macpoly> --format <extension> --output <file>
-                   [--frame N] [--sidecars] [--allow-loss code,code] [--overwrite] [--json]
+                   [--frame N] [--sidecars | --draco-bits N] [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves] [--json]
 
            macpoly exchange collection-preflight <scene.macpoly> --recipe <jobs.json> [--json]
@@ -16,6 +16,7 @@ struct ExchangeOptions: Sendable, Equatable {
                    --output <new-directory> [--allow-loss code,code] [--json]
 
     Use --sidecars for OBJ material libraries and --root to authorize referenced assets.
+    Use --draco-bits 8...20 for lossy sequential Draco position and UV0 compression in GLB or glTF.
     Use --svg-curves for editable Bézier models at 90 px/in with the origin at bottom left.
     Import always creates a verified new package. Export requires explicit loss codes.
     """
@@ -32,6 +33,7 @@ struct ExchangeOptions: Sendable, Equatable {
     var frame: Int?
     var approved = Set<ExchangeLossCode>()
     var sidecars = false
+    var dracoBits: Int?
     var svgCurves = false
     var overwrite = false
     let json: Bool
@@ -62,6 +64,9 @@ struct ExchangeOptions: Sendable, Equatable {
             case (.import,"--root"): root = URL(fileURLWithPath: value, isDirectory: true)
             case (.import,"--output"),(.export,"--output"): output = URL(fileURLWithPath: value)
             case (.preflight,"--format"),(.export,"--format"): format = ExchangeFormat(rawValue: value.lowercased())
+            case (.preflight,"--draco-bits"),(.export,"--draco-bits"):
+                guard let bits = Int(value), (8...20).contains(bits) else { throw invalid }
+                dracoBits = bits
             case (.preflight,"--frame"),(.export,"--frame"):
                 guard let n = Int(value) else { throw invalid }
                 frame = n
@@ -81,7 +86,8 @@ struct ExchangeOptions: Sendable, Equatable {
             guard let input, output?.pathExtension.lowercased() == "macpoly" else { throw invalid }
             format = ExchangeFormat(rawValue: input.pathExtension.lowercased())
         }
-        guard let format, !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil),
+        guard let format, dracoBits == nil || format == .glb || format == .gltf,
+              !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil),
               op != .export || output?.pathExtension.lowercased() == format.rawValue else { throw invalid }
     }
 }
@@ -165,12 +171,12 @@ enum ExchangeCommand {
                 let doc = try PackageReader().read(at: input)
                 guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package before exporting.") }
                 hash = doc.snapshot.semanticHash()
-                let check = ExchangeRegistry.preflight(format, snapshot: doc.snapshot, frame: options.frame, sidecars: options.sidecars)
+                let check = ExchangeRegistry.preflight(format, snapshot: doc.snapshot, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits)
                 report = check
                 if check.isBlocked { throw ExchangeError.blocked(check) }
                 if options.operation == .export, let dest = options.output, let kind = CLIOutputKind(rawValue: format.rawValue) {
                     report = try ExchangeRegistry.write(format, snapshot: doc.snapshot, to: dest, frame: options.frame,
-                        approved: options.approved, sidecars: options.sidecars, overwrite: options.overwrite)
+                        approved: options.approved, sidecars: options.sidecars, overwrite: options.overwrite, dracoBits: options.dracoBits)
                     outputs = [.init(path: dest.path, kind: kind)]
                 }
             }

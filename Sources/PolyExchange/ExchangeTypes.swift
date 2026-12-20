@@ -108,6 +108,8 @@ public struct GLBExportOptions: Sendable {
     public var evaluator: SceneEvaluator?
     /// Opt in to extra rigid parents for compatible curves on readers that resample at 30 Hz.
     public var useMotionPivots: Bool
+    /// Explicitly opt into lossy sequential Draco position and UV0 quantization (8...20 bits).
+    public var dracoBits: Int?
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
@@ -116,7 +118,8 @@ public struct GLBExportOptions: Sendable {
         includeHiddenRenderEnabled: Bool = true,
         approvedLosses: Set<ExchangeLossCode> = [],
         evaluator: SceneEvaluator? = nil,
-        useMotionPivots: Bool = false
+        useMotionPivots: Bool = false,
+        dracoBits: Int? = nil
     ) {
         self.selectedObjectIDs = selectedObjectIDs
         self.currentPoseFrame = currentPoseFrame
@@ -125,6 +128,7 @@ public struct GLBExportOptions: Sendable {
         self.approvedLosses = approvedLosses
         self.evaluator = evaluator
         self.useMotionPivots = useMotionPivots
+        self.dracoBits = dracoBits
     }
 }
 

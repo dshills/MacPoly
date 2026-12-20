@@ -147,6 +147,7 @@ public enum GLBExporter {
         let clips: [BakedClipPlan]
         let pivots: [ObjectID: PivotNode]
         let report: ExchangeConversionReport
+        let quantizers: [String: DracoMesh.Quantizer]
     }
 
     private static func prepareExportPlan(
@@ -1026,6 +1027,34 @@ public enum GLBExporter {
             ))
         }
 
+        var quantizers = [String: DracoMesh.Quantizer]()
+        if let bits = options.dracoBits {
+            var keys = Set(nodes.values.compactMap(\.meshContentKey))
+            for batch in packet.instanceBatches where !batch.placements.isEmpty &&
+                nodes[batch.prototype.objectID]?.isAncestorOnlyEmpty == false {
+                keys.insert(batch.prototype.contentKey)
+            }
+            if keys.isEmpty {
+                errors.append(.init(code: "GLB_DRACO_EMPTY", severity: .error, message: "Draco requires a triangle mesh."))
+            }
+            for key in keys.sorted() {
+                guard let mesh = packet.meshes[key] else { continue }
+                do {
+                    let quantizer = try DracoMesh.Quantizer(mesh: mesh.displayMesh, bits: bits)
+                    try quantizer.validateTriangles(mesh.displayMesh)
+                    quantizers[key] = quantizer
+                } catch {
+                    errors.append(.init(code: "GLB_DRACO_INVALID", severity: .error, message: error.localizedDescription))
+                }
+            }
+            if !quantizers.isEmpty {
+                let position = quantizers.values.map(\.positionStep).max() ?? 0
+                let uv = quantizers.values.map(\.textureStep).max() ?? 0
+                warnings.append(.init(code: "GLB_DRACO_QUANTIZATION", severity: .warning,
+                    message: "Lossy \(bits)-bit Draco. Largest grid steps are \(position) local metres and \(uv) in UV0. A Draco decoder is required."))
+            }
+        }
+
         ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
         let report = ExchangeConversionReport(
             losses: losses,
@@ -1044,7 +1073,7 @@ public enum GLBExporter {
             referencedSkeletonIDs: referencedSkeletonIDs,
             clips: bakedClips,
             pivots: pivots,
-            report: report
+            report: report, quantizers: quantizers
         )
     }
 
@@ -1835,6 +1864,7 @@ public enum GLBExporter {
     private struct BufferBuilder {
         var binData = Data()
         var bufferViews: [[String: Any]] = []
+        var dracoExpansion = 0
         var accessors: [[String: Any]] = []
 
         mutating func padTo4() {
@@ -2319,7 +2349,7 @@ public enum GLBExporter {
                         resolvedMaterials: resolvedSlotMaterials,
                         skinBinding: nodePlan.skinBinding,
                         jointCount: jointCount,
-                        shapeKeys: nodePlan.shapeKeys,
+                        shapeKeys: nodePlan.shapeKeys, quantizer: plan.quantizers[contentKey],
                         builder: &builder
                     )
                     if primitives.isEmpty {
@@ -2429,7 +2459,7 @@ public enum GLBExporter {
             if prototypes[layout] == nil {
                 prototypes[layout] = try buildPrimitives(
                     mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
-                    jointCount: 0, shapeKeys: [], builder: &builder)
+                    jointCount: 0, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], builder: &builder)
             }
             guard let primitives = prototypes[layout], primitives.count == slots.count else {
                 throw ExchangeError.invalidInput("Cannot attach all prototype materials on '\(host.name)'.")
@@ -2641,6 +2671,13 @@ public enum GLBExporter {
             ]
         ]
 
+        if plan.options.dracoBits != nil {
+            guard builder.dracoExpansion > 0, builder.binData.count <= GLTFExchange.maxBytes - builder.dracoExpansion else {
+                throw ExchangeError.invalidInput("Draco needs geometry and a combined compressed and decoded budget of 512 MiB.")
+            }
+            extensionsUsed.insert(DracoMesh.name)
+            gltfRoot["extensionsRequired"] = [DracoMesh.name]
+        }
         if !extensionsUsed.isEmpty { gltfRoot["extensionsUsed"] = extensionsUsed.sorted() }
         if !nodesJSON.isEmpty { gltfRoot["nodes"] = nodesJSON }
         if !meshesJSON.isEmpty { gltfRoot["meshes"] = meshesJSON }
@@ -2708,6 +2745,7 @@ public enum GLBExporter {
         skinBinding: MeshSkinBinding?,
         jointCount: Int,
         shapeKeys: [ShapeKey],
+        quantizer: DracoMesh.Quantizer?,
         builder: inout BufferBuilder
     ) throws -> [[String: Any]] {
         let maps = mapOrder(mesh)
@@ -2824,11 +2862,30 @@ public enum GLBExporter {
                 primIndices.append(dstIdx)
             }
 
-            let posAcc = builder.appendVec3Accessor(primPositions, target: 34962, includeMinMax: true)
-            let normAcc = builder.appendVec3Accessor(primNormals, target: 34962, includeMinMax: false)
-            let tanAcc = builder.appendVec4Accessor(primTangents, target: 34962)
-            let uvAcc = builder.appendVec2Accessor(primUVs, target: 34962)
-            let idxAcc = builder.appendIndexAccessor(primIndices, vertexCount: primPositions.count)
+            let posAcc, normAcc, tanAcc, uvAcc, idxAcc: Int
+            var compressedView: Int?
+            if let quantizer {
+                let count = primPositions.count
+                let indexType = count <= 65534 ? 5123 : 5125
+                let stream = try quantizer.encode(primPositions, primUVs, primIndices)
+                compressedView = builder.appendBufferView(bytes: stream.bytes)
+                builder.dracoExpansion += count * 20 + primIndices.count * (indexType == 5123 ? 2 : 4) + 9
+                posAcc = builder.accessors.count
+                builder.accessors.append(["componentType": 5126, "type": "VEC3", "count": count,
+                                          "min": stream.minimum, "max": stream.maximum])
+                uvAcc = builder.accessors.count
+                builder.accessors.append(["componentType": 5126, "type": "VEC2", "count": count])
+                idxAcc = builder.accessors.count
+                builder.accessors.append(["componentType": indexType, "type": "SCALAR", "count": primIndices.count])
+                normAcc = builder.appendVec3Accessor(primNormals, target: 34962, includeMinMax: false)
+                tanAcc = builder.appendVec4Accessor(primTangents, target: 34962)
+            } else {
+                posAcc = builder.appendVec3Accessor(primPositions, target: 34962, includeMinMax: true)
+                normAcc = builder.appendVec3Accessor(primNormals, target: 34962, includeMinMax: false)
+                tanAcc = builder.appendVec4Accessor(primTangents, target: 34962)
+                uvAcc = builder.appendVec2Accessor(primUVs, target: 34962)
+                idxAcc = builder.appendIndexAccessor(primIndices, vertexCount: primPositions.count)
+            }
 
             var attributes: [String: Int] = [
                 "POSITION": posAcc,
@@ -2853,6 +2910,11 @@ public enum GLBExporter {
                 "attributes": attributes,
                 "indices": idxAcc
             ]
+
+            if let compressedView {
+                let info: [String: Any] = ["bufferView": compressedView, "attributes": ["POSITION": 0, "TEXCOORD_0": 1]]
+                prim["extensions"] = [DracoMesh.name: info]
+            }
 
             if emitMorphs {
                 var targetsJSON: [[String: Int]] = []

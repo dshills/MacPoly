@@ -3,7 +3,9 @@ const fs = require("node:fs"), path = require("node:path");
 const validator = require("gltf-validator");
 const base = path.resolve(process.argv[2]);
 (async () => {
-  for (const uri of ["Pane.glb", "Pane.gltf", "Arm.glb", "Arm.gltf"]) {
+  const files = process.argv.length > 3 ? process.argv.slice(3) : ["Pane.glb", "Pane.gltf", "Arm.glb", "Arm.gltf"];
+  for (const uri of files) {
+    if (!/^[a-z0-9_-]+\.gl(?:b|tf)$/i.test(uri)) throw new Error(uri);
     const report = await validator.validateBytes(new Uint8Array(fs.readFileSync(path.join(base, uri))), {
       uri,
       externalResourceFunction: async name => {

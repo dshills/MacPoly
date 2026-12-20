@@ -26,9 +26,10 @@ public enum ExchangeRegistry {
                          "Skin, morph and transform channels are subject to the scene conversion report."]
             if direction == .read {
                 partial.formUnion([.compressed,.sparse])
-                notes.append("EXT and KHR meshopt streams and bounded sparse accessors. Draco requires an uncompressed copy.")
+                notes.append("EXT and KHR meshopt streams and bounded sparse accessors. Draco supports the required sequential 2.2 position and UV0 profile only.")
             } else {
-                notes.append("Dense accessors and uncompressed geometry. Shared placements use referenced meshes.")
+                partial.insert(.compressed)
+                notes.append("Optional lossy Draco 2.2 positions and UV0. Shared placements use referenced meshes.")
             }
             if format == .gltf { notes.append("External buffers and PNG/JPEG images require an authorized directory on import.") }
             return ExchangeProfile(format: format, direction: direction, units: "m", axes: axis,
@@ -83,7 +84,12 @@ public enum ExchangeRegistry {
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
                                  selection: SelectionState? = nil, frame: Int? = nil,
-                                 sidecars: Bool = false, expandObjectSelection: Bool = true) -> ExchangeConversionReport {
+                                 sidecars: Bool = false, expandObjectSelection: Bool = true,
+                                 dracoBits: Int? = nil) -> ExchangeConversionReport {
+        if dracoBits != nil, format != .glb, format != .gltf {
+            return .init(errors: [.init(code: "exchange.profile", severity: .error,
+                                         message: "Draco compression is only available for GLB and glTF.")])
+        }
         let id = profile(format, direction: .write)
         if !id.available || (sidecars && format != .obj) || (frame.map { !(-10_000_000...10_000_000).contains($0) } ?? false) {
             let message = !id.available ? id.notes.joined(separator: " ") :
@@ -93,7 +99,7 @@ public enum ExchangeRegistry {
         let ids = selection.map { Set($0.selectedObjectIDs) }
         switch format {
         case .glb, .gltf:
-            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame)
+            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, dracoBits: dracoBits)
             options.expandObjectSelection = expandObjectSelection
             return GLBExporter.preflightGLBExport(snapshot: snapshot, options: options)
         case .obj:
@@ -111,19 +117,21 @@ public enum ExchangeRegistry {
     public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL,
                              selection: SelectionState? = nil, frame: Int? = nil,
                              approved: Set<ExchangeLossCode> = [], sidecars: Bool = false,
-                             overwrite: Bool = false, expandObjectSelection: Bool = true) throws -> ExchangeConversionReport {
+                             overwrite: Bool = false, expandObjectSelection: Bool = true,
+                             dracoBits: Int? = nil) throws -> ExchangeConversionReport {
         guard url.pathExtension.lowercased() == format.rawValue else {
             throw ExchangeError.invalidInput("The destination extension does not match the selected profile.")
         }
         let report = preflight(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars,
-                               expandObjectSelection: expandObjectSelection)
+                               expandObjectSelection: expandObjectSelection, dracoBits: dracoBits)
         guard !report.isBlocked else { throw ExchangeError.blocked(report) }
         let missing = report.requiredLossCodes.subtracting(approved)
         guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }
         let ids = selection.map { Set($0.selectedObjectIDs) }
         switch format {
         case .glb,.gltf:
-            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved)
+            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved,
+                                           dracoBits: dracoBits)
             options.expandObjectSelection = expandObjectSelection
             if format == .gltf { return try GLTFExchange.write(snapshot, to: url, options: options, overwrite: overwrite) }
             let result = try GLBExporter.exportGLB(snapshot: snapshot, options: options)

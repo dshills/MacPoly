@@ -16,6 +16,8 @@ struct ExchangeStudioView: View {
     @State private var format = ExchangeFormat.gltf
     @State private var direction = ExchangeDirection.write
     @State private var sidecars = false
+    @State private var draco = false
+    @State private var precision = 14
     @State private var svgCurves = false
     @State private var selected = false
     @State private var pose = false
@@ -32,7 +34,10 @@ struct ExchangeStudioView: View {
         importCurves ? SVGCurveImport.profile : ExchangeRegistry.profile(format, direction: direction)
     }
     private var needsMTL: Bool { format == .obj && sidecars }
-    private var reviewKey: String { "\(profile.id)/\(importCurves)/\(needsMTL)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var dracoBits: Int? {
+        draco && direction == .write && (format == .glb || format == .gltf) ? precision : nil
+    }
+    private var reviewKey: String { "\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -65,6 +70,15 @@ struct ExchangeStudioView: View {
                     Toggle("Selection only", isOn: $selected).disabled(selection.selectedObjectIDs.isEmpty)
                     Toggle("Freeze frame \(frame)", isOn: $pose)
                     if format == .obj { Toggle("Include MTL", isOn: $sidecars) }
+                    if format == .glb || format == .gltf {
+                        Toggle("Draco", isOn: $draco)
+                            .accessibilityIdentifier("macpoly.exchange.draco")
+                        if draco {
+                            Stepper("\(precision) bits", value: $precision, in: 8...20)
+                                .accessibilityLabel("Draco precision")
+                                .accessibilityValue("\(precision) bits")
+                        }
+                    }
                 }
             } else {
                 Text("Import into a new MacPoly document. Existing files will remain unchanged.").font(.caption)
@@ -122,9 +136,9 @@ struct ExchangeStudioView: View {
             imported = nil
             approvals.removeAll()
             guard direction == .write else { return }
-            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL
+            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits
             let report = await Task.detached { [snapshot] in
-                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl)
+                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits)
             }.value
             if !Task.isCancelled { check = report }
         }
@@ -182,7 +196,7 @@ struct ExchangeStudioView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         failure = nil
-        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL
+        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits
         let approved = approvals, copy = imported?.snapshot
         Task {
             defer { busy = false }
@@ -192,7 +206,7 @@ struct ExchangeStudioView: View {
                         try PackageWriter().publishImport(copy, to: url)
                     } else {
                         try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
-                            approved: approved, sidecars: mtl, overwrite: true)
+                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits)
                     }
                 }.value
                 close()

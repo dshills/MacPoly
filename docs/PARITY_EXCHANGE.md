@@ -17,7 +17,7 @@ Only approve the codes from your report after reviewing their effects. The CLI r
 
 | Profile | Read | Write |
 | --- | --- | --- |
-| GLB 2.0 | Triangle geometry, PBR, TRS, supported skins, morphs, cameras and animation. Bounded sparse and meshopt accessors. | Dense accessors, referenced geometry, supported PBR, cameras and motion. No punctual lights. |
+| GLB 2.0 | Triangle geometry, PBR, TRS, supported skins, morphs, cameras and animation. Bounded sparse and meshopt accessors, sequential Draco subset. | Dense accessors or optional sequential Draco, referenced geometry, supported PBR, cameras and motion. No punctual lights. |
 | External glTF 2.0 | Same scene conversion after resolving relative local buffers and PNG/JPEG images or bounded data URIs. | JSON and one local binary resource with embedded images. |
 | OBJ | Metres and +Y up by default. One UV set. Assign materials with explicit folder authorization. | World-space triangles. Choose optional MTL for diffuse color and texture, opacity, metallic and roughness. |
 | USD, USDA, USDC | Static USD prim subset, selected variant and approved layer composition. Y or Z up and stage units. Use TRS transform ops. | Metres and +Y up, PreviewSurface, sampled transforms, cameras, lights and placements within the stage profile. USD writes an editable root and sublayer. USDA writes ASCII, USDC a binary crate. |
@@ -27,7 +27,25 @@ See [additional profiles](PARITY_ADDITIONAL_FORMATS.md) for STL, PLY, Alembic, F
 
 Use `USDLayerExchange.writeVariants` for named design alternatives in a USD or USDA root. Each alternative needs an independent preflight. A failed alternative leaves the existing root in place. USD import flattens the selected composition into static data. It does not preserve layer authorship, motion, arbitrary transform stacks, shader networks or editable variant sets. Native crate conversion and composition require the signed macOS tool at `/usr/bin/usdcat`. Only rebased copies of authorized, literal references are composed. The import budget is 512 MiB with at most 256 assets and 32 nested layers. Dynamic asset expressions and unknown asset types fail closed.
 
-glTF import checks each buffer before joining, caps combined binary data at 512 MiB and checks ordered, unique sparse indices. Both EXT and KHR meshopt streams are decoded with the pinned [meshoptimizer source subset and license](third-party/meshoptimizer/PROVENANCE.md). Draco-only files need an uncompressed copy. External resources never grant access to a directory. Parent traversal above the chosen directory, symbolic links, remote URLs, non-regular files and broken references fail before publication.
+glTF import checks each buffer before joining, caps combined binary data at 512 MiB and checks ordered, unique sparse indices. Both EXT and KHR meshopt streams are decoded with the pinned [meshoptimizer source subset and license](third-party/meshoptimizer/PROVENANCE.md). External resources never grant access to a directory. Parent traversal above the chosen directory, symbolic links, remote URLs, non-regular files and broken references fail before publication.
+
+## Draco mesh compression
+
+Open **File → Exchange Profiles**, choose **Export** and **GLB** or **GLTF**, then turn on **Draco**. The starting precision is 14 bits. The 8–20 bit stepper controls both vertex positions and the first exported UV map. Keep it off for the original dense output. The native document remains unchanged.
+
+```sh
+macpoly exchange preflight Panel.macpoly --format glb --draco-bits 14 --json
+macpoly exchange export Panel.macpoly --format glb --draco-bits 14 --output Panel.glb --json
+macpoly exchange import Panel.glb --output Reopened.macpoly --json
+```
+
+Choose the same options for review and export. Approve any reported losses separately. The Swift equivalents are `GLBExportOptions(dracoBits: 14)` and the optional `dracoBits` argument of `ExchangeRegistry.preflight` and `write`.
+
+- The writer uses the [Draco 2.2 bitstream](https://google.github.io/draco/spec/) and marks [KHR_draco_mesh_compression](https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_draco_mesh_compression/README.md) required. Recipients need a compatible decoder. The file omits uncompressed copies of the positions, UV0 and indices. Normals, tangents, other UVs, colors, skin and morph buffers use ordinary accessors. Sequential order keeps the vertices aligned with those buffers.
+- Quantization is lossy. The report gives the coarsest local position and UV grid steps. Each step equals the widest axis span divided by `2^bits − 1`, with unit span for constant UVs. Rounding introduces up to half a step per coordinate plus floating-point error. Object scale can magnify the world-space error. Shared material boundaries use one lattice per mesh. Preflight rejects a collapsed or reversed triangle in the exported base geometry. Inspect deformation and UV detail separately before delivery.
+- The offline Swift codec reads its own required profile only. It handles indexed triangles, direct connectivity, one sequential controller, float3 POSITION with ID 0 and float2 TEXCOORD_0 with ID 1, both quantized without prediction or entropy coding. Edgebreaker streams, including common compressed Blender exports, need an uncompressed source. The reader checks counts, indices, widths, metadata, finite values and stream bounds before passing decoded data to the ordinary import pipeline. The combined binary budget is 512 MiB. Small files can grow due to metadata.
+- Run `python3 Scripts/Parity/draco.py .build/q30-draco .build/DerivedData/Build/Products/Release/macpoly` with a fresh output directory. It uses the same local Node validator as the profile probe. Set `--blender` to choose the executable. The validator checks glTF structure and reports unsupported extension validation at information severity. Blender independently decodes each compressed stream. Neither dependency ships with the codec.
+- Blender 5.3.0 and 5.3.1 read both GLB and external glTF with all 1,190 triangles, unchanged index order and two material assignments, and no gaps across coincident vertices. The 14-bit GLB shrank from 180,944 to 145,236 bytes on that fixture. Maximum per-coordinate errors were 0.0916 mm and 0.0000297 UV units. The 20-bit GLB used 163,092 bytes and measured 0.00144 mm or less. Exported normal and tangent bytes were identical. Blender’s reconstructed corner normals differed by up to 0.000515 per component.
 
 ## Reproduction and evidence
 
