@@ -1,0 +1,151 @@
+{
+  "frameRate": 25,
+  "frames": 17,
+  "libraryAndScriptSHA256": {
+    "libPolyCore.a": "8d6897dbb82d788e4c61c3e823b7460ad6c811f613c8cb4f558eb9e8f1b7c288",
+    "libPolyEvaluation.a": "f88fe6345d11a64ed8a91ac99c8e5b09b6e23a86f0e5ed22b9b93f2f79745ccd",
+    "libPolyExchange.a": "e8db035f49f9b4dbcf604c3cc67880206066062e6d95f3a0a44bca8a3dbf7537",
+    "libPolyGeometry.a": "43ec67ed88acb8e137f9873c13d4dc122b3c1d90eaf51a5131ee6785957f8ba6",
+    "libPolyStorage.a": "c3d7d2c9d2ae5868056bc362ac9ecc84ea24d4c3feefab10078ebe4477133c4e",
+    "mocap.py": "9769f3f247d709539f02d4dd1d9f828ec72976f6c890402adde8b54c2e22f6ee",
+    "mocap.swift": "241e0d8307f9a3d1e2b38f1a225fbf75d0746cf4a19c5028507bd96bb0acc1fa"
+  },
+  "readers": {
+    "pinned": {
+      "blender": "5.3.0",
+      "build": "02f0899d78e3",
+      "files": {
+        "Blender.bvh": "5d862900f46f11efdf392f9cda14a5092896156dcef30a7a8ccec682b376e31c",
+        "Signal.bvh": "d0c89c83f10821d610ce72caea68294cb381c0c2dae7f699c5df95ca1a6bdffc",
+        "Y.bvh": "20debe517df5aab9754205edfa2262ff2b422d454f8911f69582d3e844dd4cce",
+        "Z.bvh": "a8c3d63bf7fc4ab48e5e000903b36892fa1351033b9016c40f392f893cd98169"
+      },
+      "measurements": {
+        "Signal": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.0013548492000662316,
+          "maxEndSiteMeters": 5.433657994651906e-06,
+          "maxHeadMeters": 4.781103080815156e-06
+        },
+        "Y": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.0026457577461322804,
+          "maxEndSiteMeters": 3.1202437863188135e-05,
+          "maxHeadMeters": 2.965542071992529e-05
+        },
+        "Z": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.00010260213915181356,
+          "maxEndSiteMeters": 5.611725018425551e-07,
+          "maxHeadMeters": 4.798313052140967e-07
+        },
+        "fromBlender": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.0013630265637610771,
+          "maxEndSiteMeters": 5.420277021022856e-06,
+          "maxHeadMeters": 5.427796932244909e-06
+        },
+        "nativeY": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 1.2074182697257333e-06,
+          "maxEndSiteMeters": 8.33463776106502e-16,
+          "maxHeadMeters": 7.825891146157995e-16
+        },
+        "nativeZ": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 1.4787793334710982e-06,
+          "maxEndSiteMeters": 5.164700352369266e-16,
+          "maxHeadMeters": 5.282681600680761e-16
+        },
+        "toNative": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 1.4787793334710982e-06,
+          "maxEndSiteMeters": 4.561234287365988e-16,
+          "maxHeadMeters": 4.640766273268916e-16
+        }
+      }
+    },
+    "stable": {
+      "blender": "5.3.1",
+      "build": "6dba84d904e6",
+      "files": {
+        "Blender.bvh": "5d862900f46f11efdf392f9cda14a5092896156dcef30a7a8ccec682b376e31c",
+        "Signal.bvh": "d0c89c83f10821d610ce72caea68294cb381c0c2dae7f699c5df95ca1a6bdffc",
+        "Y.bvh": "20debe517df5aab9754205edfa2262ff2b422d454f8911f69582d3e844dd4cce",
+        "Z.bvh": "a8c3d63bf7fc4ab48e5e000903b36892fa1351033b9016c40f392f893cd98169"
+      },
+      "measurements": {
+        "Signal": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.0013548492000662316,
+          "maxEndSiteMeters": 5.433657994651906e-06,
+          "maxHeadMeters": 4.781103080815156e-06
+        },
+        "Y": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.0026457577461322804,
+          "maxEndSiteMeters": 3.1202437863188135e-05,
+          "maxHeadMeters": 2.965542071992529e-05
+        },
+        "Z": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.00010260213915181356,
+          "maxEndSiteMeters": 5.611725018425551e-07,
+          "maxHeadMeters": 4.798313052140967e-07
+        },
+        "fromBlender": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 0.0013630265637610771,
+          "maxEndSiteMeters": 5.420277021022856e-06,
+          "maxHeadMeters": 5.427796932244909e-06
+        },
+        "nativeY": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 1.2074182697257333e-06,
+          "maxEndSiteMeters": 8.33463776106502e-16,
+          "maxHeadMeters": 7.825891146157995e-16
+        },
+        "nativeZ": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 1.4787793334710982e-06,
+          "maxEndSiteMeters": 5.164700352369266e-16,
+          "maxHeadMeters": 5.282681600680761e-16
+        },
+        "toNative": {
+          "axisSamples": 204,
+          "endSiteSamples": 34,
+          "headSamples": 68,
+          "maxAxisDegrees": 1.4787793334710982e-06,
+          "maxEndSiteMeters": 4.561234287365988e-16,
+          "maxHeadMeters": 4.640766273268916e-16
+        }
+      }
+    }
+  }
+}

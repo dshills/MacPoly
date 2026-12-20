@@ -111,6 +111,7 @@ public enum MainMenuBuilder {
 
         menu.addItem(.separator())
         menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Motion Capture (BVH)…", action: #selector(StudioWindowController.motionCaptureAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Exchange Profiles…", action: #selector(StudioWindowController.exchangeProfilesAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")

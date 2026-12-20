@@ -79,7 +79,10 @@ public struct JointNode: Sendable, Hashable, Codable, Identifiable {
             m.columns.2.x, m.columns.2.y, m.columns.2.z, m.columns.2.w,
             m.columns.3.x, m.columns.3.y, m.columns.3.z, m.columns.3.w
         ]
-        try c.encode(arr, forKey: .inverseBindMatrix)
+        // An inverse of a perfectly valid rest pose can contain -0. JSON
+        // decoders may return +0 for it. Emit the same representation for
+        // both values so package reopen preserves the rig's semantic hash.
+        try c.encode(arr.map { $0 == 0 ? 0.0 : $0 }, forKey: .inverseBindMatrix)
         try c.encode(boneLength, forKey: .boneLength)
     }
 

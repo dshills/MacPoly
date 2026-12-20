@@ -122,6 +122,17 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = macPolyDocument.runSaveCopyPanel()
     }
 
+    @objc public func motionCaptureAction(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow()
+        sheet.title = "Motion Capture (BVH)"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: BVHMotionView(editor: state) { [weak sheet, weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
     @objc public func exchangeProfilesAction(_ sender: Any?) {
         guard let window, window.attachedSheet == nil else { return }
         let sheet = NSWindow()
