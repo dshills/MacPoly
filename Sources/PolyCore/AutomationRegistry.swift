@@ -158,6 +158,13 @@ public enum AutomationRegistry {
 
     public static func prepare(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState = .init(),
                                cancelled: () -> Bool = { false }) throws -> AutomationPlan {
+        try preview(data, snapshot: snapshot, selection: selection, cancelled: cancelled).plan
+    }
+
+    // A console statement can read an earlier edit before committing the
+    // complete request. Only an isolated snapshot is exposed to that reader.
+    static func preview(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState,
+                        cancelled: () -> Bool) throws -> (plan: AutomationPlan, scene: DocumentSnapshot) {
         if cancelled() { throw CancellationError() }
         let request = try decode(data)
         if let id = request.documentID, id != snapshot.documentID { throw AutomationError("Document has changed.") }
@@ -328,7 +335,8 @@ public enum AutomationRegistry {
         if !edits.isEmpty {
             edits.insert(.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), at: 0)
         }
-        return AutomationPlan(documentID: snapshot.documentID, revision: snapshot.revision,
+        let plan = AutomationPlan(documentID: snapshot.documentID, revision: snapshot.revision,
             command: edits.isEmpty ? nil : .batch(commands: edits, label: label), selection: current, reply: reply)
+        return (plan, scene)
     }
 }

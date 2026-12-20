@@ -226,6 +226,40 @@ struct KeyboardSmoke {
                     !other.canUndo && !NSApp.isActive, "Editor session leaked or activated")
     }
 
+    struct ConsoleHost: View {
+        let editor: DocumentEditorState
+        @State private var session = PythonConsolePane.Session()
+        var body: some View { PythonConsolePane(editor: editor, session: $session, close: {}) }
+    }
+
+    static func checkConsole() throws {
+        let scene = DocumentSnapshot.makeEmpty()
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        let panel = try host(ConsoleHost(editor: editor))
+        defer { panel.orderOut(nil) }
+        guard let input = find(panel.contentView, NSTextView.self),
+              input.accessibilityIdentifier() == "console.source", panel.makeFirstResponder(input) else {
+            throw Failure("No keyboard-accessible Python subset prompt")
+        }
+        let code = "bpy.ops.mesh.primitive_cube_add()\nbpy.context.object.name = 'Panel'"
+        input.insertText(code, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        pump()
+        try require(editor.snapshot == scene && !editor.canUndo, "Console input executed before review")
+        try keyboard(panel, code: 36, text: "\r", flags: .command, shortcut: true)
+        try wait("Console review did not finish") { input.accessibilityHelp()?.hasPrefix("Review ready") == true }
+        try require(editor.snapshot == scene && !editor.canUndo, "Review modified the scene")
+        try keyboard(panel, code: 15, text: "r", flags: [.command, .option], shortcut: true)
+        try wait("Console edits were not applied") {
+            editor.snapshot.objects.values.first?.name == "Panel" && input.string.isEmpty
+        }
+        try require(editor.undoLabel == "Console", "Expected one Console undo group")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.objects.isEmpty && !editor.canUndo, "Console undo did not remove all edits")
+        try keyboard(panel, code: 33, text: "[", flags: .command, shortcut: true)
+        try wait("Prompt recall failed") { input.string == code }
+        try require(!editor.canUndo && !NSApp.isActive, "History recall executed code or activated the host")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -244,6 +278,7 @@ struct KeyboardSmoke {
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
         try checkProject(scene)
+        try checkConsole()
         try checkAreas(scene)
         try checkStudios(scene)
         let a = DocumentEditorState(initialSnapshot: scene)
@@ -300,7 +335,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"projectSave":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"projectSave":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

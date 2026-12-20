@@ -19,12 +19,35 @@ extension DocumentEditorState {
     }
 }
 
-/// The console only accepts v1 data requests. Review is an isolated reducer
-/// pass. Closing, cancellation or editing the text invalidates approval.
 struct AutomationConsoleView: View {
     let editor: DocumentEditorState
     let close: () -> Void
+    @State private var python = false
+    @State private var prompt = PythonConsolePane.Session()
     @State private var request = #"{"version":1,"commands":[{"op":"capabilities"},{"op":"objects.list"}]}"#
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Console language", selection: $python) {
+                Text("JSON API").tag(false)
+                Text("Python subset").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 320).padding(.top, 14)
+            .accessibilityIdentifier("automation.language")
+            if python {
+                PythonConsolePane(editor: editor, session: $prompt, close: close)
+            } else {
+                JSONConsolePane(editor: editor, close: close, request: $request)
+            }
+        }
+    }
+}
+
+private struct JSONConsolePane: View {
+    let editor: DocumentEditorState
+    let close: () -> Void
+    @Binding var request: String
     @State private var plan: AutomationPlan?
     @State private var response = ""
     @State private var failure: String?

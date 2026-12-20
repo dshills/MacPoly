@@ -17,6 +17,36 @@ Headless edits require a new destination or explicit preview. A query or selecti
 
 For a conditional edit, supply both `documentID` and `revision` from a prior request. A stale request, unsupported operation, invalid value, cancellation during preparation or reducer failure leaves the document unchanged. The reply records the input revision, ordered action results, final selection and expected undo boundaries. Events report change kind, command index and affected objects where available. During review these are proposed events. Publish them to listeners only after successful application. There is no persistent event subscription in v1.
 
+## Python subset console
+
+Choose **Edit → Automation Console → Python subset** in Object mode. Return inserts a new line. **Review** (⌘Return) checks the whole block against an isolated copy of the committed scene and shows its output and planned edits. **Run** (⌥⌘R) applies the reviewed block to this document and retains its local variables. Changing the input, document revision or selection invalidates review. A failed command or cancellation leaves the document untouched.
+
+```python
+import bpy
+for i in range(3):
+    bpy.ops.mesh.primitive_cube_add(location=(i * 2.5, 0, 1))
+    block = bpy.context.object
+    block.name = "Panel " + str(i)
+    block.scale = (1, 0.25, 1)
+
+print(len(bpy.data.objects))
+print(bpy.data.objects["Panel 0"].location)
+```
+
+**Undo Edit** reverses all document changes from one Run. **Redo Edit** restores them. Local variables and history are separate from undo. **Previous** (⌘[) and **Next** (⌘]) recall up to 32 reviewed inputs, including failed submissions, and preserve the draft when browsing. Recalling an input, switching tabs or opening the console never runs a command. **Clear Session** or closing the console discards local variables, history and recent output.
+
+The Swift parser implements a small, explicit Python vocabulary. The app does not launch a Python interpreter. The supported `import bpy` spelling identifies the built-in adapter without loading code.
+
+- Read the active scene through `bpy.data.objects`, `bpy.context.object`, `bpy.context.active_object` and `bpy.context.selected_objects`. Named lookup needs a unique match. Numeric indices follow document or selection order. Object variables hold stable IDs and fail if the object disappears. Numbers, strings and vectors are values.
+- Read or assign local `name`, `location` and `scale`. Set components with `.x`, `.y`, `.z` or indices 0–2. The adapter uses Blender Z-up metre coordinates. MacPoly stores a position as (x, z, −y) and scale as (x, z, y). Names must be unique with no surrounding whitespace.
+- Create native defaults with `bpy.ops.mesh.primitive_cube_add`, `primitive_plane_add`, `primitive_uv_sphere_add`, `primitive_cylinder_add`, `primitive_cone_add` and `primitive_torus_add`. The only creation keyword is `location` and it defaults to the origin. Set object scale on a separate line. Native topology and tessellation can differ from Blender.
+- Use ASCII variable names, comments, quoted strings, finite numbers, three-component tuples or lists, numeric arithmetic, string concatenation, `print`, `str`, `len` on object lists, and one level of `for` over objects or `range(n)`. Indent with spaces. Errors identify the line in the submitted block.
+- The submission limits are 32 KiB, 256 statements, 512 executed statements, 128 edit actions, 64 bindings, 64 iterations per loop and 16 KiB of output. File access, network operations, external imports, dynamic evaluation, arbitrary calls, reflection, callbacks and automatic execution are unavailable.
+
+The reusable `PythonConsole.prepare` returns a `ConsoleReview`. It stages supported actions via `AutomationRegistry` and validates the complete request against the same transaction budgets as JSON. Before committing, validate the source, revision and selection again and submit only the reviewed automation plan. Publish `nextBindings` after success.
+
+To reproduce the independent check, run `bash Scripts/Parity/console.sh .build/q31-console .build/DerivedData/Build/Products/Release` with a new output directory. Set `BLENDER` to the desired executable. The test harness runs a fixed repository fixture in a factory background process. The same statements run through the native parser with one undo and redo. Blender 5.3.0 and 5.3.1 agreed with the native probe on eight names, active object, selection, and local transforms and world bounds to within 0.000001 across 27 edit actions.
+
 ## Python example
 
 Add `Scripts/Python` to your import path. The client uses Python 3.10 or later and only the standard library.
