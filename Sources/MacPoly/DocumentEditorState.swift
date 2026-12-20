@@ -142,6 +142,7 @@ public final class DocumentEditorState {
     public let history: TransactionHistory
     public let sessionReports: SessionReportLog
     public var showInfoReports = false
+    public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
     @ObservationIgnored private var playbackEvaluation: Task<Void, Never>?
@@ -3930,6 +3931,11 @@ public final class DocumentEditorState {
         }
         switch id {
         case "app.commandPalette": isCommandPalettePresented.toggle()
+        case "view.splitRight", "view.splitBelow":
+            viewportOnly = false
+            workspaceSplit.split(id == "view.splitRight" ? .right : .below)
+        case "view.joinArea":
+            workspaceSplit.join()
         case "view.infoReports":
             // Allow the palette sheet to finish dismissal before presenting another sheet.
             Task { @MainActor [weak self] in

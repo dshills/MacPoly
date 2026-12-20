@@ -311,6 +311,9 @@ public enum MainMenuBuilder {
         let diag = NSMenuItem(title: "Toggle Local Diagnostics Panel", action: #selector(StudioWindowController.toggleDiagnosticsPanelAction(_:)), keyEquivalent: "d")
         diag.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(diag)
+        menu.addItem(withTitle: "Split Area Right", action: #selector(StudioWindowController.splitRightAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Split Area Below", action: #selector(StudioWindowController.splitBelowAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Join Area", action: #selector(StudioWindowController.joinAreaAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Info & Reports…", action: #selector(StudioWindowController.infoReportsAction(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())

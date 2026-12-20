@@ -618,6 +618,9 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func shadingPathTracedAction(_ sender: Any?) { state.shadingMode = .pathTraced; state.reevaluateScene() }
     @objc public func toggleXRayAction(_ sender: Any?) { state.xRayEnabled.toggle(); state.reevaluateScene() }
     @objc public func toggleViewportOnlyAction(_ sender: Any?) { state.viewportOnly.toggle() }
+    @objc public func splitRightAction(_ sender: Any?) { state.executeCommand(id: "view.splitRight") }
+    @objc public func splitBelowAction(_ sender: Any?) { state.executeCommand(id: "view.splitBelow") }
+    @objc public func joinAreaAction(_ sender: Any?) { state.executeCommand(id: "view.joinArea") }
     @objc public func infoReportsAction(_ sender: Any?) {
         state.executeCommand(id: "view.infoReports")
     }

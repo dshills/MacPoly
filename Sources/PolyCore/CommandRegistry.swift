@@ -282,6 +282,15 @@ public final class CommandRegistry: @unchecked Sendable {
             menuPath: "Edit > Command Palette"
         ))
 
+        for (id, title, tip) in [
+            ("view.splitRight", "Split Area Right", "Open an editor beside the viewport."),
+            ("view.splitBelow", "Split Area Below", "Open an editor below the workspace."),
+            ("view.joinArea", "Join Area", "Close the auxiliary editor and focus the viewport.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "View", tooltip: tip,
+                                           scope: .global, defaultShortcut: nil, menuPath: "View > " + title))
+        }
+
         reg.register(CommandDescriptor(
             id: "view.infoReports",
             title: "Info & Reports",

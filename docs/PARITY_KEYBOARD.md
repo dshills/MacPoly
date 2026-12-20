@@ -41,3 +41,13 @@ This smoke mounts the keyframe browser and graph editor directly in unordered, t
 ### Additional studio checks
 
 The in-process runner also opens the simulation cache, collection batch and exchange panels without activating the host. It opens Info & Reports, sends Return to **Add Pass** in the shader panel, confirms the named output and the corresponding operation in the session log, then undoes the edit. A second Return applies a drawing from Drawing Studio. Its undo restores the original state in one step. The test verifies that an independent editor has no corresponding operation or undo entry. No file chooser, system event, clipboard or voice feedback is involved. Import, batch publication and bake controls still need hands-on testing.
+
+## Split and rejoin a workspace
+
+Use **View → Split Area Right** or **Split Area Below**, or search for those commands. One new area opens empty. Choose Outliner, Properties or Operations in its header. The Outliner and Properties edit the same document as the main viewport. Operations shows this session’s history. Use Info & Reports for filtering and replay.
+
+Drag the divider, use its accessibility adjustment or choose Smaller or Larger in the options menu. Moving the area between the right and bottom edges keeps its editor. Each direction remembers its own size for this window. Join Area removes the extra panel and requests keyboard focus in the Metal viewport. A fresh split starts empty. Viewport Only temporarily hides the area. If the window cannot fit both the minimum canvas and the auxiliary area, the area returns when space allows. A very narrow UV workspace can require moving the area below.
+
+The in-process test switches from Empty to Outliner, places the insertion point in Search, joins the area and checks the actual AppKit first responder. The other editor and both document histories stay unchanged. Tests also cover resizing, minimums, temporary collapse and direction changes. This implementation supports one extra area. Arbitrary nesting, layout persistence across restarts and independent viewport cameras remain open.
+
+Run `blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/areas.py -- areas.json` in a disposable session. Blender 5.3.0 and 5.3.1 each exposed EMPTY but left VIEW_3D unchanged on direct assignment. Splitting the view added one area and replacing its editor yielded VIEW_3D and OUTLINER. The native blank area is an explicit choice before editor replacement. The background comparison does not test pointer interaction or focus.

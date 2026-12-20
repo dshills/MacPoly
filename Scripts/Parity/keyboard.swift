@@ -124,6 +124,48 @@ struct KeyboardSmoke {
         try require(editor.string == input && field.stringValue == input, "Typed offset mismatch")
     }
 
+    private struct SplitHost: View {
+        @Bindable var editor: DocumentEditorState
+        var body: some View {
+            HStack(spacing: 0) {
+                ViewportContainerView(editorState: editor)
+                if editor.workspaceSplit.edge == .right {
+                    WorkspaceArea(editor: editor, edge: .right, size: 342, available: 620)
+                }
+            }
+        }
+    }
+
+    static func checkAreas(_ scene: DocumentSnapshot) throws {
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        let other = DocumentEditorState(initialSnapshot: scene)
+        editor.executeCommand(id: "view.splitRight")
+        try require(editor.workspaceSplit.edge == .right && editor.workspaceSplit.content == .blank,
+                    "Area command did not open a blank editor")
+        let panel = try host(SplitHost(editor: editor))
+        defer { panel.orderOut(nil) }
+        guard let viewport = find(panel.contentView, ViewportMTKView.self) else {
+            throw Failure("Missing Metal viewport for area focus smoke")
+        }
+        editor.workspaceSplit.content = .scene
+        try wait("Outliner did not replace the empty area") { find(panel.contentView, NSTextField.self) != nil }
+        guard let search = find(panel.contentView, NSTextField.self), panel.makeFirstResponder(search) else {
+            throw Failure("Could not focus the Outliner search field")
+        }
+        pump()
+        try require(panel.firstResponder !== viewport, "Outliner did not take focus")
+        editor.executeCommand(id: "view.joinArea")
+        try wait("Join failed to restore viewport focus") {
+            panel.firstResponder === viewport && editor.workspaceSplit.edge == nil
+        }
+        editor.executeCommand(id: "view.splitBelow")
+        try require(editor.workspaceSplit.edge == .below && editor.workspaceSplit.content == .blank,
+                    "Split below reused the previous editor")
+        editor.executeCommand(id: "view.joinArea")
+        try require(editor.snapshot == scene && !editor.canUndo && other.workspaceSplit == WorkspaceSplit(),
+                    "Window layout crossed sessions or wrote document data")
+    }
+
     static func checkStudios(_ scene: DocumentSnapshot) throws {
         let editor = DocumentEditorState(initialSnapshot: scene)
         let other = DocumentEditorState(initialSnapshot: scene)
@@ -172,6 +214,7 @@ struct KeyboardSmoke {
         let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
+        try checkAreas(scene)
         try checkStudios(scene)
         let a = DocumentEditorState(initialSnapshot: scene)
         let b = DocumentEditorState(initialSnapshot: scene)
@@ -227,7 +270,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

@@ -54,6 +54,10 @@ public struct ViewportContainerView: View {
                         }
                     )
                     .accessibilityIdentifier("macpoly.viewport.canvas")
+                    .onChange(of: editorState.workspaceSplit.focusRequest) { _, _ in
+                        guard let viewportView else { return }
+                        viewportView.window?.makeFirstResponder(viewportView)
+                    }
                 } else {
                     metalUnavailableFallbackView
                 }

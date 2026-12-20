@@ -60,24 +60,26 @@ public struct StudioRootView: View {
 
             // Main Workspace Area with strict center viewport protection >= 480 x 320 pt (UI-01)
             GeometryReader { geo in
-                let totalW = geo.size.width
-                let totalH = geo.size.height
-
-                let minCenterW: CGFloat = 480
+                let uv = editorState.workspace == .uvMaterials
+                let reserved = editorState.workspaceSplit.reservation(width: geo.size.width, height: geo.size.height,
+                                                                      uv: uv, viewportOnly: editorState.viewportOnly)
+                let totalW = geo.size.width - reserved.right
+                let totalH = geo.size.height - reserved.below
+                let minCenterW: CGFloat = uv ? 741 : 480
                 let minCenterH: CGFloat = 320
                 let desiredLeftW: CGFloat = CGFloat(editorState.preferences.leftSidebarWidth)
                 let desiredRightW: CGFloat = CGFloat(editorState.preferences.inspectorWidth)
                 let desiredTimelineH: CGFloat = CGFloat(editorState.preferences.timelineHeight)
 
                 // Auto-hide secondary panes before shrinking center below 480x320 (UI-01)
-                let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW >= minCenterW)
+                let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW - 1 >= minCenterW)
                 let rightW: CGFloat = allowRight ? desiredRightW : 0
-                let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW >= minCenterW)
+                let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= minCenterW)
                 let leftW: CGFloat = allowLeft ? desiredLeftW : 0
 
                 let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
                 let wantNodeEditor = !editorState.viewportOnly && editorState.isNodeEditorOpen
-                let availableBottomH = max(0, totalH - minCenterH)
+                let availableBottomH = max(0, totalH - minCenterH - (wantNodeEditor ? 7 : 0) - (wantTimeline ? 1 : 0))
                 let minNodeDrawerH: CGFloat = 180
                 let allowNodeEditor = wantNodeEditor && (availableBottomH >= minNodeDrawerH)
                 let maxNodeHForLayout: CGFloat = wantTimeline
@@ -139,6 +141,10 @@ public struct StudioRootView: View {
                             trailingInspectorSurface
                                 .frame(width: rightW)
                         }
+                        if reserved.right > 0 {
+                            WorkspaceArea(editor: editorState, edge: .right, size: reserved.right,
+                                          available: geo.size.width - minCenterW)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -155,6 +161,10 @@ public struct StudioRootView: View {
                         Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
                         TimelineWorkspaceView(editorState: editorState)
                             .frame(height: timelineH)
+                    }
+                    if reserved.below > 0 {
+                        WorkspaceArea(editor: editorState, edge: .below, size: reserved.below,
+                                      available: geo.size.height - minCenterH)
                     }
                 }
             }
