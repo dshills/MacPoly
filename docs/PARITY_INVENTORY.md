@@ -61,3 +61,17 @@ PY
 | Scripting and migration | Review a scoped command, convert a supported Blender project and edit a sibling copy | JSON transactions do not run arbitrary Blender Python. Updating existing controls cannot serialize an arbitrary native project to Blender. |
 
 Keep the P00 lock and review fixed. When deliberately revising this overlay, review each changed ID, boundary and locator, then refresh only `Fixtures/Parity/Catalogue/p15/review.sha256` with `catalogue.digest(inventory_delta.read_review())`. Re-run both the tests and generator. Preserve earlier evidence when source digests change. [Q01](../specs/BLENDER_PARITY_ACCEPTANCE.md) still needs human workflow review and reference-version reconciliation. The option matrix, independent results, timings and hardware campaign remain separate.
+
+## Follow-up after P16
+
+The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revisits individual gaps with a preserved Q assignment, an implementation locator, a native test locator and remaining limits. The original review and its checksum are unchanged. Run the same command with `--followup` and a new output directory. Pass `--followup` again when verifying those outputs.
+
+| Assignment | New candidate workflows | Scope |
+| --- | --- | --- |
+| Q03 | [Child Of](PARITY_CHILD_OF.md) | World-space objects with inverse binding and animated influence |
+| Q17, Q18 | [Sculpt subdivision and empty grooms](PARITY_BRUSH_OPERATORS.md) | Existing detail preservation, root planting and batch append |
+| Q23 | [Guided denoise](PARITY_COMPOSITOR.md#denoise-a-render) | Spatial CPU and Metal filters on linear passes |
+| Q30 | [Motion capture](PARITY_MOTION_CAPTURE.md) | BVH read and write |
+| Q30 | [Editorial interchange](PARITY_OTIO.md) | Flat timeline read and write |
+
+This overlay changes eight of the 31 gaps into candidates. It leaves 23 recorded gaps, 195 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.

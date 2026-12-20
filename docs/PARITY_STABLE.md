@@ -35,3 +35,7 @@ Replace `--out` with `--verify` to replay against archived results. The report i
 before and after records, owners, related tests and planned checks. A null record indicates
 absence in that capture. The script verifies the input captures and diff. Verify the downloaded
 binary and its signature separately before capture.
+
+## Follow-up probes
+
+[OpenTimelineIO cuts](PARITY_OTIO.md) tests the changed relative-path option on both builds with a moved timeline, space in a media filename, trimmed picture and sound, and native readback of the Blender export. [BVH motion capture](PARITY_MOTION_CAPTURE.md) checks both builds on the same set of endpoint and orientation samples. These limited profiles do not change the historical factory comparison.

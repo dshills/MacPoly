@@ -38,6 +38,26 @@ class InventoryDeltaTests(unittest.TestCase):
         self.assertFalse(old - set(rows))
         self.assertFalse({f"Q{n:02}" for n in range(3, 33)} - {v[0] for v in rows.values()})
 
+    def testFollowupOnlyRevisitsIndividualGapsAndResolvesTests(self):
+        before = deepcopy(self.review)
+        followup = inv.read_review(inv.catalogue.FIXTURES / "followup.json")
+        combined = inv.overlay(self.review, followup)
+        rows = combined["rows"]
+        self.assertEqual(self.review, before)
+        self.assertEqual(set(rows), set(before["rows"]))
+        self.assertEqual({k for k in rows if rows[k] != before["rows"][k]}, set(followup["rows"]))
+        cat = {**self.cat, "rows": dict.fromkeys(rows)}
+        cache = {}
+        for key, fields in followup["rows"].items():
+            item, evidence = inv.proposal(key, fields, cat, cache)
+            self.assertEqual(item["state"], "candidate")
+            self.assertEqual(evidence[1]["kind"], "test")
+            self.assertIsNone(before["rows"][key][1])
+        with self.assertRaises(ValueError):
+            inv.overlay(combined, followup)
+        with self.assertRaises(ValueError):
+            inv.overlay(self.review, {"rows": {"unknown": next(iter(followup["rows"].values()))}})
+
     def testDoesNotAwardNearbyCasesOrMutateOriginal(self):
         before = deepcopy(self.cat)
         files = self.small()

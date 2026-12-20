@@ -102,13 +102,25 @@ def reconcile(ref, cat, review):
     return {"summary.json": summary, "inventory.json": inventory, "delta.json": delta}
 
 
-def generate(baseline):
+def overlay(review, followup):
+    """Revisit only explicitly recorded gaps. Never expand credit by family."""
+    for key, fields in followup["rows"].items():
+        previous = review["rows"].get(key)
+        if (not previous or previous[1] is not None or not isinstance(fields, list)
+                or len(fields) != len(COLUMNS) or not fields[1] or fields[0] != previous[0]):
+            raise ValueError(f"expected an existing gap and a candidate for the same assignment: {key}")
+    return {**review, "rows": {**review["rows"], **followup["rows"]}}
+
+
+def generate(baseline, *, followup=False):
     ref = catalogue.load(baseline / "reference.json")
     cat = catalogue.load(baseline / "catalogue.json")
     catalogue.verify(ref, cat, catalogue.load(BASE), catalogue.load(catalogue.FIXTURES / "review.json"))
     review = read_review()
     if catalogue.digest(review) != (FIXTURE / "review.sha256").read_text().strip():
         raise ValueError("candidate review changed, reconcile IDs and anchors before re-pinning")
+    if followup:
+        review = overlay(review, read_review(catalogue.FIXTURES / "followup.json"))
     return reconcile(ref, cat, review)
 
 
@@ -128,11 +140,12 @@ def verify(files, directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="verified P00 reference.json and catalogue.json directory")
+    parser.add_argument("--followup", action="store_true", help="Include candidate routes added after P16")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out", type=Path, help="new evidence directory")
     mode.add_argument("--verify", type=Path, help="recompute against this tree and compare")
     args = parser.parse_args()
-    files = generate(args.baseline)
+    files = generate(args.baseline, followup=args.followup)
     if args.out:
         publish(files, args.out)
     else:
