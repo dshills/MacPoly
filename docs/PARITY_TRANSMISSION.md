@@ -25,3 +25,22 @@ bash Scripts/Parity/solstice.sh "$studio" Release studio
 ```
 
 The reference collector uses 32 independent batches of 1,024 samples per side with disjoint seed sequences and 64-bit accumulation in linear color. It accepts only opaque studio frames. A receipt binds each finished EXR and process report to its script, executable, seed and scene. An incomplete attempt is preserved separately on restart. Creating `PAUSE` in the job folder asks the collector to stop after the current pair. Move that marker aside and run the same command to resume. A pair above 0.5% or a requested pause exits 3. Only the final aggregate is checked for convergence. The technique is a reference-generation procedure. It does not provide a matched renderer speed comparison.
+
+## Converged Solstice reference
+
+The [independent batch record](milestones/Convergence.json) contains all 64 source and report hashes, the two reference hashes, the mean hash and four candidate comparisons. The two 32,768-sample estimates differed by 0.40185% relative RGB RMS. Seeds 1448 and 1479 each needed a fresh Blender invocation after Metal discarded work. Each successful seed contributed once. Both runs used the pinned 5.3.0 build and the same studio. The measurements below compare unfiltered 256-sample images to the equally weighted 65,536-sample linear mean.
+
+| Output | Relative RGB RMS | Glass RMS | Cap RMS | Mean display error in levels | Display SSIM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Metal before | 17.63% | 65.65% | 24.32% | 5.37 | 0.9343 |
+| Metal with transmission fix | 11.05% | 29.12% | 24.29% | 4.82 | 0.9285 |
+| CPU before | 28.30% | 72.94% | 43.93% | 8.20 | 0.9041 |
+| CPU with transmission fix | 24.92% | 49.27% | 42.63% | 6.10 | 0.9025 |
+
+The principal gain is in the glass region. Both implementations still miss 3% globally. SSIM fell slightly on both. Alpha differences were zero. These observations address this scene and build only. They do not establish throughput or a hardware pass.
+
+To recompute the means, verify the batch receipts, then check the linear EXRs and their matching CLI JSON files, use the reference directory from the preceding section.
+
+```sh
+"$py" Scripts/Parity/studio_report.py "$studio" "$before/raw.exr" "$before/cpu256.exr" "$after/metal.exr" "$after/cpu.exr"
+```

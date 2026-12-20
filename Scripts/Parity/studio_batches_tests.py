@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 try:
     import studio_batches as ref
+    import studio_report
 except ModuleNotFoundError as error:
     if error.name not in {"numpy", "OpenEXR", "PyOpenColorIO"}:
         raise
@@ -30,6 +31,39 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(digest, ref.emit(f, rgb))
             with self.assertRaisesRegex(ValueError, "Mean image"):
                 ref.emit(f, rgb * 2)
+
+    def test_comparison_requires_original_batches_and_recomputed_mean(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scene = root/"Solstice.json"
+            scene.write_text("{}")
+            run = dict(blender=ref.REFERENCES[ref.PINNED][1],
+                       driver=ref.file_hash(Path(__file__).with_name("studio_reference.py")),
+                       studio=ref.file_hash(scene), batch=ref.BATCH, roots=list(ref.ROOTS), seedStep=2)
+            ref.frozen_json(root/"reference-inputs.json", run)
+            data = ref.np.ones(ref.SHAPE)
+            records = []
+            for seed in ref.ROOTS:
+                stem = root/f"cycles-1024-{seed}"
+                report = stem.with_suffix(".json")
+                report.write_text("{}")
+                entry = dict(inputs=run, seed=seed, image=ref.emit(stem.with_suffix(".exr"), data),
+                             report=ref.file_hash(report))
+                ref.frozen_json(stem.with_suffix(".receipt"), entry)
+                records.append(entry)
+            images = {}
+            for label in ["A", "B", "mean"]:
+                path = root/f"reference-1024-{label}.exr"
+                images[path.name] = ref.emit(path, data)
+            ref.frozen_json(root/"reference-1024.json", dict(records=records, images=images,
+                            relativeRMSE=0, converged=True, sppPerReference=1024))
+            self.assertEqual(studio_report.verify_reference(root, 1)[0], path)
+            path.write_bytes(b"invalid")
+            with self.assertRaisesRegex(ValueError, "Invalid reference"):
+                studio_report.verify_reference(root, 1)
+            report.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "Batch 1422 changed"):
+                studio_report.verify_reference(root, 1)
 
     def test_receipt_binds_report_seed_and_exr(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(ref.subprocess, "run") as render:
