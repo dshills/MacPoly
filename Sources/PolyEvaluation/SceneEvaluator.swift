@@ -134,37 +134,41 @@ public final class SceneEvaluator: Sendable {
             tick: tick
         )
         let pose = animResult.pose
-        var worldMatrices = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: pose)
+        let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
-        ConstraintEvaluator.applyConstraints(
-            snapshot: snapshot,
-            worldMatrices: &worldMatrices,
-            timeSeconds: timeSeconds
-        )
-
-        // 1b. Evaluate skeletons (FK + Analytic 2-Bone IK / FABRIK)
+        var diagnostics = animResult.diagnostics
+        let effectiveAspect = aspectRatio ?? snapshot.renderSettings.aspectRatio
         var evaluatedSkeletons: [EvaluatedSkeleton] = []
         var evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton] = [:]
-        if !snapshot.skeletons.isEmpty {
-            evaluatedSkeletons.reserveCapacity(snapshot.skeletons.count)
-            for skelID in snapshot.skeletons.keys.sorted() {
-                if let skel = snapshot.skeletons[skelID] {
-                    let evalSkel = SkinningEvaluator.evaluateSkeleton(
-                        skel,
-                        pose: pose,
-                        objectWorldMatrices: worldMatrices
-                    )
-                    evaluatedSkeletons.append(evalSkel)
-                    evaluatedSkeletonsByID[skelID] = evalSkel
-                }
+        do {
+            worldMatrices = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: pose)
+            // Object targets must be final before FK and IK solve. Never expose a partially solved rig.
+            for id in snapshot.skeletons.keys.sorted() {
+                guard let skeleton = snapshot.skeletons[id] else { continue }
+                let result = try SkinningEvaluator.checkedSkeleton(
+                    skeleton, pose: pose, objectWorldMatrices: worldMatrices)
+                evaluatedSkeletons.append(result)
+                evaluatedSkeletonsByID[id] = result
             }
+        } catch {
+            let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
+                code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
+            diagnostics.append(diagnostic)
+            let camera = Self.resolveActiveCamera(snapshot: snapshot, pose: pose, worldMatrices: [:],
+                cameraOverride: cameraOverride, cameraObjectID: nil, aspectRatio: effectiveAspect)
+            return RenderPacket(
+                documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
+                evaluatedTick: tick, clipID: clipID, quality: quality, cameraPositionWorld: camera.position,
+                activeCamera: camera, lights: [], environment: snapshot.environment, meshes: [:],
+                instances: [], pickIDToObjectID: [:], materials: snapshot.materials, images: snapshot.images,
+                sceneBounds: .empty, hasBlockingErrors: true, diagnostics: diagnostics,
+                stats: EvaluationStats(lastEvaluationMilliseconds: (CFAbsoluteTimeGetCurrent() - startTime) * 1000),
+                evaluatedPose: pose, worldMatrices: [:])
         }
 
-        var diagnostics: [DiagnosticItem] = animResult.diagnostics
         var hasBlockingErrors = animResult.hasErrors
 
         // 2. Resolve active camera (editor override, explicit cameraObjectID, renderSettings active camera, or fallback)
-        let effectiveAspect = aspectRatio ?? snapshot.renderSettings.aspectRatio
         let activeCamera = Self.resolveActiveCamera(
             snapshot: snapshot,
             pose: pose,
@@ -206,7 +210,7 @@ public final class SceneEvaluator: Sendable {
 
         for oid in orderedObjectIDs {
             guard let obj = snapshot.objects[oid] else { continue }
-            guard case .mesh(let meshData) = obj.kind else { continue }
+            guard case .mesh(let meshData) = obj.kind, let worldMatrix = worldMatrices[oid] else { continue }
 
             let viewportVisible = snapshot.effectiveViewportVisible(objectID: oid)
             let renderVisible = snapshot.effectiveRenderVisible(objectID: oid)
@@ -229,8 +233,6 @@ public final class SceneEvaluator: Sendable {
                 }
                 continue
             }
-
-            let worldMatrix = worldMatrices[oid] ?? obj.transform.matrix
 
             // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
             let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }
@@ -605,6 +607,7 @@ public final class SceneEvaluator: Sendable {
             diagnostics: diagnostics,
             stats: stats,
             evaluatedPose: pose,
+            worldMatrices: worldMatrices,
             skeletons: evaluatedSkeletons
         )
     }
@@ -878,8 +881,8 @@ public final class SceneEvaluator: Sendable {
 
         if let camID = resolvedCameraID,
            let camObj = snapshot.objects[camID],
+           let worldMat = worldMatrices[camID],
            case .camera(let camData) = camObj.kind {
-            let worldMat = worldMatrices[camID] ?? camObj.transform.matrix
             let pos = SIMD3<Double>(worldMat.columns.3.x, worldMat.columns.3.y, worldMat.columns.3.z)
 
             let rawRight = SIMD3<Double>(worldMat.columns.0.x, worldMat.columns.0.y, worldMat.columns.0.z).normalized() ?? SIMD3<Double>(1, 0, 0)
@@ -962,9 +965,9 @@ public final class SceneEvaluator: Sendable {
         var result: [EvaluatedLight] = []
         for oid in orderedObjects(in: snapshot) {
             guard let obj = snapshot.objects[oid],
-                  case .light(let lightData) = obj.kind else { continue }
+                  case .light(let lightData) = obj.kind,
+                  let worldMat = worldMatrices[oid] else { continue }
 
-            let worldMat = worldMatrices[oid] ?? obj.transform.matrix
             let worldPos = SIMD3<Double>(worldMat.columns.3.x, worldMat.columns.3.y, worldMat.columns.3.z)
             let relPos = SIMD3<Float>(
                 Float(worldPos.x - cameraPositionWorld.x),

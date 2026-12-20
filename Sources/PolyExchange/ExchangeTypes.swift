@@ -215,6 +215,8 @@ public struct OBJAxisProfile: Sendable, Hashable, Codable {
 }
 
 public struct OBJExportOptions: Sendable {
+    public var currentPoseFrame: Int?
+    public var clipID: ClipID?
     public var selectedObjectIDs: Set<ObjectID>?
     public var approvedLosses: Set<ExchangeLossCode>
     public var axisProfile: OBJAxisProfile
@@ -222,12 +224,15 @@ public struct OBJExportOptions: Sendable {
     public var evaluator: SceneEvaluator?
 
     public init(
+        currentPoseFrame: Int? = nil, clipID: ClipID? = nil,
         selectedObjectIDs: Set<ObjectID>? = nil,
         approvedLosses: Set<ExchangeLossCode> = [],
         axisProfile: OBJAxisProfile = OBJAxisProfile(),
         includeHiddenRenderEnabled: Bool = true,
         evaluator: SceneEvaluator? = nil
     ) {
+        self.currentPoseFrame = currentPoseFrame
+        self.clipID = clipID
         self.selectedObjectIDs = selectedObjectIDs
         self.approvedLosses = approvedLosses
         self.axisProfile = axisProfile

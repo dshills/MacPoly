@@ -325,7 +325,22 @@ internal struct InspectResourceHealthPayload: Sendable, Codable, Equatable {
     let corruptMembers: [String]
 }
 
+internal struct InspectPosePayload: Sendable, Codable, Equatable {
+    struct Object: Sendable, Codable, Equatable {
+        let id: String
+        let name: String
+        let worldPosition: [Double]
+        let worldMatrixColumnMajor: [Double]
+        let bounds: InspectBoundsPayload
+    }
+    let frame: Int
+    let tick: Int64
+    let clipID: String?
+    let objects: [Object]
+}
+
 internal struct InspectResultPayload: Sendable, Codable, Equatable {
+    var pose: InspectPosePayload?
     let kind: String
     let format: String
     let major: Int

@@ -150,6 +150,90 @@ final class USDExchangeTests: XCTestCase {
         XCTAssertEqual(restoredMat.roughnessFactor, 0.35, accuracy: 1e-3)
     }
 
+    private func constraintScene(_ kind: ObjectConstraintKind) -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty()
+        let tower = SceneObject(name: "Tower", collectionID: scene.rootCollectionID,
+            transform: Transform(translation: SIMD3(0, 2, 0)), kind: .empty,
+            constraints: [ObjectConstraint(kind: kind)])
+        scene.objects[tower.id] = tower
+        scene.objectOrder.append(tower.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(tower.id)
+        let clip = AnimationClip(name: "Motion", fps: 24, startFrame: 12, endFrame: 47, terminalKeyFrame: 48)
+        scene.clips[clip.id] = clip
+        scene.renderSettings.activeClipID = clip.id
+        return scene
+    }
+
+    func testQ04USDOrbitWithoutAuthoredKeysUsesAbsoluteAndTerminalTimeCodes() throws {
+        let scene = constraintScene(.orbitAround(targetObjectID: nil, radius: 3,
+            speedDegreesPerSecond: 90, axis: .y, phaseDegrees: 0))
+        let (usda, _, report) = try USDExporter.exportUSDA(snapshot: scene)
+        XCTAssertFalse(report.isBlocked)
+        XCTAssertTrue(usda.contains("timeCodesPerSecond = 24"))
+        XCTAssertTrue(usda.contains("startTimeCode = 12"))
+        XCTAssertTrue(usda.contains("endTimeCode = 48"))
+        XCTAssertTrue(usda.contains("24: (0, 0, 3)"))
+        XCTAssertTrue(usda.contains("48: (-3, 0, 0)"))
+        XCTAssertTrue(usda.contains("quatd xformOp:orient.timeSamples"))
+        XCTAssertTrue(usda.contains("double3 xformOp:translate = (2.12132034"))
+    }
+
+    func testQ04USDFollowPathRetainsHiddenParentSpace() throws {
+        var scene = constraintScene(.followPath(controlPoints: [.zero, SIMD3(0, 0, -8)],
+            cyclic: false, speed: 0.5, phase: 0, alignToTangent: true))
+        let child = try XCTUnwrap(scene.objectOrder.first)
+        let parent = SceneObject(name: "Hidden", collectionID: scene.rootCollectionID,
+            transform: Transform(translation: SIMD3(2, 0, 0)), renderVisible: false, kind: .camera(CameraData()))
+        scene.objects[child]?.parentID = parent.id
+        scene.objects[parent.id] = parent
+        scene.objectOrder.append(parent.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(parent.id)
+        let (usda, _, _) = try USDExporter.exportUSDA(snapshot: scene)
+        XCTAssertTrue(usda.contains("def Xform \"Hidden\""))
+        XCTAssertFalse(usda.contains("def Camera"))
+        XCTAssertTrue(usda.contains("24: (-2, 0, -4)"))
+        XCTAssertTrue(usda.contains("48: (-2, 0, -8)"))
+    }
+
+    func testQ04USDPreflightAndWriteRejectCyclesDespiteApprovedLosses() throws {
+        var scene = constraintScene(.copyLocation(targetObjectID: nil, useX: true, useY: true,
+            useZ: true, offset: .zero))
+        let child = try XCTUnwrap(scene.objectOrder.first)
+        let dependent = SceneObject(name: "Dependent", collectionID: scene.rootCollectionID,
+            parentID: child, kind: .empty)
+        scene.objects[dependent.id] = dependent
+        scene.objectOrder.append(dependent.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(dependent.id)
+        scene.objects[child]?.constraints = [ObjectConstraint(kind: .copyLocation(
+            targetObjectID: dependent.id, useX: true, useY: true, useZ: true, offset: .zero))]
+        let options = USDExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
+        let report = USDExporter.preflightUSDExport(snapshot: scene, options: options)
+        XCTAssertTrue(report.isBlocked)
+        XCTAssertTrue(report.errors.contains { $0.message.localizedCaseInsensitiveContains("cycle") })
+        XCTAssertThrowsError(try USDExporter.exportUSDZ(snapshot: scene, options: options)) { error in
+            guard case ExchangeError.blocked = error else { return XCTFail("Expected blocked motion, got \(error)") }
+        }
+    }
+
+    func testQ04USDFrozenPoseUsesExplicitClipAndAnimationApproval() throws {
+        var scene = constraintScene(.orbitAround(targetObjectID: nil, radius: 3,
+            speedDegreesPerSecond: 90, axis: .y, phaseDegrees: 0))
+        let requested = try XCTUnwrap(scene.renderSettings.activeClipID)
+        let other = AnimationClip(name: "Other", fps: 48)
+        scene.clips[other.id] = other
+        scene.renderSettings.activeClipID = other.id
+        var options = USDExportOptions(currentPoseFrame: 24, clipID: requested, approvedLosses: [.lighting])
+        XCTAssertThrowsError(try USDExporter.exportUSDA(snapshot: scene, options: options)) { error in
+            guard case ExchangeError.unapprovedLosses(let codes, _) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(codes, [.animation])
+        }
+        options.approvedLosses = [.animation]
+        let (usda, _, _) = try USDExporter.exportUSDA(snapshot: scene, options: options)
+        XCTAssertFalse(usda.contains(".timeSamples"))
+        XCTAssertFalse(usda.contains("startTimeCode"))
+        XCTAssertTrue(usda.contains("xformOp:translate = (0, 0, 3)"))
+    }
+
     private func readLE16(_ data: Data, _ off: Int) -> UInt16 {
         UInt16(data[off]) | (UInt16(data[off + 1]) << 8)
     }

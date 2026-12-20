@@ -264,6 +264,29 @@
       ],
       "properties": {
         "kind": { "const": "inspect" },
+        "pose": {
+          "type": "object",
+          "required": ["frame", "tick", "objects"],
+          "properties": {
+            "frame": { "type": "integer" },
+            "tick": { "type": "integer" },
+            "clipID": { "$ref": "#/$defs/uuid" },
+            "objects": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "worldPosition", "worldMatrixColumnMajor", "bounds"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/uuid" },
+                  "name": { "type": "string" },
+                  "worldPosition": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+                  "worldMatrixColumnMajor": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } },
+                  "bounds": { "$ref": "#/$defs/inspectResult/properties/bounds" }
+                }
+              }
+            }
+          }
+        },
         "format": { "type": "string" },
         "major": { "type": "integer", "minimum": 1 },
         "minor": { "type": "integer", "minimum": 0 },

@@ -526,7 +526,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "pose_evaluate",
-            description: "Evaluate scene pose at a given clip and frame, returning world position, rotation, matrix, and world bounds.",
+            description: "Return evaluated world position, matrix and bounds at a clip frame. rawWorldPosition is the pre-constraint origin.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "clip": MCPSchemaBuilder.string("Clip name or UUID (defaults to active clip)."),
                 "frame": MCPSchemaBuilder.integer("Frame index to evaluate (default 0)."),
@@ -1076,6 +1076,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "One-click multi-platform Asset Delivery Pipeline: validates the scene and atomically produces validated .glb, 64-byte-aligned .usdz, meter-scale .obj, a 2x2 multiview contact sheet PNG preview, and a SHA-256 checksummed delivery-manifest.json.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved conversion losses. Review before passing all."),
                     "outputDirectory": MCPSchemaBuilder.string("Destination directory path where the delivery package files will be written."),
                     "assetName": MCPSchemaBuilder.string("Base filename stem for exported artifacts (defaults to document name)."),
                     "previewSize": MCPSchemaBuilder.integer("Square resolution of the 2x2 multiview preview contact sheet (default 512)."),
@@ -2287,6 +2288,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "One-click client-ready showcase delivery bundle: atomically writes native .macpoly source, Apple Quick Look .usdz, Khronos .glb, Hardware Metal Path-Traced Beauty .png, and bundle-manifest.json with SHA-256 checksums into a target directory.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved conversion losses. Review before passing all."),
                     "outputDirectory": MCPSchemaBuilder.string("Destination directory path for the showcase bundle."),
                     "bundleName": MCPSchemaBuilder.string("Base filename stem (defaults to document name)."),
                     "width": MCPSchemaBuilder.integer("Beauty PNG width in pixels (160..2048, default 960)."),
@@ -2821,6 +2823,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "Atomically export the active scene simultaneously to BOTH Khronos glTF 2.0 (.glb) and Apple Quick Look / RealityKit (.usdz) inside a target directory with SHA-256 digests.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved conversion losses. Review before passing all."),
                     "outputDirectory": MCPSchemaBuilder.string("Destination folder path."),
                     "baseName": MCPSchemaBuilder.string("Optional output filename stem (defaults to scene name).")
                 ],
@@ -3267,6 +3270,7 @@ internal struct MCPToolRegistry: Sendable {
             description: "One-click Master Publisher: exports the active scene simultaneously to .macpoly, .glb, .usdz, .obj, and a hardware path-traced .png preview inside the specified output directory.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved conversion losses. Review before passing all."),
                     "outputDirectory": MCPSchemaBuilder.string("Destination directory where all 5 master deliverables will be written."),
                     "baseName": MCPSchemaBuilder.string("Base filename stem (defaults to active document name)."),
                     "width": MCPSchemaBuilder.integer("Preview PNG width (default 640)."),
@@ -5615,6 +5619,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleMeshSculptStroke(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let rawBrush = try requireString("brush", in: args)
         let brush: SculptBrushKind
@@ -5672,7 +5677,7 @@ internal struct MCPToolRegistry: Sendable {
             }
         }
 
-        let worldMat = snapshot.worldMatrix(objectID: obj.id)
+        let worldMat = commandMatrices[obj.id]!
         let invWorld = worldMat.inverse
         let localPoints = worldPoints.map { invWorld.transformPoint($0) }
         let center = workingMesh.bounds.center
@@ -6284,41 +6289,53 @@ internal struct MCPToolRegistry: Sendable {
             clipID = snapshot.renderSettings.activeClipID
         }
         let frame = args["frame"]?.intValue ?? 0
+        guard frame.magnitude <= UInt(Int64.max / TimeClock.ticksPerSecond) else {
+            throw MCPToolError(code: "INVALID_FRAME", message: "Frame is outside the tick range.",
+                suggestedAction: "Choose a frame in the clip.")
+        }
         let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame, quality: .full)
-        let worldMats = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: packet.evaluatedPose)
+        guard !packet.hasBlockingErrors, packet.worldMatrices.count == snapshot.objects.count else {
+            throw MCPToolError(code: "POSE_EVALUATION_FAILED",
+                message: packet.diagnostics.map(\.message).joined(separator: " "),
+                suggestedAction: "Resolve scene dependencies and retry the frame.")
+        }
+        let worldMats = packet.worldMatrices
+        let raw = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: packet.evaluatedPose)
+        func matrix(_ m: simd_double4x4) -> JSONValue {
+            .array((0..<4).flatMap { c in (0..<4).map { r in JSONValue.double(m[c][r]) } })
+        }
+
 
         if let objStr = args["object"]?.stringValue {
             let obj = try resolveObject(objStr, in: snapshot)
-            let worldMat = worldMats[obj.id] ?? obj.transform.matrix
+            let worldMat = worldMats[obj.id]!
             let worldPos = SIMD3<Double>(worldMat.columns.3.x, worldMat.columns.3.y, worldMat.columns.3.z)
             let instanceBounds = packet.instances.first(where: { $0.objectID == obj.id })?.worldBounds ?? .empty
-            let flatMatrix: [JSONValue] = [
-                worldMat.columns.0.x, worldMat.columns.0.y, worldMat.columns.0.z, worldMat.columns.0.w,
-                worldMat.columns.1.x, worldMat.columns.1.y, worldMat.columns.1.z, worldMat.columns.1.w,
-                worldMat.columns.2.x, worldMat.columns.2.y, worldMat.columns.2.z, worldMat.columns.2.w,
-                worldMat.columns.3.x, worldMat.columns.3.y, worldMat.columns.3.z, worldMat.columns.3.w
-            ].map { .double($0) }
-
             return .json(.object([
                 "objectID": .string(obj.id.uuidString),
                 "name": .string(obj.name),
                 "frame": .int(Int64(frame)),
                 "tick": .int(packet.evaluatedTick),
                 "worldPosition": .from(worldPos),
-                "worldMatrixColumnMajor": .array(flatMatrix),
+                "worldMatrixColumnMajor": matrix(worldMat),
+                "rawWorldPosition": raw[obj.id].map { .from($0.transformPoint(.zero)) } ?? .null,
+                "rawWorldMatrixColumnMajor": raw[obj.id].map(matrix) ?? .null,
                 "worldBounds": .from(instanceBounds)
             ]))
         }
 
         let poses: [JSONValue] = snapshot.objectOrder.compactMap { oid in
             guard let obj = snapshot.objects[oid] else { return nil }
-            let wm = worldMats[oid] ?? obj.transform.matrix
+            let wm = worldMats[oid]!
             let pos = SIMD3<Double>(wm.columns.3.x, wm.columns.3.y, wm.columns.3.z)
             let instBounds = packet.instances.first(where: { $0.objectID == oid })?.worldBounds
             return .object([
                 "objectID": .string(oid.uuidString),
                 "name": .string(obj.name),
                 "worldPosition": .from(pos),
+                "worldMatrixColumnMajor": matrix(wm),
+                "rawWorldPosition": raw[oid].map { .from($0.transformPoint(.zero)) } ?? .null,
+                "rawWorldMatrixColumnMajor": raw[oid].map(matrix) ?? .null,
                 "worldBounds": instBounds.map(JSONValue.from) ?? .null
             ])
         }
@@ -6730,6 +6747,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleMeshBoolean(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let (objA, meshIDA, meshA) = try resolveMeshObject(try requireString("objectA", in: args), in: snapshot)
         let (objB, _, meshB) = try resolveMeshObject(try requireString("objectB", in: args), in: snapshot)
         guard objA.id != objB.id else {
@@ -6751,8 +6769,8 @@ internal struct MCPToolRegistry: Sendable {
         }
         let deleteB = args["deleteB"]?.boolValue ?? false
 
-        let worldA = snapshot.worldMatrix(objectID: objA.id)
-        let worldB = snapshot.worldMatrix(objectID: objB.id)
+        let worldA = commandMatrices[objA.id]!
+        let worldB = commandMatrices[objB.id]!
         let bToA = worldA.inverse * worldB
 
         let resultMesh = try meshA.boolean(with: meshB, otherToSelf: bToA, op: op).get()
@@ -6782,6 +6800,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleMeshBisect(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let rawOrigin = args["planeOrigin"]?.vec3Value ?? .zero
         let rawNormal = args["planeNormal"]?.vec3Value ?? SIMD3<Double>(0, 1, 0)
@@ -6799,7 +6818,7 @@ internal struct MCPToolRegistry: Sendable {
             }
             localNormal = n
         } else {
-            let invWorld = snapshot.worldMatrix(objectID: obj.id).inverse
+            let invWorld = commandMatrices[obj.id]!.inverse
             localOrigin = invWorld.transformPoint(rawOrigin)
             guard let n = invWorld.transformNormal(rawNormal).normalized() else {
                 throw MCPToolError(code: "INVALID_NORMAL", message: "planeNormal cannot be zero-length.")
@@ -7065,6 +7084,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleBakeMaps(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let (lowObj, _, lowMesh) = try resolveMeshObject(try requireString("lowPolyObject", in: args), in: snapshot)
         let (highObj, _, highMesh) = try resolveMeshObject(try requireString("highPolyObject", in: args), in: snapshot)
 
@@ -7100,8 +7120,8 @@ internal struct MCPToolRegistry: Sendable {
         let assignToMaterial = args["assignToMaterial"]?.boolValue ?? true
         let includeBase64 = args["includeBase64Image"]?.boolValue ?? false
 
-        let lowWorld = snapshot.worldMatrix(objectID: lowObj.id)
-        let highWorld = snapshot.worldMatrix(objectID: highObj.id)
+        let lowWorld = commandMatrices[lowObj.id]!
+        let highWorld = commandMatrices[highObj.id]!
         let highToLow = lowWorld.inverse * highWorld
 
         let pngData = try lowMesh.bakeMapPNG(
@@ -7299,6 +7319,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleRigBindAutomaticWeights(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let objIdent = try requireString("object", in: args)
         let skelIdent = try requireString("skeleton", in: args)
         let useDQS = args["useDualQuaternion"]?.boolValue ?? false
@@ -7306,7 +7327,7 @@ internal struct MCPToolRegistry: Sendable {
         let (obj, _, mesh) = try resolveMeshObject(objIdent, in: snapshot)
         let skeleton = try resolveSkeleton(skelIdent, in: snapshot)
 
-        let meshWorld = snapshot.worldMatrix(objectID: obj.id)
+        let meshWorld = commandMatrices[obj.id]!
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
             meshWorldMatrix: meshWorld,
@@ -7377,6 +7398,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleRigAddIK(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let skelIdent = try requireString("skeleton", in: args)
         let eeIdent = try requireString("endEffectorJoint", in: args)
 
@@ -7405,7 +7427,7 @@ internal struct MCPToolRegistry: Sendable {
             }
             targetWorldPos = explicitPos
         } else if let tid = targetObjectID {
-            targetWorldPos = snapshot.worldMatrix(objectID: tid).transformPoint(.zero)
+            targetWorldPos = commandMatrices[tid]!.transformPoint(.zero)
         } else {
             let restMats = skeleton.restWorldMatrices()
             if let m = restMats[eeJoint.id] {
@@ -8869,6 +8891,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleRigPaintWeights(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let (obj, _, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         guard case .mesh(let mData) = obj.kind,
               let binding = mData.skinBinding,
@@ -8898,7 +8921,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "INVALID_MODE", message: "Unsupported weight paint mode '\(modeStr)'.", suggestedAction: "Use add, subtract, smooth, or set.")
         }
 
-        let worldMat = snapshot.worldMatrix(objectID: obj.id)
+        let worldMat = commandMatrices[obj.id]!
         let (newBinding, result) = binding.paintingWeights(
             mesh: baseMesh,
             worldMatrix: worldMat,
@@ -8996,8 +9019,9 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handlePhysicsSimulateCloth(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let (obj, meshID, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        let worldMat = snapshot.worldMatrix(objectID: obj.id)
+        let worldMat = commandMatrices[obj.id]!
 
         // Collect other scene meshes as approximate spherical collision obstacles
         var obstacles: [(centerWorld: SIMD3<Double>, radius: Double)] = []
@@ -9007,7 +9031,7 @@ internal struct MCPToolRegistry: Sendable {
                   case .mesh(let om) = other.kind,
                   let otherMesh = snapshot.meshes[om.meshID],
                   otherMesh.bounds.isValid else { continue }
-            let wm = snapshot.worldMatrix(objectID: oid)
+            let wm = commandMatrices[oid]!
             let localCenter = (otherMesh.bounds.min + otherMesh.bounds.max) * 0.5
             let wc4 = wm * SIMD4<Double>(localCenter.x, localCenter.y, localCenter.z, 1.0)
             let rad = simd_length((otherMesh.bounds.max - otherMesh.bounds.min) * other.transform.scale) * 0.42
@@ -9070,6 +9094,20 @@ internal struct MCPToolRegistry: Sendable {
         ]))
     }
 
+    /// Reject a blocked format before replacing any member of a delivery bundle.
+    private func validateDelivery(_ snapshot: DocumentSnapshot, args: [String: JSONValue], obj: Bool) throws -> Set<ExchangeLossCode> {
+        let allowed = parseLossCodes(args["allowLoss"])
+        var reports = [GLBExporter.preflightGLBExport(snapshot: snapshot),
+                       USDExporter.preflightUSDExport(snapshot: snapshot)]
+        if obj { reports.append(OBJExchange.preflightOBJExport(snapshot: snapshot)) }
+        for report in reports where report.isBlocked { throw ExchangeError.blocked(report) }
+        for report in reports {
+            let missing = report.requiredLossCodes.subtracting(allowed)
+            if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, report) }
+        }
+        return allowed
+    }
+
     private func handleDeliverAssetPackage(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let outDirStr = try requireString("outputDirectory", in: args)
@@ -9086,9 +9124,9 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let evaluator = SceneEvaluator()
-        let allLosses = Set(ExchangeLossCode.allCases)
+        let allLosses = try validateDelivery(snapshot, args: args, obj: true)
 
-        // 1. Export GLB (auto-approving standard format losses)
+        // 1. Export GLB after all format preflights
         let glbURL = outDirURL.appendingPathComponent("\(stem).glb")
         _ = try GLBExporter.exportGLB(
             snapshot: snapshot,
@@ -9636,31 +9674,36 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - V2.7 Precision Layout & Cinema Camera Framing
 
-    private func computeWorldBounds(of oid: ObjectID, in snapshot: DocumentSnapshot) -> BoundingBox3d {
-        guard let obj = snapshot.objects[oid] else { return .empty }
-        let wm = snapshot.worldMatrix(objectID: oid)
-        if case .mesh(let mData) = obj.kind, let mesh = snapshot.meshes[mData.meshID], mesh.bounds.isValid {
-            var lo = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
-            var hi = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
-            let bLo = mesh.bounds.min, bHi = mesh.bounds.max
-            for cx in [bLo.x, bHi.x] {
-                for cy in [bLo.y, bHi.y] {
-                    for cz in [bLo.z, bHi.z] {
-                        let wp4 = wm * SIMD4<Double>(cx, cy, cz, 1.0)
-                        let wp = SIMD3<Double>(wp4.x, wp4.y, wp4.z)
-                        lo = simd_min(lo, wp)
-                        hi = simd_max(hi, wp)
-                    }
-                }
-            }
-            return BoundingBox3d(min: lo, max: hi)
+    /// Commands without a timeline parameter operate at the active clip's first frame.
+    private func commandPose(_ snapshot: DocumentSnapshot) throws -> EvaluatedPose {
+        let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }
+        let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip?.id, frame: clip?.startFrame ?? 0)
+        guard !result.hasErrors else {
+            throw MCPToolError(code: "POSE_EVALUATION_FAILED", message: result.diagnostics.map(\.message).joined(separator: " "),
+                suggestedAction: "Fix the active clip.")
         }
-        let p = SIMD3<Double>(wm.columns.3.x, wm.columns.3.y, wm.columns.3.z)
-        return BoundingBox3d(min: p, max: p)
+        return result.pose
+    }
+
+    private func commandWorlds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: simd_double4x4] {
+        try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: commandPose(snapshot))
+    }
+
+    private func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
+        let pose = try commandPose(snapshot)
+        let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: pose.clipID, tick: pose.evaluatedTick, quality: .full)
+        guard !packet.hasBlockingErrors else {
+            throw MCPToolError(code: "POSE_EVALUATION_FAILED", message: packet.diagnostics.map(\.message).joined(separator: " "),
+                suggestedAction: "Fix blocking scene diagnostics.")
+        }
+        var bounds = packet.worldMatrices.mapValues { BoundingBox3d.empty.expanded(by: $0.transformPoint(.zero)) }
+        for instance in packet.instances { bounds[instance.objectID] = instance.worldBounds }
+        return bounds
     }
 
     private func handleSceneAlignAndDistribute(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         guard let rawObjs = args["objects"]?.arrayValue, !rawObjs.isEmpty else {
             throw MCPToolError(code: "MISSING_OBJECTS", message: "'objects' array must contain at least one object.")
         }
@@ -9671,7 +9714,7 @@ internal struct MCPToolRegistry: Sendable {
         for item in rawObjs {
             guard let idStr = item.stringValue else { continue }
             let obj = try resolveObject(idStr, in: snapshot)
-            resolved.append((obj, computeWorldBounds(of: obj.id, in: snapshot)))
+            resolved.append((obj, (poseBounds[obj.id] ?? .empty)))
         }
         guard !resolved.isEmpty else {
             throw MCPToolError(code: "NO_VALID_OBJECTS", message: "No valid objects resolved for alignment.")
@@ -9751,6 +9794,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleCameraFrameSubject(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let azimuthDeg = args["azimuthDegrees"]?.doubleValue ?? 32.0
         let elevationDeg = max(-60.0, min(85.0, args["elevationDegrees"]?.doubleValue ?? 24.0))
         let focalMM = max(12.0, min(300.0, args["focalLengthMM"]?.doubleValue ?? 50.0))
@@ -9775,7 +9819,7 @@ internal struct MCPToolRegistry: Sendable {
         var bMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
         var found = false
         for oid in targetIDs {
-            let b = computeWorldBounds(of: oid, in: snapshot)
+            let b = (poseBounds[oid] ?? .empty)
             if b.isValid {
                 bMin = simd_min(bMin, b.min)
                 bMax = simd_max(bMax, b.max)
@@ -10176,6 +10220,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneScatterObjects(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let commandMatrices = try commandWorlds(snapshot)
         let srcRef = try requireString("sourceObject", in: args)
         let (srcObj, _, srcMesh) = try resolveMeshObject(srcRef, in: snapshot)
         guard case .mesh(let srcMeshData) = srcObj.kind else {
@@ -10203,7 +10248,7 @@ internal struct MCPToolRegistry: Sendable {
         if let surfRef = args["surfaceObject"]?.stringValue {
             let (surfObj, _, surfMesh) = try resolveMeshObject(surfRef, in: snapshot)
             let b = surfMesh.bounds
-            let wm = snapshot.worldMatrix(objectID: surfObj.id)
+            let wm = commandMatrices[surfObj.id]!
             let minW = wm * SIMD4<Double>(b.min.x, b.min.y, b.min.z, 1.0)
             let maxW = wm * SIMD4<Double>(b.max.x, b.max.y, b.max.z, 1.0)
             let cx = (minW.x + maxW.x) * 0.5
@@ -10615,6 +10660,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneHealthAudit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         var meshCount = 0
         var lightCount = 0
         var cameraCount = 0
@@ -10635,14 +10681,9 @@ internal struct MCPToolRegistry: Sendable {
                 meshCount += 1
                 if let mesh = snapshot.meshes[mData.meshID] {
                     totalTriangles += Int(ModifierStackEvaluator.derivedTriangleCount(of: mesh))
-                    let b = mesh.bounds
-                    let mat = snapshot.worldMatrix(objectID: id)
-                    for c in [
-                        SIMD3(b.min.x, b.min.y, b.min.z), SIMD3(b.max.x, b.max.y, b.max.z)
-                    ] {
-                        let w4 = mat * SIMD4<Double>(c.x, c.y, c.z, 1.0)
-                        minP = simd_min(minP, SIMD3(w4.x, w4.y, w4.z))
-                        maxP = simd_max(maxP, SIMD3(w4.x, w4.y, w4.z))
+                    if let box = poseBounds[id], box.isValid {
+                        minP = simd_min(minP, box.min)
+                        maxP = simd_max(maxP, box.max)
                         hasBounds = true
                     }
                 }
@@ -11144,7 +11185,7 @@ internal struct MCPToolRegistry: Sendable {
 
         let startTime = CFAbsoluteTimeGetCurrent()
         let evaluator = SceneEvaluator()
-        let allLosses = Set(ExchangeLossCode.allCases)
+        let allLosses = try validateDelivery(snapshot, args: args, obj: false)
 
         // 1. Native .macpoly package
         let macpolyURL = outDir.appendingPathComponent("\(stem).macpoly")
@@ -11723,6 +11764,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneCreateRimBackdropLights(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let style = (args["style"]?.stringValue ?? "warmHero")
         let scale = max(0.1, min(10.0, args["intensityScale"]?.doubleValue ?? 1.0))
         var bMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
@@ -11730,12 +11772,12 @@ internal struct MCPToolRegistry: Sendable {
         var found = false
         if let targetRef = args["targetObject"]?.stringValue {
             let obj = try resolveObject(targetRef, in: snapshot)
-            let b = computeWorldBounds(of: obj.id, in: snapshot)
+            let b = (poseBounds[obj.id] ?? .empty)
             if b.isValid { bMin = b.min; bMax = b.max; found = true }
         } else {
             for oid in snapshot.objectOrder {
                 guard let o = snapshot.objects[oid], o.viewportVisible, o.kind.meshData != nil else { continue }
-                let b = computeWorldBounds(of: oid, in: snapshot)
+                let b = (poseBounds[oid] ?? .empty)
                 if b.isValid { bMin = simd_min(bMin, b.min); bMax = simd_max(bMax, b.max); found = true }
             }
         }
@@ -11841,6 +11883,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleCameraCreateDollyZoomClip(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let clipName = args["clipName"]?.stringValue ?? "CinemaPushIn"
         let frameCount = max(12, min(480, args["frameCount"]?.intValue ?? 72))
         let fps = max(12, min(60, args["fps"]?.intValue ?? 24))
@@ -11852,12 +11895,12 @@ internal struct MCPToolRegistry: Sendable {
         var found = false
         if let targetRef = args["targetObject"]?.stringValue {
             let obj = try resolveObject(targetRef, in: snapshot)
-            let b = computeWorldBounds(of: obj.id, in: snapshot)
+            let b = (poseBounds[obj.id] ?? .empty)
             if b.isValid { bMin = b.min; bMax = b.max; found = true }
         } else {
             for oid in snapshot.objectOrder {
                 guard let o = snapshot.objects[oid], o.viewportVisible, o.kind.meshData != nil else { continue }
-                let b = computeWorldBounds(of: oid, in: snapshot)
+                let b = (poseBounds[oid] ?? .empty)
                 if b.isValid { bMin = simd_min(bMin, b.min); bMax = simd_max(bMax, b.max); found = true }
             }
         }
@@ -11950,9 +11993,10 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneCreateShowcasePedestal(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let targetRef = try requireString("targetObject", in: args)
         let hero = try resolveObject(targetRef, in: snapshot)
-        let bounds = computeWorldBounds(of: hero.id, in: snapshot)
+        let bounds = (poseBounds[hero.id] ?? .empty)
         let h = max(0.2, min(3.0, args["height"]?.doubleValue ?? 0.72))
         let margin = max(1.1, min(3.0, args["marginScale"]?.doubleValue ?? 1.35))
         let matID: MaterialID? = try args["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
@@ -12144,7 +12188,7 @@ internal struct MCPToolRegistry: Sendable {
         let dirURL = resolvePathURL(dirPath)
         try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
         let stem = args["baseName"]?.stringValue ?? (snapshot.name.isEmpty ? "Scene" : snapshot.name)
-        let allLosses = Set(ExchangeLossCode.allCases)
+        let allLosses = try validateDelivery(snapshot, args: args, obj: false)
         let glbURL = dirURL.appendingPathComponent("\(stem).glb")
         _ = try GLBExporter.exportGLB(
             snapshot: snapshot,
@@ -12192,11 +12236,12 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneNormalizeScale(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let ref = try requireString("object", in: args)
         let obj = try resolveObject(ref, in: snapshot)
         let targetH = max(0.01, min(500.0, args["targetHeightMeters"]?.doubleValue ?? 2.0))
         let keepGrounded = args["keepGrounded"]?.boolValue ?? true
-        let bounds = computeWorldBounds(of: obj.id, in: snapshot)
+        let bounds = (poseBounds[obj.id] ?? .empty)
         let curH = bounds.isValid ? max(1e-4, bounds.extents.y) : 1.0
         let factor = targetH / curH
         var xf = obj.transform
@@ -12309,13 +12354,14 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneFocusCameraOnObject(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let ref = try requireString("object", in: args)
         let hero = try resolveObject(ref, in: snapshot)
         let azDeg = args["azimuthDegrees"]?.doubleValue ?? 28.0
         let elDeg = max(-45.0, min(80.0, args["elevationDegrees"]?.doubleValue ?? 18.0))
         let focalMM = max(18.0, min(200.0, args["focalLengthMM"]?.doubleValue ?? 50.0))
         let distScale = max(1.2, min(12.0, args["distanceScale"]?.doubleValue ?? 3.0))
-        let b = computeWorldBounds(of: hero.id, in: snapshot)
+        let b = (poseBounds[hero.id] ?? .empty)
         let center = b.isValid ? b.center : hero.transform.translation
         let rad = b.isValid ? max(0.25, simd_length(b.extents) * 0.5) : 1.0
         let dist = rad * distScale * (focalMM / 50.0)
@@ -12338,12 +12384,13 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneCreateReflectionPool(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
+        let poseBounds = try commandBounds(snapshot)
         let poolW = max(1.0, min(40.0, args["width"]?.doubleValue ?? 5.5))
         let poolL = max(1.5, min(60.0, args["length"]?.doubleValue ?? 10.0))
         var center = SIMD3<Double>(0, 0, poolL * 0.5 + 1.0)
         if let targetRef = args["targetObject"]?.stringValue {
             let hero = try resolveObject(targetRef, in: snapshot)
-            let b = computeWorldBounds(of: hero.id, in: snapshot)
+            let b = (poseBounds[hero.id] ?? .empty)
             if b.isValid {
                 center = SIMD3(b.center.x, 0.0, b.max.z + poolL * 0.5 + 0.8)
             }
@@ -13056,13 +13103,14 @@ internal struct MCPToolRegistry: Sendable {
         let objPath     = (outDir as NSString).appendingPathComponent("\(stem).obj")
         let pngPath     = (outDir as NSString).appendingPathComponent("\(stem).png")
 
+        _ = try validateDelivery(snapshot, args: args, obj: true)
         let saveRes = try await handleSceneSave(["path": .string(macpolyPath)])
         if saveRes.isError { return saveRes }
-        let glbRes = try await handleExportGLB(["outputPath": .string(glbPath), "allowLoss": .array([.string("all")])])
+        let glbRes = try await handleExportGLB(["outputPath": .string(glbPath), "allowLoss": args["allowLoss"] ?? .array([])])
         if glbRes.isError { return glbRes }
-        let usdzRes = try await handleExportUSDZ(["outputPath": .string(usdzPath), "allowLoss": .array([.string("all")])])
+        let usdzRes = try await handleExportUSDZ(["outputPath": .string(usdzPath), "allowLoss": args["allowLoss"] ?? .array([])])
         if usdzRes.isError { return usdzRes }
-        let objRes = try await handleExportOBJ(["outputPath": .string(objPath), "allowLoss": .array([.string("all")])])
+        let objRes = try await handleExportOBJ(["outputPath": .string(objPath), "allowLoss": args["allowLoss"] ?? .array([])])
         if objRes.isError { return objRes }
         let width = Int(args["width"]?.intValue ?? 640)
         let height = Int(args["height"]?.intValue ?? 400)

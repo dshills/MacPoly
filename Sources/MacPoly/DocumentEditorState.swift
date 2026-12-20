@@ -268,6 +268,7 @@ public final class DocumentEditorState {
 
     public enum ExchangeSheetKind: Identifiable, Sendable {
         case exportGLB(currentPose: Bool)
+        case exportUSDZ(currentPose: Bool)
         case importGLB
         case exportOBJ
         case importOBJ
@@ -275,6 +276,7 @@ public final class DocumentEditorState {
         public var id: String {
             switch self {
             case .exportGLB(let pose): return pose ? "exportGLBPose" : "exportGLB"
+            case .exportUSDZ(let pose): return pose ? "exportUSDZPose" : "exportUSDZ"
             case .importGLB: return "importGLB"
             case .exportOBJ: return "exportOBJ"
             case .importOBJ: return "importOBJ"
@@ -512,19 +514,13 @@ public final class DocumentEditorState {
         for oid in snapshot.objectOrder {
             guard snapshot.effectiveViewportVisible(objectID: oid),
                   let obj = snapshot.objects[oid] else { continue }
-            let worldMat: simd_double4x4
-            if let pose {
-                let mats = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: pose)
-                worldMat = mats[oid] ?? snapshot.worldMatrix(objectID: oid)
-            } else {
-                worldMat = snapshot.worldMatrix(objectID: oid)
-            }
+            guard let worldMat = currentPacket?.worldMatrices[oid] else { continue }
             let isSel = selectedSet.contains(oid)
             switch obj.kind {
             case .camera(let cam):
                 let fl: Double
                 switch cam.projection {
-                case .perspective(let f): fl = f
+                case .perspective(let f): fl = pose?.cameraFocalLengths[oid] ?? f
                 case .orthographic: fl = 36.0
                 }
                 icons.append(SceneIconOverlayItem(
@@ -634,8 +630,8 @@ public final class DocumentEditorState {
            let activeObj = snapshot.objects[activeOID],
            case .mesh(let mData) = activeObj.kind,
            let binding = mData.skinBinding,
-           let mesh = snapshot.meshes[mData.meshID] {
-            let worldMat = snapshot.worldMatrix(objectID: activeOID)
+           let mesh = snapshot.meshes[mData.meshID],
+           let worldMat = currentPacket?.worldMatrices[activeOID] {
             let verts = Array(mesh.vertices)
             let step = max(1, verts.count / 2500)
             heatmapPoints.reserveCapacity(min(verts.count, 2500))
@@ -1260,10 +1256,25 @@ public final class DocumentEditorState {
         preferences.lastEditorCamera = editorCamera.persisted
     }
 
+    public func evaluatedBounds(_ ids: [ObjectID]) -> BoundingBox3d {
+        guard let packet = currentPacket, !packet.hasBlockingErrors else { return .empty }
+        let selected = Set(ids)
+        var bounds = BoundingBox3d.empty
+        var found = Set<ObjectID>()
+        for instance in packet.instances where selected.contains(instance.objectID) {
+            bounds = bounds.union(instance.worldBounds)
+            found.insert(instance.objectID)
+        }
+        for oid in selected.subtracting(found) {
+            if let world = packet.worldMatrices[oid] { bounds = bounds.expanded(by: world.transformPoint(.zero)) }
+        }
+        return bounds
+    }
+
     public func frameSelection() {
         var bounds = BoundingBox3d.empty
         if selection.mode == .edit, let activeID = selection.activeObjectID, let mesh = activeMeshHandle {
-            let wm = snapshot.worldMatrix(objectID: activeID)
+            guard let wm = currentPacket?.worldMatrices[activeID] else { return }
             let vIDs = selectedVerticesForCurrentDomain(in: mesh)
             if !vIDs.isEmpty {
                 for vid in vIDs {
@@ -1274,7 +1285,7 @@ public final class DocumentEditorState {
             }
         }
         if !bounds.isValid && !selection.selectedObjectIDs.isEmpty {
-            bounds = MeasurementTools.worldBounds(objectIDs: selection.selectedObjectIDs, in: snapshot)
+            bounds = evaluatedBounds(Array(selection.selectedObjectIDs))
         }
         if !bounds.isValid {
             bounds = currentPacket?.sceneBounds ?? .empty
@@ -1286,7 +1297,7 @@ public final class DocumentEditorState {
 
     public func frameVisibleScene() {
         let visibleIDs = snapshot.objectOrder.filter { snapshot.effectiveViewportVisible(objectID: $0) }
-        var bounds = MeasurementTools.worldBounds(objectIDs: visibleIDs, in: snapshot)
+        var bounds = evaluatedBounds(visibleIDs)
         if !bounds.isValid, let packetBounds = currentPacket?.sceneBounds, packetBounds.isValid {
             bounds = packetBounds
         }
@@ -2491,16 +2502,17 @@ public final class DocumentEditorState {
               let baseMesh = snapshot.meshes[mData.meshID] else { return }
         do {
             // Build live ModifierSceneContext so Boolean modifiers bake cleanly with exact world-to-local transforms!
-            let hostWorld = worldMatrixForObject(activeID, in: snapshot)
+            guard let hostWorld = currentPacket?.worldMatrices[activeID] else { return }
             var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
             for mod in mData.modifiers where mod.enabled {
                 if case .boolean(_, let tid) = mod.kind, let tid, tid != activeID,
                    let tObj = snapshot.objects[tid],
                    case .mesh(let tData) = tObj.kind,
                    let tMesh = snapshot.meshes[tData.meshID] {
+                    guard let targetWorld = currentPacket?.worldMatrices[tid] else { return }
                     targets[tid] = ModifierTargetMeshInfo(
                         mesh: tMesh,
-                        worldMatrix: worldMatrixForObject(tid, in: snapshot),
+                        worldMatrix: targetWorld,
                         meshHash: tMesh.contentHashHex
                     )
                 }
@@ -2517,22 +2529,6 @@ public final class DocumentEditorState {
         } catch {
             reportTransientError(error.localizedDescription)
         }
-    }
-
-    private func worldMatrixForObject(_ id: ObjectID, in snap: DocumentSnapshot) -> simd_double4x4 {
-        var chain: [SceneObject] = []
-        var cursor: ObjectID? = id
-        var guardDepth = 0
-        while let cid = cursor, let o = snap.objects[cid], guardDepth < 64 {
-            chain.append(o)
-            cursor = o.parentID
-            guardDepth += 1
-        }
-        var m = matrix_identity_double4x4
-        for o in chain.reversed() {
-            m = m * o.transform.matrix
-        }
-        return m
     }
 
     // MARK: - Sculpt Stroke Lifecycle (GEO-04)
@@ -2589,7 +2585,7 @@ public final class DocumentEditorState {
               let oid = activeSculptObjectID,
               let meshID = activeSculptMeshID else { return }
 
-        let invWorld = snapshot.worldMatrix(objectID: oid).inverse
+        guard let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
         let localPos = invWorld.transformPoint(worldPoint)
         let localPrev = invWorld.transformPoint(lastSculptWorldPos ?? worldPoint)
         let localNorm = invWorld.transformNormal(worldNormal)
@@ -3149,7 +3145,7 @@ public final class DocumentEditorState {
             targetImageName = "\(obj.name)_BaseColor.png"
         }
 
-        let invWorld = snapshot.worldMatrix(objectID: activeID).inverse
+        guard let invWorld = currentPacket?.worldMatrices[activeID]?.inverse else { return false }
         let localOrigin = invWorld.transformPoint(rayOriginWorld)
         guard let localDir = invWorld.transformDirection(rayDirectionWorld).normalized() else {
             return false
@@ -3185,7 +3181,7 @@ public final class DocumentEditorState {
               let oid = activePaintObjectID,
               let mesh = activePaintMesh else { return }
 
-        let invWorld = snapshot.worldMatrix(objectID: oid).inverse
+        guard let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
         let localOrigin = invWorld.transformPoint(rayOriginWorld)
         guard let localDir = invWorld.transformDirection(rayDirectionWorld).normalized() else { return }
 
@@ -3334,7 +3330,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a mesh object and choose a valid skeleton to bind.")
             return
         }
-        let worldMat = snapshot.worldMatrix(objectID: activeID)
+        guard let worldMat = currentPacket?.worldMatrices[activeID] else { return }
         let binding = MeshSkinBinding.computeAutomaticWeights(
             mesh: mesh,
             meshWorldMatrix: worldMat,
@@ -3940,7 +3936,7 @@ public final class DocumentEditorState {
             return selection.cursor3D
         }
         if selection.mode == .edit, let activeID = selection.activeObjectID, let mesh = activeMeshHandle {
-            let wm = snapshot.worldMatrix(objectID: activeID)
+            guard let wm = currentPacket?.worldMatrices[activeID] else { return nil }
             let vIDs = selectedVerticesForCurrentDomain(in: mesh)
             guard !vIDs.isEmpty else { return nil }
             var sum = SIMD3<Double>.zero
@@ -3955,20 +3951,21 @@ public final class DocumentEditorState {
         }
         guard !selection.selectedObjectIDs.isEmpty else { return nil }
         if pivotMode == .activeElement, let activeID = selection.activeObjectID {
-            return snapshot.worldMatrix(objectID: activeID).transformPoint(.zero)
+            return currentPacket?.worldMatrices[activeID]?.transformPoint(.zero)
         }
         var sum = SIMD3<Double>.zero
         var count = 0
         for oid in selection.selectedObjectIDs {
-            sum += snapshot.worldMatrix(objectID: oid).transformPoint(.zero)
+            guard let wm = currentPacket?.worldMatrices[oid] else { return nil }
+            sum += wm.transformPoint(.zero)
             count += 1
         }
         return count > 0 ? sum / Double(count) : nil
     }
 
     public func constraintBasisMatrix() -> simd_double3x3 {
-        if transformSpace == .local, let activeID = selection.activeObjectID {
-            let m = snapshot.worldMatrix(objectID: activeID).upperLeft3x3
+        if transformSpace == .local, let activeID = selection.activeObjectID,
+           let m = currentPacket?.worldMatrices[activeID]?.upperLeft3x3 {
             let c0 = m.columns.0.normalized() ?? SIMD3<Double>(1, 0, 0)
             let c1 = m.columns.1.normalized() ?? SIMD3<Double>(0, 1, 0)
             let c2 = m.columns.2.normalized() ?? SIMD3<Double>(0, 0, 1)

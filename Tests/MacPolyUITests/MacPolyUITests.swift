@@ -49,6 +49,22 @@ final class MacPolyUITests: XCTestCase {
         return nil
     }
 
+    @MainActor
+    func testCurrentPoseExportMenusOpenPreflightBeforeDestinationPicker() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        for format in ["GLB", "USDZ"] {
+            app.menuBars.menuBarItems["File"].click()
+            app.menuItems["Export Current Pose \(format)…"].click()
+            let pose = app.descendants(matching: .any).matching(identifier: "macpoly.exchange.poseFrame").firstMatch
+            XCTAssertTrue(pose.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["macpoly.exchange.confirmExport"].exists)
+            app.buttons["Cancel"].firstMatch.click()
+            XCTAssertTrue(pose.waitForNonExistence(timeout: 5))
+        }
+    }
+
     // MARK: - 1. Launch & Default Cube in Scene Tree
 
     @MainActor

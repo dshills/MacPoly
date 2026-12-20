@@ -4,14 +4,14 @@ import UniformTypeIdentifiers
 import PolyCore
 import PolyExchange
 
-// MARK: - GLB & OBJ Import/Export Sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
+// MARK: - GLB, USDZ & OBJ Import/Export Sheets with Explicit Loss-Code Checklists (IO-01 / IO-02)
 
 public struct ExchangeSheetContainerView: View {
     @Bindable var editorState: DocumentEditorState
     let kind: DocumentEditorState.ExchangeSheetKind
     @Environment(\.dismiss) private var dismiss
 
-    // GLB Export state
+    // GLB & USDZ Export state
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var currentPoseFrame: Int = 0
@@ -39,7 +39,9 @@ public struct ExchangeSheetContainerView: View {
         VStack(alignment: .leading, spacing: 12) {
             switch kind {
             case .exportGLB(let currentPose):
-                glbExportBody(currentPose: currentPose)
+                sceneExportBody(format: "GLB", currentPose: currentPose)
+            case .exportUSDZ(let currentPose):
+                sceneExportBody(format: "USDZ", currentPose: currentPose)
             case .importGLB:
                 glbImportBody
             case .exportOBJ:
@@ -60,11 +62,11 @@ public struct ExchangeSheetContainerView: View {
         .accessibilityIdentifier("macpoly.exchange.sheet")
     }
 
-    // MARK: - GLB Export (IO-01)
+    // MARK: - Scene and current pose export (IO-01)
 
-    private func glbExportBody(currentPose: Bool) -> some View {
+    private func sceneExportBody(format: String, currentPose: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(currentPose ? "Export Current Pose as GLB (glTF 2.0)" : "Export Scene as GLB (glTF 2.0)")
+            Text(currentPose ? "Export Current Pose as \(format)" : "Export Scene as \(format)")
                 .font(.headline)
 
             if editorState.hasActivePreview {
@@ -77,11 +79,14 @@ public struct ExchangeSheetContainerView: View {
                 .disabled(editorState.selection.selectedObjectIDs.isEmpty)
                 .onChange(of: exportSelectedOnly) { _, _ in runPreflight() }
 
-            Toggle("Include Viewport-Hidden Render-Enabled Objects", isOn: $includeHiddenRenderEnabled)
-                .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+            if case .exportGLB = kind {
+                Toggle("Include Viewport-Hidden Render-Enabled Objects", isOn: $includeHiddenRenderEnabled)
+                    .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+            }
 
             if currentPose {
-                Stepper("Frozen Pose Frame: \(currentPoseFrame)", value: $currentPoseFrame, in: 0...10_000)
+                Stepper("Frozen Pose Frame: \(currentPoseFrame)", value: $currentPoseFrame, in: 0...max(10_000, editorState.activeClip?.endFrame ?? 0, editorState.currentFrame))
+                    .accessibilityIdentifier("macpoly.exchange.poseFrame")
                     .onChange(of: currentPoseFrame) { _, _ in runPreflight() }
             }
 
@@ -90,8 +95,8 @@ public struct ExchangeSheetContainerView: View {
             HStack {
                 Button("Cancel") { dismiss() }
                 Spacer()
-                Button("Export GLB…") {
-                    performGLBExport(currentPose: currentPose)
+                Button("Export \(format)…") {
+                    performSceneExport(format: format, currentPose: currentPose)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(preflightReport.isBlocked || !allRequiredLossesApproved)
@@ -243,15 +248,16 @@ public struct ExchangeSheetContainerView: View {
                         }
                     }
 
-                    if preflightReport.losses.isEmpty {
+                    if !preflightReport.isBlocked && preflightReport.losses.isEmpty {
                         Label("No lossy conversions detected.", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
-                    } else {
-                        Text("Approve each class of omission before writing:")
+                    } else if !preflightReport.isBlocked {
+                        Text("Approve each class of omission before writing")
                             .font(.caption.weight(.semibold))
                         ForEach(Array(preflightReport.requiredLossCodes).sorted(by: { $0.rawValue < $1.rawValue }), id: \.self) { code in
-                            let detail = preflightReport.losses.first(where: { $0.code == code })?.message ?? code.rawValue
+                            let detail = preflightReport.losses.filter { $0.code == code }
+                                .map(\.message).joined(separator: "\n")
                             Toggle(isOn: Binding(
                                 get: { approvedLosses.contains(code) },
                                 set: { checked in
@@ -291,22 +297,44 @@ public struct ExchangeSheetContainerView: View {
 
     // MARK: - Actions
 
+    private var exportIDs: Set<ObjectID>? {
+        exportSelectedOnly ? Set(editorState.selection.selectedObjectIDs) : nil
+    }
+
+    private func glbOptions(currentPose: Bool) -> GLBExportOptions {
+        GLBExportOptions(
+            selectedObjectIDs: exportIDs,
+            currentPoseFrame: currentPose ? currentPoseFrame : nil,
+            clipID: currentPose ? editorState.activeClip?.id : nil,
+            includeHiddenRenderEnabled: includeHiddenRenderEnabled,
+            approvedLosses: approvedLosses,
+            evaluator: editorState.evaluator
+        )
+    }
+
+    private func usdOptions(currentPose: Bool) -> USDExportOptions {
+        USDExportOptions(
+            selectedObjectIDs: exportIDs,
+            includeAnimation: !currentPose,
+            currentPoseFrame: currentPose ? currentPoseFrame : nil,
+            clipID: editorState.activeClip?.id,
+            approvedLosses: approvedLosses,
+            evaluator: editorState.evaluator
+        )
+    }
+
     private func runPreflight() {
         errorMessage = nil
-        let selected: Set<ObjectID>? = exportSelectedOnly ? Set(editorState.selection.selectedObjectIDs) : nil
+        approvedLosses.removeAll()
+        let snapshot = editorState.committedSnapshot
         switch kind {
         case .exportGLB(let currentPose):
-            let opts = GLBExportOptions(
-                selectedObjectIDs: selected,
-                currentPoseFrame: currentPose ? currentPoseFrame : nil,
-                includeHiddenRenderEnabled: includeHiddenRenderEnabled,
-                approvedLosses: approvedLosses,
-                evaluator: editorState.evaluator
-            )
-            preflightReport = preflightGLBExport(snapshot: editorState.committedSnapshot, options: opts)
+            preflightReport = preflightGLBExport(snapshot: snapshot, options: glbOptions(currentPose: currentPose))
+        case .exportUSDZ(let currentPose):
+            preflightReport = USDExporter.preflightUSDExport(snapshot: snapshot, options: usdOptions(currentPose: currentPose))
         case .exportOBJ:
             let opts = OBJExportOptions(
-                selectedObjectIDs: selected,
+                selectedObjectIDs: exportIDs,
                 approvedLosses: approvedLosses,
                 axisProfile: objProfile,
                 includeHiddenRenderEnabled: includeHiddenRenderEnabled,
@@ -318,22 +346,25 @@ public struct ExchangeSheetContainerView: View {
         }
     }
 
-    private func performGLBExport(currentPose: Bool) {
+    private func performSceneExport(format: String, currentPose: Bool) {
+        let snapshot = editorState.committedSnapshot
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "glb") ?? .data]
-        panel.nameFieldStringValue = "\(editorState.committedSnapshot.name).glb"
+        let fileExtension = format.lowercased()
+        panel.allowedContentTypes = [UTType(filenameExtension: fileExtension) ?? .data]
+        panel.nameFieldStringValue = "\(snapshot.name).\(fileExtension)"
         guard panel.runModal() == .OK, let destURL = panel.url else { return }
 
-        let opts = GLBExportOptions(
-            selectedObjectIDs: exportSelectedOnly ? Set(editorState.selection.selectedObjectIDs) : nil,
-            currentPoseFrame: currentPose ? currentPoseFrame : nil,
-            includeHiddenRenderEnabled: includeHiddenRenderEnabled,
-            approvedLosses: approvedLosses,
-            evaluator: editorState.evaluator
-        )
         do {
-            _ = try exportGLB(snapshot: editorState.committedSnapshot, to: destURL, options: opts)
-            editorState.statusBannerMessage = "Exported GLB to \(destURL.lastPathComponent)."
+            switch kind {
+            case .exportGLB:
+                _ = try exportGLB(snapshot: snapshot, to: destURL, options: glbOptions(currentPose: currentPose))
+            case .exportUSDZ:
+                let (data, _) = try USDExporter.exportUSDZ(snapshot: snapshot, options: usdOptions(currentPose: currentPose))
+                try data.write(to: destURL, options: .atomic)
+            default:
+                return
+            }
+            editorState.statusBannerMessage = "Exported \(format) to \(destURL.lastPathComponent)."
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
@@ -433,5 +464,35 @@ public struct ExchangeSheetContainerView: View {
         }
         editorState.statusBannerMessage = "\(label) complete."
         editorState.frameVisibleScene()
+    }
+}
+
+// Multi-format publishers must check every output before the first destination is touched.
+struct BundleExportApproval: Sendable {
+    let glb: Set<ExchangeLossCode>
+    let usdz: Set<ExchangeLossCode>
+    let obj: Set<ExchangeLossCode>
+
+    @MainActor
+    static func request(snapshot: DocumentSnapshot) -> Self? {
+        let glb = GLBExporter.preflightGLBExport(snapshot: snapshot)
+        let usdz = USDExporter.preflightUSDExport(snapshot: snapshot)
+        let obj = OBJExchange.preflightOBJExport(snapshot: snapshot)
+        let reports = [("GLB", glb), ("USDZ", usdz), ("OBJ", obj)]
+        let blocked = reports.contains { $0.1.isBlocked }
+        let messages = reports.flatMap { name, report in
+            if blocked { return report.errors.map { "\(name) · \($0.message)" } }
+            return report.losses.map { "\(name) · \($0.code.rawValue) · \($0.message)" }
+        }
+        if blocked || !messages.isEmpty {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = blocked ? "Export blocked" : "Review conversion losses"
+            alert.informativeText = messages.joined(separator: "\n\n")
+            alert.addButton(withTitle: "Cancel")
+            if !blocked { alert.addButton(withTitle: "Approve Listed Losses and Export") }
+            guard alert.runModal() == .alertSecondButtonReturn, !blocked else { return nil }
+        }
+        return Self(glb: glb.requiredLossCodes, usdz: usdz.requiredLossCodes, obj: obj.requiredLossCodes)
     }
 }

@@ -363,6 +363,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
     public let name: String
     public let bones: [EvaluatedBoneSegment]
     public let jointWorldMatrices: [JointID: simd_double4x4]
+    /// Failed solves contain no bones or matrices.
+    public let failure: DiagnosticItem?
     internal let jointInverseBindMatrices: [JointID: simd_double4x4]
 
     public init(
@@ -376,6 +378,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.bones = bones
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = [:]
+        self.failure = nil
     }
 
     internal init(
@@ -383,19 +386,22 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         name: String,
         bones: [EvaluatedBoneSegment],
         jointWorldMatrices: [JointID: simd_double4x4],
-        jointInverseBindMatrices: [JointID: simd_double4x4]
+        jointInverseBindMatrices: [JointID: simd_double4x4],
+        failure: DiagnosticItem? = nil
     ) {
         self.id = id
         self.name = name
         self.bones = bones
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = jointInverseBindMatrices
+        self.failure = failure
     }
 
     public static func == (lhs: EvaluatedSkeleton, rhs: EvaluatedSkeleton) -> Bool {
         lhs.id == rhs.id &&
         lhs.name == rhs.name &&
         lhs.bones == rhs.bones &&
+        lhs.failure == rhs.failure &&
         lhs.jointWorldMatrices == rhs.jointWorldMatrices
     }
 
@@ -403,6 +409,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         hasher.combine(id)
         hasher.combine(name)
         hasher.combine(bones)
+        hasher.combine(failure)
         hasher.combine(jointWorldMatrices.count)
         for jid in jointWorldMatrices.keys.sorted() {
             hasher.combine(jid)
@@ -439,6 +446,9 @@ public struct RenderPacket: Sendable {
     public let hasBlockingErrors: Bool
     public let diagnostics: [DiagnosticItem]
     public let stats: EvaluationStats
+    /// All objects after constraint evaluation, including non-renderable parents and targets.
+    public let worldMatrices: [ObjectID: simd_double4x4]
+    /// Sampled animation channels before world constraints and IK, for authoring.
     public let evaluatedPose: EvaluatedPose
     public let skeletons: [EvaluatedSkeleton]
 
@@ -463,6 +473,7 @@ public struct RenderPacket: Sendable {
         diagnostics: [DiagnosticItem],
         stats: EvaluationStats,
         evaluatedPose: EvaluatedPose,
+        worldMatrices: [ObjectID: simd_double4x4] = [:],
         skeletons: [EvaluatedSkeleton] = []
     ) {
         self.documentID = documentID
@@ -485,6 +496,7 @@ public struct RenderPacket: Sendable {
         self.diagnostics = diagnostics
         self.stats = stats
         self.evaluatedPose = evaluatedPose
+        self.worldMatrices = worldMatrices
         self.skeletons = skeletons
     }
 

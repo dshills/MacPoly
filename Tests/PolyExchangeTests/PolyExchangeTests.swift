@@ -468,6 +468,87 @@ final class PolyExchangeTests: XCTestCase {
 
     // MARK: - T11: Windmill Animation Oracle (Frames 0..48, 24 fps, Independent GLB Decoder)
 
+    func testQ04UnkeyedOrbitAndCurrentPose() throws {
+        let mill = makeWindmillScene()
+        var doc = mill.snapshot
+        let id = try XCTUnwrap(doc.objects.values.first { $0.name == "Tower" }?.id)
+        doc.objects[id]?.constraints = [ObjectConstraint(kind: .orbitAround(targetObjectID: nil,
+            radius: 3, speedDegreesPerSecond: 90, axis: .y, phaseDegrees: 0))]
+        doc.clips[mill.clipID]?.tracks = []
+        let (data, _) = try GLBExporter.exportGLB(snapshot: doc, options: GLBExportOptions(approvedLosses: [.lighting]))
+        let file = try parseAndValidateGLBIndependently(data)
+        let animations = try XCTUnwrap(file.json["animations"] as? [[String: Any]])
+        let samplers = try XCTUnwrap(animations.first?["samplers"] as? [[String: Any]])
+        let times = try file.readScalarFloat(accessorIndex: try XCTUnwrap(samplers[0]["input"] as? Int))
+        let positions = try file.readVec3Float(accessorIndex: try XCTUnwrap(samplers[0]["output"] as? Int))
+        XCTAssertEqual(times.last, 2)
+        XCTAssertEqual(times.count, positions.count)
+        for i in times.indices.dropFirst() {
+            let t = (Double(times[i-1]) + Double(times[i])) * 0.5
+            let estimate = SIMD3<Double>((positions[i-1] + positions[i]) * 0.5)
+            let angle = t * .pi / 2
+            XCTAssertLessThan(simd_distance(estimate, SIMD3(3 * cos(angle), 0, 3 * sin(angle))), 0.0001)
+        }
+        let (frozen, _) = try GLBExporter.exportGLB(snapshot: doc,
+            options: GLBExportOptions(currentPoseFrame: 24, clipID: mill.clipID, approvedLosses: [.lighting, .animation]))
+        let pose = try parseAndValidateGLBIndependently(frozen)
+        XCTAssertNil(pose.json["animations"])
+        let nodes = try XCTUnwrap(pose.json["nodes"] as? [[String: Any]])
+        let translation = try XCTUnwrap(nodes.first { ($0["name"] as? String) == "Tower" }?["translation"] as? [Double])
+        XCTAssertEqual(translation[2], 3, accuracy: 1e-6)
+        XCTAssertEqual(doc.objects[id]?.constraints.count, 1)
+        doc.clips.removeAll()
+        XCTAssertThrowsError(try GLBExporter.exportGLB(snapshot: doc, options: GLBExportOptions(approvedLosses: [.lighting])))
+    }
+
+    func testQ04RejectsSingularAndShearedSpaceAndPreservesHold() throws {
+        let mill = makeWindmillScene()
+        var doc = mill.snapshot
+        let tower = try XCTUnwrap(doc.objects.values.first { $0.name == "Tower" }?.id)
+        let rotor = mill.rotorID
+        let jump = TimeClock.frameToTicks(frame: 24, fps: 24)
+        doc.clips[mill.clipID]?.tracks = [AnimationTrack(target: .objectTranslation(rotor), keyframes: [
+            Keyframe(tick: 0, value: .vec3(.zero), interpolation: .step),
+            Keyframe(tick: jump, value: .vec3(SIMD3(5, 2, 3)), interpolation: .linear)
+        ])]
+        doc.objects[tower]?.constraints = [ObjectConstraint(kind: .copyLocation(targetObjectID: rotor,
+            useX: true, useY: true, useZ: true, offset: .zero))]
+        let samples = try ConstrainedMotion.sample(snapshot: doc, clip: doc.clips[mill.clipID], objectIDs: [tower])
+        XCTAssertEqual(samples[tower]?.first { $0.tick == jump-1 }?.transform.translation.x, 0)
+        XCTAssertEqual(samples[tower]?.first { $0.tick == jump }?.transform.translation.x, 5)
+        XCTAssertThrowsError(try ConstrainedMotion.sample(snapshot: doc, clip: nil, objectIDs: [], frame: Int.max))
+
+        doc.objects[tower]?.parentID = rotor
+        doc.objects[tower]?.constraints = [ObjectConstraint(kind: .copyRotation(targetObjectID: mill.tipID,
+            useX: true, useY: true, useZ: true))]
+        doc.objects[mill.tipID]?.parentID = nil
+        doc.objects[mill.tipID]?.transform.rotation = Quatd(axis: SIMD3(0, 0, 1), angleDegrees: 45)
+        for scale in [SIMD3<Double>(0, 1, 1), SIMD3<Double>(1, 2, 1)] {
+            doc.objects[rotor]?.transform.scale = scale
+            XCTAssertTrue(GLBExporter.preflightGLBExport(snapshot: doc).isBlocked)
+            XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: doc).isBlocked)
+        }
+    }
+
+    func testQ04RejectsCycleAndExhaustionBeforeWriting() throws {
+        let mill = makeWindmillScene()
+        var doc = mill.snapshot
+        let id = mill.rotorID
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".glb")
+        let prior = Data("untouched".utf8)
+        try prior.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        for target in [id, nil] {
+            doc.objects[id]?.constraints = [ObjectConstraint(kind: .orbitAround(targetObjectID: target,
+                radius: 3, speedDegreesPerSecond: 1e10, axis: .y, phaseDegrees: 0))]
+            XCTAssertThrowsError(try GLBExporter.exportGLB(snapshot: doc, to: url,
+                options: GLBExportOptions(approvedLosses: Set(ExchangeLossCode.allCases)))) { error in
+                XCTAssertTrue(error.localizedDescription.lowercased().contains(target == nil ? "limit" : "cycle"), error.localizedDescription)
+            }
+            XCTAssertEqual(try Data(contentsOf: url), prior)
+        }
+    }
+
     func testT11_WindmillAnimationOracleAndTerminalLoopKey() throws {
         let windmill = makeWindmillScene()
 
@@ -523,13 +604,15 @@ final class PolyExchangeTests: XCTestCase {
         let quats = try raw.readVec4Float(accessorIndex: try XCTUnwrap(sampler["output"] as? Int))
 
         // Verify exact keyframes including terminal loop key at t = 2.0 s (frame 48)!
-        XCTAssertEqual(times.count, 5)
+        XCTAssertGreaterThan(times.count, 5)
+        for time: Float in [0, 0.5, 1, 1.5, 2] { XCTAssertTrue(times.contains(time)) }
+        for (a, b) in zip(times, times.dropFirst()) { XCTAssertGreaterThan(b, a) }
         XCTAssertEqual(Double(times.first!), 0.0, accuracy: 1e-6)
         XCTAssertEqual(Double(times.last!), 2.0, accuracy: 1e-6)
-        XCTAssertEqual(quats.count, 5)
+        XCTAssertEqual(quats.count, times.count)
 
-        // Check independent Windmill oracle at frames 0, 6, 12, 18, 24, 30, 36, 42, 48!
-        let testFrames = [0, 6, 12, 18, 24, 30, 36, 42, 48]
+        // Include frame 3 and intermediate frames that exposed consumer interpolation drift.
+        let testFrames = Array(0...48)
         for frame in testFrames {
             let tSec = Double(frame) / 24.0
             let qDecoded = sampleGLBQuatLinear(times: times, values: quats, at: tSec)

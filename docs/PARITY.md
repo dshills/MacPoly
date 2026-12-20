@@ -48,3 +48,18 @@ W01 preregistration digest `a9187665bd4388c91010245fbd34d80ca3f67f8cfa6c9e33a224
 All six failed. This diagnostic measures materialization with counts, bounds and sampled position-set checks. It cannot establish topology, attribute, presentation or workflow parity. Some startup work overlapped Debug checks. Repeat in isolation on both tiers before a claim. The original comparison also reproduced the silent loss of Tower motion. The generated fixture pair exported identical GLBs (SHA-256 `bc292f0887b6c812709d17be9986eccc8874616febbf42c89c41fca36cd6204f`).
 
 **Open evidence.** Q01 requires a second Blender version and a manual artist walkthrough. Q02 needs independent operator replay for sign-off. Interactive presentation, additional Mac tier, hardware input, accessibility, UI, sanitizer and external workflow gates require separate evidence. No operation earns parity from the catalogue count or a native benchmark alone.
+
+## P01 · Evaluated motion integrated, qualification open
+
+See [reproduction instructions and before/after errors](PARITY_CONSUMERS.md). On the P00 Mac the Release benchmark completed, 199 tests across the unit and Metal suites passed, and the recovery, exchange and CLI smoke gates passed. The 25 Python parity tests and four build evidence tests passed. Rechecking the catalogue found no drift. UI automation was not part of this run.
+
+The new command `macpoly inspect <package> --clip Turn --frame 12 --json` exposes the origin, column-major matrix and bounds from the same evaluated packet. MCP returns separate pre-constraint and evaluated matrices. In the relocated Windmill, Orbit and Follow Path cases all 882 MCP and 21 CLI checks passed. Six GLBs passed Khronos validation. Blender, OpenUSD and Godot at 240 samples/s passed the motion oracle. **Default Godot resampling still exceeds 0.1 mm** on Orbit and Follow Path.
+
+The Release Metal raster job below produced 48 distinct PNGs in 1.23 s. This is a completion check on one Mac, without a paired Blender timing or image-quality comparison. Use the output directory of `motion.py` as `run`.
+
+```sh
+.build/DerivedData/Build/Products/Release/macpoly render "$run/relocated/Orbit.macpoly" \
+  --clip Turn --range 0:47 --output "$run/frames" --width 960 --height 540 --samples 4 --json
+```
+
+Bake failure, unrepresentable local transforms and cyclic dependencies block export. Animated IK deformation, particles and potentially changing Boolean topology require a single evaluated pose. Multi-format MCP delivery now requires explicit `allowLoss` approvals and checks all formats before replacing a file. Rerun Q03–Q04 after character and simulation integration. Independent deformed markers, animated optics, live editor interaction and full release qualification remain open.

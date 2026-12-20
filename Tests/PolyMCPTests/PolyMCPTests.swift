@@ -867,6 +867,7 @@ final class PolyMCPTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
 
         let deliverRes = try await callTool(server: server, name: "deliver_asset_package", arguments: [
+            "allowLoss": .array([.string("all")]),
             "outputDirectory": .string(tmpDir.path),
             "assetName": .string("HeroProp"),
             "previewSize": .int(256),
@@ -1948,6 +1949,7 @@ final class PolyMCPTests: XCTestCase {
         let tmpBundle = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v57-bundle-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpBundle) }
         let bundleRes = try await callTool(server: server, name: "scene_export_showcase_bundle", arguments: [
+            "allowLoss": .array([.string("all")]),
             "outputDirectory": .string(tmpBundle.path),
             "bundleName": .string("HarpObservatoryTest"),
             "width": .int(160),
@@ -2688,6 +2690,7 @@ final class PolyMCPTests: XCTestCase {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v68-dual-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let expRes = try await callTool(server: server, name: "scene_export_glb_and_usdz", arguments: [
+            "allowLoss": .array([.string("all")]),
             "outputDirectory": .string(tmpDir.path),
             "baseName": .string("AtlantisRelic")
         ])
@@ -3214,6 +3217,7 @@ final class PolyMCPTests: XCTestCase {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly_v75_allfmt_\(UUID().uuidString)").path
         defer { try? FileManager.default.removeItem(atPath: tmpDir) }
         let expRes = try await callTool(server: server, name: "scene_export_all_formats", arguments: [
+            "allowLoss": .array([.string("all")]),
             "outputDirectory": .string(tmpDir),
             "baseName": .string("ParisMilestone"),
             "width": .int(128),
@@ -3998,6 +4002,21 @@ final class PolyMCPTests: XCTestCase {
 
         let listRes = try await callTool(server: server, name: "constraint_list", arguments: ["object": .string("OrbitPlanet")])
         XCTAssertEqual(listRes.parsedText?["count"]?.intValue, 1)
+
+        for frame in [24, 0, 12, 48, 3, 24] {
+            let detail = try await callTool(server: server, name: "pose_evaluate", arguments: [
+                "object": .string("OrbitPlanet"), "frame": .int(Int64(frame))
+            ])
+            let theta = Double(frame) * Double.pi / 48
+            let expected = SIMD3<Double>(3 * cos(theta), 0, 3 * sin(theta))
+            let position = try XCTUnwrap(detail.parsedText?["worldPosition"]?.vec3Value)
+            XCTAssertLessThan(simd_distance(position, expected), 1e-9)
+            XCTAssertEqual(detail.parsedText?["rawWorldPosition"]?.vec3Value, .zero)
+            let bulk = try await callTool(server: server, name: "pose_evaluate", arguments: ["frame": .int(Int64(frame))])
+            let planet = try XCTUnwrap(bulk.parsedText?["objects"]?.arrayValue?.first { $0["name"]?.stringValue == "OrbitPlanet" })
+            XCTAssertEqual(planet["worldMatrixColumnMajor"], detail.parsedText?["worldMatrixColumnMajor"])
+            XCTAssertEqual(planet["worldPosition"], detail.parsedText?["worldPosition"])
+        }
 
         // Verify live SceneEvaluator moves OrbitPlanet from (+3,0,0) at frame 0 to (0,0,+3) at frame 24 (t=1s, 90 deg)
         // AND PlanetHalo follows via CopyLocation AND Camera aims directly at OrbitPlanet via TrackTo!

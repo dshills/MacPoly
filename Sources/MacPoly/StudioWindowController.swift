@@ -139,28 +139,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func exportUSDZAction(_ sender: Any?) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.init(filenameExtension: "usdz") ?? .data]
-        panel.nameFieldStringValue = "\(state.snapshot.name).usdz"
-        panel.title = "Export USDZ (Quick Look / RealityKit)"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let report = USDExporter.preflightUSDExport(snapshot: state.snapshot)
-            let opts = USDExportOptions(
-                includeAnimation: true,
-                approvedLosses: report.requiredLossCodes,
-                evaluator: state.evaluator
-            )
-            let (data, _) = try USDExporter.exportUSDZ(snapshot: state.snapshot, options: opts)
-            try data.write(to: url, options: .atomic)
-            state.statusBannerMessage = "Exported USDZ to \(url.lastPathComponent)"
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "USDZ Export Failed"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
-        }
+        state.activeExchangeSheet = .exportUSDZ(currentPose: false)
+    }
+
+    @objc public func exportCurrentPoseUSDZAction(_ sender: Any?) {
+        state.activeExchangeSheet = .exportUSDZ(currentPose: true)
     }
 
     @objc public func importUSDZAction(_ sender: Any?) {
@@ -248,18 +231,19 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         panel.prompt = "Deliver Here"
         panel.title = "Deliver Multi-Platform Asset Package (GLB + USDZ + OBJ)"
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
+        let snapshot = state.committedSnapshot
+        guard let approval = BundleExportApproval.request(snapshot: snapshot) else { return }
         do {
-            let stem = state.snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "MacPolyAsset" : state.snapshot.name
-            let allLosses = Set(ExchangeLossCode.allCases)
+            let stem = snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "MacPolyAsset" : snapshot.name
             let glbURL = dirURL.appendingPathComponent("\(stem).glb")
-            _ = try GLBExporter.exportGLB(snapshot: state.snapshot, to: glbURL, options: GLBExportOptions(approvedLosses: allLosses, evaluator: state.evaluator))
+            _ = try GLBExporter.exportGLB(snapshot: snapshot, to: glbURL, options: GLBExportOptions(approvedLosses: approval.glb, evaluator: state.evaluator))
             let glbData = try Data(contentsOf: glbURL)
 
-            let (usdzData, _) = try USDExporter.exportUSDZ(snapshot: state.snapshot, options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: state.evaluator))
+            let (usdzData, _) = try USDExporter.exportUSDZ(snapshot: snapshot, options: USDExportOptions(includeAnimation: true, approvedLosses: approval.usdz, evaluator: state.evaluator))
             try usdzData.write(to: dirURL.appendingPathComponent("\(stem).usdz"), options: .atomic)
 
             let objURL = dirURL.appendingPathComponent("\(stem).obj")
-            _ = try OBJExchange.exportOBJ(snapshot: state.snapshot, to: objURL, options: OBJExportOptions(approvedLosses: allLosses, evaluator: state.evaluator))
+            _ = try OBJExchange.exportOBJ(snapshot: snapshot, to: objURL, options: OBJExportOptions(approvedLosses: approval.obj, evaluator: state.evaluator))
             let objData = try Data(contentsOf: objURL)
 
             func hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
@@ -520,7 +504,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func objectSetOriginGeometry(_ sender: Any?) {
         guard let oid = state.selection.activeObjectID else { return }
-        let b = MeasurementTools.worldBounds(objectID: oid, in: state.snapshot)
+        let b = state.evaluatedBounds([oid])
         if b.isValid { _ = state.commit(.setOrigin(objectID: oid, newWorldOrigin: b.center)) }
     }
 

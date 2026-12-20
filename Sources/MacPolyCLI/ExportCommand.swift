@@ -30,7 +30,7 @@ internal enum ExportCommand {
         var snapshot = loaded.snapshot
 
         // 1. Validate --current-pose frame if specified
-        if let poseFrame = options.currentPoseFrame, poseFrame < 0 {
+        if let poseFrame = options.currentPoseFrame, (poseFrame < 0 || poseFrame > Int64.max / TimeClock.ticksPerSecond) {
             let env = CLIEnvelope(
                 command: .export,
                 status: .error,
@@ -40,7 +40,7 @@ internal enum ExportCommand {
                     CLIDiagnostic(
                         code: "cli.invalid_frame",
                         severity: .error,
-                        message: "Current pose frame \(poseFrame) must be non-negative.",
+                        message: "Current pose frame \(poseFrame) must be non-negative and fit the animation clock.",
                         frame: poseFrame,
                         suggestedAction: "Pass a non-negative integer frame to '--current-pose'."
                     )
@@ -146,28 +146,22 @@ internal enum ExportCommand {
                 (exportData, report) = try GLBExporter.exportGLB(snapshot: snapshot, options: glbOpts)
 
             case .obj:
-                var objSnapshot = snapshot
-                if let poseFrame = options.currentPoseFrame {
-                    let fps = resolvedClipID.flatMap { objSnapshot.clips[$0]?.fps } ?? 24
-                    let tick = TimeClock.frameToTicks(frame: poseFrame, fps: fps)
-                    let pose = AnimationEvaluator.evaluate(snapshot: objSnapshot, clipID: resolvedClipID, tick: tick)
-                    for (oid, tr) in pose.objectTransforms {
-                        objSnapshot.objects[oid]?.transform = tr
-                    }
-                }
                 let objOpts = OBJExportOptions(
+                    currentPoseFrame: options.currentPoseFrame, clipID: resolvedClipID,
                     selectedObjectIDs: selectedObjectIDs,
                     approvedLosses: options.allowedLosses,
                     axisProfile: OBJAxisProfile(),
                     includeHiddenRenderEnabled: true,
                     evaluator: evaluator
                 )
-                (exportData, report) = try OBJExchange.exportOBJ(snapshot: objSnapshot, options: objOpts)
+                (exportData, report) = try OBJExchange.exportOBJ(snapshot: snapshot, options: objOpts)
 
             case .usdz:
                 let usdOpts = USDExportOptions(
                     selectedObjectIDs: selectedObjectIDs,
                     includeAnimation: options.currentPoseFrame == nil,
+                    currentPoseFrame: options.currentPoseFrame,
+                    clipID: options.clipQuery == nil ? nil : resolvedClipID,
                     approvedLosses: options.allowedLosses,
                     evaluator: evaluator
                 )
@@ -177,6 +171,8 @@ internal enum ExportCommand {
                 let usdOpts = USDExportOptions(
                     selectedObjectIDs: selectedObjectIDs,
                     includeAnimation: options.currentPoseFrame == nil,
+                    currentPoseFrame: options.currentPoseFrame,
+                    clipID: options.clipQuery == nil ? nil : resolvedClipID,
                     approvedLosses: options.allowedLosses,
                     evaluator: evaluator
                 )

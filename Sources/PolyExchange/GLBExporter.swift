@@ -185,6 +185,9 @@ public enum GLBExporter {
             quality: .full
         )
 
+        if packet.hasBlockingErrors {
+            errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
+        }
         let instancesByID: [ObjectID: RenderInstance] = Dictionary(
             uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) }
         )
@@ -309,6 +312,23 @@ public enum GLBExporter {
             orderedExportIDs.append(oid)
         }
 
+        let constrained = Set(orderedExportIDs.filter {
+            snapshot.objects[$0]?.constraints.contains { $0.enabled && $0.influence > 0 } == true
+        })
+        let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
+        if options.currentPoseFrame == nil {
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: includedIDs))
+            if !moving.isEmpty && !snapshot.clips.isEmpty {
+                informationalNotes.append("Constrained motion is baked. Coarse import resampling can change the path. For the Windmill orbit use 240 fps in Godot and verify other assets separately.")
+            }
+            if snapshot.clips.isEmpty {
+                for obj in moving {
+                    errors.append(DiagnosticItem(code: "GLB_MOTION_NO_RANGE", severity: .error,
+                        message: "Add a clip for '\(obj.name)' or export a single pose.", targetEntity: obj.id.uuidString))
+                }
+            }
+        }
+
         // Compute children lists preserving authored sibling order
         var childrenMap: [ObjectID: [ObjectID]] = [:]
         for oid in orderedExportIDs {
@@ -335,7 +355,17 @@ public enum GLBExporter {
             let uniqueName = nameAllocator.allocate(obj.name, fallback: "Node")
             let isAncestorEmpty = ancestorOnlyIDs.contains(oid)
             let localTransform: Transform
-            if options.currentPoseFrame != nil {
+            if constrained.contains(oid), let world = packet.worldMatrices[oid] {
+                do {
+                    localTransform = try Transform.reparent(worldMatrix: world,
+                        newParentWorld: obj.parentID.flatMap { packet.worldMatrices[$0] } ?? matrix_identity_double4x4)
+                } catch {
+                    errors.append(DiagnosticItem(code: "GLB_INVALID_CONSTRAINED_TRANSFORM", severity: .error,
+                        message: "Cannot represent '\(obj.name)' as local TRS: \(error.localizedDescription)",
+                        targetEntity: oid.uuidString))
+                    continue
+                }
+            } else if options.currentPoseFrame != nil {
                 localTransform = packet.evaluatedPose.objectTransforms[oid] ?? obj.transform
             } else {
                 localTransform = obj.transform
@@ -628,7 +658,7 @@ public enum GLBExporter {
 
         for clip in sortedClips {
             let hasAnyNonEmptyTrack = clip.tracks.contains { !$0.keyframes.isEmpty }
-            if hasAnyNonEmptyTrack {
+            if hasAnyNonEmptyTrack || !moving.isEmpty {
                 animatedClipNames.append(clip.name)
             }
 
@@ -652,12 +682,42 @@ public enum GLBExporter {
                     referencedSkeletonIDs: seenSkeletonIDs
                 )
 
+                do {
+                    let motion = try ConstrainedMotion.sample(snapshot: snapshot, clip: clip, objectIDs: constrained)
+                    for id in constrained.sorted() {
+                        guard let samples = motion[id], !samples.isEmpty else {
+                            throw ExchangeError.invalidInput("Missing samples for \(id.uuidString).")
+                        }
+                        var times = samples.map { Float(TimeClock.ticksToSeconds($0.tick - originTick)) }
+                        for i in times.indices.dropFirst() {
+                            // A one-tick guard just before a hold may round to the same Float.
+                            if samples[i].tick - samples[i-1].tick == 1 && times[i-1] == times[i] {
+                                times[i-1] = times[i].nextDown
+                            }
+                            guard times[i] > times[i-1], times[i-1] >= 0,
+                                  i == 1 || times[i-1] > times[i-2] else {
+                                throw ExchangeError.invalidInput("Insufficient timestamp precision for \(id.uuidString).")
+                            }
+                        }
+                        let target = ExportAnimationTarget.object(id)
+                        bakedTracks.append(BakedTrackPlan(target: target, path: "translation", interpolation: "LINEAR",
+                            times: times, values: .vec3(samples.map { SIMD3<Float>($0.transform.translation) })))
+                        bakedTracks.append(BakedTrackPlan(target: target, path: "rotation", interpolation: "LINEAR",
+                            times: times, values: .quat(samples.map { normalizedFloatQuat($0.transform.rotation) })))
+                        bakedTracks.append(BakedTrackPlan(target: target, path: "scale", interpolation: "LINEAR",
+                            times: times, values: .vec3(samples.map { SIMD3<Float>($0.transform.scale) })))
+                    }
+                } catch {
+                    errors.append(DiagnosticItem(code: "GLB_MOTION_BAKE_FAILED", severity: .error,
+                        message: "Cannot bake '\(clip.name)': \(error.localizedDescription)", targetEntity: clip.id.uuidString))
+                }
+
                 var shapeKeyTracksByObject: [ObjectID: [ShapeKeyID: AnimationTrack]] = [:]
 
                 for track in clip.tracks where !track.keyframes.isEmpty {
                     switch track.target {
                     case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid):
-                        guard includedIDs.contains(oid) else { continue }
+                        guard includedIDs.contains(oid), !constrained.contains(oid) else { continue }
 
                         if case .objectScale = track.target {
                             let scaleErrors = AnimationEvaluator.validateScaleTrack(track)
@@ -910,13 +970,28 @@ public enum GLBExporter {
                 var vals: [SIMD4<Float>] = []
                 vals.reserveCapacity(keys.count)
                 var prevQuat: Quatd? = nil
-                for k in keys {
+                var denseTimes: [Float] = []
+                for (i, k) in keys.enumerated() {
                     guard case .quat(let rawQ) = k.value, var q = rawQ.normalized() else {
                         throw ExchangeError.invalidInput("Invalid quaternion keyframe in rotation track.")
                     }
                     if let prev = prevQuat {
                         q = q.ensuredSignContinuity(relativeTo: prev)
+                        // Bound normalized-linear consumer drift while preserving authored keys.
+                        if allLinear {
+                            let steps = max(1, Int(ceil(prev.angularDistanceDegrees(to: q) / 4)))
+                            for step in 1..<steps {
+                                let t = Double(step) / Double(steps)
+                                let time = times[i-1] + Float(t) * (times[i] - times[i-1])
+                                guard time > denseTimes.last!, time < times[i] else {
+                                    throw ExchangeError.invalidInput("Insufficient timestamp precision for rotation.")
+                                }
+                                denseTimes.append(time)
+                                vals.append(normalizedFloatQuat(Quatd.slerp(prev, q, t: t)))
+                            }
+                        }
                     }
+                    denseTimes.append(times[i])
                     prevQuat = q
                     vals.append(normalizedFloatQuat(q))
                 }
@@ -924,7 +999,7 @@ public enum GLBExporter {
                     target: animTarget,
                     path: path,
                     interpolation: mode,
-                    times: times,
+                    times: denseTimes,
                     values: .quat(vals)
                 )
 

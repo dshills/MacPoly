@@ -44,6 +44,8 @@ internal struct ValidateOptions: Sendable, Equatable {
 }
 
 internal struct InspectOptions: Sendable, Equatable {
+    let clipQuery: String?
+    let frame: Int?
     let packagePath: String
     let json: Bool
 }
@@ -275,6 +277,8 @@ internal enum CLIArgumentParser {
 
     private static func parseInspect(_ args: [String]) throws -> InspectOptions {
         let jsonHint = args.contains("--json")
+        var clip: String?
+        var frame: Int?
         var json = false
         var positional: [String] = []
         var stopFlags = false
@@ -288,6 +292,20 @@ internal enum CLIArgumentParser {
             }
             if !stopFlags && token.hasPrefix("-") {
                 switch token {
+                case "--frame", "--clip":
+                    i += 1
+                    let invalid = CLIUsageError(command: .inspect, code: "cli.invalid_pose",
+                        message: "Missing, duplicate or invalid value for '\(token)'.",
+                        suggestedAction: "Use --clip <name or UUID> --frame <index>.", jsonRequested: jsonHint)
+                    guard i < args.count else { throw invalid }
+                    if token == "--clip" {
+                        guard clip == nil, !args[i].isEmpty else { throw invalid }
+                        clip = args[i]
+                    } else {
+                        guard frame == nil, let index = Int(args[i]),
+                              index.magnitude <= UInt(Int64.max / TimeClock.ticksPerSecond) else { throw invalid }
+                        frame = index
+                    }
                 case "--json":
                     json = true
                 default:
@@ -295,7 +313,7 @@ internal enum CLIArgumentParser {
                         command: .inspect,
                         code: "cli.unknown_option",
                         message: "Unknown option '\(token)' for 'inspect'.",
-                        suggestedAction: "Usage: macpoly inspect <package.macpoly> [--json]",
+                        suggestedAction: "Usage: macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]",
                         jsonRequested: jsonHint
                     )
                 }
@@ -311,11 +329,11 @@ internal enum CLIArgumentParser {
                 message: positional.isEmpty
                     ? "Missing required <package.macpoly> argument for 'inspect'."
                     : "Unexpected extra positional arguments for 'inspect'.",
-                suggestedAction: "Usage: macpoly inspect <package.macpoly> [--json]",
+                suggestedAction: "Usage: macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]",
                 jsonRequested: json || jsonHint
             )
         }
-        return InspectOptions(packagePath: positional[0], json: json)
+        return InspectOptions(clipQuery: clip, frame: frame, packagePath: positional[0], json: json)
     }
 
     // MARK: - export
@@ -444,7 +462,7 @@ internal enum CLIArgumentParser {
                 message: positional.isEmpty
                     ? "Missing required <package.macpoly> argument for 'export'."
                     : "Unexpected extra positional arguments for 'export'.",
-                suggestedAction: "Usage: macpoly export <package.macpoly> --format <glb|obj> --output <path> [...]",
+                suggestedAction: "Usage: macpoly export <package.macpoly> --format <glb|obj|usda|usdz> --output <path> [...]",
                 jsonRequested: json || jsonHint
             )
         }
@@ -1008,7 +1026,8 @@ internal enum CLIArgumentParser {
 
             Checks full package structure, SHA-256 inventory, security limits, scene graph,
             resource health (missing/corrupt images), and full-quality evaluation of every
-            object modifier stack and animation clip. Does not require a Metal GPU device.
+            object modifier stack and animation clip. Does not require a Metal GPU device. Supplying a clip or frame includes object origins,
+            world matrices and evaluated mesh bounds. The default frame is zero.
 
             Options:
               --json      Emit a single UTF-8 JSON object conforming to cli-result.schema.json.
@@ -1016,11 +1035,12 @@ internal enum CLIArgumentParser {
             """
         case "inspect":
             return """
-            Usage: macpoly inspect <package.macpoly> [--json]
+            Usage: macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]
 
             Reports package format version, entity counts, evaluated world bounds, clips,
             cameras, resource health, and canonical SHA-256 semantic hash. Does not require
-            a Metal GPU device.
+            a Metal GPU device. Supplying a clip or frame includes object origins,
+            world matrices and evaluated mesh bounds. The default frame is zero.
 
             Options:
               --json      Emit a single UTF-8 JSON object conforming to cli-result.schema.json.
@@ -1028,7 +1048,7 @@ internal enum CLIArgumentParser {
             """
         case "export":
             return """
-            Usage: macpoly export <package.macpoly> --format <glb|obj> --output <path>
+            Usage: macpoly export <package.macpoly> --format <glb|obj|usda|usdz> --output <path>
                    [--camera <name|uuid>] [--object <name|uuid>]... [--current-pose <frame>]
                    [--clip <name|uuid>] [--allow-loss <code>]... [--overwrite] [--json]
 
@@ -1121,8 +1141,8 @@ internal enum CLIArgumentParser {
 
             Usage:
               macpoly validate <package.macpoly> [--json]
-              macpoly inspect <package.macpoly> [--json]
-              macpoly export <package.macpoly> --format <glb|obj> --output <path> [options]
+              macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]
+              macpoly export <package.macpoly> --format <glb|obj|usda|usdz> --output <path> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]

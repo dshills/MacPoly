@@ -8,17 +8,24 @@ import PolyEvaluation
 public struct USDExportOptions: Sendable {
     public var selectedObjectIDs: Set<ObjectID>?
     public var includeAnimation: Bool
+    /// Freeze a single evaluated pose, including constraints and deformed geometry.
+    public var currentPoseFrame: Int?
+    public var clipID: ClipID?
     public var approvedLosses: Set<ExchangeLossCode>
     public var evaluator: SceneEvaluator?
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
         includeAnimation: Bool = true,
+        currentPoseFrame: Int? = nil,
+        clipID: ClipID? = nil,
         approvedLosses: Set<ExchangeLossCode> = [],
         evaluator: SceneEvaluator? = nil
     ) {
         self.selectedObjectIDs = selectedObjectIDs
         self.includeAnimation = includeAnimation
+        self.currentPoseFrame = currentPoseFrame
+        self.clipID = clipID
         self.approvedLosses = approvedLosses
         self.evaluator = evaluator
     }
@@ -30,17 +37,77 @@ public enum USDExporter {
         snapshot: DocumentSnapshot,
         options: USDExportOptions = USDExportOptions()
     ) -> ExchangeConversionReport {
+        prepare(snapshot: snapshot, options: options).report
+    }
+
+    private typealias MotionSample = ConstrainedMotion.Sample
+    private struct ExportPlan {
+        let packet: RenderPacket
+        let pose: EvaluatedPose
+        let clip: AnimationClip?
+        let includedIDs: Set<ObjectID>
+        let payloadIDs: Set<ObjectID>
+        let motion: [ObjectID: [MotionSample]]
+    }
+
+    // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
+    private static func prepare(
+        snapshot: DocumentSnapshot, options: USDExportOptions
+    ) -> (report: ExchangeConversionReport, plan: ExportPlan?) {
         var losses: [ExchangeLossItem] = []
         var notes: [String] = []
         var warnings: [DiagnosticItem] = []
-        var errors: [DiagnosticItem] = []
+        var errors = snapshot.repairIssues
 
-        if !snapshot.repairIssues.isEmpty {
-            errors.append(contentsOf: snapshot.repairIssues)
+        let clipID = options.clipID ?? snapshot.renderSettings.activeClipID ?? snapshot.clips.keys.min()
+        let clip = clipID.flatMap { snapshot.clips[$0] }
+        if let id = clipID, clip == nil {
+            errors.append(DiagnosticItem(code: "exchange.usd.clip", severity: .error,
+                message: "USD export clip is missing.", targetEntity: id.uuidString))
         }
-
+        let frame = options.currentPoseFrame ?? (options.includeAnimation ? nil : clip?.startFrame ?? 0)
+        let activeClip = frame == nil ? clip : nil
+        let payloadIDs = options.selectedObjectIDs ?? Set(snapshot.objectOrder.filter {
+            snapshot.effectiveRenderVisible(objectID: $0)
+        })
+        if frame == nil {
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs))
+        }
+        // Keep ancestor transforms even if their own geometry is hidden or outside the selection.
+        var includedIDs = Set<ObjectID>()
+        for id in payloadIDs {
+            var next: ObjectID? = id
+            while let current = next, includedIDs.insert(current).inserted {
+                next = snapshot.objects[current]?.parentID
+            }
+        }
+        var subjects = frame == nil ? Set<ObjectID>() : includedIDs
+        for id in includedIDs {
+            if snapshot.objects[id]?.constraints.contains(where: { $0.enabled && $0.influence > 0 }) == true {
+                subjects.insert(id)
+            }
+        }
+        for track in activeClip?.tracks ?? [] where !track.keyframes.isEmpty && track.target.isTransformChannel {
+            if includedIDs.contains(track.target.objectID) { subjects.insert(track.target.objectID) }
+        }
+        if errors.contains(where: { $0.severity == .error }) {
+            return (ExchangeConversionReport(errors: errors), nil)
+        }
+        let motion: [ObjectID: [MotionSample]]
+        do {
+            motion = try ConstrainedMotion.sample(snapshot: snapshot, clip: clip, objectIDs: subjects, frame: frame)
+            for id in subjects.sorted() where motion[id]?.isEmpty != false {
+                errors.append(DiagnosticItem(code: "exchange.usd.motion", severity: .error,
+                    message: "No evaluated USD transform for \(snapshot.objects[id]?.name ?? id.uuidString).",
+                    targetEntity: id.uuidString))
+            }
+        } catch {
+            errors.append(DiagnosticItem(code: "exchange.usd.motion", severity: .error,
+                message: "Unable to bake USD motion. \(error.localizedDescription)"))
+            return (ExchangeConversionReport(errors: errors), nil)
+        }
         let evaluator = options.evaluator ?? SceneEvaluator()
-        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
@@ -58,9 +125,8 @@ public enum USDExporter {
 
         // Check for animated optics (focal length / light intensity) — reported as `optics` loss
         var animatedOptics: [String] = []
-        if let activeClipID = snapshot.renderSettings.activeClipID,
-           let clip = snapshot.clips[activeClipID] {
-            for track in clip.tracks where !track.keyframes.isEmpty {
+        if let clip = activeClip {
+            for track in clip.tracks where !track.keyframes.isEmpty && payloadIDs.contains(track.target.objectID) {
                 switch track.target {
                 case .cameraFocalLength(let id), .lightIntensity(let id):
                     animatedOptics.append(snapshot.objects[id]?.name ?? id.uuidString)
@@ -72,15 +138,31 @@ public enum USDExporter {
         if !animatedOptics.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .optics,
-                message: "Animated camera focal length and light intensity tracks are baked to rest values in USDZ 1.0 export.",
+                message: "Animated camera focal length and light intensity tracks are frozen at the clip start in USD export.",
                 affectedEntities: animatedOptics
             ))
         }
 
-        if !options.includeAnimation, !snapshot.clips.isEmpty {
+        if let clip = activeClip, clip.tracks.contains(where: { track in
+            guard !track.keyframes.isEmpty else { return false }
+            switch track.target {
+            case .jointTranslation, .jointRotation, .shapeKeyWeight: return true
+            default: return false
+            }
+        }) {
+            losses.append(ExchangeLossItem(code: .animation,
+                message: "USD freezes animated joints and shape keys at clip start.", affectedEntities: [clip.name]))
+        }
+        if let activeClip, options.clipID == nil, snapshot.clips.count > 1 {
+            let omitted = snapshot.clips.values.filter { $0.id != activeClip.id }.map(\.name).sorted()
+            losses.append(ExchangeLossItem(code: .animation,
+                message: "USD exports one active clip. Choose a clip explicitly or approve omission of the other clips.",
+                affectedEntities: omitted))
+        }
+        if frame != nil, !snapshot.clips.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .animation,
-                message: "Animation clips omitted because includeAnimation is disabled.",
+                message: "Animation clips omitted for a single evaluated USD pose.",
                 affectedEntities: snapshot.clips.values.map(\.name).sorted()
             ))
         }
@@ -98,7 +180,7 @@ public enum USDExporter {
         }
 
         // Warn on hidden-but-render-enabled objects
-        for obj in snapshot.objects.values {
+        for obj in snapshot.objects.values where payloadIDs.contains(obj.id) {
             if !snapshot.effectiveViewportVisible(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
                 warnings.append(DiagnosticItem(
                     code: "exchange.usd.hidden_render_enabled",
@@ -109,20 +191,19 @@ public enum USDExporter {
             }
         }
 
-        return ExchangeConversionReport(
-            losses: losses,
-            informationalNotes: notes,
-            warnings: warnings,
-            errors: errors
-        )
+        let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
+            warnings: warnings, errors: errors)
+        let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, tick: packet.evaluatedTick)
+        return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
+                                  payloadIDs: payloadIDs, motion: motion))
     }
 
     public static func exportUSDA(
         snapshot: DocumentSnapshot,
         options: USDExportOptions = USDExportOptions()
     ) throws -> (usdaString: String, textures: [String: Data], report: ExchangeConversionReport) {
-        let report = preflightUSDExport(snapshot: snapshot, options: options)
-        if report.isBlocked {
+        let (report, prepared) = prepare(snapshot: snapshot, options: options)
+        guard !report.isBlocked, let plan = prepared else {
             throw ExchangeError.blocked(report)
         }
         let unapproved = report.requiredLossCodes.subtracting(options.approvedLosses)
@@ -130,54 +211,8 @@ public enum USDExporter {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
 
-        let evaluator = options.evaluator ?? SceneEvaluator()
-        let restPacket = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
-
-        // Filter exported objects (preserve hierarchy ancestors when subset selected)
-        var includedObjectIDs = Set<ObjectID>()
-        if let selected = options.selectedObjectIDs {
-            for oid in selected {
-                var cur: ObjectID? = oid
-                while let id = cur, let obj = snapshot.objects[id] {
-                    includedObjectIDs.insert(id)
-                    cur = obj.parentID
-                }
-            }
-        } else {
-            for oid in snapshot.objectOrder {
-                if snapshot.effectiveRenderVisible(objectID: oid) {
-                    includedObjectIDs.insert(oid)
-                }
-            }
-        }
-
-        // Determine active clip for timeSamples
-        let activeClip: AnimationClip? = {
-            guard options.includeAnimation else { return nil }
-            if let cid = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[cid] {
-                return clip
-            }
-            return snapshot.clips.values.sorted(by: { $0.id < $1.id }).first
-        }()
-
-        // Pre-evaluate per-frame poses if animated
-        var framePoses: [(frame: Int, pose: EvaluatedPose)] = []
-        let animatedObjectIDs: Set<ObjectID> = {
-            guard let clip = activeClip else { return [] }
-            var ids = Set<ObjectID>()
-            for t in clip.tracks where !t.keyframes.isEmpty && t.target.isTransformChannel {
-                ids.insert(t.target.objectID)
-            }
-            return ids
-        }()
-
-        if let clip = activeClip, !animatedObjectIDs.isEmpty {
-            let lastFrame = clip.terminalKeyFrame ?? clip.endFrame
-            for f in clip.startFrame...lastFrame {
-                let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, frame: f)
-                framePoses.append((f, pose))
-            }
-        }
+        let restPacket = plan.packet
+        let includedObjectIDs = plan.includedIDs
 
         // Collect unique textures & assign USD material names
         var textures: [String: Data] = [:]
@@ -201,8 +236,8 @@ public enum USDExporter {
         lines.append("    defaultPrim = \"Scene\"")
         lines.append("    metersPerUnit = 1")
         lines.append("    upAxis = \"Y\"")
-        if let clip = activeClip, !animatedObjectIDs.isEmpty {
-            let lastFrame = clip.terminalKeyFrame ?? clip.endFrame
+        if let clip = plan.clip, !plan.motion.isEmpty {
+            let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
             lines.append("    framesPerSecond = \(clip.fps)")
             lines.append("    timeCodesPerSecond = \(clip.fps)")
             lines.append("    startTimeCode = \(clip.startFrame)")
@@ -245,7 +280,8 @@ public enum USDExporter {
             let children = childrenByParent[parentID] ?? []
             var usedNames = Set<String>()
             for oid in children {
-                guard let obj = snapshot.objects[oid] else { continue }
+                guard var obj = snapshot.objects[oid] else { continue }
+                if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
                 let primName = uniqueUSDIdentifier(obj.name, used: &usedNames, fallback: "Object")
                 emitObjectPrim(
                     obj: obj,
@@ -255,8 +291,9 @@ public enum USDExporter {
                     restPacket: restPacket,
                     instance: instanceByID[oid],
                     materialPrimNames: materialPrimNames,
-                    isAnimated: animatedObjectIDs.contains(oid),
-                    framePoses: framePoses,
+                    pose: plan.pose,
+                    fps: plan.clip?.fps,
+                    samples: plan.motion[oid] ?? [],
                     emitChildren: { childIndent, childOut in
                         emitSubtree(parentID: oid, indent: childIndent, into: &childOut)
                     },
@@ -373,8 +410,9 @@ public enum USDExporter {
         restPacket: RenderPacket,
         instance: RenderInstance?,
         materialPrimNames: [MaterialID: String],
-        isAnimated: Bool,
-        framePoses: [(frame: Int, pose: EvaluatedPose)],
+        pose: EvaluatedPose,
+        fps: Int?,
+        samples: [MotionSample],
         emitChildren: (String, inout [String]) -> Void,
         into lines: inout [String]
     ) {
@@ -382,28 +420,30 @@ public enum USDExporter {
         lines.append("\(indent)def Xform \"\(primName)\"")
         lines.append("\(indent){")
 
-        // Emit transform ops (static or timeSamples)
-        if isAnimated && !framePoses.isEmpty {
+        // A reader at USD default time sees the first evaluated pose even when animation is present.
+        let tr = samples.first?.transform ?? obj.transform
+        let q = tr.rotation.normalized() ?? .identity
+        lines.append("\(childIndent)double3 xformOp:translate = (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
+        lines.append("\(childIndent)quatd xformOp:orient = (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+        lines.append("\(childIndent)double3 xformOp:scale = (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
+        if let fps, !samples.isEmpty {
             var tSamples: [String] = []
             var rSamples: [String] = []
             var sSamples: [String] = []
-            for (frame, pose) in framePoses {
-                let tr = pose.objectTransforms[obj.id] ?? obj.transform
+            for (tick, tr) in samples {
+                // Keep one-tick hold boundaries distinct, even near the end of long clips.
+                let nearest = TimeClock.nearestFrame(forTicks: tick, fps: fps)
+                let frame = TimeClock.frameToTicks(frame: nearest, fps: fps) == tick
+                    ? String(nearest) : String(TimeClock.ticksToFrame(tick, fps: fps))
                 let q = tr.rotation.normalized() ?? .identity
                 tSamples.append("\(frame): (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
-                // USD quatf is (w, x, y, z)
+                // USD quatd is (w, x, y, z)
                 rSamples.append("\(frame): (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
                 sSamples.append("\(frame): (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
             }
             lines.append("\(childIndent)double3 xformOp:translate.timeSamples = { \(tSamples.joined(separator: ", ")) }")
-            lines.append("\(childIndent)quatf xformOp:orient.timeSamples = { \(rSamples.joined(separator: ", ")) }")
-            lines.append("\(childIndent)float3 xformOp:scale.timeSamples = { \(sSamples.joined(separator: ", ")) }")
-        } else {
-            let tr = obj.transform
-            let q = tr.rotation.normalized() ?? .identity
-            lines.append("\(childIndent)double3 xformOp:translate = (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
-            lines.append("\(childIndent)quatf xformOp:orient = (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
-            lines.append("\(childIndent)float3 xformOp:scale = (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
+            lines.append("\(childIndent)quatd xformOp:orient.timeSamples = { \(rSamples.joined(separator: ", ")) }")
+            lines.append("\(childIndent)double3 xformOp:scale.timeSamples = { \(sSamples.joined(separator: ", ")) }")
         }
         lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\"]")
 
@@ -427,7 +467,7 @@ public enum USDExporter {
             switch cam.projection {
             case .perspective(let fl):
                 lines.append("\(ci)token projection = \"perspective\"")
-                lines.append("\(ci)float focalLength = \(fmt(fl))")
+                lines.append("\(ci)float focalLength = \(fmt(pose.cameraFocalLengths[obj.id] ?? fl))")
                 lines.append("\(ci)float horizontalAperture = 36")
                 lines.append("\(ci)float verticalAperture = \(fmt(36.0 / snapshot.renderSettings.aspectRatio))")
             case .orthographic(let w):
@@ -449,7 +489,7 @@ public enum USDExporter {
             lines.append("\(childIndent){")
             let li = childIndent + "    "
             lines.append("\(li)color3f inputs:color = (\(fmt(light.color.x)), \(fmt(light.color.y)), \(fmt(light.color.z)))")
-            lines.append("\(li)float inputs:intensity = \(fmt(light.intensity))")
+            lines.append("\(li)float inputs:intensity = \(fmt(pose.lightIntensities[obj.id] ?? light.intensity))")
             if case .area(let width, let height) = light.kind {
                 lines.append("\(li)float inputs:width = \(fmt(width))")
                 lines.append("\(li)float inputs:height = \(fmt(height))")
@@ -580,7 +620,7 @@ public enum USDExporter {
 
     private static func fmt(_ v: Double) -> String {
         if !v.isFinite || abs(v) < 1e-12 { return "0" }
-        return String(format: "%.6g", v)
+        return String(format: "%.15g", v)
     }
 
     private static func fmtF(_ v: Float) -> String {

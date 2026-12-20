@@ -118,6 +118,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Export Current Pose GLB…", action: #selector(StudioWindowController.exportCurrentPoseGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export Wavefront OBJ…", action: #selector(StudioWindowController.exportOBJAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export USDZ (Quick Look / RealityKit)…", action: #selector(StudioWindowController.exportUSDZAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Export Current Pose USDZ…", action: #selector(StudioWindowController.exportCurrentPoseUSDZAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Export STL (3D Print, mm)…", action: #selector(StudioWindowController.exportSTLAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Deliver Asset Package (GLB + USDZ + OBJ)…", action: #selector(StudioWindowController.deliverAssetPackageAction(_:)), keyEquivalent: "")

@@ -5,6 +5,217 @@ import PolyEvaluation
 
 final class PolyEvaluationTests: XCTestCase {
 
+    // MARK: - Q03: Evaluated world transforms
+
+    func testQ03DependencyChainAppliesInfluenceOnceAndPropagatesToReflectedChildren() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let child = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        let source = SceneObject(name: "Orbit", collectionID: scene.rootCollectionID, kind: .empty,
+            constraints: [ObjectConstraint(kind: .orbitAround(targetObjectID: nil, radius: 8,
+                speedDegreesPerSecond: 90, axis: .y, phaseDegrees: 0))])
+        scene.objects[source.id] = source
+        scene.objectOrder.append(source.id)
+        var target = source.id
+        for i in 0..<4 {
+            let follower = SceneObject(name: "Follower \(i)", collectionID: scene.rootCollectionID,
+                transform: Transform(scale: SIMD3(1, -2, 1)), kind: .empty,
+                constraints: [ObjectConstraint(influence: i == 0 ? 0.5 : 1, kind: .copyLocation(
+                    targetObjectID: target, useX: true, useY: true, useZ: true, offset: SIMD3(0, 2, 0)))])
+            scene.objects[follower.id] = follower
+            scene.objectOrder.insert(follower.id, at: 0)
+            target = follower.id
+        }
+        scene.objects[child]?.parentID = target
+        scene.objects[child]?.transform = Transform(translation: SIMD3(0, 1, 0))
+        let editorCamera = try XCTUnwrap(scene.renderSettings.activeCameraID)
+        scene.objects[editorCamera]?.constraints = [ObjectConstraint(kind:
+            .trackTo(targetObjectID: child, trackAxis: .negZ, upAxis: .y))]
+        let evaluator = SceneEvaluator()
+        for frame in [24, 0, 6, 12, 48, 24] {
+            let theta = Double(frame) * .pi / 48
+            // At the first follower y=1, three more offsets give y=7, then a reflected y=−2.
+            let expected = SIMD3(4 * cos(theta), 5.0, 4 * sin(theta))
+            let packet = evaluator.evaluate(snapshot: scene, frame: frame, quality: .full)
+            XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)")
+            let instance = try XCTUnwrap(packet.instances.first { $0.objectID == child })
+            XCTAssertLessThan(simd_length(instance.worldMatrix.transformPoint(.zero) - expected), 1e-9)
+            XCTAssertLessThan(simd_length(instance.worldBounds.center - expected), 1e-9)
+            XCTAssertEqual(instance.worldMatrix.columns.1.y, -2, accuracy: 1e-9)
+            let direction = simd_normalize(expected - packet.activeCamera.position)
+            XCTAssertGreaterThan(simd_dot(direction, packet.activeCamera.forward), 0.999999)
+            scene.objectOrder.reverse()
+        }
+    }
+
+    func testQ03CycleRejectsWholePacketAndMutedEdgesDoNotParticipate() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        let target = SceneObject(name: "Goal", collectionID: scene.rootCollectionID,
+                                 parentID: cube, kind: .empty)
+        scene.objects[target.id] = target
+        scene.objectOrder.append(target.id)
+        let follow = ObjectConstraint(kind: .copyLocation(targetObjectID: target.id,
+            useX: true, useY: true, useZ: true, offset: .zero))
+        scene.objects[cube]?.constraints = [follow]
+        let evaluator = SceneEvaluator()
+        let invalid = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+        XCTAssertTrue(invalid.hasBlockingErrors)
+        XCTAssertTrue(invalid.worldMatrices.isEmpty)
+        XCTAssertTrue(invalid.instances.isEmpty)
+        let diagnostic = try XCTUnwrap(invalid.diagnostics.first { $0.code == "EVAL_CONSTRAINT_CYCLE" })
+        XCTAssertTrue(diagnostic.message.contains("Goal"))
+        XCTAssertTrue(diagnostic.message.contains("Cube"))
+        XCTAssertThrowsError(try AnimationEvaluator.evaluatedWorldMatrices(
+            snapshot: scene, pose: invalid.evaluatedPose)) { error in
+            XCTAssertEqual((error as? WorldEvaluationError)?.diagnostic.message, diagnostic.message)
+        }
+
+        scene.objects[cube]?.constraints[0].enabled = false
+        XCTAssertFalse(evaluator.evaluate(snapshot: scene, frame: 0, quality: .full).hasBlockingErrors)
+        scene.objects[cube]?.constraints[0].enabled = true
+        scene.objects[cube]?.constraints[0].influence = 0
+        XCTAssertFalse(evaluator.evaluate(snapshot: scene, frame: 0, quality: .full).hasBlockingErrors)
+        scene.objects[cube]?.constraints = [follow]
+        scene.objects[target.id] = nil
+        let missing = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+        XCTAssertTrue(missing.hasBlockingErrors)
+        XCTAssertTrue(missing.diagnostics.contains { $0.code == "EVAL_MISSING_DEPENDENCY" })
+    }
+
+    func testQ03PathAndOrderedConstraintsPreserveSignedScale() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let path = ObjectConstraint(kind: .followPath(controlPoints: [.zero, SIMD3(4, 0, 0)],
+            cyclic: false, speed: 0.5, phase: 0, alignToTangent: true))
+        let target = SceneObject(name: "Path", collectionID: scene.rootCollectionID,
+            transform: Transform(scale: SIMD3(1, -3, 1)), kind: .empty, constraints: [path])
+        let follower = SceneObject(name: "Follow", collectionID: scene.rootCollectionID, kind: .empty,
+            constraints: [
+                ObjectConstraint(kind: .copyScale(targetObjectID: target.id, useX: false, useY: true, useZ: false)),
+                ObjectConstraint(kind: .copyLocation(targetObjectID: target.id,
+                    useX: true, useY: false, useZ: false, offset: SIMD3(1, 0, 0))),
+                ObjectConstraint(influence: 0.5, kind: .limitLocation(min: nil, max: SIMD3(2, 2, 2)))
+            ])
+        scene.objects = [target.id: target, follower.id: follower]
+        scene.objectOrder = [follower.id, target.id]
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 24, quality: .full)
+        XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)")
+        let matrices = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: packet.evaluatedPose)
+        XCTAssertEqual(matrices, packet.worldMatrices)
+        let tangent = try XCTUnwrap(matrices[target.id]).transformDirection(SIMD3(0, 0, -1))
+        XCTAssertEqual(tangent.x, 1, accuracy: 1e-9)
+        let last = try XCTUnwrap(matrices[follower.id])
+        XCTAssertEqual(last.columns.3.x, 2.5, accuracy: 1e-9)
+        XCTAssertEqual(last.columns.1.y, -3, accuracy: 1e-9)
+
+        scene.objects[target.id]?.constraints = [ObjectConstraint(kind: .followPath(
+            controlPoints: [.zero, SIMD3(1, 0, 0)], cyclic: true, speed: .infinity, phase: 0,
+            alignToTangent: true))]
+        XCTAssertThrowsError(try AnimationEvaluator.evaluatedWorldMatrices(
+            snapshot: scene, pose: packet.evaluatedPose))
+    }
+
+    func testQ03ShearedBasisSurvivesTranslationAndRejectsLossyRotation() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let parent = SceneObject(name: "Parent", collectionID: scene.rootCollectionID,
+            transform: Transform(scale: SIMD3(1, 2, 1)), kind: .empty)
+        let child = SceneObject(name: "Child", collectionID: scene.rootCollectionID, parentID: parent.id,
+            transform: Transform(rotation: Quatd(axis: SIMD3(0, 0, 1), angleDegrees: 45)),
+            kind: .empty, constraints: [ObjectConstraint(kind: .limitLocation(min: SIMD3(1, 2, 3), max: nil))])
+        scene.objects = [child.id: child, parent.id: parent]
+        scene.objectOrder = [child.id, parent.id]
+        let pose = EvaluatedPose()
+        let raw = try XCTUnwrap(AnimationEvaluator.worldMatrices(snapshot: scene, pose: pose)[child.id])
+        let solved = try XCTUnwrap(AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)[child.id])
+        XCTAssertEqual(raw.upperLeft3x3, solved.upperLeft3x3)
+        XCTAssertEqual(solved.columns.3, SIMD4(1, 2, 3, 1))
+        scene.objects[child.id]?.constraints.append(ObjectConstraint(kind:
+            .copyRotation(targetObjectID: parent.id, useX: true, useY: true, useZ: true)))
+        XCTAssertThrowsError(try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)) { error in
+            XCTAssertEqual((error as? WorldEvaluationError)?.diagnostic.code, "EVAL_INVALID_CONSTRAINT")
+        }
+    }
+
+    func testQ03IKUsesConstrainedTargetsAndRejectsInvalidDependencies() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let target = SceneObject(name: "Target", collectionID: scene.rootCollectionID, kind: .empty,
+            constraints: [ObjectConstraint(kind: .orbitAround(targetObjectID: nil, radius: 1,
+                speedDegreesPerSecond: 90, axis: .y, phaseDegrees: 0))])
+        scene.objects[target.id] = target
+        scene.objectOrder = [target.id]
+        var arm = SkeletonResource.makeTwoBoneRig()
+        let tip = arm.joints[2].id
+        arm.ikConstraints = [IKConstraint(endEffectorJointID: tip,
+            targetObjectID: target.id, poleTargetPosition: SIMD3(0, 1, 0))]
+        arm.joints.reverse()
+        scene.skeletons[arm.id] = arm
+        let evaluator = SceneEvaluator()
+        for frame in Array(0...24) + [48, 12, 0, 24] {
+            let packet = evaluator.evaluate(snapshot: scene, frame: frame, quality: .full)
+            XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)")
+            let mat = try XCTUnwrap(packet.skeletons.first?.jointWorldMatrices[tip])
+            let angle = Double(frame) * .pi / 48
+            let expected = SIMD3(cos(angle), 0, sin(angle))
+            XCTAssertLessThan(simd_length(mat.transformPoint(.zero) - expected), 1e-6)
+        }
+
+        scene.objects[target.id] = nil
+        let missing = evaluator.evaluate(snapshot: scene)
+        XCTAssertTrue(missing.hasBlockingErrors)
+        XCTAssertTrue(missing.skeletons.isEmpty)
+        XCTAssertTrue(missing.diagnostics.contains { $0.code == "EVAL_MISSING_DEPENDENCY" })
+
+        arm.ikConstraints[0].weight = 0
+        scene.skeletons[arm.id] = arm
+        XCTAssertFalse(evaluator.evaluate(snapshot: scene).hasBlockingErrors)
+        arm.joints[2].parentJointID = tip
+        scene.skeletons[arm.id] = arm
+        let cycle = evaluator.evaluate(snapshot: scene)
+        XCTAssertTrue(cycle.hasBlockingErrors)
+        XCTAssertTrue(cycle.skeletons.isEmpty)
+        let error = try XCTUnwrap(cycle.diagnostics.first { $0.code == "EVAL_CONSTRAINT_CYCLE" })
+        for joint in arm.joints { XCTAssertTrue(error.message.contains(joint.name)) }
+    }
+
+    func testQ03TwoBoneIKRespectsMinimumReachAndRejectsSingularChains() throws {
+        var arm = SkeletonResource.makeTwoBoneRig(upperLength: 0.5, lowerLength: 1.5)
+        let tip = arm.joints[2].id
+        arm.ikConstraints = [IKConstraint(endEffectorJointID: tip, targetWorldPosition: SIMD3(0.25, 0, 0))]
+        let solved = SkinningEvaluator.evaluateSkeleton(arm)
+        let tipPosition = try XCTUnwrap(solved.jointWorldMatrices[tip]).transformPoint(.zero)
+        XCTAssertLessThan(simd_length(tipPosition - SIMD3(1, 0, 0)), 1e-6)
+        arm.joints[1].restLocalTransform.translation = .zero
+        XCTAssertEqual(SkinningEvaluator.evaluateSkeleton(arm).failure?.code, "EVAL_INVALID_IK")
+        arm.joints.append(arm.joints[0])
+        XCTAssertEqual(SkinningEvaluator.evaluateSkeleton(arm).failure?.code, "EVAL_DUPLICATE_JOINT")
+    }
+
+    func testQ03FABRIKIterationLimitRejectsPartialPoseAndRecovers() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        var arm = SkeletonResource.makeTwoBoneRig()
+        let tip = JointNode(name: "Finger", parentJointID: arm.joints[2].id,
+                            restLocalTransform: Transform(translation: SIMD3(0, 1, 0)))
+        arm.joints.append(tip)
+        arm.recomputeInverseBindMatrices()
+        let goal = SIMD3(1.3, 1.7, -0.3)
+        arm.ikConstraints = [IKConstraint(endEffectorJointID: tip.id, chainLength: 3,
+                                         targetWorldPosition: goal, maxIterations: 1)]
+        let direct = SkinningEvaluator.evaluateSkeleton(arm)
+        XCTAssertEqual(direct.failure?.code, "EVAL_IK_NONCONVERGENCE")
+        XCTAssertTrue(direct.jointWorldMatrices.isEmpty)
+        scene.skeletons[arm.id] = arm
+        let evaluator = SceneEvaluator()
+        let failed = evaluator.evaluate(snapshot: scene)
+        XCTAssertTrue(failed.hasBlockingErrors)
+        XCTAssertTrue(failed.diagnostics.contains { $0.code == "EVAL_IK_NONCONVERGENCE" })
+        XCTAssertTrue(failed.instances.isEmpty && failed.skeletons.isEmpty && failed.worldMatrices.isEmpty)
+
+        scene.skeletons[arm.id]?.ikConstraints[0].maxIterations = 32
+        let solved = evaluator.evaluate(snapshot: scene)
+        XCTAssertFalse(solved.hasBlockingErrors, "\(solved.diagnostics)")
+        let mat = try XCTUnwrap(solved.skeletons.first?.jointWorldMatrices[tip.id])
+        XCTAssertLessThan(simd_length(mat.transformPoint(.zero) - goal), 1e-5)
+    }
+
     // MARK: - Module Version
 
     func testModuleVersion() {

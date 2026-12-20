@@ -17,17 +17,19 @@ public enum SkinningEvaluator {
         pose: EvaluatedPose = EvaluatedPose(),
         objectWorldMatrices: [ObjectID: simd_double4x4] = [:]
     ) -> EvaluatedSkeleton {
-        guard !skeleton.joints.isEmpty else {
-            return EvaluatedSkeleton(
-                id: skeleton.id,
-                name: skeleton.name,
-                bones: [],
-                jointWorldMatrices: [:],
-                jointInverseBindMatrices: [:]
-            )
+        do {
+            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices)
+        } catch {
+            return EvaluatedSkeleton(id: skeleton.id, name: skeleton.name, bones: [],
+                jointWorldMatrices: [:], jointInverseBindMatrices: [:], failure: error.diagnostic)
         }
+    }
 
-        let orderedIndices = topologicalJointOrder(joints: skeleton.joints)
+    static func checkedSkeleton(
+        _ skeleton: SkeletonResource, pose: EvaluatedPose,
+        objectWorldMatrices: [ObjectID: simd_double4x4]
+    ) throws(WorldEvaluationError) -> EvaluatedSkeleton {
+        let orderedIndices = try topologicalJointOrder(joints: skeleton.joints)
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
 
         // 1. Seed local transforms: rest -> interactive poseOverrides -> animated clip pose.
@@ -41,6 +43,10 @@ public enum SkinningEvaluator {
             if let animR = pose.jointRotations[joint.id], let normR = animR.normalized() {
                 local.rotation = normR
             }
+            guard local.isValid, joint.inverseBindMatrix.isFinite else {
+                throw WorldEvaluationError("EVAL_INVALID_JOINT", joint.id,
+                    "Invalid pose or bind matrix for joint '\(joint.name)'.")
+            }
             localTransforms[joint.id] = local
         }
 
@@ -53,24 +59,37 @@ public enum SkinningEvaluator {
 
         // 3. Solve IK constraints sequentially.
         for constraint in skeleton.ikConstraints {
-            let weight = max(0.0, min(1.0, constraint.weight))
-            guard weight > 1e-6 else { continue }
-            guard jointByID[constraint.endEffectorJointID] != nil else { continue }
+            let weight = constraint.weight
+            if weight == 0 { continue }
+            guard (0...1).contains(weight), (1...64).contains(constraint.maxIterations),
+                  (1...32).contains(constraint.chainLength), constraint.poleTargetPosition?.isFinite != false else {
+                throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id,
+                    "Invalid weight, iteration limit, chain length or pole for '\(constraint.name)'.")
+            }
+            guard jointByID[constraint.endEffectorJointID] != nil else {
+                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", skeleton.id,
+                    "Missing end effector \(constraint.endEffectorJointID) for '\(constraint.name)'.")
+            }
 
             let targetPos: SIMD3<Double>
-            if let targetObjID = constraint.targetObjectID, let objWorld = objectWorldMatrices[targetObjID] {
+            if let targetID = constraint.targetObjectID {
+                guard let objWorld = objectWorldMatrices[targetID] else {
+                    throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", skeleton.id,
+                        "Missing IK target \(targetID) for '\(constraint.name)'.")
+                }
                 targetPos = matrixTranslation(objWorld)
             } else {
                 targetPos = constraint.targetWorldPosition
             }
-            guard targetPos.isFinite else { continue }
+            guard targetPos.isFinite else {
+                throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id, "Invalid target for '\(constraint.name)'.")
+            }
 
             let chain = buildIKChain(
                 endEffectorID: constraint.endEffectorJointID,
                 chainLength: constraint.chainLength,
                 jointByID: jointByID
             )
-            guard !chain.isEmpty else { continue }
 
             if chain.count == 1 {
                 solveSingleRootAimIK(
@@ -81,7 +100,7 @@ public enum SkinningEvaluator {
                     worldByID: worldByID
                 )
             } else if constraint.chainLength == 2 && chain.count == 3 {
-                solveTwoBoneAnalyticIK(
+                try solveTwoBoneAnalyticIK(
                     root: chain[0],
                     mid: chain[1],
                     tip: chain[2],
@@ -92,7 +111,7 @@ public enum SkinningEvaluator {
                     worldByID: worldByID
                 )
             } else {
-                solveFABRIK(
+                try solveFABRIK(
                     chain: chain,
                     targetPos: targetPos,
                     poleTargetPos: constraint.poleTargetPosition,
@@ -126,7 +145,9 @@ public enum SkinningEvaluator {
         inverseBindMatrices.reserveCapacity(skeleton.joints.count)
 
         for joint in skeleton.joints {
-            let mat = worldByID[joint.id] ?? matrix_identity_double4x4
+            guard let mat = worldByID[joint.id], mat.isFinite else {
+                throw WorldEvaluationError("EVAL_INVALID_JOINT", joint.id, "Invalid solution for '\(joint.name)'.")
+            }
             let head = matrixTranslation(mat)
             let tail: SIMD3<Double>
             if let childID = firstChildByParent[joint.id], let childMat = worldByID[childID] {
@@ -386,11 +407,11 @@ public enum SkinningEvaluator {
         weight: Double,
         localTransforms: inout [JointID: Transform],
         worldByID: [JointID: simd_double4x4]
-    ) {
+    ) throws(WorldEvaluationError) {
         guard let worldRoot = worldByID[root.id],
               let worldMid = worldByID[mid.id],
               let worldTip = worldByID[tip.id] else {
-            return
+            throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", tip.id, "Incomplete IK chain for '\(tip.name)'.")
         }
 
         let a = matrixTranslation(worldRoot)
@@ -401,7 +422,9 @@ public enum SkinningEvaluator {
         let lowerVec = c - b
         let l1 = simd_length(upperVec)
         let l2 = simd_length(lowerVec)
-        guard l1 > 1e-8 && l2 > 1e-8 else { return }
+        guard l1.isFinite, l2.isFinite, l1 > 1e-8, l2 > 1e-8 else {
+            throw WorldEvaluationError("EVAL_INVALID_IK", tip.id, "Invalid segment length for '\(tip.name)'.")
+        }
 
         let toTarget = targetPos - a
         let dRaw = simd_length(toTarget)
@@ -432,9 +455,9 @@ public enum SkinningEvaluator {
             bDesired = a + dir * l1
             cDesired = a + dir * maxReach
         } else if dRaw <= minReach + 1e-12 {
-            // Target closer than minimum reach: fold back cleanly in bend plane.
-            bDesired = a + dir * l1
-            cDesired = bDesired - dir * l2
+            // Fold toward the target even if the forearm is longer than the upper arm.
+            bDesired = a + dir * (l1 >= l2 ? l1 : -l1)
+            cDesired = a + dir * minReach
         } else {
             let cosA = max(-1.0, min(1.0, (l1 * l1 + dRaw * dRaw - l2 * l2) / (2.0 * l1 * dRaw)))
             let sinA = sqrt(max(0.0, 1.0 - cosA * cosA))
@@ -498,13 +521,16 @@ public enum SkinningEvaluator {
         maxIterations: Int,
         localTransforms: inout [JointID: Transform],
         worldByID: [JointID: simd_double4x4]
-    ) {
+    ) throws(WorldEvaluationError) {
+        // Called only for chains containing at least one segment.
         let n = chain.count
-        guard n >= 2 else { return }
+        let tip = chain[n - 1]
 
         var p = [SIMD3<Double>](repeating: .zero, count: n)
         for i in 0..<n {
-            guard let mat = worldByID[chain[i].id] else { return }
+            guard let mat = worldByID[chain[i].id] else {
+                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", tip.id, "Missing joint '\(chain[i].name)'.")
+            }
             p[i] = matrixTranslation(mat)
         }
 
@@ -512,7 +538,9 @@ public enum SkinningEvaluator {
         var totalLength = 0.0
         for i in 0..<(n - 1) {
             let len = simd_length(p[i + 1] - p[i])
-            guard len > 1e-8 else { return }
+            guard len.isFinite, len > 1e-8 else {
+                throw WorldEvaluationError("EVAL_INVALID_IK", tip.id, "Invalid bone length for '\(chain[i].name)'.")
+            }
             lengths[i] = len
             totalLength += len
         }
@@ -521,8 +549,8 @@ public enum SkinningEvaluator {
         let toTarget = targetPos - rootOrigin
         let distToTarget = simd_length(toTarget)
 
-        if distToTarget >= totalLength - 1e-9 {
-            // Unreachable target: extend cleanly along ray from root toward target.
+        if n == 2 || distToTarget >= totalLength - 1e-9 {
+            // A single segment or fully extended chain can only aim along the target ray.
             let dir = toTarget.normalized() ?? (p[n - 1] - rootOrigin).normalized() ?? SIMD3<Double>(0, 1, 0)
             p[0] = rootOrigin
             for i in 0..<(n - 1) {
@@ -578,6 +606,11 @@ public enum SkinningEvaluator {
                     let dir = segLen > 1e-12 ? (seg / segLen) : SIMD3<Double>(0, 1, 0)
                     p[i + 1] = p[i] + dir * lengths[i]
                 }
+            }
+            let residual = simd_length(p[n - 1] - targetPos)
+            guard residual < tolerance else {
+                throw WorldEvaluationError("EVAL_IK_NONCONVERGENCE", tip.id,
+                    "FABRIK for '\(tip.name)' exhausted \(iters) iterations (error \(residual) m, tolerance \(tolerance) m).")
             }
         }
 
@@ -772,11 +805,13 @@ public enum SkinningEvaluator {
 
     // MARK: - Hierarchy & Math Utilities
 
-    private static func topologicalJointOrder(joints: [JointNode]) -> [Int] {
+    private static func topologicalJointOrder(joints: [JointNode]) throws(WorldEvaluationError) -> [Int] {
         var indexByID: [JointID: Int] = [:]
         indexByID.reserveCapacity(joints.count)
         for (i, j) in joints.enumerated() {
-            indexByID[j.id] = i
+            guard indexByID.updateValue(i, forKey: j.id) == nil else {
+                throw WorldEvaluationError("EVAL_DUPLICATE_JOINT", j.id, "Duplicate joint ID \(j.id) for '\(j.name)'.")
+            }
         }
 
         var result: [Int] = []
@@ -789,13 +824,20 @@ public enum SkinningEvaluator {
             var chain: [Int] = []
             var chainSet = Set<Int>()
             var current: Int? = startIdx
-            while let idx = current, !emitted.contains(idx), chainSet.insert(idx).inserted {
-                chain.append(idx)
-                if let pid = joints[idx].parentJointID, let pIdx = indexByID[pid] {
-                    current = pIdx
-                } else {
-                    current = nil
+            while let idx = current, !emitted.contains(idx) {
+                guard chainSet.insert(idx).inserted else {
+                    let cycle = (Array(chain.drop { $0 != idx }) + [idx]).map {
+                        "\(joints[$0].name) [\(joints[$0].id)]"
+                    }.joined(separator: " → ")
+                    throw WorldEvaluationError("EVAL_CONSTRAINT_CYCLE", joints[idx].id, "Joint cycle: \(cycle)")
                 }
+                chain.append(idx)
+                guard let parent = joints[idx].parentJointID else { break }
+                guard let index = indexByID[parent] else {
+                    throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", joints[idx].id,
+                        "Missing parent \(parent) for joint '\(joints[idx].name)'.")
+                }
+                current = index
             }
             for idx in chain.reversed() {
                 if emitted.insert(idx).inserted {

@@ -1,0 +1,235 @@
+import Foundation
+import simd
+import PolyCore
+import PolyEvaluation
+
+/// Both writers retain the ancestors of exported nodes. Samples are in that
+/// hierarchy's local space, at absolute document ticks (including the loop key).
+public enum ConstrainedMotion {
+    public typealias Sample = (tick: Int64, transform: Transform)
+
+    static func timeDriven(_ object: SceneObject) -> Bool {
+        object.constraints.contains { constraint in
+            guard constraint.enabled, constraint.influence > 0 else { return false }
+            switch constraint.kind {
+            case .orbitAround(_, _, let speed, _, _), .followPath(_, _, let speed, _, _): return speed != 0
+            default: return false
+            }
+        }
+    }
+
+    static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>) -> [DiagnosticItem] {
+        let animated = Set(snapshot.clips.values.flatMap { clip in
+            clip.tracks.filter { $0.target.isTransformChannel && !$0.keyframes.isEmpty }.map { $0.target.objectID }
+        })
+        func canMove(_ id: ObjectID) -> Bool {
+            var candidate: ObjectID? = id
+            var visited = Set<ObjectID>()
+            while let current = candidate, visited.insert(current).inserted, let obj = snapshot.objects[current] {
+                if animated.contains(current) || obj.constraints.contains(where: { $0.enabled && $0.influence > 0 }) { return true }
+                candidate = obj.parentID
+            }
+            return false
+        }
+        return ids.sorted().compactMap { id in
+            guard let obj = snapshot.objects[id], case .mesh(let mesh) = obj.kind else { return nil }
+            let reason: String
+            if let binding = mesh.skinBinding,
+               snapshot.skeletons[binding.skeletonID]?.ikConstraints.contains(where: { $0.weight > 0 }) == true {
+                reason = "IK deformation"
+            } else if mesh.modifiers.contains(where: {
+                if case .particleEmitter = $0.kind { return $0.enabled }
+                return false
+            }) {
+                reason = "time-dependent particles"
+            } else if mesh.modifiers.contains(where: {
+                guard $0.enabled, case .boolean(_, let target) = $0.kind, let target else { return false }
+                return canMove(id) || canMove(target)
+            }) {
+                reason = "changing Boolean topology"
+            } else { return nil }
+            return DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
+                message: "Cannot export \(reason) on '\(obj.name)' as animated TRS.",
+                targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose.")
+        }
+    }
+
+    public static func sample(
+        snapshot: DocumentSnapshot, clip: AnimationClip?, objectIDs: Set<ObjectID>, frame: Int? = nil
+    ) throws -> [ObjectID: [Sample]] {
+        let ids = objectIDs.sorted()
+        let fps = clip?.fps ?? 24
+        guard (TimeClock.minFPS...TimeClock.maxFPS).contains(fps),
+              [frame, clip?.startFrame, clip?.endFrame, clip?.terminalKeyFrame].compactMap({ $0 })
+                .allSatisfy({ $0.magnitude <= UInt(Int64.max / TimeClock.ticksPerSecond) }) else {
+            throw ExchangeError.invalidInput("Frame or rate outside supported motion range.")
+        }
+        guard !objectIDs.isEmpty else { return [:] }
+        typealias Locals = [ObjectID: Transform]
+        func evaluate(_ tick: Int64) throws -> (locals: Locals, worlds: [ObjectID: simd_double4x4]) {
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip?.id, tick: tick)
+            if result.hasErrors {
+                throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " "))
+            }
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
+            var locals: Locals = [:]
+            for id in ids {
+                guard let obj = snapshot.objects[id], let world = worlds[id] else {
+                    throw ExchangeError.invalidInput("Missing motion target \(id.uuidString).")
+                }
+                let parent = obj.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
+                do {
+                    // Retain authored signed-scale axes for unconstrained animation.
+                    let tr: Transform
+                    if !obj.constraints.contains(where: { $0.enabled && $0.influence > 0 }),
+                       let authored = result.pose.objectTransforms[id] {
+                        tr = authored
+                    } else {
+                        tr = try Transform.reparent(worldMatrix: world, newParentWorld: parent)
+                    }
+                    try tr.validate()
+                    locals[id] = tr
+                } catch {
+                    throw ExchangeError.invalidInput("Cannot represent '\(obj.name)' at tick \(tick): \(error.localizedDescription)")
+                }
+            }
+            return (locals, worlds)
+        }
+
+        guard let clip, frame == nil else {
+            if frame == nil, let obj = snapshot.objects.values.first(where: timeDriven) {
+                throw ExchangeError.invalidInput("Add a clip for '\(obj.name)' or choose a single pose.")
+            }
+            let tick = TimeClock.frameToTicks(frame: frame ?? 0, fps: fps)
+            return try evaluate(tick).locals.mapValues { [(tick, $0)] }
+        }
+
+        // Limit both memory and recursion in the presence of pathological input.
+        let capacity = min(100_000, 1_000_000 / ids.count)
+        let exhausted = ExchangeError.invalidInput("Motion sampling limit exceeded in '\(clip.name)'. Shorten the clip or export a single pose.")
+        let last = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
+        guard Double(last) - Double(clip.startFrame) < Double(capacity), last >= clip.startFrame else { throw exhausted }
+        var ticks = Set((clip.startFrame...last).map { TimeClock.frameToTicks(frame: $0, fps: fps) })
+        var holds = Set<Int64>()
+        for track in clip.tracks where track.target.isTransformChannel {
+            let keys = track.keyframes.sorted { $0.tick < $1.tick }
+            for (index, key) in keys.enumerated() {
+                guard key.tick >= clip.startTick, key.tick <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
+                guard ticks.count <= capacity, abs(Double(key.tick)) < 1e16 else { throw exhausted }
+                ticks.insert(key.tick)
+                if key.tick > clip.startTick && index > 0 && keys[index-1].interpolation == .step {
+                    ticks.insert(key.tick - 1)
+                    holds.insert(key.tick)
+                }
+            }
+        }
+        // Avoid whole-turn aliasing even if the endpoints and all probe samples coincide.
+        var frequency = 0.0
+        for obj in snapshot.objects.values {
+            for c in obj.constraints where c.enabled && c.influence > 0 {
+                switch c.kind {
+                case .orbitAround(_, _, let speed, _, _): frequency = max(frequency, abs(speed) / 360)
+                case .followPath(let points, _, let speed, _, _): frequency = max(frequency, abs(speed) * Double(points.count))
+                default: break
+                }
+            }
+        }
+        // Compare in world space as well. A small local deviation under a scaled
+        // parent or at the end of a long arm can exceed the marker budget.
+        var children: [ObjectID: [ObjectID]] = [:]
+        var hierarchy: [ObjectID] = []
+        for obj in snapshot.objects.values {
+            if let parent = obj.parentID { children[parent, default: []].append(obj.id) }
+            else { hierarchy.append(obj.id) }
+        }
+        var cursor = 0
+        while cursor < hierarchy.count {
+            hierarchy.append(contentsOf: children[hierarchy[cursor]] ?? [])
+            cursor += 1
+        }
+        func worldDrift(_ predicted: Locals, _ exact: [ObjectID: simd_double4x4]) -> Bool {
+            var rebuilt: [ObjectID: simd_double4x4] = [:]
+            for id in hierarchy {
+                guard let obj = snapshot.objects[id], let target = exact[id] else { return true }
+                let parent = obj.parentID.flatMap { rebuilt[$0] }
+                let estimate: simd_double4x4
+                if let tr = predicted[id] {
+                    let basis = parent ?? obj.parentID.flatMap { exact[$0] } ?? matrix_identity_double4x4
+                    estimate = basis * tr.matrix
+                } else if let parent, let pid = obj.parentID, let original = exact[pid] {
+                    estimate = parent * (original.inverse * target)
+                } else { continue }
+                rebuilt[id] = estimate
+                let delta = simd_distance(estimate.columns.3, target.columns.3)
+                if !delta.isFinite || delta > 0.00004 { return true }
+                if case .mesh(let mesh) = obj.kind, let box = snapshot.meshes[mesh.meshID]?.bounds, box.isValid {
+                    // Triangle inequality bounds the error anywhere inside the local box.
+                    let extent = simd_max(simd_abs(box.min), simd_abs(box.max))
+                    var error = delta
+                    for axis in 0..<3 {
+                        error += extent[axis] * simd_distance(estimate[axis], target[axis])
+                    }
+                    if !error.isFinite || error > 0.00006 { return true }
+                }
+            }
+            return false
+        }
+        var output: [ObjectID: [Sample]] = [:]
+        var count = 0
+        func append(_ t: Int64, _ values: Locals) throws {
+            count += 1
+            guard count <= capacity else { throw exhausted }
+            for id in ids {
+                var tr = values[id]!
+                if let previous = output[id]?.last?.transform.rotation {
+                    tr.rotation = tr.rotation.ensuredSignContinuity(relativeTo: previous)
+                }
+                output[id, default: []].append((t, tr))
+            }
+        }
+        func refine(_ a: Int64, _ left: Locals, _ b: Int64, _ right: Locals, _ depth: Int) throws {
+            let span = b - a
+            if span == 1 && holds.contains(b) { return try append(b, right) }
+            var split = TimeClock.ticksToSeconds(span) * frequency > 0.125
+            for numerator in [2, 1, 3] where !split {
+                let t = a + span * Int64(numerator) / 4
+                if t == a || t == b { continue }
+                let (exact, worlds) = try evaluate(t)
+                var predicted: Locals = [:]
+                let u = Double(t - a) / Double(span)
+                for id in ids {
+                    let x = left[id]!, y = right[id]!, real = exact[id]!
+                    let pos = x.translation + (y.translation - x.translation) * u
+                    let scale = x.scale + (y.scale - x.scale) * u
+                    let q = Quatd.slerp(x.rotation, y.rotation, t: u)
+                    predicted[id] = Transform(translation: pos, rotation: q, scale: scale)
+                    if simd_distance(pos, real.translation) > 0.00003 ||
+                        simd_distance(scale, real.scale) > 0.000005 ||
+                        q.angularDistanceRadians(to: real.rotation) > 0.00001 ||
+                        x.rotation.angularDistanceDegrees(to: y.rotation) > 5 {
+                        split = true
+                        break
+                    }
+                }
+                if !split { split = worldDrift(predicted, worlds) }
+            }
+            guard split else { return try append(b, right) }
+            guard depth < 12, span > 1 else { throw exhausted }
+            let mid = a + span / 2
+            let values = try evaluate(mid).locals
+            try refine(a, left, mid, values, depth + 1)
+            try refine(mid, values, b, right, depth + 1)
+        }
+        let sorted = ticks.sorted()
+        var t = sorted[0]
+        var previous = try evaluate(t).locals
+        try append(t, previous)
+        for end in sorted.dropFirst() {
+            let values = try evaluate(end).locals
+            try refine(t, previous, end, values, 0)
+            t = end
+            previous = values
+        }
+        return output
+    }
+}

@@ -530,7 +530,7 @@ public struct InspectorView: View {
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
                         Button("Center Origin") {
-                            let b = MeasurementTools.worldBounds(objectID: obj.id, in: editorState.snapshot)
+                            let b = editorState.evaluatedBounds([obj.id])
                             if b.isValid {
                                 _ = editorState.commit(.setOrigin(objectID: obj.id, newWorldOrigin: b.center))
                             }
@@ -2759,14 +2759,14 @@ public struct InspectorView: View {
         return GroupBox("Measurements") {
             VStack(alignment: .leading, spacing: 4) {
                 if let obj = editorState.activeObject {
-                    let bounds = MeasurementTools.worldBounds(objectID: obj.id, in: editorState.snapshot)
+                    let bounds = editorState.evaluatedBounds([obj.id])
                     if bounds.isValid {
                         let ext = bounds.extents
                         Text("Bounds: \(unit.format(ext.x)) × \(unit.format(ext.y)) × \(unit.format(ext.z))")
                             .font(.caption.monospacedDigit())
                     }
-                    if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle {
-                        let wm = editorState.snapshot.worldMatrix(objectID: obj.id)
+                    if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle,
+                       let wm = editorState.currentPacket?.worldMatrices[obj.id] {
                         if let edgeID = editorState.selection.selectedEdgeIDs.first,
                            let len = MeasurementTools.edgeLength(mesh: mesh, edgeID: edgeID, worldMatrix: wm) {
                             Text("Edge #\(edgeID) Length: \(unit.format(len))")

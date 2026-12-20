@@ -540,7 +540,10 @@ public enum OBJExchange {
         var errors: [DiagnosticItem] = []
 
         let evaluator = options.evaluator ?? SceneEvaluator()
-        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: options.clipID, frame: options.currentPoseFrame ?? 0, quality: .full)
+        if packet.hasBlockingErrors {
+            errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
+        }
         let instancesByID = Dictionary(uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) })
 
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
@@ -717,7 +720,8 @@ public enum OBJExchange {
         }
 
         // Animation loss
-        var animatedClips: [String] = []
+        var animatedClips = scopeIDs.sorted().compactMap { snapshot.objects[$0] }
+            .filter(ConstrainedMotion.timeDriven).map(\.name)
         for clip in snapshot.clips.values.sorted(by: { $0.name < $1.name }) {
             let affectsScope = clip.tracks.contains { !$0.keyframes.isEmpty && scopeIDs.contains($0.target.objectID) }
             if affectsScope {

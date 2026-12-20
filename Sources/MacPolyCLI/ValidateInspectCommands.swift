@@ -678,7 +678,32 @@ internal enum InspectCommand {
         let snapshot = loaded.snapshot
         let manifest = loaded.manifest
         let evaluator = SceneEvaluator()
-        let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
+        let includePose = options.frame != nil || options.clipQuery != nil
+        let clipID: ClipID?
+        do {
+            clipID = try options.clipQuery.map {
+                try EntityResolver.resolveClip(query: $0, in: snapshot, command: .inspect, documentHash: documentHash).id
+            } ?? snapshot.renderSettings.activeClipID
+        } catch let failure as CLIFailure {
+            CLIIO.emitEnvelope(failure.envelope, jsonMode: options.json)
+            return failure.exitCode
+        } catch {
+            let env = CLIEnvelope(command: .inspect, status: .error, exitCode: .invalidInput,
+                errors: [CLIDiagnostic(code: "cli.resolve_error", severity: .error, message: error.localizedDescription)])
+            CLIIO.emitEnvelope(env, jsonMode: options.json)
+            return .invalidInput
+        }
+        let frame = options.frame ?? 0
+        let packet = evaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame, quality: .full)
+        if includePose && packet.hasBlockingErrors {
+            let env = CLIEnvelope(command: .inspect, status: .error, exitCode: .unsupportedOrUnapprovedLoss,
+                documentHash: documentHash, errors: packet.diagnostics.filter { $0.severity == .error }.map {
+                    CLIDiagnostic(from: $0, frame: frame)
+                })
+            CLIIO.emitEnvelope(env, jsonMode: options.json)
+            return .unsupportedOrUnapprovedLoss
+        }
+
 
         var warnings: [CLIDiagnostic] = []
         var missingImages: [String] = []
@@ -765,7 +790,7 @@ internal enum InspectCommand {
                     name: obj.name,
                     projection: "perspective",
                     active: oid == activeCamID,
-                    focalLengthMM: fl,
+                    focalLengthMM: packet.evaluatedPose.cameraFocalLengths[oid] ?? fl,
                     orthographicWidth: nil
                 )
             case .orthographic(let w):
@@ -790,7 +815,7 @@ internal enum InspectCommand {
             evaluatedTriangles: packet.stats.visibleTriangleCount
         )
 
-        let payload = InspectResultPayload(
+        var payload = InspectResultPayload(
             format: manifest.format,
             major: manifest.major,
             minor: manifest.minor,
@@ -803,6 +828,19 @@ internal enum InspectCommand {
             resourceHealth: resourceHealth,
             semanticHash: documentHash
         )
+
+        if includePose {
+            var bounds: [ObjectID: BoundingBox3d] = [:]
+            for instance in packet.instances { bounds[instance.objectID] = instance.worldBounds }
+            let objects: [InspectPosePayload.Object] = EntityResolver.orderedObjects(in: snapshot).compactMap { id in
+                guard let object = snapshot.objects[id], let matrix = packet.worldMatrices[id] else { return nil }
+                let flat = (0..<4).flatMap { column in (0..<4).map { row in matrix[column][row] } }
+                return InspectPosePayload.Object(id: id.uuidString, name: object.name,
+                    worldPosition: Array(flat[12...14]), worldMatrixColumnMajor: flat,
+                    bounds: InspectBoundsPayload(bounds: bounds[id] ?? .empty))
+            }
+            payload.pose = InspectPosePayload(frame: frame, tick: packet.evaluatedTick, clipID: clipID?.uuidString, objects: objects)
+        }
 
         let envelope = CLIEnvelope(
             command: .inspect,
@@ -817,6 +855,10 @@ internal enum InspectCommand {
 
         CLIIO.emitEnvelope(envelope, jsonMode: options.json) {
             var lines: [String] = []
+            if let pose = payload.pose {
+                lines.append("Evaluated frame \(pose.frame) at tick \(pose.tick)")
+                for obj in pose.objects { lines.append("\(obj.name) world position \(obj.worldPosition)") }
+            }
             lines.append("Package: \(options.packagePath)")
             lines.append("Format: \(payload.format) v\(payload.major).\(payload.minor) (generation \(payload.generation))")
             lines.append("Document UUID: \(payload.documentUUID)")

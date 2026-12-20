@@ -436,7 +436,7 @@ public struct AnimationEvaluator: Sendable {
 
     // MARK: - World Transform Hierarchy (SCN-01)
 
-    /// Computes world matrices `world = parentWorld * T * R * S` for all objects in topological parent-before-child order.
+    /// Computes raw pre-constraint world matrices `world = parentWorld * T * R * S` for all objects in topological parent-before-child order.
     public static func worldMatrices(
         snapshot: DocumentSnapshot,
         pose: EvaluatedPose
@@ -997,142 +997,267 @@ public struct AnimationEvaluator: Sendable {
     }
 }
 
-// MARK: - V9.2 Live Object Constraint Evaluator
+// MARK: - Evaluated object transforms
 
-public enum ConstraintEvaluator {
-    /// Applies enabled Object Constraints deterministically in two passes so chained constraints
-    /// (e.g., Planet OrbitAround Sun -> Halo CopyLocation Planet -> Camera TrackTo Planet) resolve cleanly!
-    public static func applyConstraints(
-        snapshot: DocumentSnapshot,
-        worldMatrices: inout [ObjectID: simd_double4x4],
-        timeSeconds: Double
-    ) {
-        let constrainedIDs = snapshot.objectOrder.filter { oid in
-            guard let obj = snapshot.objects[oid] else { return false }
-            return obj.constraints.contains { $0.enabled && $0.influence > 1e-6 }
-        }
-        guard !constrainedIDs.isEmpty else { return }
+public struct WorldEvaluationError: LocalizedError, Sendable {
+    public let diagnostic: DiagnosticItem
+    public var errorDescription: String? { diagnostic.message }
 
-        // 2 passes so downstream trackers/followers see updated upstream orbital/copied positions.
-        for _ in 0..<2 {
-            for oid in constrainedIDs {
-                guard let obj = snapshot.objects[oid],
-                      let currentWorld = worldMatrices[oid] else { continue }
+    init(_ code: String, _ id: some EntityID, _ message: String) {
+        diagnostic = DiagnosticItem(code: code, severity: .error, message: message,
+            targetEntity: id.uuidString, suggestedAction: "Check the parent hierarchy, constraints and target transforms.")
+    }
+}
 
-                var (pos, rot, scl) = decomposeWorldTRS(currentWorld)
-                for c in obj.constraints where c.enabled && c.influence > 1e-6 {
-                    let w = max(0.0, min(1.0, c.influence))
-                    switch c.kind {
-                    case .orbitAround(let targetID, let radius, let speedDeg, let axis, let phaseDeg):
-                        let center: SIMD3<Double>
-                        if let tid = targetID, let tm = worldMatrices[tid] {
-                            center = SIMD3<Double>(tm.columns.3.x, tm.columns.3.y, tm.columns.3.z)
-                        } else {
-                            center = .zero
-                        }
-                        let angleRad = (phaseDeg + speedDeg * timeSeconds) * .pi / 180.0
-                        let r = max(0.0, radius)
-                        let offset: SIMD3<Double>
-                        switch axis {
-                        case .y: offset = SIMD3<Double>(cos(angleRad) * r, 0.0, sin(angleRad) * r)
-                        case .x: offset = SIMD3<Double>(0.0, cos(angleRad) * r, sin(angleRad) * r)
-                        case .z: offset = SIMD3<Double>(cos(angleRad) * r, sin(angleRad) * r, 0.0)
-                        }
-                        let targetPos = center + offset
-                        pos = pos + (targetPos - pos) * w
+public extension AnimationEvaluator {
+    /// Evaluate the entire graph or fail without publishing a partial set of transforms.
+    static func evaluatedWorldMatrices(
+        snapshot: DocumentSnapshot, pose: EvaluatedPose
+    ) throws -> [ObjectID: simd_double4x4] {
+        try ConstraintEvaluator.resolve(snapshot: snapshot, pose: pose)
+    }
+}
 
-                    case .copyLocation(let targetID, let ux, let uy, let uz, let offset):
-                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
-                        let tp = SIMD3<Double>(tm.columns.3.x, tm.columns.3.y, tm.columns.3.z) + offset
-                        var desired = pos
-                        if ux { desired.x = tp.x }
-                        if uy { desired.y = tp.y }
-                        if uz { desired.z = tp.z }
-                        pos = pos + (desired - pos) * w
-
-                    case .copyRotation(let targetID, let ux, let uy, let uz):
-                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
-                        let (_, tRot, _) = decomposeWorldTRS(tm)
-                        let desiredRot: Quatd
-                        if ux && uy && uz {
-                            desiredRot = tRot
-                        } else {
-                            let curE = rot.toEulerXYZDegrees()
-                            let tE = tRot.toEulerXYZDegrees()
-                            let blended = SIMD3<Double>(ux ? tE.x : curE.x, uy ? tE.y : curE.y, uz ? tE.z : curE.z)
-                            desiredRot = eulerXYZToQuat(blended)
-                        }
-                        rot = Quatd.slerp(rot, desiredRot, t: w)
-
-                    case .copyScale(let targetID, let ux, let uy, let uz):
-                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
-                        let (_, _, tScl) = decomposeWorldTRS(tm)
-                        var desired = scl
-                        if ux { desired.x = tScl.x }
-                        if uy { desired.y = tScl.y }
-                        if uz { desired.z = tScl.z }
-                        scl = scl + (desired - scl) * w
-
-                    case .limitLocation(let minV, let maxV):
-                        var desired = pos
-                        if let mn = minV {
-                            desired = SIMD3<Double>(max(desired.x, mn.x), max(desired.y, mn.y), max(desired.z, mn.z))
-                        }
-                        if let mx = maxV {
-                            desired = SIMD3<Double>(min(desired.x, mx.x), min(desired.y, mx.y), min(desired.z, mx.z))
-                        }
-                        pos = pos + (desired - pos) * w
-
-                    case .limitRotation(let minD, let maxD):
-                        var e = rot.toEulerXYZDegrees()
-                        if let mn = minD {
-                            e = SIMD3<Double>(max(e.x, mn.x), max(e.y, mn.y), max(e.z, mn.z))
-                        }
-                        if let mx = maxD {
-                            e = SIMD3<Double>(min(e.x, mx.x), min(e.y, mx.y), min(e.z, mx.z))
-                        }
-                        let desiredRot = eulerXYZToQuat(e)
-                        rot = Quatd.slerp(rot, desiredRot, t: w)
-
-                    case .trackTo(let targetID, let trackAxis, let upAxis):
-                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
-                        let targetPos = SIMD3<Double>(tm.columns.3.x, tm.columns.3.y, tm.columns.3.z)
-                        let dir = targetPos - pos
-                        let len = simd_length(dir)
-                        guard len > 1e-8 else { continue }
-                        let aimDir = dir / len
-                        let upRef = upAxis.unitVector
-                        let lookRot = buildTrackToQuaternion(aimDir: aimDir, trackAxis: trackAxis, upRef: upRef)
-                        rot = Quatd.slerp(rot, lookRot, t: w)
-
-                    case .followPath(let controlPoints, let cyclic, let speed, let phase, let alignToTangent):
-                        guard controlPoints.count >= 2 else { continue }
-                        let t = phase + speed * timeSeconds
-                        let (pt, tan) = SplineCurveBuilder.samplePointAndTangent(controlPoints: controlPoints, cyclic: cyclic, t: t)
-                        pos = pos + (pt - pos) * w
-                        if alignToTangent {
-                            let pathRot = buildTrackToQuaternion(aimDir: tan, trackAxis: .negZ, upRef: SIMD3<Double>(0, 1, 0))
-                            rot = Quatd.slerp(rot, pathRot, t: w)
-                        }
-                    }
-                }
-                worldMatrices[oid] = Transform(translation: pos, rotation: rot, scale: scl).matrix
-            }
-        }
+private enum ConstraintEvaluator {
+    private enum Step {
+        case visit(ObjectID)
+        case solve(ObjectID)
     }
 
-    private static func decomposeWorldTRS(_ m: simd_double4x4) -> (SIMD3<Double>, Quatd, SIMD3<Double>) {
-        let pos = SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
-        let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
-        let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
-        let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)
-        let sx = max(simd_length(c0), 1e-9)
-        let sy = max(simd_length(c1), 1e-9)
-        let sz = max(simd_length(c2), 1e-9)
-        let rMat = simd_double3x3(c0 / sx, c1 / sy, c2 / sz)
-        let q = simd_quatd(rMat)
-        let rot = Quatd(x: q.imag.x, y: q.imag.y, z: q.imag.z, w: q.real).normalized() ?? .identity
-        return (pos, rot, SIMD3<Double>(sx, sy, sz))
+    /// Parent first, then targets in stack order, then the object. An explicit stack
+    /// permits deep chains without growing the process call stack.
+    static func resolve(snapshot: DocumentSnapshot, pose: EvaluatedPose) throws -> [ObjectID: simd_double4x4] {
+        var resolved: [ObjectID: simd_double4x4] = [:]
+        resolved.reserveCapacity(snapshot.objects.count)
+        var scaleSigns: [ObjectID: SIMD3<Double>] = [:]
+        var path: [ObjectID] = []
+        var visiting: [ObjectID: Int] = [:]
+        var pending: [Step] = []
+        let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
+
+        func visit(_ start: ObjectID) throws {
+            pending.append(.visit(start))
+            while let step = pending.popLast() {
+                switch step {
+                case .visit(let id):
+                    if resolved[id] != nil { continue }
+                    if let first = visiting[id] {
+                        let cycle = (Array(path[first...]) + [id]).map { node in
+                            "\(snapshot.objects[node]?.name ?? "?") [\(node.uuidString)]"
+                        }.joined(separator: " → ")
+                        throw WorldEvaluationError("EVAL_CONSTRAINT_CYCLE", id, "Dependency cycle: \(cycle)")
+                    }
+                    guard let obj = snapshot.objects[id] else {
+                        throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", path.last ?? id,
+                            "Missing parent or constraint target \(id.uuidString).")
+                    }
+                    visiting[id] = path.count
+                    path.append(id)
+                    pending.append(.solve(id))
+                    for c in obj.constraints.reversed() where c.enabled && c.influence != 0 {
+                        guard c.influence.isFinite && (0...1).contains(c.influence) else {
+                            throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id, "Invalid influence on '\(c.name)'.")
+                        }
+                        switch c.kind {
+                        case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _),
+                             .copyRotation(let target, _, _, _), .copyScale(let target, _, _, _):
+                            guard let target else {
+                                throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", id,
+                                    "Constraint '\(c.name)' on '\(obj.name)' requires a target.")
+                            }
+                            pending.append(.visit(target))
+                        case .orbitAround(let target, _, _, _, _):
+                            if let target { pending.append(.visit(target)) }
+                        case .limitLocation, .limitRotation, .followPath:
+                            break
+                        }
+                    }
+                    if let parent = obj.parentID { pending.append(.visit(parent)) }
+
+                case .solve(let id):
+                    visiting[id] = nil
+                    path.removeLast()
+                    let obj = snapshot.objects[id]!
+                    let local = pose.objectTransforms[id] ?? obj.transform
+                    var matrix = local.matrix
+                    var signs = axisSigns(local.scale)
+                    if let parent = obj.parentID {
+                        matrix = resolved[parent]! * matrix
+                        signs *= scaleSigns[parent]!
+                    }
+                    if !obj.constraints.isEmpty {
+                        do {
+                            matrix = try apply(obj, currentWorld: matrix, worldMatrices: resolved,
+                                timeSeconds: seconds, scaleSigns: scaleSigns, signs: &signs)
+                        } catch {
+                            throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id,
+                                "Cannot solve constraints on '\(obj.name)': \(error.localizedDescription)")
+                        }
+                    }
+                    guard matrix.isFinite, local.isValid else {
+                        throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id, "Invalid transform on '\(obj.name)'.")
+                    }
+                    resolved[id] = matrix
+                    scaleSigns[id] = signs
+                }
+            }
+        }
+
+        for id in snapshot.objectOrder where snapshot.objects[id] != nil && resolved[id] == nil {
+            try visit(id)
+        }
+        if resolved.count < snapshot.objects.count {
+            for id in snapshot.objects.keys.sorted() where resolved[id] == nil { try visit(id) }
+        }
+        return resolved
+    }
+
+    private static func axisSigns(_ scale: SIMD3<Double>) -> SIMD3<Double> {
+        SIMD3(scale.x < 0 ? -1 : 1, scale.y < 0 ? -1 : 1, scale.z < 0 ? -1 : 1)
+    }
+
+    // A reflected TRS has multiple decompositions. Retain authored axis signs
+    // instead of moving the reflection to X when copying rotation or scale.
+    private static func decompose(_ matrix: simd_double4x4, signs: SIMD3<Double>) throws -> Transform {
+        var corrected = matrix
+        corrected.columns.0 *= signs.x
+        corrected.columns.1 *= signs.y
+        corrected.columns.2 *= signs.z
+        var result = try Transform.decompose(matrix: corrected)
+        result.scale *= signs
+        return result
+    }
+
+    private static func apply(
+        _ obj: SceneObject, currentWorld: simd_double4x4,
+        worldMatrices: [ObjectID: simd_double4x4], timeSeconds: Double,
+        scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
+    ) throws -> simd_double4x4 {
+        func target(_ id: ObjectID?) throws -> (matrix: simd_double4x4, signs: SIMD3<Double>) {
+            guard let id, let matrix = worldMatrices[id], let signs = scaleSigns[id] else {
+                throw PolyCoreError.invalidOperation("Unresolved constraint target.")
+            }
+            return (matrix, signs)
+        }
+
+        let constraints = obj.constraints.filter { $0.enabled && $0.influence > 0 }
+        guard !constraints.isEmpty else { return currentWorld }
+        let editsBasis = constraints.contains { c in
+            switch c.kind {
+            case .trackTo, .copyRotation, .copyScale, .limitRotation: return true
+            case .followPath(_, _, _, _, let align): return align
+            default: return false
+            }
+        }
+        var pos = currentWorld.transformPoint(.zero)
+        let basis = editsBasis ? try decompose(currentWorld, signs: signs) : Transform.identity
+        var rot = basis.rotation
+        var scl = basis.scale
+        for c in constraints {
+            let w = c.influence
+            switch c.kind {
+            case .orbitAround(let targetID, let radius, let speedDeg, let axis, let phaseDeg):
+                let center = try targetID.map { try target($0).matrix.transformPoint(.zero) } ?? .zero
+                let angleRad = (phaseDeg + speedDeg * timeSeconds) * .pi / 180.0
+                guard angleRad.isFinite, radius.isFinite else {
+                    throw PolyCoreError.invalidOperation("Invalid orbit angle or radius.")
+                }
+                let r = max(0.0, radius)
+                let offset: SIMD3<Double>
+                switch axis {
+                case .y: offset = SIMD3<Double>(cos(angleRad) * r, 0.0, sin(angleRad) * r)
+                case .x: offset = SIMD3<Double>(0.0, cos(angleRad) * r, sin(angleRad) * r)
+                case .z: offset = SIMD3<Double>(cos(angleRad) * r, sin(angleRad) * r, 0.0)
+                }
+                let targetPos = center + offset
+                pos = pos + (targetPos - pos) * w
+
+            case .copyLocation(let targetID, let ux, let uy, let uz, let offset):
+                let tp = try target(targetID).matrix.transformPoint(.zero) + offset
+                var desired = pos
+                if ux { desired.x = tp.x }
+                if uy { desired.y = tp.y }
+                if uz { desired.z = tp.z }
+                pos = pos + (desired - pos) * w
+
+            case .copyRotation(let targetID, let ux, let uy, let uz):
+                let source = try target(targetID)
+                let tRot = try decompose(source.matrix, signs: source.signs).rotation
+                let desiredRot: Quatd
+                if ux && uy && uz {
+                    desiredRot = tRot
+                } else {
+                    let curE = rot.toEulerXYZDegrees()
+                    let tE = tRot.toEulerXYZDegrees()
+                    let blended = SIMD3<Double>(ux ? tE.x : curE.x, uy ? tE.y : curE.y, uz ? tE.z : curE.z)
+                    desiredRot = eulerXYZToQuat(blended)
+                }
+                rot = Quatd.slerp(rot, desiredRot, t: w)
+
+            case .copyScale(let targetID, let ux, let uy, let uz):
+                let source = try target(targetID)
+                let tScl = try decompose(source.matrix, signs: source.signs).scale
+                var desired = scl
+                if ux { desired.x = tScl.x }
+                if uy { desired.y = tScl.y }
+                if uz { desired.z = tScl.z }
+                scl = scl + (desired - scl) * w
+
+            case .limitLocation(let minV, let maxV):
+                var desired = pos
+                if let mn = minV {
+                    desired = SIMD3<Double>(max(desired.x, mn.x), max(desired.y, mn.y), max(desired.z, mn.z))
+                }
+                if let mx = maxV {
+                    desired = SIMD3<Double>(min(desired.x, mx.x), min(desired.y, mx.y), min(desired.z, mx.z))
+                }
+                pos = pos + (desired - pos) * w
+
+            case .limitRotation(let minD, let maxD):
+                var e = rot.toEulerXYZDegrees()
+                if let mn = minD {
+                    e = SIMD3<Double>(max(e.x, mn.x), max(e.y, mn.y), max(e.z, mn.z))
+                }
+                if let mx = maxD {
+                    e = SIMD3<Double>(min(e.x, mx.x), min(e.y, mx.y), min(e.z, mx.z))
+                }
+                let desiredRot = eulerXYZToQuat(e)
+                rot = Quatd.slerp(rot, desiredRot, t: w)
+
+            case .trackTo(let targetID, let trackAxis, let upAxis):
+                let targetPos = try target(targetID).matrix.transformPoint(.zero)
+                let dir = targetPos - pos
+                let len = simd_length(dir)
+                guard len > 1e-8 else { continue }
+                let aimDir = dir / len
+                let upRef = upAxis.unitVector
+                let lookRot = buildTrackToQuaternion(aimDir: aimDir, trackAxis: trackAxis, upRef: upRef)
+                rot = Quatd.slerp(rot, lookRot, t: w)
+
+            case .followPath(let controlPoints, let cyclic, let speed, let phase, let alignToTangent):
+                let t = phase + speed * timeSeconds
+                guard t.isFinite, controlPoints.count >= 2, controlPoints.allSatisfy({ $0.isFinite }) else {
+                    throw PolyCoreError.invalidOperation("Invalid follow path controls or time.")
+                }
+                let (pt, tan) = SplineCurveBuilder.samplePointAndTangent(controlPoints: controlPoints, cyclic: cyclic, t: t)
+                pos = pos + (pt - pos) * w
+                if alignToTangent {
+                    let pathRot = buildTrackToQuaternion(aimDir: tan, trackAxis: .negZ, upRef: SIMD3<Double>(0, 1, 0))
+                    rot = Quatd.slerp(rot, pathRot, t: w)
+                }
+            }
+        }
+        guard pos.isFinite else { throw TransformError.nonFiniteValues("constraint position") }
+        if editsBasis {
+            let transform = Transform(translation: pos, rotation: rot, scale: scl)
+            try transform.validate()
+            signs = axisSigns(scl)
+            return transform.matrix
+        }
+        // Position-only constraints must not discard shear introduced by parents.
+        var result = currentWorld
+        result.columns.3 = SIMD4(pos, 1)
+        return result
     }
 
     private static func eulerXYZToQuat(_ deg: SIMD3<Double>) -> Quatd {

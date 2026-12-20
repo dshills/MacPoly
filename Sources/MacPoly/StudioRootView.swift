@@ -1301,7 +1301,8 @@ public struct StudioRootView: View {
         panel.message = "Choose a destination folder for the MacPoly 5-format publisher bundle (.macpoly + .usdz + .glb + .obj + Beauty PNG + SHA-256 manifest)."
         guard panel.runModal() == .OK, let parentDir = panel.url else { return }
 
-        let snapshot = editorState.snapshot
+        let snapshot = editorState.committedSnapshot
+        guard let approval = BundleExportApproval.request(snapshot: snapshot) else { return }
         let rawName = snapshot.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let stem = rawName.isEmpty ? "MacPolyShowcase" : rawName
         let bundleDir = parentDir.appendingPathComponent("\(stem)_ShowcaseBundle", isDirectory: true)
@@ -1315,14 +1316,13 @@ public struct StudioRootView: View {
                     let start = CFAbsoluteTimeGetCurrent()
                     try FileManager.default.createDirectory(at: bundleDir, withIntermediateDirectories: true)
                     let evaluator = SceneEvaluator()
-                    let allLosses = Set(ExchangeLossCode.allCases)
 
                     let macpolyURL = bundleDir.appendingPathComponent("\(stem).macpoly")
                     _ = try PackageWriter().write(snapshot: snapshot, to: macpolyURL)
 
                     let (usdzData, _) = try USDExporter.exportUSDZ(
                         snapshot: snapshot,
-                        options: USDExportOptions(includeAnimation: true, approvedLosses: allLosses, evaluator: evaluator)
+                        options: USDExportOptions(includeAnimation: true, approvedLosses: approval.usdz, evaluator: evaluator)
                     )
                     let usdzURL = bundleDir.appendingPathComponent("\(stem).usdz")
                     try usdzData.write(to: usdzURL, options: .atomic)
@@ -1331,7 +1331,7 @@ public struct StudioRootView: View {
                     _ = try GLBExporter.exportGLB(
                         snapshot: snapshot,
                         to: glbURL,
-                        options: GLBExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+                        options: GLBExportOptions(approvedLosses: approval.glb, evaluator: evaluator)
                     )
                     let glbData = try Data(contentsOf: glbURL)
 
@@ -1339,7 +1339,7 @@ public struct StudioRootView: View {
                     _ = try OBJExchange.exportOBJ(
                         snapshot: snapshot,
                         to: objURL,
-                        options: OBJExportOptions(approvedLosses: allLosses, evaluator: evaluator)
+                        options: OBJExportOptions(approvedLosses: approval.obj, evaluator: evaluator)
                     )
                     let objData = try Data(contentsOf: objURL)
 
