@@ -551,6 +551,10 @@ typedef enum PGTopologyQuery {
 } PGTopologyQuery;
 PGStatus pg_mesh_select_topology(PGMeshRef mesh, PGDomain domain, PGTopologyQuery query,
                                  double threshold, PGIDList* outIDs);
+// Returns ordered path IDs, or the sorted topology corridor when fill is true.
+// Free with pg_id_list_free. No selected elements are changed on failure.
+PGStatus pg_mesh_shortest_path(PGMeshRef mesh, PGDomain domain, uint64_t start, uint64_t end,
+                               bool topologyOnly, bool faceStep, bool fill, PGIDList* result);
 PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
 PGStatus pg_mesh_select_loop(PGMeshRef mesh, uint64_t startEdgeID, PGIDList* outEdgeIDs);
 PGStatus pg_mesh_select_ring(PGMeshRef mesh, uint64_t startEdgeID, PGIDList* outEdgeIDs);

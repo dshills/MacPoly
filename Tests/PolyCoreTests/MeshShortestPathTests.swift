@@ -1,0 +1,145 @@
+import XCTest
+import PolyCore
+import simd
+
+final class MeshShortestPathTests: XCTestCase {
+    private struct Oracle: Decodable {
+        let domain: ComponentDomain
+        let start, end: [Int]
+        let metric, steps, step, fill, alternate, offset: [[Int]]
+    }
+
+    private func sheet() throws -> MeshHandle {
+        var points = [SIMD3<Double>]()
+        for i in 0..<20 { points.append([Double(i%5), Double(i/5), i == 7 ? 4.0 : 0.0]) }
+        var cells = [UInt32]()
+        for i: UInt32 in 0..<15 where i%5 < 4 { cells += [i,i+1,i+6,i+5] }
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating:4,count:12),
+            faceVertexIndices: cells).get().mesh
+    }
+
+    func testBlenderPaths() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let file = root.appendingPathComponent("Fixtures/Parity/shortest-path.json")
+        let cases = try JSONDecoder().decode([Oracle].self,from: Data(contentsOf:file))
+        XCTAssertEqual(cases.count,12)
+        let mesh = try sheet()
+        let vertices = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+        var exact = 0
+        for row in cases {
+            var ids = [[Int]: UInt64]()
+            switch row.domain {
+            case .vertex: for (i,v) in mesh.vertices.enumerated() { ids[[i]] = v.id }
+            case .face: for (i,f) in mesh.faces.enumerated() { ids[[i]] = f.id }
+            case .edge:
+                for edge in mesh.edges {
+                    let pair = [try XCTUnwrap(vertices[edge.v0]),try XCTUnwrap(vertices[edge.v1])]
+                    ids[pair.sorted()] = edge.id
+                }
+            }
+            let lookup = Dictionary(uniqueKeysWithValues: ids.map { ($1,$0) })
+            let source = try XCTUnwrap(ids[row.end]), target = try XCTUnwrap(ids[row.start])
+            func path(_ options: MeshPathOptions) throws -> [[Int]] {
+                let result = try mesh.shortestPath(in: row.domain,from: source,to: target,options: options)
+                XCTAssertEqual(result,try mesh.shortestPath(in:row.domain,from:source,to:target,options:options))
+                XCTAssertEqual(Set(result).count,result.count)
+                if options.route != .fill {
+                    XCTAssertEqual(result.first,source)
+                    XCTAssertEqual(result.last,target)
+                }
+                return try result.map { try XCTUnwrap(lookup[$0]) }
+            }
+            // This regular grid has ties. For the routes where stable-ID and
+            // insertion-order tie breaks disagree, check the known optimum.
+            let metric = try path(.init())
+            let checks: [([[Int]], [[Int]], String)] = [
+                (metric,row.metric,"distance"),
+                (try path(.init(route:.fewestSteps)),row.steps,"steps"),
+                (try path(.init(faceStep:true)),row.step,"diagonals"),
+                (try path(.init(route:.fill)),row.fill,"fill"),
+                (try path(.init(skipped:1)),row.alternate,"alternate"),
+                (try path(.init(skipped:2,offset:1)),row.offset,"offset")
+            ]
+            for (actual,expected,name) in checks {
+                XCTAssertEqual(actual.count,expected.count)
+                if Set(actual) == Set(expected) { exact += 1; continue }
+                let label = "\(row.domain) \(row.start)–\(row.end) \(name)"
+                switch name {
+                case "steps":
+                    for (a,b) in zip(actual,actual.dropFirst()) {
+                        if row.domain == .edge { XCTAssertEqual(Set(a).intersection(b).count,1,label) }
+                        else {
+                            let stride = row.domain == .vertex ? 5 : 4
+                            let delta = abs(a[0]/stride - b[0]/stride) + abs(a[0]%stride - b[0]%stride)
+                            XCTAssertEqual(delta,1,label)
+                        }
+                    }
+                case "distance", "diagonals":
+                    XCTAssertEqual(row.domain,.vertex,label)
+                    XCTAssertTrue(row.end == [9] || row.end == [18],label)
+                    var length = 0.0
+                    for (a,b) in zip(actual,actual.dropFirst()) {
+                        let p = mesh.vertices[a[0]].position, q = mesh.vertices[b[0]].position
+                        let segment = simd_length(SIMD3(p.x-q.x,p.y-q.y,p.z-q.z))
+                        XCTAssertLessThanOrEqual(segment,name == "distance" ? 1 : sqrt(2.0),label)
+                        length += segment
+                    }
+                    XCTAssertEqual(length,name == "distance" ? 6.0 : 2 + 2*sqrt(2.0),accuracy:1e-10,label)
+                case "alternate", "offset":
+                    XCTAssertNotEqual(Set(metric), Set(row.metric),label)
+                    let keep = metric.indices.filter { i in
+                        i == 0 || i == metric.count-1 || (name == "alternate" ? i%2 == 0 : i%3 == 2)
+                    }
+                    XCTAssertEqual(actual,keep.map { metric[$0] },label)
+                default: XCTFail("Unexpected region mismatch in \(label)")
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(exact,60)
+    }
+
+    func testSelectionAtomicityAndPatternBounds() throws {
+        let mesh = try sheet()
+        let start = mesh.vertices[15].id, end = mesh.vertices[19].id
+        var scene = DocumentSnapshot.makeEmpty()
+        let a = SceneObject(name:"Active",collectionID:scene.rootCollectionID,kind:.mesh(.init(meshID:mesh.meshID)))
+        let other = try sheet()
+        let b = SceneObject(name:"Other",collectionID:scene.rootCollectionID,kind:.mesh(.init(meshID:other.meshID)))
+        scene.meshes = [mesh.meshID:mesh,other.meshID:other]
+        scene.objects = [a.id:a,b.id:b]
+        scene.objectOrder = [a.id,b.id]
+        var s = SelectionState(mode:.edit,domain:.vertex,selectedObjectIDs:[a.id,b.id],activeObjectID:a.id,
+            selectedVertexIDs:[start,end],activeElementID:start)
+        var second = MeshComponentSelection()
+        second.vertices = [other.vertices[0].id]
+        s.setComponents(second,for:b.id)
+        let old = s
+        XCTAssertThrowsError(try s.selectShortestPath(in:scene))
+        XCTAssertEqual(s,old)
+        second.vertices.insert(other.vertices[1].id)
+        s.setComponents(second,for:b.id)
+        try s.selectShortestPath(in:scene,options:.init(selected:2,skipped:2,offset:-1))
+        XCTAssertEqual(s.selectedVertexIDs,[start,mesh.vertices[16].id,mesh.vertices[17].id,end])
+        XCTAssertEqual(s.activeElementID,start)
+        XCTAssertEqual(s.components(for:b.id).vertices,second.vertices)
+        XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:end,options:.init(selected:0)))
+        XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:end,options:.init(skipped:Int.max)))
+        XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:start))
+        XCTAssertThrowsError(try mesh.shortestPath(in:.edge,from:start,to:end))
+        let small = ResourceBroker(limits:.init(cpuScratchBytes:1))
+        XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:end,broker:small))
+        XCTAssertEqual(small.snapshot.activeLeases,0)
+    }
+
+    func testCannotCrossDisconnectedIslands() throws {
+        let mesh = try MeshHandle.buildFromRaw(positions:[[0,0,0],[1,0,0],[0,1,0],[3,0,0],[4,0,0],[4,1,0]],
+            faceCornerCounts:[3,3],faceVertexIndices:[0,1,2,3,4,5]).get().mesh
+        for route in [MeshPathOptions.Route.distance,.fewestSteps,.fill] {
+            let options = MeshPathOptions(route:route)
+            XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:mesh.vertices[0].id,to:mesh.vertices[4].id,options:options))
+            XCTAssertThrowsError(try mesh.shortestPath(in:.face,from:mesh.faces[0].id,to:mesh.faces[1].id,options:options))
+            XCTAssertThrowsError(try mesh.shortestPath(in:.edge,from:mesh.edges[0].id,to:mesh.edges[4].id,options:options))
+        }
+    }
+}

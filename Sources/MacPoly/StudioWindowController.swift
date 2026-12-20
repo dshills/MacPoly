@@ -113,6 +113,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(selectMeshTopology(_:)) {
             let selection = state.selection
             guard selection.mode == .edit, !state.hasActivePreview else { return false }
+            if menuItem.tag == 8 { return selection.totalComponentCount >= 2 }
             if menuItem.tag == 4 {
                 return selection.domain == .edge && !selection.selectedEdgeIDs.isEmpty
             }
@@ -423,11 +424,59 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return
         case 5: state.selectConnectedComponents(); return
         case 6, 7: state.growOrShrinkSelection(grow:item.tag == 6); return
+        case 8: selectShortestPath(); return
         default: return
         }
         var next = state.selection
         do {
             try next.selectTopology(query,in:state.committedSnapshot,extend:extend)
+            state.updateSelection { $0 = next }
+        } catch { state.reportTransientError(error.localizedDescription) }
+    }
+
+    private func selectShortestPath() {
+        let dialog = NSAlert()
+        dialog.messageText = "Select Shortest Path"
+        dialog.informativeText = "Choose two endpoints per mesh. Repeats start at the active element. Both endpoints stay selected. Fill uses all shortest routes by step count and ignores the other options."
+        let route = NSPopUpButton()
+        route.addItems(withTitles: ["Local Distance", "Fewest Steps", "Fill Shortest Region"])
+        route.setAccessibilityLabel("Path calculation")
+        let faceStep = NSButton(checkboxWithTitle: "Face stepping (diagonals and edge rings)", target: nil, action: nil)
+        func field(_ label: String, _ initial: String) -> NSTextField {
+            let value = NSTextField(string: initial)
+            value.setAccessibilityLabel(label)
+            value.widthAnchor.constraint(equalToConstant: 62).isActive = true
+            return value
+        }
+        let selected = field("Number selected", "1")
+        let skipped = field("Number skipped", "0")
+        let offset = field("Pattern offset", "0")
+        let pattern = NSStackView(views: [NSTextField(labelWithString: "Select"), selected,
+            NSTextField(labelWithString: "Skip"), skipped, NSTextField(labelWithString: "Offset"), offset])
+        let controls = NSStackView(views: [route, faceStep, pattern])
+        controls.orientation = .vertical
+        controls.alignment = .leading
+        controls.frame = NSRect(x: 0, y: 0, width: 360, height: 94)
+        dialog.accessoryView = controls
+        dialog.window.initialFirstResponder = route
+        dialog.addButton(withTitle: "Select")
+        dialog.addButton(withTitle: "Cancel")
+        guard dialog.runModal() == .alertFirstButtonReturn,
+              let method = MeshPathOptions.Route(rawValue: route.indexOfSelectedItem) else { return }
+        var options = MeshPathOptions(route: method, faceStep: faceStep.state == .on)
+        if method != .fill {
+            guard let n = Int(selected.stringValue), let skip = Int(skipped.stringValue),
+                  let shift = Int(offset.stringValue) else {
+                state.reportTransientError("Enter whole numbers for Select, Skip and Offset.")
+                return
+            }
+            options.selected = n
+            options.skipped = skip
+            options.offset = shift
+        }
+        var next = state.selection
+        do {
+            try next.selectShortestPath(in: state.committedSnapshot, options: options)
             state.updateSelection { $0 = next }
         } catch { state.reportTransientError(error.localizedDescription) }
     }
