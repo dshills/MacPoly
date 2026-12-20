@@ -37,9 +37,9 @@ private enum NodeCardMetrics {
 
     static func geometryInputs(for kind: GeometryNodeKind) -> [NodeSocketDescriptor] {
         switch kind {
-        case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder:
+        case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline:
             return []
-        case .groupOutput, .transform, .setPositionNoise, .distributePointsOnFaces, .subdivide, .setMaterial:
+        case .groupOutput, .transform, .setPositionNoise, .distributePointsOnFaces, .subdivide, .setMaterial, .extrudeMesh, .mergeByDistance, .hairStrands:
             return [NodeSocketDescriptor(name: "Geometry", type: .geometry)]
         case .instanceOnPoints:
             return [
@@ -61,7 +61,9 @@ private enum NodeCardMetrics {
         case .distributePointsOnFaces:
             return [NodeSocketDescriptor(name: "Points", type: .points)]
         case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder,
-             .transform, .setPositionNoise, .instanceOnPoints, .joinGeometry, .booleanOp,
+             .primitiveGrid, .primitiveTorus, .curveSpline,
+             .transform, .setPositionNoise, .extrudeMesh, .mergeByDistance, .hairStrands,
+             .instanceOnPoints, .joinGeometry, .booleanOp,
              .subdivide, .setMaterial:
             return [NodeSocketDescriptor(name: "Geometry", type: .geometry)]
         }
@@ -71,11 +73,11 @@ private enum NodeCardMetrics {
         switch kind {
         case .groupInput, .groupOutput:
             return Color(red: 0.20, green: 0.42, blue: 0.56)
-        case .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder:
+        case .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline:
             return Color(red: 0.16, green: 0.52, blue: 0.68)
-        case .distributePointsOnFaces, .instanceOnPoints:
+        case .distributePointsOnFaces, .instanceOnPoints, .hairStrands:
             return Color(red: 0.48, green: 0.28, blue: 0.72)
-        case .setPositionNoise, .transform, .subdivide, .joinGeometry, .booleanOp, .setMaterial:
+        case .setPositionNoise, .transform, .subdivide, .joinGeometry, .booleanOp, .setMaterial, .extrudeMesh, .mergeByDistance:
             return Color(red: 0.14, green: 0.56, blue: 0.62)
         }
     }
@@ -415,12 +417,18 @@ public struct NodeGraphEditorView: View {
             Button("Distribute Points") { addGeometryNode(kind: .distributePointsOnFaces) }
             Button("Instance on Points") { addGeometryNode(kind: .instanceOnPoints) }
             Button("Join Geometry") { addGeometryNode(kind: .joinGeometry) }
+            Button("Extrude / Spike Mesh") { addGeometryNode(kind: .extrudeMesh) }
+            Button("Merge by Distance") { addGeometryNode(kind: .mergeByDistance) }
+            Button("Hair / Fur Strands") { addGeometryNode(kind: .hairStrands) }
             Divider()
-            Menu("Primitives") {
+            Menu("Primitives & Curves") {
                 Button("Cube") { addGeometryNode(kind: .primitiveCube) }
                 Button("Sphere") { addGeometryNode(kind: .primitiveSphere) }
                 Button("Cone") { addGeometryNode(kind: .primitiveCone) }
                 Button("Cylinder") { addGeometryNode(kind: .primitiveCylinder) }
+                Button("Grid Plane") { addGeometryNode(kind: .primitiveGrid) }
+                Button("Torus") { addGeometryNode(kind: .primitiveTorus) }
+                Button("3D Helix Spline") { addGeometryNode(kind: .curveSpline) }
             }
             Divider()
             Button("Group Input") { addGeometryNode(kind: .groupInput) }
@@ -1152,6 +1160,54 @@ public struct NodeGraphEditorView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .controlSize(.mini)
+
+        case .primitiveGrid:
+            floatSliderRow(label: "Width", value: node.parameters["width"]?.floatValue ?? 4.0, range: 0.2...16.0, format: "%.1f") { v in
+                updateGeometryParam(nodeID: node.id, key: "width", value: .float(v), in: graph, objectID: objectID)
+            }
+            floatSliderRow(label: "Depth", value: node.parameters["depth"]?.floatValue ?? 4.0, range: 0.2...16.0, format: "%.1f") { v in
+                updateGeometryParam(nodeID: node.id, key: "depth", value: .float(v), in: graph, objectID: objectID)
+            }
+            intParamRow(label: "Seg X", value: node.parameters["segX"]?.intValue ?? 8, range: 1...32) { v in
+                updateGeometryParam(nodeID: node.id, key: "segX", value: .int(v), in: graph, objectID: objectID)
+            }
+
+        case .primitiveTorus:
+            floatSliderRow(label: "Major R", value: node.parameters["majorRadius"]?.floatValue ?? 1.0, range: 0.1...5.0, format: "%.2f") { v in
+                updateGeometryParam(nodeID: node.id, key: "majorRadius", value: .float(v), in: graph, objectID: objectID)
+            }
+            floatSliderRow(label: "Minor R", value: node.parameters["minorRadius"]?.floatValue ?? 0.25, range: 0.02...1.5, format: "%.2f") { v in
+                updateGeometryParam(nodeID: node.id, key: "minorRadius", value: .float(v), in: graph, objectID: objectID)
+            }
+
+        case .curveSpline:
+            floatSliderRow(label: "Radius", value: node.parameters["radius"]?.floatValue ?? 1.2, range: 0.2...4.0, format: "%.2f") { v in
+                updateGeometryParam(nodeID: node.id, key: "radius", value: .float(v), in: graph, objectID: objectID)
+            }
+            floatSliderRow(label: "Turns", value: node.parameters["turns"]?.floatValue ?? 2.0, range: 0.5...5.0, format: "%.1f") { v in
+                updateGeometryParam(nodeID: node.id, key: "turns", value: .float(v), in: graph, objectID: objectID)
+            }
+            floatSliderRow(label: "Height", value: node.parameters["height"]?.floatValue ?? 2.2, range: 0.2...8.0, format: "%.2f") { v in
+                updateGeometryParam(nodeID: node.id, key: "height", value: .float(v), in: graph, objectID: objectID)
+            }
+
+        case .extrudeMesh:
+            floatSliderRow(label: "Offset", value: node.parameters["distance"]?.floatValue ?? 0.2, range: -0.5...1.0, format: "%.2f") { v in
+                updateGeometryParam(nodeID: node.id, key: "distance", value: .float(v), in: graph, objectID: objectID)
+            }
+
+        case .mergeByDistance:
+            floatSliderRow(label: "Distance", value: node.parameters["distance"]?.floatValue ?? 0.01, range: 0.001...0.2, format: "%.3f") { v in
+                updateGeometryParam(nodeID: node.id, key: "distance", value: .float(v), in: graph, objectID: objectID)
+            }
+
+        case .hairStrands:
+            intParamRow(label: "Strands", value: node.parameters["count"]?.intValue ?? 160, range: 16...600) { v in
+                updateGeometryParam(nodeID: node.id, key: "count", value: .int(v), in: graph, objectID: objectID)
+            }
+            floatSliderRow(label: "Length", value: node.parameters["length"]?.floatValue ?? 0.35, range: 0.05...1.5, format: "%.2f") { v in
+                updateGeometryParam(nodeID: node.id, key: "length", value: .float(v), in: graph, objectID: objectID)
+            }
 
         case .groupInput, .groupOutput, .joinGeometry, .setMaterial:
             EmptyView()
@@ -1916,6 +1972,18 @@ public struct NodeGraphEditorView: View {
             return GeometryNode(name: "Subdivide", kind: kind, canvasPosition: position, parameters: ["levels": .int(1)])
         case .setMaterial:
             return GeometryNode(name: "Set Material", kind: kind, canvasPosition: position)
+        case .primitiveGrid:
+            return GeometryNode(name: "Grid", kind: kind, canvasPosition: position, parameters: ["width": .float(4.0), "depth": .float(4.0), "segX": .int(8), "segZ": .int(8)])
+        case .primitiveTorus:
+            return GeometryNode(name: "Torus", kind: kind, canvasPosition: position, parameters: ["majorRadius": .float(1.0), "minorRadius": .float(0.25)])
+        case .curveSpline:
+            return GeometryNode(name: "3D Helix Spline", kind: kind, canvasPosition: position, parameters: ["radius": .float(1.2), "turns": .float(2.0), "height": .float(2.2), "bevelRadius": .float(0.08)])
+        case .extrudeMesh:
+            return GeometryNode(name: "Extrude Mesh", kind: kind, canvasPosition: position, parameters: ["distance": .float(0.2)])
+        case .mergeByDistance:
+            return GeometryNode(name: "Merge by Distance", kind: kind, canvasPosition: position, parameters: ["distance": .float(0.01)])
+        case .hairStrands:
+            return GeometryNode(name: "Hair / Fur Strands", kind: kind, canvasPosition: position, parameters: ["count": .int(160), "length": .float(0.35), "curl": .float(0.14)])
         }
     }
 

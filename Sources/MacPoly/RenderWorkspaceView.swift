@@ -16,6 +16,7 @@ public struct RenderWorkspaceView: View {
     @State private var outputFormat: MovieOutputFormat = .mp4H264
     @State private var collisionPolicy: RenderCollisionPolicy = .refuseExisting
     @State private var submissionFeedback: String?
+    @State private var showingCompositorStudio: Bool = false
 
     public init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared) {
         self.editorState = editorState
@@ -190,8 +191,21 @@ public struct RenderWorkspaceView: View {
                                     .font(.caption)
                                     .help("Saves albedo.png, normal.png, depth.png, and beauty-linear.tiff into a sibling folder for single-frame renders.")
                                     .accessibilityIdentifier("macpoly.render.pathTracer.aovExportToggle")
+
+                                Button {
+                                    showingCompositorStudio = true
+                                } label: {
+                                    Label("Open Compositor & Live AOV Viewer…", systemImage: "square.stack.3d.up.fill")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                                .accessibilityIdentifier("macpoly.render.openCompositorButton")
                             }
                             .accessibilityIdentifier("macpoly.render.pathTracerControls")
+                            .sheet(isPresented: $showingCompositorStudio) {
+                                CompositorStudioSheetView(editorState: editorState)
+                            }
                         }
 
                         Toggle("Transparent Background (Straight Alpha PNG)", isOn: Binding(

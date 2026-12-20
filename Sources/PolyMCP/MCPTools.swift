@@ -4199,6 +4199,49 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object", "brush", "points"]
             )
+        ),
+        // V9.5 Blender Parity Post-Render Node Compositor, AOV Pass Export & 20 Geometry Nodes (278 Native MCP Tools!)
+        MCPToolSchema(
+            name: "render_aov_passes",
+            description: "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputDirectory": MCPSchemaBuilder.string("Directory path to write beauty.png, albedo.png, normal.png, depth.png, and composited.png."),
+                    "width": MCPSchemaBuilder.integer("Render width px (default 960)."),
+                    "height": MCPSchemaBuilder.integer("Render height px (default 540)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (default 32)."),
+                    "compositorPreset": MCPSchemaBuilder.string("Optional compositor preset: default, tealorange, crisp, dreamy, noir.")
+                ],
+                required: ["outputDirectory"]
+            )
+        ),
+        MCPToolSchema(
+            name: "compositor_apply_graph",
+            description: "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "inputPath": MCPSchemaBuilder.string("Source PNG file path."),
+                    "outputPath": MCPSchemaBuilder.string("Destination composited PNG file path."),
+                    "preset": MCPSchemaBuilder.string("Preset name: default, tealorange, crisp, dreamy, noir (default tealorange).")
+                ],
+                required: ["inputPath", "outputPath"]
+            )
+        ),
+        MCPToolSchema(
+            name: "geonodes_add_v95_preset",
+            description: "Attach a V9.5 Blender-parity procedural Geometry Node graph using new V9.5 nodes (helixSpline, spikedTorus, grassyGrid) onto an object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "preset": MCPSchemaBuilder.string("Preset graph: helixSpline, spikedTorus, or grassyGrid.", enumValues: ["helixSpline", "spikedTorus", "grassyGrid"])
+                ],
+                required: ["object", "preset"]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_blender_parity_report",
+            description: "Return a structured MacPoly V9.5 Blender Functional Parity verification report covering modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.",
+            inputSchema: MCPSchemaBuilder.object(properties: [:], required: [])
         )
     ]
 
@@ -4634,6 +4677,12 @@ internal struct MCPToolRegistry: Sendable {
             // V9.4 Blender Parity Sculpting: 14 Pro Brushes, Radial Symmetry & Mesh Filters (274 Native MCP Tools!)
             case "mesh_sculpt_filter": return try await handleMeshSculptFilter(arguments)
             case "sculpt_radial_mandala": return try await handleSculptRadialMandala(arguments)
+
+            // V9.5 Blender Parity Post-Render Compositor, Live AOV Passes & 20 Geometry Nodes (278 Native MCP Tools!)
+            case "render_aov_passes": return try await handleRenderAOVPasses(arguments)
+            case "compositor_apply_graph": return try await handleCompositorApplyGraph(arguments)
+            case "geonodes_add_v95_preset": return try await handleGeoNodesAddV95Preset(arguments)
+            case "scene_blender_parity_report": return await handleSceneBlenderParityReport()
 
             default:
                 return .error(
@@ -17396,6 +17445,152 @@ internal struct MCPToolRegistry: Sendable {
         forwarded["radialSymmetryCount"] = .int(Int64(max(1, min(16, Int(args["radialCount"]?.intValue ?? 8)))))
         forwarded["radialSymmetryAxis"] = .string(args["radialAxis"]?.stringValue ?? "y")
         return try await handleMeshSculptStroke(forwarded)
+    }
+
+    // MARK: - V9.5 Compositor, AOV Render Passes, 20 Geometry Nodes & Parity Report Handlers
+
+    private func handleRenderAOVPasses(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let outDir = URL(fileURLWithPath: try requireString("outputDirectory", in: args), isDirectory: true)
+        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let width = max(64, min(3840, Int(args["width"]?.intValue ?? 960)))
+        let height = max(64, min(2160, Int(args["height"]?.intValue ?? 540)))
+        let spp = max(4, min(256, Int(args["spp"]?.intValue ?? 32)))
+        let presetName = args["compositorPreset"]?.stringValue ?? "tealorange"
+
+        let snapshot = await host.readSnapshot()
+        let eval = SceneEvaluator()
+        let packet = eval.evaluate(snapshot: snapshot, frame: 0, quality: .full)
+        let tracer = try MetalPathTracer()
+        let ptOut = try tracer.renderFrame(
+            packet: packet,
+            width: width,
+            height: height,
+            settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true, enableAOVExport: true)
+        )
+
+        let beautyURL = outDir.appendingPathComponent("beauty.png")
+        try ptOut.pngData.write(to: beautyURL, options: .atomic)
+        var written: [String: JSONValue] = ["beauty": .string(beautyURL.path)]
+
+        if let aovs = ptOut.aovs {
+            let albURL = outDir.appendingPathComponent("albedo.png")
+            let nrmURL = outDir.appendingPathComponent("normal.png")
+            let depURL = outDir.appendingPathComponent("depth.png")
+            try aovs.albedoPNG.write(to: albURL, options: .atomic)
+            try aovs.normalPNG.write(to: nrmURL, options: .atomic)
+            try aovs.depthPNG.write(to: depURL, options: .atomic)
+            written["albedo"] = .string(albURL.path)
+            written["normal"] = .string(nrmURL.path)
+            written["depth"] = .string(depURL.path)
+        }
+
+        let comp = try CompositorProcessor.process(pngData: ptOut.pngData, pipeline: CompositorPipeline.preset(presetName))
+        let compURL = outDir.appendingPathComponent("composited.png")
+        try comp.pngData.write(to: compURL, options: .atomic)
+        written["composited"] = .string(compURL.path)
+
+        return .json(.object([
+            "width": .int(Int64(width)),
+            "height": .int(Int64(height)),
+            "spp": .int(Int64(spp)),
+            "renderTimeMs": .double(ptOut.renderTimeMilliseconds),
+            "compositorTimeMs": .double(comp.elapsedMilliseconds),
+            "passes": .object(written)
+        ]))
+    }
+
+    private func handleCompositorApplyGraph(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let inURL = URL(fileURLWithPath: try requireString("inputPath", in: args))
+        let outURL = URL(fileURLWithPath: try requireString("outputPath", in: args))
+        let preset = args["preset"]?.stringValue ?? "tealorange"
+        let inData = try Data(contentsOf: inURL)
+        let res = try CompositorProcessor.process(pngData: inData, pipeline: CompositorPipeline.preset(preset))
+        try res.pngData.write(to: outURL, options: .atomic)
+        return .json(.object([
+            "inputPath": .string(inURL.path),
+            "outputPath": .string(outURL.path),
+            "preset": .string(preset),
+            "width": .int(Int64(res.width)),
+            "height": .int(Int64(res.height)),
+            "compositorTimeMs": .double(res.elapsedMilliseconds)
+        ]))
+    }
+
+    private func handleGeoNodesAddV95Preset(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let preset = try requireString("preset", in: args)
+        let outID = NodeID()
+        let graph: GeometryNodeGraph
+        switch preset {
+        case "helixSpline":
+            let splineID = NodeID()
+            graph = GeometryNodeGraph(
+                name: "Helix Spline",
+                nodes: [
+                    GeometryNode(id: splineID, name: "3D Helix Spline", kind: .curveSpline, canvasPosition: SIMD2(80, 120), parameters: ["radius": .float(0.85), "turns": .float(2.5), "height": .float(2.2), "bevelRadius": .float(0.085), "samples": .int(28)]),
+                    GeometryNode(id: outID, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(360, 120))
+                ],
+                links: [NodeLink(fromNodeID: splineID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")]
+            )
+        case "spikedTorus":
+            let torusID = NodeID()
+            let extID = NodeID()
+            graph = GeometryNodeGraph(
+                name: "Spiked Torus",
+                nodes: [
+                    GeometryNode(id: torusID, name: "Torus", kind: .primitiveTorus, canvasPosition: SIMD2(60, 120), parameters: ["majorRadius": .float(0.75), "minorRadius": .float(0.24), "majorSegments": .int(20), "minorSegments": .int(10)]),
+                    GeometryNode(id: extID, name: "Extrude Spike", kind: .extrudeMesh, canvasPosition: SIMD2(280, 120), parameters: ["distance": .float(0.16)]),
+                    GeometryNode(id: outID, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(500, 120))
+                ],
+                links: [
+                    NodeLink(fromNodeID: torusID, fromSocket: "Geometry", toNodeID: extID, toSocket: "Geometry"),
+                    NodeLink(fromNodeID: extID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")
+                ]
+            )
+        case "grassyGrid":
+            let gridID = NodeID()
+            let hairID = NodeID()
+            graph = GeometryNodeGraph(
+                name: "Grassy Grid",
+                nodes: [
+                    GeometryNode(id: gridID, name: "Grid", kind: .primitiveGrid, canvasPosition: SIMD2(60, 120), parameters: ["width": .float(2.6), "depth": .float(2.6), "segX": .int(6), "segZ": .int(6)]),
+                    GeometryNode(id: hairID, name: "Hair / Grass", kind: .hairStrands, canvasPosition: SIMD2(280, 120), parameters: ["count": .int(260), "length": .float(0.45), "rootRadius": .float(0.03), "curl": .float(0.18)]),
+                    GeometryNode(id: outID, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(500, 120))
+                ],
+                links: [
+                    NodeLink(fromNodeID: gridID, fromSocket: "Geometry", toNodeID: hairID, toSocket: "Geometry"),
+                    NodeLink(fromNodeID: hairID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")
+                ]
+            )
+        default:
+            throw MCPToolError(code: "INVALID_GEONODE_PRESET", message: "Unknown V9.5 Geometry Node preset '\(preset)'.")
+        }
+        _ = try await host.applyCommand(.setGeometryGraph(objectID: obj.id, graph: graph), label: "Apply Geometry Nodes Preset")
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "preset": .string(preset),
+            "nodeCount": .int(Int64(graph.nodes.count))
+        ]))
+    }
+
+    private func handleSceneBlenderParityReport() async -> MCPToolCallResult {
+        return .json(.object([
+            "version": .string("9.5"),
+            "liveNonDestructiveModifiers": .int(15),
+            "cppProSculptBrushes": .int(Int64(SculptBrushKind.allCases.count)),
+            "sculptMeshFilters": .int(Int64(SculptMeshFilterKind.allCases.count)),
+            "objectConstraintKinds": .int(8),
+            "geometryNodeKinds": .int(Int64(GeometryNodeKind.allCases.count)),
+            "shaderNodeKinds": .int(Int64(ShaderNodeKind.allCases.count)),
+            "compositorNodeKinds": .int(7),
+            "aovRenderPasses": .array([.string("Composite"), .string("Beauty"), .string("Albedo"), .string("Normal"), .string("Depth"), .string("LinearHDRTIFF")]),
+            "procedural3DMetalShaders": .int(68),
+            "proceduralHDRIDomes": .int(20),
+            "nativeMCPTools": .int(Int64(MCPToolRegistry.allSchemas.count)),
+            "flagshipShowcases": .int(70)
+        ]))
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

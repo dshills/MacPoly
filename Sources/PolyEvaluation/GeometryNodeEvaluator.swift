@@ -395,6 +395,66 @@ public enum GeometryNodeEvaluator {
                     }
                 }
 
+            case .primitiveGrid:
+                let width = max(0.05, node.parameters["width"]?.floatValue ?? 4.0)
+                let depth = max(0.05, node.parameters["depth"]?.floatValue ?? 4.0)
+                let segX = UInt32(max(1, min(64, node.parameters["segX"]?.intValue ?? 8)))
+                let segZ = UInt32(max(1, min(64, node.parameters["segZ"]?.intValue ?? 8)))
+                meshOutputs[nodeID] = MeshHandle.plane(width: width, depth: depth, segX: segX, segZ: segZ)
+
+            case .primitiveTorus:
+                let majorR = max(0.05, node.parameters["majorRadius"]?.floatValue ?? 1.0)
+                let minorR = max(0.01, node.parameters["minorRadius"]?.floatValue ?? 0.25)
+                let majS = UInt32(max(6, min(64, node.parameters["majorSegments"]?.intValue ?? 24)))
+                let minS = UInt32(max(4, min(32, node.parameters["minorSegments"]?.intValue ?? 12)))
+                meshOutputs[nodeID] = MeshHandle.torus(majorRadius: majorR, minorRadius: minorR, majorSegments: majS, minorSegments: minS)
+
+            case .curveSpline:
+                let radius = max(0.1, node.parameters["radius"]?.floatValue ?? 1.2)
+                let turns = max(0.5, min(6.0, node.parameters["turns"]?.floatValue ?? 2.0))
+                let height = node.parameters["height"]?.floatValue ?? 2.2
+                let bevel = max(0.01, node.parameters["bevelRadius"]?.floatValue ?? 0.08)
+                let samples = max(8, min(48, node.parameters["samples"]?.intValue ?? 20))
+                var pts: [SIMD3<Double>] = []
+                pts.reserveCapacity(samples)
+                for i in 0..<samples {
+                    let f = Double(i) / Double(samples - 1)
+                    let ang = f * turns * 2.0 * .pi
+                    pts.append(SIMD3<Double>(cos(ang) * radius, f * height, sin(ang) * radius))
+                }
+                if case .success(let splineMesh) = SplineCurveBuilder.buildBeveledSpline(controlPoints: pts, bevelRadius: bevel, profileSides: 10, subdivisionsPerSegment: 4, cyclic: false) {
+                    meshOutputs[nodeID] = splineMesh
+                } else {
+                    meshOutputs[nodeID] = inputMesh
+                }
+
+            case .extrudeMesh:
+                let source = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
+                let dist = node.parameters["distance"]?.floatValue ?? 0.2
+                switch source.pokeFaces(faceIDs: nil, offset: dist) {
+                case .success(let out): meshOutputs[nodeID] = out
+                case .failure: meshOutputs[nodeID] = source
+                }
+
+            case .mergeByDistance:
+                let source = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
+                let dist = max(1e-6, node.parameters["distance"]?.floatValue ?? 0.01)
+                switch source.weldByDistance(vertexIDs: nil, distance: dist) {
+                case .success(let out): meshOutputs[nodeID] = out.mesh
+                case .failure: meshOutputs[nodeID] = source
+                }
+
+            case .hairStrands:
+                let source = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
+                let count = max(8, min(1000, node.parameters["count"]?.intValue ?? 160))
+                let length = max(0.05, node.parameters["length"]?.floatValue ?? 0.35)
+                let rootR = max(0.005, node.parameters["rootRadius"]?.floatValue ?? 0.025)
+                let curl = node.parameters["curl"]?.floatValue ?? 0.14
+                switch HairStrandBuilder.generateStrands(on: source, count: count, length: length, rootRadius: rootR, segments: 4, gravity: 0.22, curl: curl, seed: 42, keepBaseMesh: true) {
+                case .success(let out): meshOutputs[nodeID] = out
+                case .failure: meshOutputs[nodeID] = source
+                }
+
             case .groupOutput:
                 let out = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
                 meshOutputs[nodeID] = out

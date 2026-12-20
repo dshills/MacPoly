@@ -4206,4 +4206,68 @@ final class PolyMCPTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 274, "Expected 274+ native MCP tools in MacPoly V9.4!")
     }
+
+    func testV95BlenderParityNodeCompositorLiveAOVPassesAnd20GeometryNodes278Tools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V95GrandBlenderParity")])
+
+        XCTAssertEqual(GeometryNodeKind.allCases.count, 20, "Expected 20 Geometry Nodes in MacPoly V9.5!")
+
+        // 1. Test all 3 V9.5 Geometry Node Presets (helixSpline, spikedTorus, grassyGrid)
+        for (name, preset) in [("HelixNodeObj", "helixSpline"), ("SpikedNodeObj", "spikedTorus"), ("GrassNodeObj", "grassyGrid")] {
+            _ = try await callTool(server: server, name: "object_add_primitive", arguments: ["kind": .string("cube"), "name": .string(name)])
+            let gRes = try await callTool(server: server, name: "geonodes_add_v95_preset", arguments: [
+                "object": .string(name),
+                "preset": .string(preset)
+            ])
+            XCTAssertFalse(gRes.isError, "geonodes_add_v95_preset(\(preset)) failed: \(gRes.parsedText ?? .null)")
+        }
+
+        // Verify live evaluation produces dense procedural geometry for all 3 V9.5 Geometry Node objects!
+        let snap = await host.readSnapshot()
+        let eval = SceneEvaluator()
+        let pkt = eval.evaluate(snapshot: snap, frame: 0, quality: .full)
+        for name in ["HelixNodeObj", "SpikedNodeObj", "GrassNodeObj"] {
+            let oid = try XCTUnwrap(snap.objects.values.first { $0.name == name }?.id)
+            let inst = try XCTUnwrap(pkt.instances.first { $0.objectID == oid })
+            let m = try XCTUnwrap(pkt.meshes[inst.contentKey])
+            XCTAssertGreaterThan(m.triangleCount, 100, "Geometry Node preset '\(name)' should evaluate rich geometry")
+        }
+
+        // 2. Test Live AOV Pass Export + Post-Render Node Compositor!
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macpoly_v95_aov_\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let aovRes = try await callTool(server: server, name: "render_aov_passes", arguments: [
+            "outputDirectory": .string(tmpDir.path),
+            "width": .int(256),
+            "height": .int(144),
+            "spp": .int(4),
+            "compositorPreset": .string("tealorange")
+        ])
+        XCTAssertFalse(aovRes.isError, "render_aov_passes failed: \(aovRes.parsedText ?? .null)")
+        for fname in ["beauty.png", "albedo.png", "normal.png", "depth.png", "composited.png"] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: tmpDir.appendingPathComponent(fname).path), "Missing AOV/Compositor pass: \(fname)")
+        }
+
+        // 3. Test standalone compositor_apply_graph on beauty.png
+        let noirOut = tmpDir.appendingPathComponent("noir_comp.png").path
+        let compRes = try await callTool(server: server, name: "compositor_apply_graph", arguments: [
+            "inputPath": .string(tmpDir.appendingPathComponent("beauty.png").path),
+            "outputPath": .string(noirOut),
+            "preset": .string("noir")
+        ])
+        XCTAssertFalse(compRes.isError, "compositor_apply_graph failed: \(compRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: noirOut))
+
+        // 4. Verify Grand Parity Report & 278+ MCP Tools!
+        let reportRes = try await callTool(server: server, name: "scene_blender_parity_report", arguments: [:])
+        XCTAssertFalse(reportRes.isError)
+        XCTAssertEqual(reportRes.parsedText?["liveNonDestructiveModifiers"]?.intValue, 15)
+        XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, 14)
+        XCTAssertEqual(reportRes.parsedText?["geometryNodeKinds"]?.intValue, 20)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 278, "Expected 278+ native MCP tools in MacPoly V9.5!")
+    }
 }

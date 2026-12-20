@@ -1,7 +1,7 @@
-# MacPoly 9.4 Release Verification Report
+# MacPoly 9.5 Release Verification Report
 
 **Date:** 20 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.4  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.5 (**Full Blender Functional Parity Milestone!**)  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
@@ -152,6 +152,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - `Examples/KineticOrreryTrackedCameraStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Cosmic Nebula** Path-Traced `.png`) — **67th Flagship Showcase celebrating MacPoly V9.2 (Blender Animation Constraints & F-Curve Graph Editor Parity · 268 Native MCP Tools!)**: brass-filigree celestial solar orrery driven live by chained **Object Constraints** (`OrbitAround` Ruby/Sapphire/Emerald planets, `CopyLocation` iridescent Saturn ring & solar point light, `TrackTo` Hero Camera & Key Area Light locked onto the bobbing `Ping-Pong` `EaseInOut` Solar Core).
 - `Examples/EnchantedSplineMeadowFountain.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Enchanted Biolum Forest** Path-Traced `.png`) — **68th Flagship Showcase celebrating MacPoly V9.3 (Blender 3D Curves/Splines, Groomed Hair/Fur/Grass & Live Physics Particle Emitters · 15 Live Modifiers · 272 Native MCP Tools!)**: 56,316-triangle enchanted garden rendered in 1.79 s showcasing watertight **3D Beveled Catmull-Rom Spline** Gold Arch & intertwining Cyan Vine, **Procedural Hair/Fur/Grass Modifier (#14)** emerald meadow grass beds & twin golden fur topiaries (2,000+ tapered curved strands), **Live Time-Animated Particle Emitter Modifier (#15)** ballistic crystal fountain & swirling golden fireflies, and a **Follow-Path + Track-To** cinema camera.
 - `Examples/SculptedMandalaPorcelainAtelier.macpoly` (+ `.usdz` + 64-spp 6-Bounce **Imperial Twilight** Path-Traced `.png`) — **69th Flagship Showcase celebrating MacPoly V9.4 (Blender Sculpting Parity · 14 C++20 Pro Brushes · N-Fold Radial Symmetry · 5 Global Mesh Filters · 274 Native MCP Tools!)**: four terrazzo sculpting turntables showcasing an 8-fold radial `SnakeHook` + `Crease` + `Sharpen` Imperial Jade mandala vessel, 6-fold radial `Twist` hammered-bronze vortex relic, `Scrape` + `SurfaceNoise` Kintsugi porcelain sphere, and 6-fold radial `ClothFold` + `Relax` draped Carrara marble sculpture (rendered in 941 ms!).
+- `Examples/GrandBlenderParityShowcaseAtelier.macpoly` (+ `.usdz` + 64-spp **Composited Beauty + Albedo / Normal / Depth AOV Passes**) — **70TH FLAGSHIP SHOWCASE MILESTONE celebrating MacPoly V9.5 (Full Blender Functional Parity — 15 Live Modifiers · 14 C++20 Pro Sculpt Brushes · 8 Live Object Constraints · 20 Geometry Nodes · 10 Shader Nodes · 7-Node Interactive Compositor · 5 AOV Passes · 278 Native MCP Tools!)**: Aurora-lit gallery featuring V9.5 Geometry Nodes (`helixSpline`, `spikedTorus`, `grassyGrid`), live cross-object CSG Boolean Rose-Gold cube, rising ember particles, and real-time Teal-and-Orange Node Composited output alongside full Beauty/Albedo/Normal/Depth AOVs.
 - `Examples/Windmill.glb` — SHA-256 `ea67549d5bb87006a9625d41d0fd8f40d93113a055f3ff11826bf175561495cb` (9/9 Windmill animation oracle frames `0.0 m` / `0.0°` error, terminal key at `t = 2.0 s`).
 - `Examples/Windmill.usdz` — SHA-256 `f1d0f38f316e819c26fe45e0e0ea45a2856e7d35e12fab479aad3c360e9abb69` (64-byte-aligned uncompressed Quick Look / RealityKit USDZ archive with `UsdPreviewSurface`, embedded PNG texture, and animated rotor `timeSamples`).
 - `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).
@@ -261,3 +262,14 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - **274 Native MCP Tools (`MCPTools.swift`)**: Upgraded `mesh_sculpt_stroke` to all 14 brushes + radial symmetry and added `mesh_sculpt_filter` & `sculpt_radial_mandala`.
 - **69th Visually-Verified Flagship Showcase**: `Examples/SculptedMandalaPorcelainAtelier.macpoly` (+ `.usdz` + 64-spp `.png`).
 - **Verification**: Full `./Scripts/check.sh all` — **100% PASS** (`2m27s`, zero failures) including `testV94BlenderParity14SculptBrushesRadialSymmetryAndGlobalMeshFilters274Tools`.
+
+---
+
+## 15. MacPoly V9.5 — Blender Functional Parity Phase P6: Interactive Node Compositor, Live AOV Viewer & 20 Geometry Nodes (278 MCP Tools · 70th Showcase Milestone!)
+
+- **Interactive Post-Render Node Compositor (`CompositorGraph.swift`, `CompositorProcessor.swift`, `CompositorStudioSheetView.swift`, `RenderWorkspaceView.swift`)**: Added a full Apple Pro Studio Post-Render Node Compositor with 7 real-time node kernels (**`Color Balance Lift/Gamma/Gain`**, **`Hue / Saturation / Value`**, **`Glare / Bloom`**, **`Sharpen`**, **`Lens Distortion + Chromatic Dispersion`**, **`Optical Vignette`**, **`Exposure / Contrast`**) and 5 curated 1-click studio presets (`Studio`, `Teal & Orange`, `Crisp Arch`, `Dreamy Bloom`, `Noir`).
+- **Live AOV Render Pass Viewer (`CompositorStudioSheetView.swift`, `RenderWorkspaceView.swift`)**: Direct segmented pass switching between **`Composite`**, **`Beauty (Raw)`**, **`Albedo AOV`**, **`Normal AOV`**, and **`Depth AOV`** with live render/composite timing pills and 1-click PNG export.
+- **20 Procedural Geometry Nodes (`NodeGraphTypes.swift`, `GeometryNodeEvaluator.swift`, `NodeGraphEditorView.swift`)**: Expanded Geometry Nodes from 14 → **20 nodes** by adding **`Grid`**, **`Torus`**, **`3D Helix Spline`**, **`Extrude / Spike Mesh`**, **`Merge by Distance`**, and **`Hair / Fur Strands`**.
+- **278 Native MCP Tools (`MCPTools.swift`)**: Added `render_aov_passes`, `compositor_apply_graph`, `geonodes_add_v95_preset`, and `scene_blender_parity_report`.
+- **70th Visually-Verified Flagship Showcase Milestone**: `Examples/GrandBlenderParityShowcaseAtelier.macpoly` (+ `.usdz` + Composited `.png` + full `Examples/GrandBlenderParityShowcaseAtelier_AOVs/` pass bundle).
+- **Verification**: Full `./Scripts/check.sh all` — **100% PASS** (`1m16s`, zero failures) including `testV95BlenderParityNodeCompositorLiveAOVPassesAnd20GeometryNodes278Tools`.

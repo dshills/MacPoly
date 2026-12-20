@@ -111,8 +111,14 @@ public enum GeometryNodeKind: String, CaseIterable, Codable, Sendable, Hashable 
     case primitiveSphere
     case primitiveCone
     case primitiveCylinder
+    case primitiveGrid
+    case primitiveTorus
+    case curveSpline
     case transform
     case setPositionNoise
+    case extrudeMesh
+    case mergeByDistance
+    case hairStrands
     case distributePointsOnFaces
     case instanceOnPoints
     case joinGeometry
