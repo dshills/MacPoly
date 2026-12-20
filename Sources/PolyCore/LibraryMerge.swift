@@ -318,24 +318,30 @@ private extension LibraryMerge {
         var owners = Set<UUID>()
         for item in old where [.object,.rig,.material].contains(item.kind) { owners.insert(item.localID) }
         let all = destination.propertyAnimation ?? PropertyAnimation()
-        func split(_ included: Bool) -> PropertyAnimation {
-            .init(curves:all.curves.filter { owners.contains($0.target.owner) == included },
-                  drivers:all.drivers.filter { owners.contains($0.target.owner) == included },
-                  custom:all.custom.filter { owners.contains($0.path.owner) == included })
-        }
         let incoming = ns.remap(source.propertyAnimation ?? .init())
-        let ours = split(true)
+        let ours = PropertyAnimation(curves:all.curves.filter { owners.contains($0.target.owner) },
+                                     drivers:all.drivers.filter { owners.contains($0.target.owner) },
+                                     custom:all.custom.filter { owners.contains($0.path.owner) })
         let root = DocumentID(link.id)
         var local = ours.isEmpty ? [:] : [root:ours]
         try merge(.properties,remote:incoming.isEmpty ? [:] : [root:incoming],local:&local,fields:[
             .init("curves",\.curves),.init("drivers",\.drivers),.init("custom",\.custom)
         ],name:{ _ in "Property animation" }) { value,_ in value }
-        var result = split(false)
-        if let item = local[root] {
-            result.curves += item.curves
-            result.drivers += item.drivers
-            result.custom += item.custom
+
+        // Preserve the original slots among other libraries and local properties.
+        // Moving a linked block to the end changes even a no-op resync's hash.
+        func replace<Row>(_ values: [Row], with updated: [Row], owner: (Row) -> UUID) -> [Row] {
+            var next = updated.makeIterator()
+            var result = values.compactMap { owners.contains(owner($0)) ? next.next() : $0 }
+            result.append(contentsOf:next)
+            return result
         }
+        let item = local[root] ?? PropertyAnimation()
+        let result = PropertyAnimation(
+            curves:replace(all.curves,with:item.curves) { $0.target.owner },
+            drivers:replace(all.drivers,with:item.drivers) { $0.target.owner },
+            custom:replace(all.custom,with:item.custom) { $0.path.owner }
+        )
         destination.propertyAnimation = result.isEmpty ? nil : result
     }
 

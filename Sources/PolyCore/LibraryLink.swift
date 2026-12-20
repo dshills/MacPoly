@@ -158,9 +158,13 @@ struct LibraryNamespace: Sendable {
             }
             return AnimatedPath(owner,original.channel,element:original.element,key:original.key)
         }
-        return PropertyAnimation(curves:value.curves.map {
-            PropertyCurve(id:map($0.id),clipID:map($0.clipID),target:path($0.target),keys:$0.keys,
-                          extrapolation:$0.extrapolation,channel:$0.channel)
+        return PropertyAnimation(curves:value.curves.map { curve in
+            let id = map(curve.id)
+            var channel = curve.channel
+            // Handles stay scoped to their keys. The channel belongs to the new track.
+            channel?.trackID = id
+            return PropertyCurve(id:id,clipID:map(curve.clipID),target:path(curve.target),keys:curve.keys,
+                                 extrapolation:curve.extrapolation,channel:channel)
         },drivers:value.drivers.map {
             PropertyDriver(target:path($0.target),expression:$0.expression,variables:$0.variables.mapValues(path))
         },custom:value.custom.map {

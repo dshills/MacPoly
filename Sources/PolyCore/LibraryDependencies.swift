@@ -31,6 +31,9 @@ public extension DocumentSnapshot {
                 current = node.parentID
             }
         }
+        if let sky = environment.hdriImageID, images[sky] == nil {
+            throw LibraryError("The shot environment still uses a removed image. Keep its local copy or choose another environment first.")
+        }
         for image in images.values {
             guard !image.isMissingOrCorrupt, ImageResource.computeSHA256Hex(image.encodedBytes) == image.sha256 else {
                 throw LibraryError("Image \(image.name) needs valid embedded bytes before linking.")
