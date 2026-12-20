@@ -510,7 +510,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-v1-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
+            engine: "metal-visibility-v2-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)

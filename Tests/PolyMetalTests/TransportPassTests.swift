@@ -121,4 +121,112 @@ final class TransportPassTests: XCTestCase {
         XCTAssertGreaterThan(transmitted,0)
         XCTAssertLessThan(maxError,0.00005)
     }
+
+    private func window(_ tracer: MetalPathTracer?, slab: Bool = false, bounces: Int = 1,
+                        distance: Double = 1, offset: Double = 0, block: Double? = nil,
+                        linked: Bool = true, range: Double? = nil, reverse: Bool = false,
+                        calibrated: Bool = true, roughness: Double = 0.02, ior: Double = 1.01,
+                        exitCosine: Double? = nil) throws -> PathTraceTile {
+        let pane = try MeshHandle.buildFromRaw(
+            positions: [SIMD3(-1,-1,0), SIMD3(1,-1,0), SIMD3(1,1,0), SIMD3(-1,1,0)],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
+        let mesh = slab ? MeshHandle.cube(size: [2,2,0.1]) : pane
+        let glass = MaterialResource(baseColorFactor: [0.16,0.36,0.64,1], roughnessFactor: roughness,
+                                     transmissionFactor: 1, ior: ior)
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID
+        let panel = SceneObject(name: "Window", collectionID: root,
+            kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [glass.id])))
+        let view = exitCosine.map { SIMD3<Double>(sqrt(1-$0*$0),0,-$0)*3 } ?? [0,0,3]
+        let camera = SceneObject(name: "Camera", collectionID: root,
+            transform: CameraMath.cameraWorldTransform(eye: view,target: .zero),
+            kind: .camera(CameraData(projection: .orthographic(width: 0.25))))
+        let eye = SIMD3<Double>(offset,0,-distance)
+        let transform = CameraMath.cameraWorldTransform(eye: eye, target: eye + [0,0,reverse ? -1 : 1])
+        let light: LightData = exitCosine == nil
+            ? .init(kind: .area(width: 0.5,height: 0.5), intensity: .pi, range: range)
+            : .init(kind: .area(width: 24,height: 1), intensity: 24 * .pi)
+        let source = SceneObject(name: "Lamp", collectionID: root, transform: transform, kind: .light(light))
+        scene.objects = [panel.id: panel, camera.id: camera, source.id: source]
+        scene.objectOrder = [panel.id,camera.id,source.id]
+        scene.materials[glass.id] = glass
+        scene.meshes[mesh.meshID] = mesh
+        if let block {
+            let mask = MaterialResource(baseColorFactor: [1,1,1,block], alphaMode: .mask(cutoff: 0.5))
+            let card = SceneObject(name: "Flag", collectionID: root, transform: Transform(translation: [0,0,-0.5]),
+                kind: .mesh(.init(meshID: pane.meshID, materialSlots: [mask.id])))
+            scene.materials[mask.id] = mask
+            scene.meshes[pane.meshID] = pane
+            scene.objects[card.id] = card
+            scene.objectOrder.append(card.id)
+        }
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.renderSettings.activeCameraID = camera.id
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+        let links = [LightLink(light: source.id, receivers: linked ? [panel.id] : [])]
+        let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: calibrated,
+                                     transport: .init(links: links))
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: bounces, enableDenoiser: false,
+                                          enableAOVExport: true)
+        var result: PathTraceTile?
+        if let tracer {
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { result = $0 }
+        } else {
+            _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { result = $0 }
+        }
+        return try XCTUnwrap(result)
+    }
+
+    func testAreaRadianceSeenThroughGlass() throws {
+        try checkWindow(tracer())
+    }
+
+    func testPortableAreaRadianceSeenThroughGlass() throws {
+        try checkWindow(nil)
+    }
+
+    private func checkWindow(_ renderer: MetalPathTracer?) throws {
+        // Radiance π W / (π × 0.25 m²) = 4. Fresnel reflection probability
+        // at 1.01 IOR is below 0.003% per interface. Average over all pixels.
+        func mean(_ pixels: [SIMD4<Float>]) -> SIMD4<Float> {
+            pixels.reduce(.zero,+) / Float(pixels.count)
+        }
+        let pane = try window(renderer)
+        let slab = try window(renderer, slab: true, bounces: 2)
+        let far = try window(renderer, distance: 4, block: 0)
+        for (tile, path) in [(pane,"Direct"), (far,"Direct"), (slab,"Indirect")] {
+            let beauty = mean(tile.beauty)
+            let pass = mean(try XCTUnwrap(tile.passes[path]))
+            let transmission = mean(try XCTUnwrap(tile.passes["Transmission"]))
+            let glossy = mean(try XCTUnwrap(tile.passes["Glossy"]))
+            for c in 0..<3 {
+                let tint: Float = [0.4,0.6,0.8][c]
+                let expected = path == "Direct" ? 4*tint/(1.01*1.01) : 4*tint*tint
+                XCTAssertEqual(beauty[c], expected, accuracy: 0.01)
+                XCTAssertEqual(beauty[c], pass[c], accuracy: 0.0001)
+                XCTAssertEqual(beauty[c], transmission[c], accuracy: 0.0001)
+                XCTAssertEqual(glossy[c], 0, accuracy: 0.0001)
+            }
+        }
+        // A finite rectangle covers a smaller share of the transmission lobe
+        // when the surface broadens at a fixed index of refraction.
+        let smooth = try window(renderer, distance: 3, ior: 1.5)
+        let frosted = try window(renderer, distance: 3, roughness: 0.9, ior: 1.5)
+        XCTAssertGreaterThan(mean(smooth.beauty).z, 1)
+        XCTAssertLessThan(mean(frosted.beauty).z, 0.5)
+        // Look out from inside a second scene with a one-radiance panel.
+        // At cos(i)=3/4, Snell gives cos(t)=1/8. The two amplitude ratios
+        // have magnitudes 4/5 and 3/5, so half the power is transmitted.
+        let edge = try window(renderer, distance: -1, reverse: true, ior: 1.5, exitCosine: 0.75)
+        XCTAssertEqual(mean(edge.beauty).x, 0.4 * 2.25 * 0.5, accuracy: 0.04)
+        let internalReflection = try window(renderer, distance: -1, reverse: true, ior: 1.5, exitCosine: 0.72)
+        XCTAssertEqual(mean(internalReflection.beauty).z, 0, accuracy: 0.00001)
+        for dark in try [window(renderer, slab: true), window(renderer, offset: 1),
+                         window(renderer, block: 1), window(renderer, linked: false),
+                         window(renderer, range: 0.25), window(renderer, reverse: true),
+                         window(renderer, calibrated: false)] {
+            XCTAssertEqual(mean(dark.beauty).x, 0, accuracy: 0.00001)
+        }
+    }
 }

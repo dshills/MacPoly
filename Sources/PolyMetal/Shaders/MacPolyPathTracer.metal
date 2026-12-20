@@ -320,6 +320,18 @@ inline float ptFresnelSchlickScalar(float cosTheta, float F0) {
     return F0 + (1.0f - F0) * (x2 * x2 * x);
 }
 
+// Unpolarized reflectance. eta is the incident/transmitted index ratio,
+// so the same function covers both entry and near-critical exit.
+inline float ptInterfaceReflectance(float cosine, float eta) {
+    float c = saturate(cosine);
+    float s2 = eta * eta * (1.0f - c * c);
+    if (s2 >= 1.0f) return 1.0f;
+    float t = sqrt(max(0.0f, 1.0f - s2));
+    float rs = (eta*c - t) / max(1e-7f,eta*c + t);
+    float rp = (c - eta*t) / max(1e-7f,c + eta*t);
+    return 0.5f * (rs*rs + rp*rp);
+}
+
 inline float ptDistributionGGX(float NdotH, float alpha, bool calibrated) {
     float a2 = alpha * alpha;
     float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
@@ -439,6 +451,10 @@ inline float3 evaluateDirectBRDF(
         : ptDistributionGGX(NdotH, alpha, calibrated);
     float G = ptSmithG2GGX(NdotV, NdotL, alpha);
     float3 F = ptFresnelSchlick(HdotV, F0);
+    if (calibrated && transmissionFactor > 1e-3f) {
+        float glassF = ptInterfaceReflectance(HdotV, 1.0f / ior);
+        F = mix(F, float3(glassF), transmissionFactor);
+    }
 
     float3 kD = (1.0f - F) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 diffuse = (kD * baseColor) * kPTInvPi;
@@ -2442,6 +2458,47 @@ inline float radiantIntensity(uint kind, float power, float2 profile) {
     return power;
 }
 
+inline void ptAreaFrame(float3 normal, float roll, thread float3& right, thread float3& up) {
+    float3 t, b;
+    ptMakeOrthoBasis(normal, t, b);
+    float c = cos(roll), s = sin(roll);
+    right = t * c + b * s;
+    up = -t * s + b * c;
+}
+
+// A transmitted ray can see an analytic emitter even though it is absent
+// from the triangle acceleration structure. Its sampling density and BSDF
+// are already in throughput. A rectangle contributes its radiance, with
+// no additional cosine, inverse square or solid-angle factors.
+inline float3 ptTransmittedRadiance(float3 origin, float3 direction, float firstHit,
+    device const PTLightUniform* lights, uint count, uint mask) {
+    float3 sum = 0.0f;
+    for (uint i = 0; i < count; ++i) {
+        if ((mask & (1u << i)) == 0u) continue;
+        PTLightUniform light = lights[i];
+        if (uint(light.positionAndKind.w + 0.5f) != 3u) continue;
+        float3 axis = ptSafeNormalize(light.directionAndRange.xyz, float3(0, -1, 0));
+        float incidence = -dot(direction, axis);
+        if (incidence <= 1e-6f) continue;
+        float3 offset = origin - light.positionAndKind.xyz;
+        float t = dot(offset, axis) / incidence;
+        if (t <= 1e-3f || (light.spotParams.z > 0.5f && t >= firstHit)) continue;
+        float3 right, up;
+        ptAreaFrame(axis, light.spotParams.w, right, up);
+        float3 rel = offset + t * direction;
+        float2 xy = float2(dot(rel, right), dot(rel, up));
+        if (any(abs(xy) * 2.0f > light.spotParams.xy)) continue;
+        float le = radiantIntensity(3u, light.colorAndIntensity.w, light.spotParams.xy);
+        if (light.directionAndRange.w > 0.0f) {
+            float q = t / light.directionAndRange.w;
+            float w = saturate(1.0f - q*q*q*q);
+            le *= w*w;
+        }
+        sum += light.colorAndIntensity.rgb * le;
+    }
+    return sum;
+}
+
 // Importance-resample four cosine proposals against the HDRI. Only the selected
 // direction is traced. The reciprocal selection probability keeps the estimate
 // unbiased even when an occluder changes the incoming light.
@@ -2474,6 +2531,7 @@ inline float3 ptSampleDiffuseEnvironment(float3 initial, float3 T, float3 B, flo
 
 struct PTContributions {
     float3 direct;
+    float3 directTransmission;
     float3 diffuse;
     float3 emission;
     float3 volume;
@@ -2494,10 +2552,10 @@ inline void ptRecordPasses(device float4* planes, constant PTFrameUniforms& para
     float3 volume = p.volume * scale;
     float3 indirect = color - direct - emission - volume;
     float3 diffuse = p.diffuse * scale;
-    float3 glossy = direct - diffuse;
-    float3 transmission = 0.0f;
+    float3 transmission = p.directTransmission * scale;
+    float3 glossy = direct - diffuse - transmission;
     if (p.lobe == 1u) glossy += indirect;
-    else if (p.lobe == 2u) transmission = indirect;
+    else if (p.lobe == 2u) transmission += indirect;
     else diffuse += indirect;
     float4 samples[] = {
         float4(direct, 0), float4(indirect, 0), float4(glossy, 0), float4(transmission, 0),
@@ -2670,7 +2728,11 @@ kernel void pathtrace_rows_kernel(
 
     uint maxBounces = clamp(params.maxBounces, 1u, 16u);
 
-    for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
+    float rouletteEta = 1.0f;
+    uint transmissionMask = 0u;
+    // The last refraction still needs one visibility query. It cannot shade
+    // an additional surface or collect an extra environment bounce.
+    for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u; ++bounce) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
         PTInstanceMeta inst;
@@ -2711,6 +2773,21 @@ kernel void pathtrace_rows_kernel(
                 didHit = true;
                 break;
             }
+        }
+
+        if (transmissionMask != 0u) {
+            // Only score refraction here. Reflection and diffuse are already
+            // estimated by the next-event sampler at the previous surface.
+            float3 incoming = ptTransmittedRadiance(rayOrigin, rayDir, didHit ? hit.distance : 1e6f,
+                                                   lights, params.lightCount, transmissionMask);
+            float3 value = throughput * incoming;
+            radiance += value;
+            if (bounce == 1u) {
+                layers.direct += value;
+                layers.directTransmission += value;
+            }
+            transmissionMask = 0u;
+            if (bounce == maxBounces) break;
         }
 
         if (bounce == 0u && visibilityMode != 0u) {
@@ -2976,12 +3053,8 @@ kernel void pathtrace_rows_kernel(
                     float areaH = max(light.spotParams.y, 1e-3f);
                     float rollRad = light.spotParams.w;
                     float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-                    float3 baseT, baseB;
-                    ptMakeOrthoBasis(areaDir, baseT, baseB);
-                    float cr = cos(rollRad);
-                    float sr = sin(rollRad);
-                    float3 areaRight = baseT * cr + baseB * sr;
-                    float3 areaUp = -baseT * sr + baseB * cr;
+                    float3 areaRight, areaUp;
+                    ptAreaFrame(areaDir, rollRad, areaRight, areaUp);
                     if (glossyRay) {
                         float nv = max(dot(V, N), 1e-4f);
                         float a = max(roughness * roughness, 0.0025f);
@@ -2999,6 +3072,10 @@ kernel void pathtrace_rows_kernel(
                                 abs(dot(rel,areaUp)) < areaH * 0.5f) {
                                 float f = (ior - 1.0f)/(ior + 1.0f);
                                 float3 F = ptFresnelSchlick(saturate(dot(V,H)),mix(float3(f*f), baseColor, metallic));
+                                if (transmission > 1e-3f) {
+                                    float glassF = ptInterfaceReflectance(dot(V,H), 1.0f / ior);
+                                    F = mix(F, float3(glassF), transmission);
+                                }
                                 float weight = ptGGXG2OverG1(nv,nl,a);
                                 if (light.directionAndRange.w > 0.0f) {
                                     float q = t / light.directionAndRange.w;
@@ -3269,7 +3346,7 @@ kernel void pathtrace_rows_kernel(
                 float eta = frontFace ? (1.0f / effectiveIOR) : effectiveIOR;
                 float cosI = clamp(dot(V, H), 0.0f, 1.0f);
                 float sin2T = eta * eta * max(0.0f, 1.0f - cosI * cosI);
-                float Fr = ptFresnelSchlickScalar(cosI, f0Disp);
+                float Fr = calibrated ? ptInterfaceReflectance(cosI, eta) : ptFresnelSchlickScalar(cosI, f0Disp);
 
                 bool tir = (sin2T >= 1.0f);
                 if (tir || rngNextFloat(rng) < Fr) {
@@ -3288,6 +3365,12 @@ kernel void pathtrace_rows_kernel(
                     } else {
                         nextDir = ptSafeNormalize(nextDir, -Ng);
                         if (bounce == 0u) layers.lobe = 2u;
+                        if (calibrated) {
+                            if (dot(nextDir, Ng) >= 0.0f) break;
+                            if (params.lightCount > 0u) transmissionMask = sm.lightMask;
+                            // Ignore reversible eta² scaling in path termination.
+                            rouletteEta /= eta*eta;
+                        }
                         // Step across the surface into the interior or back out into air
                         nextOrigin = worldP - Ng * max(1.5e-3f, hit.distance * 1.5e-4f);
                         // A surface color is independent of object scale. Apply
@@ -3297,6 +3380,8 @@ kernel void pathtrace_rows_kernel(
                         throughput *= tint * (calibrated ? baseAtten : baseAtten / max(transmission, 1e-4f));
                     }
                 }
+                if (calibrated && roughness >= 0.04f)
+                    throughput *= ptGGXG2OverG1(NdotV, abs(dot(N, nextDir)), alphaG);
             } else {
                 // 3. Opaque base layer: GGX VNDF specular vs Cosine-weighted diffuse + sheen
                 float pOpaque = max(1.0f - transmission, 1e-4f);
@@ -3367,7 +3452,7 @@ kernel void pathtrace_rows_kernel(
 
         // Russian Roulette termination after bounce 3
         if (bounce >= 3u) {
-            float pSurvive = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05f, 0.95f);
+            float pSurvive = clamp(max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta, 0.05f, 0.95f);
             if (rngNextFloat(rng) > pSurvive) {
                 break;
             }

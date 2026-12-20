@@ -1,0 +1,182 @@
+{
+  "scope": "Engineering comparison against unconverged Cycles 256, no qualification",
+  "cli": "cf38f221685d907527d98893a0ee1cf618f8f56a9e2d24210a0c35ae9c02f166",
+  "reference": {
+    "421": "06de60e91498b56299ebbac72c29ae8065ef08eb3aafdd7af53dbd53fd269822",
+    "422": "1bad8dcc4f738d4bac6379d5e7748271705f05a4533011978a0964a8c8481c6a"
+  },
+  "measured": {
+    "metal": {
+      "sha256": "f228441848c38a5a62ae287bdfff2edd14ed5201d3e4c6c939804458d27fe5dd",
+      "comparison": [
+        {
+          "reference": "cycles-256-421.exr",
+          "candidate": "metal.exr",
+          "relativeRMSE": 0.11495620263300668,
+          "alphaMax": 0.0,
+          "silhouetteDisagreement": 0.0,
+          "meanReferenceRGB": [
+            0.6737123727798462,
+            0.4588516652584076,
+            0.2496742606163025
+          ],
+          "meanCandidateRGB": [
+            0.6630955338478088,
+            0.4555905759334564,
+            0.2466234266757965
+          ],
+          "regionRMSE": {
+            "cap": 0.2479720283814264,
+            "glass": 0.3037964820360565,
+            "shadow": 0.09085076489522792
+          },
+          "displaySSIM": 0.9092573632307177,
+          "displayMean": 5.12633752822876,
+          "displayP95": 13.959110260009766,
+          "fractionWithinTwo": 0.3084129464285714
+        },
+        {
+          "reference": "cycles-256-422.exr",
+          "candidate": "metal.exr",
+          "relativeRMSE": 0.11535076877611788,
+          "alphaMax": 0.0,
+          "silhouetteDisagreement": 0.0,
+          "meanReferenceRGB": [
+            0.6737444400787354,
+            0.4588949382305145,
+            0.24969473481178284
+          ],
+          "meanCandidateRGB": [
+            0.6630955338478088,
+            0.4555905759334564,
+            0.2466234266757965
+          ],
+          "regionRMSE": {
+            "cap": 0.2513408628879317,
+            "glass": 0.30307524285903564,
+            "shadow": 0.09095470049216971
+          },
+          "displaySSIM": 0.9093799367867736,
+          "displayMean": 5.121034622192383,
+          "displayP95": 13.912172317504883,
+          "fractionWithinTwo": 0.3087723214285714
+        }
+      ]
+    },
+    "cpu": {
+      "sha256": "5bed1778df0f86ad755a61cb43dc28aeac893d1b157fe633f1b94d94b69fcbcd",
+      "comparison": [
+        {
+          "reference": "cycles-256-421.exr",
+          "candidate": "cpu.exr",
+          "relativeRMSE": 0.2512028151852399,
+          "alphaMax": 0.0,
+          "silhouetteDisagreement": 0.0,
+          "meanReferenceRGB": [
+            0.6737123727798462,
+            0.4588516652584076,
+            0.2496742606163025
+          ],
+          "meanCandidateRGB": [
+            0.6805056929588318,
+            0.4696546792984009,
+            0.2555372416973114
+          ],
+          "regionRMSE": {
+            "cap": 0.428675682927681,
+            "glass": 0.501395686178375,
+            "shadow": 0.16309876357576772
+          },
+          "displaySSIM": 0.8850694270434434,
+          "displayMean": 6.352746486663818,
+          "displayP95": 17.4255313873291,
+          "fractionWithinTwo": 0.21839508928571427
+        },
+        {
+          "reference": "cycles-256-422.exr",
+          "candidate": "cpu.exr",
+          "relativeRMSE": 0.25119941312808025,
+          "alphaMax": 0.0,
+          "silhouetteDisagreement": 0.0,
+          "meanReferenceRGB": [
+            0.6737444400787354,
+            0.4588949382305145,
+            0.24969473481178284
+          ],
+          "meanCandidateRGB": [
+            0.6805056929588318,
+            0.4696546792984009,
+            0.2555372416973114
+          ],
+          "regionRMSE": {
+            "cap": 0.4302931058340375,
+            "glass": 0.49869356957587485,
+            "shadow": 0.1631531478829677
+          },
+          "displaySSIM": 0.8848363826394563,
+          "displayMean": 6.3539018630981445,
+          "displayP95": 17.357585906982422,
+          "fractionWithinTwo": 0.2184955357142857
+        }
+      ]
+    }
+  },
+  "transit": {
+    "Before": {
+      "documentHash": "c0a75c4525bbc8e556a26209635636ad5b1dffdde1d5b819b5a80f915b076023",
+      "sha256": "04d380810b63f81dabae0aa866f0450fd60f2f72b166a6b9fb7c956790cd9926",
+      "result": {
+        "encodingMilliseconds": 111.35250015649945,
+        "engine": "metal",
+        "height": 1120,
+        "metrics": {
+          "blasBuilds": 113,
+          "blasReuses": 0,
+          "checkpointMilliseconds": 153.24374951887876,
+          "completedTiles": 54,
+          "denoiseMilliseconds": 53.17487439606339,
+          "elapsedMilliseconds": 50870.01104163937,
+          "firstTileMilliseconds": 708.9829999022186,
+          "outputMilliseconds": 111.07275018002838,
+          "peakTileBytes": 21294336,
+          "preparationMilliseconds": 96.46983328275383,
+          "resumedTiles": 0,
+          "retriedTiles": 1,
+          "totalTiles": 54,
+          "tracingMilliseconds": 50435.739709064364
+        },
+        "sampleStart": 0,
+        "samplesPerPixel": 192,
+        "width": 1600
+      }
+    },
+    "After": {
+      "documentHash": "c0a75c4525bbc8e556a26209635636ad5b1dffdde1d5b819b5a80f915b076023",
+      "sha256": "267ef42bf247ccdf6576146f615c770a4cdafb33432cc69ddd2f24f4ed71acbd",
+      "result": {
+        "encodingMilliseconds": 85.04037512466311,
+        "engine": "metal",
+        "height": 1120,
+        "metrics": {
+          "blasBuilds": 113,
+          "blasReuses": 0,
+          "checkpointMilliseconds": 124.94974990841001,
+          "completedTiles": 54,
+          "denoiseMilliseconds": 62.339416006579995,
+          "elapsedMilliseconds": 50924.88545831293,
+          "firstTileMilliseconds": 641.012541600503,
+          "outputMilliseconds": 84.74941679742187,
+          "peakTileBytes": 21294336,
+          "preparationMilliseconds": 42.62633330654353,
+          "resumedTiles": 0,
+          "retriedTiles": 1,
+          "totalTiles": 54,
+          "tracingMilliseconds": 50607.99400077667
+        },
+        "sampleStart": 0,
+        "samplesPerPixel": 192,
+        "width": 1600
+      }
+    }
+  }
+}

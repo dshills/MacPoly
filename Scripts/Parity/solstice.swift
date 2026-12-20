@@ -161,6 +161,92 @@ struct Solstice {
         panel("Top",[0,4.6,-1.7],[1.85,2.5],209,[1,0.827,0.61])
     }
 
+    /// A holdout for transmission through curved interfaces and a backlit dial.
+    mutating func transit() throws {
+        scene = DocumentSnapshot.makeEmpty(name: "Transit")
+        let bronze = finish("Pale brass", [0.93,0.53,0.19], 0.94, 0.195)
+        let inlay = finish("Satin gold", [0.95,0.66,0.23], 0.86, 0.32)
+        let dark = finish("Midnight enamel", [0.01,0.046,0.071], 0.32, 0.22)
+        let clay = finish("Blue slate", [0.014,0.048,0.064], 0.09, 0.46)
+        let wall = finish("Dusk", [0.024,0.083,0.13], 0.04, 0.71)
+        let warm = finish("Apricot", [0.95,0.275,0.075], 0.09, 0.46)
+        let porcelain = finish("Celadon", [0.33,0.67,0.61], 0.05, 0.32)
+        let sea = finish("Beryl", [0.148,0.81,0.74], 0, 0.052)
+        let honey = finish("Amber", [1.0,0.36,0.075], 0, 0.067)
+        let lilac = finish("Moonstone", [0.66,0.50,0.89], 0, 0.058)
+        for (glass,ior) in [(sea,1.51),(honey,1.57),(lilac,1.46)] {
+            scene.materials[glass]?.transmissionFactor = 1
+            scene.materials[glass]?.ior = ior
+        }
+
+        func band(_ name: String, _ r: Double, _ wire: Double, _ position: V, _ rotation: V,
+                  _ material: MaterialID) throws {
+            let base = MeshHandle.torus(majorRadius:r,minorRadius:wire,majorSegments:128,minorSegments:12)
+            let polished = try base.setFaceAttributes(faceIDs:base.faces.map(\.id),smooth:true).get().mesh
+            part(name,polished,material,position,rotation)
+        }
+
+        box("Table",[22,0.14,18],clay,[0,-0.07,0])
+        box("Backdrop",[18,12,0.16],wall,[0,3,-3.6])
+        disc("Setting sun",1.86,0.16,warm,[-2.67,2.06,-3.4],[90,0,0])
+        for i in 0..<3 {
+            try band("Twilight",1.97+Double(i)*0.096,0.009,[-2.67,2.06,-3.24],[90,0,0],inlay)
+        }
+        for i in 0..<13 {
+            let x = 2.82+0.155*Double(i)
+            box("Wall fluting",[0.069,8,0.13],clay,[x,3,-3.40],edge:0.015)
+        }
+
+        disc("Base",1.72,0.16,dark,[0,0.08,0])
+        disc("Inlaid edge",1.73,0.024,bronze,[0,0.14,0])
+        disc("Foot",1.44,0.084,inlay,[0,0.201,0])
+        disc("Plinth",1.40,0.102,dark,[0,0.29,0])
+        try band("Outer orbit",1.29,0.008,[0,0.344,0],.zero,inlay)
+        try band("Inner orbit",1.21,0.008,[0,0.344,0],.zero,inlay)
+        disc("Stem",0.109,0.41,bronze,[0,0.54,0])
+        disc("Stem collar",0.212,0.087,inlay,[0,0.384,0])
+        disc("Axis",0.152,0.115,dark,[0,0.663,0])
+        let center = V(0,1.67,0)
+        try band("Meridian",1.042,0.031,center,[90,0,0],bronze)
+        try band("Dial",1.16,0.018,center,[90,0,0],inlay)
+        for i in 0..<72 {
+            let theta = Double(i) * Double.pi / 36
+            let major = i % 6 == 0
+            let position = center + 1.107 * V(sin(theta),cos(theta),0)
+            box("Graduation", [major ? 0.028:0.012,major ? 0.104:0.041,0.024],
+                major ? bronze:inlay,position,angles:[0,0,-Double(i)*5])
+        }
+        let axle = V(0,0,24)
+        let pole = V(-sin(24*Double.pi/180),cos(24*Double.pi/180),0)
+        for sign in [-1.0,1.0] {
+            disc("Pivot",0.055,0.306,inlay,center+pole*(sign*0.911),axle)
+            disc("Cap",0.118,0.051,bronze,center+pole*(sign*0.794),axle)
+        }
+        try shape("Beryl",V(repeating:0.78),sea,center,rings:64)
+        try band("Equator",0.799,0.015,center,axle,bronze)
+        try band("Ecliptic",1.566,0.019,center,[-9,0,-19],bronze)
+        for (r,offset,color) in [(0.294,-1.0,honey),(0.183,1.0,lilac)] {
+            let v = V(1.566*cos(19*Double.pi/180),-1.566*sin(19*Double.pi/180),0)
+            try shape("Satellite",V(repeating:r),color,center+offset*v,rings:32)
+        }
+        try shape("Moon",V(repeating:0.122),porcelain,[-0.904,0.467,0.829],rings:18)
+        try shape("Sun",V(repeating:0.077),bronze,[-0.63,0.42,1.072],rings:18)
+        let eye = V(0.94,2.36,8.56), target = V(0,1.185,0)
+        let camera = add("Transit",.camera(.init(projection:.perspective(focalLengthMM:57))),at:.zero,
+                         transform:CameraMath.cameraWorldTransform(eye:eye,target:target))
+        scene.renderSettings = .init(width:1600,height:1120,activeCameraID:camera)
+        scene.environment = .init(backgroundColor:.zero,exposureStops:0,ambientIntensity:0)
+        scene.calibratedLighting = true
+        func light(_ name:String, _ p:V, _ w:Double, _ h:Double, _ power:Double, _ rgb:V) {
+            add(name,.light(.init(kind:.area(width:w,height:h),color:rgb,intensity:power)),at:.zero,
+                transform:CameraMath.cameraWorldTransform(eye:p,target:center))
+        }
+        light("Softbox",[-3.35,4.8,3.4],2.5,2.8,623,[1,0.82,0.68])
+        light("Ribbon",[3.6,2.7,1.52],0.53,3.4,192,[0.66,0.94,1])
+        light("Sunlight",[-1.3,2.82,-1.6],0.845,2.2,92,[1,0.54,0.24])
+        light("Sky",[1.25,3.5,-1.78],1.57,1.71,170,[0.52,0.94,1])
+    }
+
     mutating func dayroom() throws {
         scene.name = "Dayroom"
         let pale = finish("Lime wash",[0.92,0.83,0.67],0,0.87)
@@ -284,11 +370,16 @@ struct Solstice {
 @main enum Author {
     static func main() throws {
         let folder = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
-        let isRoom = CommandLine.arguments.dropFirst(2).first == "room"
-        let name = isRoom ? "Dayroom" : "Solstice"
-        let file = folder.appendingPathComponent(name + ".macpoly")
+        let mode = CommandLine.arguments.dropFirst(2).first ?? "studio"
+        let name: String
         var studio = Solstice()
-        if isRoom { try studio.dayroom() } else { try studio.studio() }
+        switch mode {
+        case "room": name = "Dayroom"; try studio.dayroom()
+        case "studio": name = "Solstice"; try studio.studio()
+        case "transit": name = "Transit"; try studio.transit()
+        default: throw Failure("Select studio, room or transit")
+        }
+        let file = folder.appendingPathComponent(name + ".macpoly")
         studio.scene.filmColor = try FilmColorConfiguration.load(from:folder.appendingPathComponent("agx.json"))
         _ = try PackageWriter().write(snapshot:studio.scene,to:file)
         let saved = try PackageReader().read(at:file).snapshot

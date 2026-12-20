@@ -43,7 +43,7 @@ public enum TemporalTransport {
         }
         let opening = try packet(at: start)
         let closing = settings.enableAOVExport && duration > 0 ? try packet(at: start + Int64(duration.rounded())) : nil
-        let identity = "temporal-v1-\(backend)-\(steps)-\(opening.calibratedLighting)"
+        let identity = "temporal-v2-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height
