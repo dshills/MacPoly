@@ -12,6 +12,7 @@ public struct TimelineWorkspaceView: View {
     @State private var showChannelZ: Bool = true
     @State private var replaceCollidingKeys: Bool = true
     @State private var newClipName: String = "Turn"
+    @State private var editingAction = false
     @State private var showingCreateClipPopover: Bool = false
 
     public init(editorState: DocumentEditorState) {
@@ -57,7 +58,7 @@ public struct TimelineWorkspaceView: View {
         let active = editorState.activeClip
         let startF = active?.startFrame ?? 0
         let endF = active?.endFrame ?? 47
-        let fps = active?.fps ?? 24
+        let fps = active?.preciseFPS ?? 24
 
         return HStack(spacing: 8) {
             // Clip selector
@@ -73,7 +74,7 @@ public struct TimelineWorkspaceView: View {
                     Text("No Clip").tag(ClipID?.none)
                 }
                 ForEach(clips, id: \.id) { clip in
-                    Text("\(clip.name) (\(clip.startFrame)…\(clip.endFrame) @ \(clip.fps)fps)")
+                    Text("\(clip.name) (\(clip.startFrame)…\(clip.endFrame) @ \(clip.preciseFPS, specifier: "%.3f") fps)")
                         .tag(ClipID?.some(clip.id))
                 }
             }
@@ -142,7 +143,7 @@ public struct TimelineWorkspaceView: View {
             }
 
             if editorState.isPlaying {
-                Text(String(format: "%.1f fps (target %d)", editorState.actualFPS, fps))
+                Text(String(format: "%.1f fps (target %.3f)", editorState.actualFPS, fps))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -181,12 +182,12 @@ public struct TimelineWorkspaceView: View {
 
             if !editorState.selectedKeyIDs.isEmpty, let clip = active {
                 Button("Move +1f") {
-                    let delta = TimeClock.frameToTicks(frame: 1, fps: clip.fps)
+                    let delta = clip.tick(atFrame: 1)
                     _ = editorState.commit(.moveKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs, deltaTicks: delta, replaceCollisions: replaceCollidingKeys))
                 }
                 .controlSize(.small)
                 Button("Scale ×1.25") {
-                    let pivot = TimeClock.frameToTicks(frame: editorState.currentFrame, fps: clip.fps)
+                    let pivot = clip.tick(atFrame: editorState.currentFrame)
                     _ = editorState.commit(.scaleKeyframes(clipID: clip.id, keyIDs: editorState.selectedKeyIDs, pivotTick: pivot, factor: 1.25, replaceCollisions: replaceCollidingKeys))
                 }
                 .controlSize(.small)
@@ -198,6 +199,15 @@ public struct TimelineWorkspaceView: View {
             }
 
             Spacer()
+
+            if let clip = active {
+                Button("Actions") { editingAction = true }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("macpoly.timeline.actions")
+                    .sheet(isPresented: $editingAction) {
+                        ActionEditor(editor: editorState, clip: clip)
+                    }
+            }
 
             Picker("View", selection: $showValueCurves) {
                 Text("Dope Sheet").tag(false)
@@ -218,7 +228,6 @@ public struct TimelineWorkspaceView: View {
         let clip = editorState.activeClip
         let startF = clip?.startFrame ?? 0
         let endF = max(startF + 1, clip?.endFrame ?? 47)
-        let fps = clip?.fps ?? 24
 
         return VStack(spacing: 0) {
             // Frame Scrubber Ruler
@@ -270,7 +279,7 @@ public struct TimelineWorkspaceView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(clip.tracks, id: \.id) { track in
-                            dopeSheetTrackRow(track: track, clip: clip, startF: startF, endF: endF, fps: fps)
+                            dopeSheetTrackRow(track: track, clip: clip, startF: startF, endF: endF)
                             Divider()
                         }
                     }
@@ -286,7 +295,7 @@ public struct TimelineWorkspaceView: View {
         }
     }
 
-    private func dopeSheetTrackRow(track: AnimationTrack, clip: AnimationClip, startF: Int, endF: Int, fps: Int) -> some View {
+    private func dopeSheetTrackRow(track: AnimationTrack, clip: AnimationClip, startF: Int, endF: Int) -> some View {
         let objName = editorState.snapshot.objects[track.target.objectID]?.name ?? "Object"
         let channelLabel = targetDisplayName(track.target)
         let isSelectedTrack = editorState.selectedTrackID == track.id
@@ -315,7 +324,7 @@ public struct TimelineWorkspaceView: View {
 
                     // Keyframe diamonds
                     ForEach(track.keyframes, id: \.id) { key in
-                        let framePos = TimeClock.ticksToFrame(key.tick, fps: fps)
+                        let framePos = clip.frame(atTick: key.tick)
                         let frac = (framePos - Double(startF)) / Double(max(1, endF - startF))
                         let x = 8 + trackWidth * CGFloat(min(max(frac, 0), 1.04))
                         let isSelKey = editorState.selectedKeyIDs.contains(key.id)
@@ -371,7 +380,6 @@ public struct TimelineWorkspaceView: View {
         let track = clip?.tracks.first(where: { $0.id == editorState.selectedTrackID }) ?? clip?.tracks.first
         let startF = clip?.startFrame ?? 0
         let endF = max(startF + 1, clip?.endFrame ?? 47)
-        let fps = clip?.fps ?? 24
 
         return VStack(spacing: 0) {
             if let clip, let track {
@@ -497,14 +505,14 @@ public struct TimelineWorkspaceView: View {
                         for i in 0...samples {
                             let frac = Double(i) / Double(samples)
                             let f = Double(startF) + frac * Double(endF - startF)
-                            let tick = TimeClock.secondsToTicks(f / Double(fps))
+                            let tick = TimeClock.secondsToTicks(f / clip.preciseFPS)
                             let vals: [Double]
                             switch track.target {
                             case .objectTranslation, .objectScale, .jointTranslation:
-                                let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero)
+                                let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero, channel: clip.action?.channels.first { $0.trackID == track.id })
                                 vals = [v.x, v.y, v.z]
                             case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
-                                let s = AnimationEvaluator.sampleScalar(track: track, at: tick, defaultValue: 0)
+                                let s = AnimationEvaluator.sampleScalar(track: track, at: tick, defaultValue: 0, channel: clip.action?.channels.first { $0.trackID == track.id })
                                 vals = [s]
                             case .objectRotation, .jointRotation:
                                 let q = AnimationEvaluator.sampleQuaternion(track: track, at: tick, defaultValue: .identity)
@@ -549,7 +557,7 @@ public struct TimelineWorkspaceView: View {
 
                         // Keyframe diamonds on ALL visible channels + tangent handles
                         for key in track.keyframes {
-                            let fPos = TimeClock.ticksToFrame(key.tick, fps: fps)
+                            let fPos = clip.frame(atTick: key.tick)
                             let x = padX + plotW * CGFloat((fPos - Double(startF)) / Double(max(1, endF - startF)))
                             let vals: [Double]
                             switch key.value {
@@ -595,7 +603,7 @@ public struct TimelineWorkspaceView: View {
                                 let frac = max(0.0, min(1.0, Double((value.location.x - padX) / plotW)))
                                 let targetFrame = startF + Int((frac * Double(max(1, endF - startF))).rounded())
                                 // Snap-select nearest keyframe within 1 frame if clicked
-                                if let hitKey = track.keyframes.first(where: { abs(TimeClock.ticksToFrame($0.tick, fps: fps) - Double(targetFrame)) <= 0.8 }) {
+                                if let hitKey = track.keyframes.first(where: { abs(clip.frame(atTick: $0.tick) - Double(targetFrame)) <= 0.8 }) {
                                     editorState.selectedKeyIDs = [hitKey.id]
                                 }
                                 if editorState.currentFrame != targetFrame {

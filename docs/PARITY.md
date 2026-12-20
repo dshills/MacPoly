@@ -322,3 +322,43 @@ bash Scripts/Parity/brushes.sh .build/Hazel.macpoly Release
 **Open work.** The initial path trace hit a GPU hang at sample four. Smaller dispatches for dense prototypes produced the still and matched the original pixels on a 417 × 303 test, but GPU recovery interrupted a 1152 × 792 path-traced movie at frame 34. Long path-traced animation is unqualified. Other gaps include physical tablet and presented-frame timings, dense topology rebuilds, combining live multiresolution with skin, shapes or modifier stacks on one host, hair transport and matched Blender runs. All 357 native tests and 40 Python checks passed. The final still and turntable used the Debug build.
 
 A final Release build with the rest-mesh cache and dense dispatch settings completed the same stroke in 115.47 ms. It measured p95 of 0.93 ms per dab, 0.23 ms for preview, 10.57 ms per adaptive stroke, 5.85 ms for comb and 1.48 ms for deformation.
+
+## P09 · Character and animation
+
+[Medusa still](milestones/P09-Medusa.png) · [Ten-second clip](milestones/P09-Medusa.mp4) · [Editable project](milestones/P09-Medusa.macpoly) · [Rig tools](PARITY_RIGGING.md) · [Drivers](PARITY_PROPERTY_ANIMATION.md)
+
+Medusa exercises W06. Eight arms share one skin with 80,000 vertices, 120 bones and eight simultaneous pose correctives. The Tide action combines a swimming cycle, a reversed additive ripple and a moving IK goal. Expression drivers change the corrective weights, light power and coral color. The clip has 240 output frames at 24 fps. The terminal key at 240 closes the cycle.
+
+After a Release build, use a fresh directory for this test. The first invocation authors the project. The second measures the reopened document and saves the GLB, reference samples and raw timings.
+
+```sh
+out=.build/medusa-proof
+bash Scripts/Parity/medusa.sh "$out" Release
+bash Scripts/Parity/medusa.sh "$out" Release benchmark
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python-exit-code 1 --python Scripts/Parity/rig_consumer.py -- \
+  "$out/Tide.glb" "$out/received.json" --reference "$out/Native.json"
+```
+
+**Q19.** Blender 5.3.0 received all 120 joints, 112 moving joint origins and eight moving shapes. At 16 sampled frames including strip boundaries, the maximum joint error was 0.001203 mm. The maximum nearest-vertex error for 9,344 deformed surface samples was 0.001216 mm. Maximum absolute weight sum and morph errors were each below 3 × 10⁻⁸. Export preserves per-corner attributes, expanding the skin to 477,600 vertices. Tests also exercise mirrored hierarchy edits, pole changes, locked weights, pose retargeting, corrective falloff and static IK/FK matching. A near-extension failure at frame 159 led to a pole-guided geometric projection with a residual check. A separate regression keeps driver targets available to the bake after constructing the undeformed bind mesh.
+
+**Q20.** A rational clock maps absolute frame and audio sample indices with 128-bit intermediate arithmetic. Tests include an hour of fractional timing, weighted handles, offset and reversed strips, replacement and additive blending, mute, solo, slot remapping, driver cycles and division by zero. Reader 1.7.0 gates the new data. Normal and recovery opens share scene reconstruction. A checkpoint exercise restored layered animation, driver paths, rig controls, sculpt levels, grooms and layout into a fresh document.
+
+### Local W06 measurements
+
+The M4 Pro ran 240 pose solves, 240 mesh deformations, 240 sequential full-quality scene evaluations, the same frames shuffled with seed 421, 120 key edits and one GLB export. Values are milliseconds. A validated triangle mesh now shares topology and checks the changed geometric predicates directly. Other inputs retain complete validation. The old and new paths produced identical sampled joint, morph and surface data.
+
+| Operation | Earlier median | Final Release median | Final p95 |
+|---|---:|---:|---:|
+| Pose solve including animation and world transforms | 0.568 | 0.490 | 0.546 |
+| Skin and shape deformation | 147.873 | 4.858 | 6.218 |
+| Sequential scene evaluation | 171.107 | 29.097 | 31.383 |
+| Random scrub evaluation | 174.573 | 29.017 | 29.837 |
+| Key edit | 0.299 | 0.311 | 0.328 |
+| GLB export | 972.56 | 885.63 | — |
+
+Earlier timings used optimized isolated evaluation and exchange builds. Both measurements had concurrent system activity. Frames 65 and 66 exceeded 41.67 ms during final sequential evaluation before presentation. The raster renderer completed all 240 frames in 27.15 seconds before encoding. All 240 decoded 1280 × 1024 frames were distinct. The 1600 × 1280 path-traced still took 4.05 seconds at 192 samples and six bounces.
+
+**Qualification remains open.** These are local timings. Matched Blender performance, presented playback, longer production shots and the second hardware tier still need measurement. The GLB samples the action at output rate. Editable driver expressions, material animation, light curves and the environment stay in the native source. The independent consumer compares selected positions against their nearest imported vertices. A dense bind correspondence check, continuous moving-target IK/FK handoff and a single end-to-end retargeted walk with reach remain open.
+
+All 386 native tests and 40 Python checks passed. The Release measurements used the completed rig, action, driver and triangle validation work. The subsequent shared recovery-reader refactor was covered by the Debug suite and recovery gates.

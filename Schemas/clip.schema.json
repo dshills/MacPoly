@@ -15,6 +15,37 @@
     "channels"
   ],
   "properties": {
+    "action": {
+      "type": "object",
+      "required": ["layers", "channels", "markers"],
+      "properties": {
+        "frameRate": {
+          "type": "object", "required": ["numerator", "denominator"],
+          "properties": {
+            "numerator": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+            "denominator": { "type": "integer", "minimum": 1, "maximum": 1000000 }
+          }
+        },
+        "layers": { "type": "array", "items": {
+          "type": "object", "required": ["id", "name", "muted", "solo", "strips"],
+          "properties": {
+            "id": { "$ref": "#/$defs/uuid" },
+            "name": { "type": "string" }, "muted": { "type": "boolean" }, "solo": { "type": "boolean" },
+            "strips": { "type": "array", "items": {
+              "type": "object", "required": ["id", "clipID", "start", "end", "sourceStart", "sourceEnd", "mix", "influence"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" }, "clipID": { "$ref": "#/$defs/uuid" },
+                "repeats": { "type": "integer", "minimum": 1 }, "reversed": { "type": "boolean" },
+                "influence": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            } }
+          }
+        } },
+        "channels": { "type": "array", "items": { "type": "object" } },
+        "markers": { "type": "array", "items": { "type": "object", "required": ["id", "name", "tick"] } },
+        "tweakStripID": { "$ref": "#/$defs/uuid" }
+      }
+    },
     "id": {
       "description": "Stable RFC 4122 UUID matching clips/<id>.json.",
       "$ref": "#/$defs/uuid"

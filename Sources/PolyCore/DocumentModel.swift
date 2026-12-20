@@ -171,6 +171,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var collections: [CollectionID: CollectionNode]
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
+    public var propertyAnimation: PropertyAnimation?
     public var grooms: [ObjectID: GroomResource]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
@@ -198,6 +199,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         rootCollectionID: CollectionID,
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
+        propertyAnimation: PropertyAnimation? = nil,
         grooms: [ObjectID: GroomResource] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
@@ -223,6 +225,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.rootCollectionID = rootCollectionID
         self.collections = collections
         self.sceneLayout = sceneLayout
+        self.propertyAnimation = propertyAnimation
         self.grooms = grooms
         self.objects = objects
         self.objectOrder = objectOrder
@@ -548,15 +551,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
 
     public func hasAnimationTracks(for objectID: ObjectID) -> Bool {
         clips.values.contains { clip in
-            clip.tracks.contains { $0.target.objectID == objectID && !$0.keyframes.isEmpty }
+            clip.actionTargets(in: self).contains { $0.objectID == objectID }
         }
     }
 
     public func hasTransformAnimationTracks(for objectID: ObjectID) -> Bool {
         clips.values.contains { clip in
-            clip.tracks.contains {
-                $0.target.objectID == objectID && $0.target.isTransformChannel && !$0.keyframes.isEmpty
-            }
+            clip.actionTargets(in: self).contains { $0.objectID == objectID && $0.isTransformChannel }
         }
     }
 
@@ -636,6 +637,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedString(displayUnit.rawValue)
         feedString(rootCollectionID.uuidString)
 
+        if let propertyAnimation {
+            feedTag("property-animation.v1")
+            feedString((try? propertyAnimation.encoded().base64EncodedString()) ?? "invalid")
+        }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
             feedString(host.uuidString)
@@ -692,6 +697,20 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(c.locked)
         }
 
+        for id in skeletons.keys.sorted() {
+            guard var rig = skeletons[id] else { continue }
+            feedTag("armature")
+            // EntityID-keyed maps encode as alternating arrays. Sort keys before hashing.
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            for key in rig.poseOverrides.keys.sorted() {
+                feedString(key.uuidString)
+                if let data = try? encoder.encode(rig.poseOverrides[key]) { hasher.update(data: data) }
+            }
+            rig.poseOverrides = [:]
+            if let data = try? encoder.encode(rig) { hasher.update(data: data) }
+        }
+
         // Object order (authored order)
         feedTag("objectOrder")
         feedInt64(Int64(objectOrder.count))
@@ -743,6 +762,31 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 }
                 feedTag("mesh")
                 feedString(m.meshID.uuidString)
+                if let binding = m.skinBinding {
+                    feedTag("skin")
+                    feedString(binding.skeletonID.uuidString)
+                    feedBool(binding.useDualQuaternion)
+                    feedInt64(Int64(binding.vertexWeights.count))
+                    var packed = Data()
+                    for id in binding.vertexWeights.keys.sorted() {
+                        guard let vertex = binding.vertexWeights[id] else { continue }
+                        withUnsafeBytes(of: id.littleEndian) { packed.append(contentsOf: $0) }
+                        withUnsafeBytes(of: vertex.jointIndices) { packed.append(contentsOf: $0) }
+                        withUnsafeBytes(of: vertex.weights) { packed.append(contentsOf: $0) }
+                    }
+                    hasher.update(data: packed)
+                }
+                for shape in m.shapeKeys {
+                    feedTag("morph")
+                    feedString(shape.id.uuidString)
+                    feedString(shape.name)
+                    feedDouble(shape.weight)
+                    feedInt64(Int64(shape.vertexDeltas.count))
+                    for id in shape.vertexDeltas.keys.sorted() {
+                        feedInt64(Int64(bitPattern: id))
+                        feedVec3(shape.vertexDeltas[id]!)
+                    }
+                }
                 feedInt64(Int64(m.materialSlots.count))
                 for slot in m.materialSlots { feedOptionalID(slot) }
                 feedInt64(Int64(m.modifiers.count))
@@ -898,6 +942,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedInt64(Int64(clip.endFrame))
             feedBool(clip.terminalKeyFrame != nil)
             if let tk = clip.terminalKeyFrame { feedInt64(Int64(tk)) }
+            if let action = clip.action {
+                feedTag("action")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let bytes = try? encoder.encode(action) { hasher.update(data: bytes) }
+            }
             feedInt64(Int64(clip.tracks.count))
             for track in clip.tracks {
                 feedString(track.id.uuidString)

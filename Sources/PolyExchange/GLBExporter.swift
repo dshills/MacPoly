@@ -169,6 +169,14 @@ public enum GLBExporter {
         } else {
             var restSnap = snapshot
             restSnap.renderSettings.activeClipID = nil
+            // A shape driver cannot run after its target is removed. Validate
+            // the original graph here, and bake from the intact source below.
+            if let program = snapshot.propertyAnimation {
+                let checked = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot,
+                    clipID: snapshot.renderSettings.activeClipID, frame: 0)
+                errors.append(contentsOf: checked.diagnostics.filter { $0.severity == .error })
+                if !program.isEmpty { restSnap.propertyAnimation = nil }
+            }
             for (oid, var obj) in restSnap.objects {
                 if case .mesh(var md) = obj.kind, (md.skinBinding != nil || !md.shapeKeys.isEmpty) {
                     md.skinBinding = nil
@@ -327,7 +335,13 @@ public enum GLBExporter {
         })
         let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
         if options.currentPoseFrame == nil {
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: includedIDs))
+            // The sampled action captures IK as local joint channels. Keep all other
+            // time-dependent geometry checks, including the no-clip IK diagnostic.
+            var motionScope = snapshot
+            if !snapshot.clips.isEmpty {
+                for id in snapshot.skeletons.keys { motionScope.skeletons[id]?.ikConstraints = [] }
+            }
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(motionScope, ids: includedIDs))
             if !moving.isEmpty && !snapshot.clips.isEmpty {
                 informationalNotes.append("Constrained motion is baked. Coarse import resampling can change the path. For the Windmill orbit use 240 fps in Godot and verify other assets separately.")
             }
@@ -506,9 +520,24 @@ public enum GLBExporter {
                             if let sb = meshData.skinBinding,
                                let skel = snapshot.skeletons[sb.skeletonID],
                                !skel.joints.isEmpty {
+                                let weights = sb.weightReport(mesh: evalMesh.meshHandle, skeleton: skel)
+                                if !weights.isValid {
+                                    errors.append(DiagnosticItem(code: "GLB_INVALID_SKIN", severity: .error,
+                                        message: "Repair skin weights for '\(obj.name)' before export. Unbound vertices \(weights.unbound), stale vertices \(weights.stale), invalid weights \(weights.invalid), maximum sum error \(weights.maxNormalizationError).",
+                                        targetEntity: oid.uuidString))
+                                }
+                                if sb.useDualQuaternion {
+                                    losses.append(ExchangeLossItem(code: .animation,
+                                        message: "glTF skinning uses linear blending. Dual-quaternion twisting may differ.",
+                                        affectedEntities: [obj.name]))
+                                }
                                 skinBinding = sb
                                 if seenSkeletonIDs.insert(sb.skeletonID).inserted {
                                     referencedSkeletonIDs.append(sb.skeletonID)
+                                    do { try skel.validateRig() } catch {
+                                        errors.append(DiagnosticItem(code: "GLB_INVALID_ARMATURE", severity: .error,
+                                            message: error.localizedDescription, targetEntity: skel.id.uuidString))
+                                    }
                                     for joint in skel.joints {
                                         do {
                                             try joint.restLocalTransform.validate()
@@ -524,7 +553,18 @@ public enum GLBExporter {
                                     }
                                 }
                             }
+                            if meshData.skinBinding != nil && skinBinding == nil {
+                                errors.append(DiagnosticItem(code: "GLB_MISSING_ARMATURE", severity: .error,
+                                    message: "Missing or empty armature for '\(obj.name)'.", targetEntity: oid.uuidString))
+                            }
                             if !meshData.shapeKeys.isEmpty {
+                                let ids = Set(evalMesh.meshHandle.vertices.map(\.id))
+                                for shape in meshData.shapeKeys where !shape.vertexDeltas.allSatisfy({
+                                    ids.contains($0.key) && $0.value.isFinite && simd_reduce_max(simd_abs($0.value)) <= Double(Float.greatestFiniteMagnitude)
+                                }) {
+                                    errors.append(DiagnosticItem(code: "GLB_INVALID_SHAPE", severity: .error,
+                                        message: "Repair stale or invalid shape offsets in '\(shape.name)'.", targetEntity: oid.uuidString))
+                                }
                                 shapeKeys = meshData.shapeKeys
                             }
                         }
@@ -701,7 +741,40 @@ public enum GLBExporter {
         var bakedClips: [BakedClipPlan] = []
         var clipNameAllocator = UniqueNameAllocator()
 
-        for clip in sortedClips {
+        let controlled = referencedSkeletonIDs.compactMap { snapshot.skeletons[$0] }.filter { skeleton in
+            skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
+                skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.rigAuthoring?.correctives.isEmpty == false
+        }
+        let driven = snapshot.propertyAnimation?.isEmpty == false
+        if options.currentPoseFrame == nil {
+            if (!controlled.isEmpty || driven) && sortedClips.isEmpty {
+                losses.append(ExchangeLossItem(code: .animation,
+                    message: "Without an animation range only the rest rig and default shape weights are exported.",
+                    affectedEntities: controlled.map(\.name)))
+            } else if !controlled.isEmpty || driven || sortedClips.contains(where: \.requiresActionBake) {
+                losses.append(ExchangeLossItem(code: .animation,
+                    message: "Actions, IK, constraints and pose correctives are sampled at the clip frame rate. glTF omits editable controls, custom properties and drivers outside TRS and morph channels.",
+                    affectedEntities: controlled.map(\.name)))
+            }
+        }
+        for original in sortedClips {
+            let bake = options.currentPoseFrame == nil && (!controlled.isEmpty || driven || original.requiresActionBake)
+            let clip: AnimationClip
+            if bake {
+                do {
+                    var sample = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: original.id)
+                    sample.name = original.name
+                    clip = sample
+                } catch {
+                    errors.append(DiagnosticItem(code: "GLB_ACTION_BAKE_FAILED", severity: .error,
+                        message: "Cannot sample '\(original.name)': \(error.localizedDescription)", targetEntity: original.id.uuidString))
+                    continue
+                }
+            } else {
+                clip = original
+            }
+            // Already sampled object locals must not pass through constraints twice.
+            let motionIDs: Set<ObjectID> = bake ? [] : constrained
             let hasAnyNonEmptyTrack = clip.tracks.contains { !$0.keyframes.isEmpty }
             if hasAnyNonEmptyTrack || !moving.isEmpty {
                 animatedClipNames.append(clip.name)
@@ -728,8 +801,8 @@ public enum GLBExporter {
                 )
 
                 do {
-                    let motion = try ConstrainedMotion.sample(snapshot: snapshot, clip: clip, objectIDs: constrained)
-                    for id in constrained.sorted() {
+                    let motion = try ConstrainedMotion.sample(snapshot: snapshot, clip: clip, objectIDs: motionIDs)
+                    for id in motionIDs.sorted() {
                         guard let samples = motion[id], !samples.isEmpty else {
                             throw ExchangeError.invalidInput("Missing samples for \(id.uuidString).")
                         }
@@ -762,7 +835,7 @@ public enum GLBExporter {
                 for track in clip.tracks where !track.keyframes.isEmpty {
                     switch track.target {
                     case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid):
-                        guard includedIDs.contains(oid), !constrained.contains(oid) else { continue }
+                        guard includedIDs.contains(oid), !motionIDs.contains(oid) else { continue }
 
                         if case .objectScale = track.target {
                             let scaleErrors = AnimationEvaluator.validateScaleTrack(track)
@@ -1088,7 +1161,7 @@ public enum GLBExporter {
         }
         if endFrame >= clip.startFrame {
             for f in clip.startFrame...endFrame {
-                let ft = TimeClock.frameToTicks(frame: f, fps: clip.fps)
+                let ft = clip.tick(atFrame: f)
                 if ft >= firstTick && ft <= lastTick {
                     seedTimes.append(max(0.0, TimeClock.ticksToSeconds(ft - originTick)))
                 }
@@ -1439,7 +1512,7 @@ public enum GLBExporter {
         let endFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
         if endFrame >= clip.startFrame {
             for f in clip.startFrame...endFrame {
-                let ft = TimeClock.frameToTicks(frame: f, fps: clip.fps)
+                let ft = clip.tick(atFrame: f)
                 if ft >= minTick && ft <= maxTick {
                     seedTimes.append(max(0.0, TimeClock.ticksToSeconds(ft - originTick)))
                 }
@@ -2123,9 +2196,9 @@ public enum GLBExporter {
         var cameraNameAllocator = UniqueNameAllocator()
 
         // Skins & joint node tracking (V1.5: emitted only when referenced skeletons exist)
-        let skinIndexBySkeletonID: [SkeletonID: Int] = Dictionary(
-            uniqueKeysWithValues: plan.referencedSkeletonIDs.enumerated().map { ($0.element, $0.offset) }
-        )
+        // Different objects sharing a skeleton can have distinct bind transforms.
+        let skinnedObjects = plan.orderedNodeIDs.filter { plan.nodes[$0]?.skinBinding != nil }
+        let skinIndexByObject = Dictionary(uniqueKeysWithValues: skinnedObjects.enumerated().map { ($0.element,$0.offset) })
 
         // Nodes
         let nodeIndexByObjectID: [ObjectID: Int] = Dictionary(
@@ -2218,7 +2291,7 @@ public enum GLBExporter {
 
                 if gltfMeshIdx >= 0 {
                     nodeObj["mesh"] = gltfMeshIdx
-                    if let sb = nodePlan.skinBinding, let skinIdx = skinIndexBySkeletonID[sb.skeletonID] {
+                    if let skinIdx = skinIndexByObject[nodePlan.objectID] {
                         nodeObj["skin"] = skinIdx
                     }
                 }
@@ -2338,6 +2411,8 @@ public enum GLBExporter {
         var jointNodeIndexByKey: [JointKey: Int] = [:]
         var extraRootJointNodes: [Int] = []
 
+        var jointLists = [SkeletonID: [Int]]()
+        var rootLists = [SkeletonID: [Int]]()
         for skelID in plan.referencedSkeletonIDs {
             guard let skel = plan.snapshot.skeletons[skelID], !skel.joints.isEmpty else { continue }
             let baseNodeIdx = nodesJSON.count
@@ -2394,13 +2469,22 @@ public enum GLBExporter {
 
             extraRootJointNodes.append(contentsOf: skeletonRoots)
 
-            let ibmAccIdx = builder.appendMat4Accessor(skel.joints.map(\.inverseBindMatrix))
+            jointLists[skelID] = jointNodeIndices
+            rootLists[skelID] = skeletonRoots
+        }
+        for id in skinnedObjects {
+            guard let skelID = plan.nodes[id]?.skinBinding?.skeletonID,
+                  let skel = plan.snapshot.skeletons[skelID], let jointNodeIndices = jointLists[skelID],
+                  let skeletonRoots = rootLists[skelID], let meshWorld = plan.packet.worldMatrices[id] else {
+                throw ExchangeError.invalidInput("Missing skin bind data.")
+            }
+            let ibmAccIdx = builder.appendMat4Accessor(skel.joints.map { $0.inverseBindMatrix * meshWorld })
             var skinObj: [String: Any] = [
                 "name": skel.name.isEmpty ? "Skeleton" : skel.name,
                 "joints": jointNodeIndices,
                 "inverseBindMatrices": ibmAccIdx
             ]
-            if let rootJointIdx = skeletonRoots.first {
+            if skeletonRoots.count == 1, let rootJointIdx = skeletonRoots.first {
                 skinObj["skeleton"] = rootJointIdx
             }
             skinsJSON.append(skinObj)

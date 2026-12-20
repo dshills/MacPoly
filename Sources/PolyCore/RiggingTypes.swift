@@ -144,25 +144,28 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
     /// Current interactive pose overrides (rest pose when absent).
     public var poseOverrides: [JointID: Transform]
     public var ikConstraints: [IKConstraint]
+    public var rigAuthoring: RigAuthoring?
 
     public init(
         id: SkeletonID = SkeletonID(),
         name: String = "Armature",
         joints: [JointNode] = [],
         poseOverrides: [JointID: Transform] = [:],
-        ikConstraints: [IKConstraint] = []
+        ikConstraints: [IKConstraint] = [],
+        rigAuthoring: RigAuthoring? = nil
     ) {
         self.id = id
         self.name = name
         self.joints = joints
         self.poseOverrides = poseOverrides
         self.ikConstraints = ikConstraints
+        self.rigAuthoring = rigAuthoring
     }
 
     /// Recomputes every joint's inverseBindMatrix from its rest hierarchy.
     public mutating func recomputeInverseBindMatrices() {
         var worldByID: [JointID: simd_double4x4] = [:]
-        for i in joints.indices {
+        for i in (try? jointOrder()) ?? [] {
             let j = joints[i]
             let parentWorld = j.parentJointID.flatMap { worldByID[$0] } ?? matrix_identity_double4x4
             let world = parentWorld * j.restLocalTransform.matrix
@@ -173,7 +176,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
 
     public func restWorldMatrices() -> [JointID: simd_double4x4] {
         var worldByID: [JointID: simd_double4x4] = [:]
-        for j in joints {
+        for i in (try? jointOrder()) ?? [] {
+            let j = joints[i]
             let parentWorld = j.parentJointID.flatMap { worldByID[$0] } ?? matrix_identity_double4x4
             worldByID[j.id] = parentWorld * j.restLocalTransform.matrix
         }
@@ -263,7 +267,7 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
         skeleton: SkeletonResource,
         useDualQuaternion: Bool = false
     ) -> MeshSkinBinding {
-        guard !skeleton.joints.isEmpty else {
+        guard !skeleton.joints.isEmpty, skeleton.joints.count <= 65536 else {
             return MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: [:], useDualQuaternion: useDualQuaternion)
         }
         let worldByID = skeleton.restWorldMatrices()
@@ -305,7 +309,7 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
                 let score = 1.0 / pow(max(d, 0.02), 3.0)
                 scored.append((seg.idx, score))
             }
-            scored.sort { $0.score > $1.score }
+            scored.sort { $0.score == $1.score ? $0.idx < $1.idx : $0.score > $1.score }
             var jIdx = SIMD4<UInt16>(0, 0, 0, 0)
             var jW = SIMD4<Float>(0, 0, 0, 0)
             let topN = min(4, scored.count)
@@ -322,7 +326,7 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
 
     /// Returns the normalized influence weight [0, 1] of `jointIndex` on `vertexID`.
     public func weight(forVertexID vertexID: UInt64, jointIndex: Int) -> Float {
-        guard let inf = vertexWeights[vertexID], jointIndex >= 0 else { return 0.0 }
+        guard let inf = vertexWeights[vertexID], (0...Int(UInt16.max)).contains(jointIndex) else { return 0.0 }
         let target = UInt16(jointIndex)
         var total: Float = 0.0
         for k in 0..<4 {
@@ -342,9 +346,14 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
         centerWorld: SIMD3<Double>,
         radiusMeters: Double,
         strength: Double,
-        mode: WeightPaintBrushMode
+        mode: WeightPaintBrushMode,
+        lockedIndices: Set<UInt16> = []
     ) -> (binding: MeshSkinBinding, result: WeightPaintResult) {
-        let clampedJoint = max(0, min(max(jointCount - 1, 0), jointIndex))
+        guard (1...65536).contains(jointCount), (0..<jointCount).contains(jointIndex),
+              !lockedIndices.contains(UInt16(jointIndex)) else {
+            return (self, .init(affectedVertexCount: 0, averageWeight: 0, maxWeight: 0))
+        }
+        let clampedJoint = jointIndex
         let targetU16 = UInt16(clampedJoint)
         let rad = max(1e-4, radiusMeters)
         let str = max(0.0, min(1.0, strength))
@@ -402,43 +411,15 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
                 newTargetW = min(1.0, max(0.0, oldW + (avgW - oldW) * alpha))
             }
 
-            // Rebuild normalized top-4 influence vector
-            var pairs: [(joint: UInt16, weight: Float)] = []
-            if let existing = updated.vertexWeights[v.id] {
-                for k in 0..<4 {
-                    let j = existing.jointIndices[k]
-                    let w = existing.weights[k]
-                    if j != targetU16 && w > 1e-6 {
-                        pairs.append((j, w))
-                    }
-                }
+            let original = vertexWeights[v.id]
+            var scores = (try? original?.scores(jointCount: jointCount)) ?? [:]
+            if !scores.contains(where: { $0.key != targetU16 && !lockedIndices.contains($0.key) }),
+               let other = (0..<jointCount).first(where: { $0 != jointIndex && !lockedIndices.contains(UInt16($0)) }) {
+                scores[UInt16(other)] = 1
             }
-            let otherSum = pairs.reduce(Float(0)) { $0 + $1.weight }
-            let remaining = max(0.0, 1.0 - newTargetW)
-            if otherSum > 1e-6 {
-                let scale = remaining / otherSum
-                pairs = pairs.map { ($0.joint, $0.weight * scale) }
-            } else if remaining > 1e-6 {
-                let fallbackJoint: UInt16 = (clampedJoint == 0 && jointCount > 1) ? 1 : 0
-                if fallbackJoint != targetU16 {
-                    pairs.append((fallbackJoint, remaining))
-                }
-            }
-            if newTargetW > 1e-6 {
-                pairs.append((targetU16, newTargetW))
-            }
-            pairs.sort { $0.weight > $1.weight }
-            if pairs.isEmpty {
-                pairs.append((0, 1.0))
-            }
-
-            var jIdx = SIMD4<UInt16>(0, 0, 0, 0)
-            var jW = SIMD4<Float>(0, 0, 0, 0)
-            for k in 0..<min(4, pairs.count) {
-                jIdx[k] = pairs[k].joint
-                jW[k] = pairs[k].weight
-            }
-            updated.vertexWeights[v.id] = VertexSkinInfluence(jointIndices: jIdx, weights: jW)
+            guard let packed = try? Self.pack(scores, original: original, locked: lockedIndices,
+                                              painted: targetU16, requested: newTargetW) else { continue }
+            updated.vertexWeights[v.id] = packed
             let finalW = Double(updated.weight(forVertexID: v.id, jointIndex: clampedJoint))
             affected += 1
             sumW += finalW

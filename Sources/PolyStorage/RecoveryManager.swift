@@ -937,29 +937,11 @@ private enum RecoveryIO {
         // CRITICAL (DOC-04): Recovered content always opens as an unsaved copy with a FRESH DocumentID
         // and generation = 0 so it never silently replaces a newer original!
         let freshDocumentID = DocumentID()
-        let snapshot = DocumentSnapshot(
-            documentID: freshDocumentID,
-            generation: 0,
-            revision: meta.revision,
-            name: decodedScene.name,
-            displayUnit: decodedScene.displayUnit,
-            rootCollectionID: decodedScene.rootCollectionID,
-            collections: decodedScene.collections,
-            objects: decodedScene.objects,
-            objectOrder: decodedScene.objectOrder,
-            meshes: meshes,
-            meshNames: decodedScene.meshNames,
-            materials: materials,
-            images: images,
-            clips: clips,
-            skeletons: skeletons,
-            environment: decodedScene.environment,
-            renderSettings: renderSettings,
-            unknownOptionalJSON: unknownOptionalJSON,
-            isReadOnly: !lossless,
-            repairIssues: repairIssues
-        )
-
+        let snapshot = try decodedScene.snapshot(
+            documentID: freshDocumentID, generation: 0, revision: meta.revision,
+            meshes: meshes, materials: materials, images: images, clips: clips, skeletons: skeletons,
+            renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
+            readOnly: !lossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
         var diagnostics = repairIssues
         if info.fellBackFromCorruptCheckpoint {

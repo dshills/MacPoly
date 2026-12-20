@@ -74,6 +74,16 @@ public enum USDExporter {
         if frame == nil {
             errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs))
         }
+        let frozenSkins = payloadIDs.compactMap { id -> String? in
+            guard let obj = snapshot.objects[id], let mesh = obj.kind.meshData,
+                  mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty else { return nil }
+            return obj.name
+        }.sorted()
+        if !frozenSkins.isEmpty {
+            losses.append(.init(code: .animation,
+                message: "USD writes evaluated geometry. Skin weights, armatures and shape targets are omitted. Use GLB to retain the animated skin.",
+                affectedEntities: frozenSkins))
+        }
         // Keep ancestor transforms even if their own geometry is hidden or outside the selection.
         var includedIDs = Set<ObjectID>()
         for id in payloadIDs {
@@ -88,8 +98,23 @@ public enum USDExporter {
                 subjects.insert(id)
             }
         }
-        for track in activeClip?.tracks ?? [] where !track.keyframes.isEmpty && track.target.isTransformChannel {
-            if includedIDs.contains(track.target.objectID) { subjects.insert(track.target.objectID) }
+        let targets = activeClip?.actionTargets(in: snapshot) ?? []
+        for target in targets where target.isTransformChannel && includedIDs.contains(target.objectID) {
+            subjects.insert(target.objectID)
+        }
+        if let properties = snapshot.propertyAnimation, !properties.isEmpty, frame == nil {
+            let paths = properties.curves.map(\.target) + properties.drivers.map(\.target)
+            if paths.contains(where: { [.locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ].contains($0.channel) }) {
+                subjects.formUnion(includedIDs)
+            }
+            losses.append(ExchangeLossItem(code: .animation,
+                message: "USD samples driven transforms but freezes non-transform properties at clip start. Driver expressions and custom properties are omitted.",
+                affectedEntities: paths.map(\.description).sorted()))
+        }
+        if let activeClip, activeClip.requiresActionBake {
+            losses.append(ExchangeLossItem(code: .animation,
+                message: "USD bakes layer timing, weighted curves and strip contributions into transforms. Editable action controls are omitted.",
+                affectedEntities: [activeClip.name]))
         }
         if errors.contains(where: { $0.severity == .error }) {
             return (ExchangeConversionReport(errors: errors), nil)
@@ -129,9 +154,9 @@ public enum USDExporter {
 
         // Check for animated optics (focal length / light intensity) — reported as `optics` loss
         var animatedOptics: [String] = []
-        if let clip = activeClip {
-            for track in clip.tracks where !track.keyframes.isEmpty && payloadIDs.contains(track.target.objectID) {
-                switch track.target {
+        if activeClip != nil {
+            for target in targets where payloadIDs.contains(target.objectID) {
+                switch target {
                 case .cameraFocalLength(let id), .lightIntensity(let id):
                     animatedOptics.append(snapshot.objects[id]?.name ?? id.uuidString)
                 default:
@@ -143,13 +168,12 @@ public enum USDExporter {
             losses.append(ExchangeLossItem(
                 code: .optics,
                 message: "Animated camera focal length and light intensity tracks are frozen at the clip start in USD export.",
-                affectedEntities: animatedOptics
+                affectedEntities: animatedOptics.sorted()
             ))
         }
 
-        if let clip = activeClip, clip.tracks.contains(where: { track in
-            guard !track.keyframes.isEmpty else { return false }
-            switch track.target {
+        if let clip = activeClip, targets.contains(where: { target in
+            switch target {
             case .jointTranslation, .jointRotation, .shapeKeyWeight: return true
             default: return false
             }
@@ -173,7 +197,8 @@ public enum USDExporter {
 
         // Resolve graphs only on the export copy. Preview Surface supports a
         // single UV domain here, with optional connected coverage and packed ORM.
-        var materials = snapshot.materials
+        let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, tick: packet.evaluatedTick)
+        var materials = pose.projectedSnapshot(from: snapshot).materials
         var checked = Set<MaterialID>()
         for host in packet.instances + packet.instanceBatches.map(\.prototype) where payloadIDs.contains(host.objectID) {
             for id in host.materialSlots.compactMap({ $0 }) {
@@ -236,7 +261,6 @@ public enum USDExporter {
 
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
-        let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, tick: packet.evaluatedTick)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
                                   payloadIDs: payloadIDs, motion: motion, materials: materials))
     }
@@ -254,7 +278,7 @@ public enum USDExporter {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
 
-        var snapshot = snapshot
+        var snapshot = plan.pose.projectedSnapshot(from: snapshot)
         snapshot.materials = plan.materials
         let restPacket = plan.packet
         let includedObjectIDs = plan.includedIDs
@@ -283,8 +307,9 @@ public enum USDExporter {
         lines.append("    upAxis = \"Y\"")
         if let clip = plan.clip, !plan.motion.isEmpty {
             let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
-            lines.append("    framesPerSecond = \(clip.fps)")
-            lines.append("    timeCodesPerSecond = \(clip.fps)")
+            let rate = clip.action?.frameRate.map { String($0.value) } ?? String(clip.fps)
+            lines.append("    framesPerSecond = \(rate)")
+            lines.append("    timeCodesPerSecond = \(rate)")
             lines.append("    startTimeCode = \(clip.startFrame)")
             lines.append("    endTimeCode = \(lastFrame)")
         }
@@ -403,7 +428,7 @@ public enum USDExporter {
                     instance: instanceByID[oid],
                     materialPrimNames: materialPrimNames,
                     pose: plan.pose,
-                    fps: plan.clip?.fps,
+                    clip: plan.clip,
                     samples: plan.motion[oid] ?? [],
                     emitChildren: { childIndent, childOut in
                         emitSubtree(parentID: oid, indent: childIndent, into: &childOut)
@@ -576,7 +601,7 @@ public enum USDExporter {
         instance: RenderInstance?,
         materialPrimNames: [MaterialID: String],
         pose: EvaluatedPose,
-        fps: Int?,
+        clip: AnimationClip?,
         samples: [MotionSample],
         emitChildren: (String, inout [String]) -> Void,
         into lines: inout [String]
@@ -591,15 +616,15 @@ public enum USDExporter {
         lines.append("\(childIndent)double3 xformOp:translate = (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
         lines.append("\(childIndent)quatd xformOp:orient = (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
         lines.append("\(childIndent)double3 xformOp:scale = (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
-        if let fps, !samples.isEmpty {
+        if let clip, !samples.isEmpty {
             var tSamples: [String] = []
             var rSamples: [String] = []
             var sSamples: [String] = []
             for (tick, tr) in samples {
                 // Keep one-tick hold boundaries distinct, even near the end of long clips.
-                let nearest = TimeClock.nearestFrame(forTicks: tick, fps: fps)
-                let frame = TimeClock.frameToTicks(frame: nearest, fps: fps) == tick
-                    ? String(nearest) : String(TimeClock.ticksToFrame(tick, fps: fps))
+                let nearest = clip.nearestFrame(atTick: tick)
+                let frame = clip.tick(atFrame: nearest) == tick
+                    ? String(nearest) : String(clip.frame(atTick: tick))
                 let q = tr.rotation.normalized() ?? .identity
                 tSamples.append("\(frame): (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
                 // USD quatd is (w, x, y, z)

@@ -1411,6 +1411,43 @@ PGStatus pg_mesh_loop_cut(
     }
 }
 
+namespace {
+
+// A validated source and a position-only clone share every topology invariant.
+// Check exactly the geometry predicates used by pg_mesh_validate. Fall back to
+// that validator for polygons, uncertified inputs or any failure so the full
+// diagnostic list (including IDs and order) remains available.
+bool validTriangleDeformation(const PGMeshOpaque& mesh) {
+    if (mesh.corners.size() != mesh.faces.size() * 3 ||
+        mesh.cornerVert.size() != mesh.corners.size() ||
+        mesh.edgeCorners.size() != mesh.edges.size()) return false;
+    const double tol = mesh.tolerance;
+    const double areaTol = tol * tol;
+    if (!std::isfinite(areaTol)) return false;
+    for (const auto& v : mesh.vertices) {
+        if (!isFinite(v.position) || !isFinite(v.mask)) return false;
+    }
+    // Every non-loose edge is tested below in its incident triangle.
+    for (size_t i = 0; i < mesh.edges.size(); ++i) {
+        if (mesh.edgeCorners[i].empty()) return false;
+    }
+    std::vector<PGVec3d> pts(3);
+    for (const auto& f : mesh.faces) {
+        for (size_t i = 0; i < 3; ++i)
+            pts[i] = mesh.vertices[mesh.cornerVert[f.cornerStart + i]].position;
+        if (dist(pts[0], pts[1]) < tol || dist(pts[1], pts[2]) < tol ||
+            dist(pts[2], pts[0]) < tol) return false;
+        // A triangle cannot self-cross and triangulateFaceLocal emits (0,1,2).
+        const auto normal = computeNewellNormal(pts);
+        if (!(lengthSq(normal) >= 0.5) || !(computePolygonArea(pts, normal) >= areaTol)) return false;
+        const auto twiceArea = cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]));
+        if (!(0.5 * length(twiceArea) >= areaTol)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
 PGStatus pg_mesh_replace_positions(
     PGMeshRef mesh, const PGVec3d* positions, size_t count,
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
@@ -1419,12 +1456,17 @@ PGStatus pg_mesh_replace_positions(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh || count != mesh->vertices.size() || (count && !positions))
         return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     try {
-        auto* candidate = pg_mesh_clone(mesh);
+        std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
         if (!candidate) return PG_ERR_OUT_OF_MEMORY;
         for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
-        candidate->validated = false;
         candidate->refreshBounds();
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        if (mesh->validated.load() && validTriangleDeformation(*candidate)) {
+            candidate->validated.store(true);
+            if (outDiagnostics) *outDiagnostics = {};
+            *outMesh = candidate.release();
+            return PG_OK;
+        }
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
     catch (...) { return handleUnknownException(outDiagnostics); }
 }

@@ -50,6 +50,10 @@ public enum SkinningEvaluator {
             localTransforms[joint.id] = local
         }
 
+        if let constraints = skeleton.rigAuthoring?.constraints, !constraints.isEmpty {
+            try constrainBones(skeleton, order: orderedIndices, constraints: constraints, locals: &localTransforms)
+        }
+
         // 2. Initial forward kinematics world matrices (parent-before-child).
         var worldByID = computeWorldMatrices(
             orderedIndices: orderedIndices,
@@ -189,8 +193,8 @@ public enum SkinningEvaluator {
         pose: EvaluatedPose,
         skeleton: SkeletonResource? = nil
     ) -> MeshHandle {
-        let activeShapeKeys: [(key: ShapeKey, weight: Double)] = shapeKeys.compactMap { key in
-            let w = pose.shapeKeyWeights[key.id] ?? key.weight
+        let weights = correctedWeights(shapeKeys: shapeKeys, skeleton: skeleton, evaluated: evaluatedSkeleton, pose: pose)
+        let activeShapeKeys: [(key: ShapeKey, weight: Double)] = zip(shapeKeys, weights).compactMap { key, w in
             guard w.isFinite && abs(w) > 1e-9 && !key.vertexDeltas.isEmpty else { return nil }
             return (key, w)
         }
@@ -214,19 +218,17 @@ public enum SkinningEvaluator {
         guard vCount > 0 else { return baseMesh }
 
         var positions = [SIMD3<Double>](repeating: .zero, count: vCount)
-        var vertexIDToIndex: [UInt64: Int] = [:]
-        vertexIDToIndex.reserveCapacity(vCount)
         for i in 0..<vCount {
             let v = baseVerts[i]
             positions[i] = SIMD3<Double>(pgVec3d: v.position)
-            vertexIDToIndex[v.id] = i
         }
 
         // 1. Apply weighted shape-key morph target deltas in local space.
         for item in activeShapeKeys {
             for (vid, delta) in item.key.vertexDeltas {
-                guard delta.isFinite, let idx = vertexIDToIndex[vid] else { continue }
-                positions[idx] += delta * item.weight
+                let idx = pg_mesh_vertex_index(baseMesh.rawRef, vid)
+                guard delta.isFinite, idx != .max else { continue }
+                positions[Int(idx)] += delta * item.weight
             }
         }
 
@@ -283,7 +285,15 @@ public enum SkinningEvaluator {
             }
         }
 
-        // 3. Rebuild MeshHandle cleanly preserving topology, UVs, material slots, and smooth flags.
+        // Preserve stable IDs and every corner layer across deformation. Only the
+        // legacy read-only or degenerate case requires reconstructing a preview.
+        if case .success(let mesh) = baseMesh.rebuildingWithPositions(positions) { return mesh }
+        if baseMesh.faces.contains(where: { $0.cornerCount > 3 }),
+           case .success(let split) = baseMesh.commitTriangulate(),
+           split.mesh.vertices.elementsEqual(baseVerts, by: { $0.id == $1.id }),
+           case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return mesh }
+
+        let vertexIDToIndex = Dictionary(uniqueKeysWithValues: baseVerts.enumerated().map { ($0.element.id, $0.offset) })
         return rebuildMesh(from: baseMesh, deformedPositions: positions, vertexIDToIndex: vertexIDToIndex)
     }
 
@@ -513,6 +523,38 @@ public enum SkinningEvaluator {
 
     // MARK: - Multi-Bone FABRIK Solver
 
+    /// For a pole-controlled chain, FABRIK supplies the desired joint distances
+    /// to the goal. Project them onto the exact reachable intervals, then pick
+    /// the point on each intersection circle nearest the pole. This also avoids
+    /// slow convergence near extension without accepting a partial endpoint.
+    private static func projectPoleChain(_ p: inout [SIMD3<Double>], lengths: [Double],
+                                         goal: SIMD3<Double>, pole: SIMD3<Double>) {
+        var remaining = lengths.reduce(0,+)
+        for i in lengths.indices {
+            let a = lengths[i]
+            remaining = max(0, remaining-a)
+            let offset = goal - p[i]
+            let d = simd_length(offset)
+            let longest = lengths.dropFirst(i+1).max() ?? 0
+            let lower = max(abs(d-a), 2*longest-remaining)
+            let upper = min(d+a, remaining)
+            // Leave a physically unreachable chain for the residual check.
+            guard lower <= upper + 1e-10 else { return }
+            let b = max(lower, min(upper, simd_distance(p[i+1],goal)))
+            if d < 1e-12 {
+                let axis = (pole-p[i]).normalized() ?? SIMD3<Double>(0,1,0)
+                p[i+1] = p[i] + a*axis
+                continue
+            }
+            let axis = offset/d
+            let along = min(a, max(-a,(a*a + d*d - b*b)/(2*d)))
+            let height = sqrt(max(0, a*a - along*along))
+            let v = pole - p[i]
+            let side = (v-axis*simd_dot(v,axis)).normalized() ?? arbitraryPerpendicular(to:axis)
+            p[i+1] = p[i] + axis*along + side*height
+        }
+    }
+
     private static func solveFABRIK(
         chain: [JointNode],
         targetPos: SIMD3<Double>,
@@ -606,6 +648,9 @@ public enum SkinningEvaluator {
                     let dir = segLen > 1e-12 ? (seg / segLen) : SIMD3<Double>(0, 1, 0)
                     p[i + 1] = p[i] + dir * lengths[i]
                 }
+            }
+            if let poleTargetPos {
+                projectPoleChain(&p, lengths: lengths, goal: targetPos, pole: poleTargetPos)
             }
             let residual = simd_length(p[n - 1] - targetPos)
             guard residual < tolerance else {

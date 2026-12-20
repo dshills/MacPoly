@@ -53,7 +53,7 @@ public enum ConstrainedMotion {
 
     static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>) -> [DiagnosticItem] {
         let animated = Set(snapshot.clips.values.flatMap { clip in
-            clip.tracks.filter { $0.target.isTransformChannel && !$0.keyframes.isEmpty }.map { $0.target.objectID }
+            clip.actionTargets(in: snapshot).filter(\.isTransformChannel).map(\.objectID)
         })
         func canMove(_ id: ObjectID) -> Bool {
             var candidate: ObjectID? = id
@@ -133,7 +133,7 @@ public enum ConstrainedMotion {
             if frame == nil, let obj = movingDependency(of: ids, in: snapshot) {
                 throw ExchangeError.invalidInput("Add a clip for '\(obj.name)' or choose a single pose.")
             }
-            let tick = TimeClock.frameToTicks(frame: frame ?? 0, fps: fps)
+            let tick = clip?.tick(atFrame: frame ?? 0) ?? TimeClock.frameToTicks(frame: frame ?? 0, fps: fps)
             return try evaluate(tick).locals.mapValues { [(tick, $0)] }
         }
 
@@ -142,7 +142,7 @@ public enum ConstrainedMotion {
         let exhausted = ExchangeError.invalidInput("Motion sampling limit exceeded in '\(clip.name)'. Shorten the clip or export a single pose.")
         let last = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
         guard Double(last) - Double(clip.startFrame) < Double(capacity), last >= clip.startFrame else { throw exhausted }
-        var ticks = Set((clip.startFrame...last).map { TimeClock.frameToTicks(frame: $0, fps: fps) })
+        var ticks = Set((clip.startFrame...last).map { clip.tick(atFrame: $0) })
         var holds = Set<Int64>()
         for track in clip.tracks where track.target.isTransformChannel {
             let keys = track.keyframes.sorted { $0.tick < $1.tick }
@@ -156,8 +156,59 @@ public enum ConstrainedMotion {
                 }
             }
         }
-        // Avoid whole-turn aliasing even if the endpoints and all probe samples coincide.
+        // Keep adjacent strip starts, fades, repeated seams and source events
+        // distinct. The nearest tick and both neighbours bracket any jump.
         var frequency = 0.0
+        if let action = clip.action {
+            try snapshot.validateActions()
+            var remaining = capacity * 4
+            func mark(_ t: Int64) throws {
+                remaining -= 1
+                guard remaining >= 0 else { throw exhausted }
+                for delta: Int64 in [-1, 0, 1] {
+                    let time = t + delta
+                    guard time >= clip.startTick, time <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
+                    ticks.insert(time)
+                    guard ticks.count <= capacity else { throw exhausted }
+                }
+            }
+            func waves(_ source: AnimationClip, multiplier: Double) {
+                for channel in source.action?.channels ?? [] {
+                    for modifier in channel.modifiers {
+                        if case .wave(_, let hertz) = modifier {
+                            frequency = max(frequency, abs(hertz) * multiplier)
+                        }
+                    }
+                }
+            }
+            if action.layers.isEmpty { waves(clip, multiplier: 1) }
+            for layer in action.layers {
+                for strip in layer.strips {
+                    guard let source = snapshot.clips[strip.clipID] else { throw exhausted }
+                    let duration = strip.end - strip.start
+                    let length = strip.sourceEnd - strip.sourceStart
+                    try mark(strip.start + strip.blendIn)
+                    try mark(strip.end - strip.blendOut)
+                    for key in strip.influenceKeys { try mark(strip.start + key.offset) }
+                    waves(source, multiplier: Double(length) * Double(strip.repeats) / Double(duration))
+                    for cycle in 0...strip.repeats {
+                        let offset = Int128(duration) * Int128(cycle) / Int128(strip.repeats)
+                        try mark(strip.start + Int64(offset))
+                        if cycle == strip.repeats || length == 0 { continue }
+                        for track in source.tracks where track.target.isTransformChannel {
+                            for key in track.keyframes {
+                                guard key.tick >= strip.sourceStart, key.tick <= strip.sourceEnd else { continue }
+                                let part = strip.reversed ? strip.sourceEnd - key.tick : key.tick - strip.sourceStart
+                                let phase = Int128(duration) * Int128(part) / Int128(length)
+                                let mapped = (Int128(cycle) * Int128(duration) + phase) / Int128(strip.repeats)
+                                try mark(strip.start + Int64(mapped))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Avoid whole-turn aliasing even if the endpoints and all probe samples coincide.
         for obj in snapshot.objects.values {
             for c in obj.constraints where c.enabled && c.influence > 0 {
                 switch c.kind {

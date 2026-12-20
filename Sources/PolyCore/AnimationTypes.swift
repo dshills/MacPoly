@@ -13,28 +13,7 @@ public enum TimeClock {
     /// with round-to-nearest-even (no accumulated drift).
     public static func frameToTicks(frame: Int, fps: Int) -> Int64 {
         precondition(fps >= minFPS && fps <= maxFPS, "fps must be in 1...120")
-        if frame == 0 { return 0 }
-
-        let isNegative = frame < 0
-        let absFrame = UInt64(frame.magnitude)
-        let tps = UInt64(ticksPerSecond)
-        let divisor = UInt64(fps)
-
-        let product = absFrame.multipliedFullWidth(by: tps)
-        let divResult = divisor.dividingFullWidth(product)
-        var quotient = divResult.quotient
-        let remainder = divResult.remainder
-
-        // Round to nearest, ties to even: compare 2 * remainder with divisor
-        let twiceRemainder = remainder &* 2
-        if twiceRemainder > divisor {
-            quotient &+= 1
-        } else if twiceRemainder == divisor && (quotient & 1) == 1 {
-            quotient &+= 1
-        }
-
-        let signed = Int64(quotient)
-        return isNegative ? -signed : signed
+        return roundedQuotient(Int128(frame) * Int128(ticksPerSecond), Int128(fps))
     }
 
     public static func ticksToSeconds(_ ticks: Int64) -> Double {
@@ -310,6 +289,7 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
     /// Optional terminal key frame one frame beyond `endFrame` for seamless cycling (e.g. 48 when endFrame is 47).
     public var terminalKeyFrame: Int?
     public var tracks: [AnimationTrack]
+    public var action: ActionSettings?
 
     public init(
         id: ClipID = ClipID(),
@@ -318,7 +298,8 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
         startFrame: Int = 0,
         endFrame: Int = 47,
         terminalKeyFrame: Int? = nil,
-        tracks: [AnimationTrack] = []
+        tracks: [AnimationTrack] = [],
+        action: ActionSettings? = nil
     ) {
         self.id = id
         self.name = name
@@ -327,21 +308,22 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
         self.endFrame = max(endFrame, startFrame)
         self.terminalKeyFrame = terminalKeyFrame
         self.tracks = tracks
+        self.action = action
     }
 
     public var frameCount: Int {
-        max(1, endFrame - startFrame + 1)
+        max(1, Int(clamping: Int128(endFrame) - Int128(startFrame) + 1))
     }
 
     public var startTick: Int64 {
-        TimeClock.frameToTicks(frame: startFrame, fps: fps)
+        tick(atFrame: startFrame)
     }
 
     public var endTick: Int64 {
-        TimeClock.frameToTicks(frame: endFrame, fps: fps)
+        tick(atFrame: endFrame)
     }
 
     public var terminalKeyTick: Int64? {
-        terminalKeyFrame.map { TimeClock.frameToTicks(frame: $0, fps: fps) }
+        terminalKeyFrame.map { tick(atFrame: $0) }
     }
 }

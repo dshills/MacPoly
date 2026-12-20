@@ -96,6 +96,7 @@ public enum DocumentCommand: Sendable {
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
     case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
     case setSceneLayout(SceneLayout?)
+    case setPropertyAnimation(PropertyAnimation?)
     case setGroom(objectID: ObjectID, groom: GroomResource?)
     case reparentCollection(collectionID: CollectionID, parentID: CollectionID)
     case renameCollection(collectionID: CollectionID, name: String)
@@ -145,6 +146,7 @@ public enum DocumentCommand: Sendable {
 
     // Animation
     case createClip(clip: AnimationClip)
+    case setAction(clipID: ClipID, settings: ActionSettings?)
     case deleteClip(clipID: ClipID)
     case updateClipRange(
         clipID: ClipID,
@@ -213,6 +215,7 @@ public enum DocumentCommand: Sendable {
         case .moveObjectToCollection: return "Move to Collection"
         case .setCollectionFlags: return "Update Collection"
         case .setSceneLayout: return "Update Scenes and View Layers"
+        case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setGroom: return "Edit Groom"
         case .reparentCollection: return "Move Collection"
         case .renameCollection: return "Rename Collection"
@@ -242,6 +245,7 @@ public enum DocumentCommand: Sendable {
         case .updateEnvironment: return "Edit Environment"
         case .updateRenderSettings: return "Edit Render Settings"
         case .setActiveCamera: return "Set Active Camera"
+        case .setAction: return "Edit Action Layers"
         case .createClip: return "Create Animation Clip"
         case .deleteClip: return "Delete Animation Clip"
         case .updateClipRange: return "Update Clip Range"
@@ -894,6 +898,10 @@ public enum DocumentReducer {
                 next.collections[id] = node
                 next.collections[parent]?.childCollectionIDs.append(id)
 
+            case .setPropertyAnimation(let animation):
+                next.propertyAnimation = animation?.isEmpty == true ? nil : animation
+                affectedObjectIDs = next.objectOrder
+
             case .setGroom(let id, let groom):
                 try ensureUnlocked(id, in: next)
                 guard let meshID = next.objects[id]?.kind.meshData?.meshID, next.meshes[meshID] != nil else {
@@ -1389,6 +1397,10 @@ public enum DocumentReducer {
                     next.renderSettings.activeClipID = clip.id
                 }
 
+            case .setAction(let clipID, let settings):
+                guard next.clips[clipID] != nil else { throw PolyCoreError.clipNotFound(clipID) }
+                next.clips[clipID]?.action = settings
+
             case .deleteClip(let clipID):
                 guard next.clips.removeValue(forKey: clipID) != nil else {
                     throw PolyCoreError.clipNotFound(clipID)
@@ -1399,7 +1411,7 @@ public enum DocumentReducer {
 
             case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name):
                 guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
-                if let fps { clip.fps = fps }
+                if let fps { clip.fps = fps; clip.action?.frameRate = nil }
                 if let startFrame { clip.startFrame = startFrame }
                 if let endFrame { clip.endFrame = endFrame }
                 if let terminalKeyFrame { clip.terminalKeyFrame = terminalKeyFrame }
@@ -1713,11 +1725,21 @@ public enum DocumentReducer {
             case .createSkeleton(let skeleton):
                 var normalized = skeleton
                 normalized.recomputeInverseBindMatrices()
+                guard next.skeletons[normalized.id] == nil else {
+                    throw PolyCoreError.invalidOperation("An armature with this ID already exists.")
+                }
+                try normalized.validateRig()
                 next.skeletons[normalized.id] = normalized
 
             case .updateSkeleton(let skeleton):
                 guard next.skeletons[skeleton.id] != nil else {
                     throw PolyCoreError.invalidOperation("Skeleton not found: \(skeleton.id.uuidString)")
+                }
+                try skeleton.validateRig()
+                if let old = next.skeletons[skeleton.id],
+                   !skeleton.joints.map(\.id).starts(with: old.joints.map(\.id)),
+                   next.objects.values.contains(where: { $0.kind.meshData?.skinBinding?.skeletonID == skeleton.id }) {
+                    throw PolyCoreError.invalidOperation("Reordering or deleting joints would invalidate skin indices. Unbind first.")
                 }
                 next.skeletons[skeleton.id] = skeleton
 
@@ -1813,6 +1835,11 @@ public enum DocumentReducer {
                 guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
                     throw PolyCoreError.objectNotFound(objectID)
                 }
+                if next.skeletons.values.contains(where: {
+                    $0.rigAuthoring?.correctives.contains(where: { $0.shapeKeyID == shapeKeyID }) == true
+                }) {
+                    throw PolyCoreError.invalidOperation("Remove the pose corrective before deleting its shape key.")
+                }
                 mData.shapeKeys.removeAll { $0.id == shapeKeyID }
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
@@ -1889,6 +1916,14 @@ public enum DocumentReducer {
                     next.effectiveViewportVisible(objectID: $0) && !next.effectiveLocked(objectID: $0)
                 }))
             }
+            if next.clips.values.contains(where: { $0.action != nil }) {
+                switch command {
+                case .deleteObjects, .deleteKeyframes, .insertKeyframe, .moveKeyframes, .scaleKeyframes:
+                    for id in next.clips.keys { next.clips[id]?.pruneDeletedHandles() }
+                default: break
+                }
+                try next.validateActions()
+            }
             if !next.sculpts.isEmpty {
                 for (id, sculpt) in next.sculpts {
                     if let cage = next.meshes[id], cage.contentHashHex != sculpt.cageHash {
@@ -1897,6 +1932,7 @@ public enum DocumentReducer {
                 }
                 try next.validateSculpts()
             }
+            try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2203,6 +2239,10 @@ public enum DocumentReducer {
             bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
         }
 
+        if before.propertyAnimation != after.propertyAnimation {
+            bytes += (try? before.propertyAnimation?.encoded().count) ?? 0
+            bytes += (try? after.propertyAnimation?.encoded().count) ?? 0
+        }
         for id in Set(before.grooms.keys).union(after.grooms.keys) where before.grooms[id] != after.grooms[id] {
             for case let groom? in [before.grooms[id], after.grooms[id]] {
                 bytes += groom.guides.count * MemoryLayout<GroomGuide>.stride

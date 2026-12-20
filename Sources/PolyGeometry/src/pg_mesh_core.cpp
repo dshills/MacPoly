@@ -1039,6 +1039,12 @@ const PGCornerRecord* pg_mesh_corners(PGMeshRef mesh) {
     return (mesh && !mesh->corners.empty()) ? mesh->corners.data() : nullptr;
 }
 
+uint32_t pg_mesh_vertex_index(PGMeshRef mesh, uint64_t vertexID) {
+    if (!mesh) return UINT32_MAX;
+    auto it = mesh->vertIndex.find(vertexID);
+    return it == mesh->vertIndex.end() ? UINT32_MAX : it->second;
+}
+
 bool pg_mesh_find_vertex(PGMeshRef mesh, uint64_t vertexID, PGVertexRecord* outRec) {
     if (!mesh) return false;
     auto it = mesh->vertIndex.find(vertexID);

@@ -77,6 +77,7 @@ public struct InspectorView: View {
     // V1.5 Rigging & Shape Keys Card state
     @State private var isRiggingExpanded: Bool = false
     @State private var selectedSkeletonID: SkeletonID? = nil
+    @State private var showRigEditor = false
     @State private var bindUseDualQuaternion: Bool = false
     @State private var isShapeKeysExpanded: Bool = false
 
@@ -131,6 +132,7 @@ public struct InspectorView: View {
                             objectHeaderSection(obj)
                             transformSection(obj)
                             objectConstraintsSection(obj)
+                            PropertyAnimationInspector(editor: editorState, host: obj.id).id(obj.id)
 
                             switch obj.kind {
                             case .mesh(let mData):
@@ -2037,6 +2039,13 @@ public struct InspectorView: View {
 
                     // 3. Joint Pose & Inverse Kinematics for Active / Bound Skeleton
                     if let skel = activeSkeleton {
+                        Button("Edit Rig, Poses & Weights…", systemImage: "figure.arms.open") {
+                            showRigEditor = true
+                        }
+                        .accessibilityIdentifier("macpoly.inspector.rigging.editor")
+                        .sheet(isPresented: $showRigEditor) {
+                            RigWorkspace(editor: editorState, skeletonID: skel.id)
+                        }
                         Divider()
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {

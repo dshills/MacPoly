@@ -1,0 +1,322 @@
+import Foundation
+import simd
+
+public enum RigMode: String, Sendable, Codable, CaseIterable { case edit, pose, weight }
+public enum BoneSpace: String, Sendable, Codable, CaseIterable { case local, parent, world }
+
+public struct BoneCollection: Sendable, Codable, Identifiable, Hashable {
+    public let id: UUID
+    public var name: String
+    public var joints: [JointID]
+    public init(id: UUID = UUID(), name: String, joints: [JointID]) {
+        self.id = id
+        self.name = name
+        self.joints = joints
+    }
+}
+
+public struct RigJointPose: Sendable, Codable, Hashable {
+    public let jointID: JointID
+    public let translation: SIMD3<Double>
+    public let rotation: Quatd
+    public let scale: SIMD3<Double>
+
+    /// Rest-relative, length-normalized pose in the bone's local axes.
+    init(_ tf: Transform, relativeTo joint: JointNode) {
+        let rest = joint.restLocalTransform
+        jointID = joint.id
+        translation = rest.rotation.inverse.rotate(tf.translation-rest.translation) / joint.boneLength
+        rotation = rest.rotation.inverse * tf.rotation
+        scale = tf.scale / rest.scale
+    }
+
+    func applied(to joint: JointNode) -> Transform {
+        let rest = joint.restLocalTransform
+        return Transform(translation: rest.translation + rest.rotation.rotate(translation * joint.boneLength),
+                         rotation: rest.rotation * rotation, scale: rest.scale * scale)
+    }
+}
+
+public struct RigPose: Sendable, Codable, Identifiable, Hashable {
+    public let id: UUID
+    public var name: String
+    public var joints: [RigJointPose]
+}
+
+public struct BoneConstraint: Sendable, Codable, Identifiable, Hashable {
+    public enum Channel: String, Codable, Sendable, CaseIterable { case transform, location, rotation, scale }
+    public let id: UUID
+    public var jointID: JointID
+    public var channel: Channel
+    public var space: BoneSpace
+    public var target: Transform
+    public var influence: Double
+    public init(id: UUID = UUID(), jointID: JointID, channel: Channel = .transform,
+                space: BoneSpace, target: Transform, influence: Double = 1) {
+        self.id = id
+        self.jointID = jointID
+        self.channel = channel
+        self.space = space
+        self.target = target
+        self.influence = influence
+    }
+}
+
+public struct RigCorrective: Sendable, Codable, Identifiable, Hashable {
+    public var id: ShapeKeyID { shapeKeyID }
+    public let shapeKeyID: ShapeKeyID
+    public var jointID: JointID
+    public var rotation: Quatd
+    public var falloffDegrees: Double
+    public var amplitude: Double
+    public init(shapeKeyID: ShapeKeyID, jointID: JointID, rotation: Quatd,
+                falloffDegrees: Double = 45, amplitude: Double = 1) {
+        self.shapeKeyID = shapeKeyID
+        self.jointID = jointID
+        self.rotation = rotation
+        self.falloffDegrees = falloffDegrees
+        self.amplitude = amplitude
+    }
+}
+
+public struct RigAuthoring: Sendable, Codable, Hashable {
+    public var mode: RigMode
+    public var bindRevision: UInt64
+    public var collections: [BoneCollection]
+    public var poses: [RigPose]
+    public var lockedJoints: [JointID]
+    public var constraints: [BoneConstraint]
+    public var correctives: [RigCorrective]
+
+    public init(mode: RigMode = .edit, bindRevision: UInt64 = 0, collections: [BoneCollection] = [],
+                poses: [RigPose] = [], lockedJoints: [JointID] = [], constraints: [BoneConstraint] = [],
+                correctives: [RigCorrective] = []) {
+        self.mode = mode
+        self.bindRevision = bindRevision
+        self.collections = collections
+        self.poses = poses
+        self.lockedJoints = lockedJoints
+        self.constraints = constraints
+        self.correctives = correctives
+    }
+}
+
+public extension SkeletonResource {
+    /// Solve hierarchy independently of the persistent skin index order.
+    func jointOrder() throws -> [Int] {
+        guard joints.count <= 65536 else { throw PolyCoreError.invalidOperation("A skin supports at most 65536 joint indices.") }
+        var lookup: [JointID: Int] = [:]
+        for (i, joint) in joints.enumerated() {
+            guard lookup.updateValue(i, forKey: joint.id) == nil else {
+                throw PolyCoreError.invalidOperation("Duplicate joint ID in '\(name)'.")
+            }
+        }
+        var queue: [Int] = []
+        var children = [[Int]](repeating: [], count: joints.count)
+        for (i,joint) in joints.enumerated() {
+            if let parent = joint.parentJointID {
+                guard let p = lookup[parent] else { throw PolyCoreError.invalidOperation("Missing parent for '\(joint.name)'.") }
+                children[p].append(i)
+            } else { queue.append(i) }
+        }
+        var cursor = 0
+        while cursor < queue.count {
+            queue.append(contentsOf: children[queue[cursor]])
+            cursor += 1
+        }
+        guard queue.count == joints.count else { throw PolyCoreError.invalidOperation("Joint hierarchy contains a cycle.") }
+        return queue
+    }
+
+    func validateRig() throws {
+        _ = try jointOrder()
+        let ids = Set(joints.map(\.id))
+        for joint in joints {
+            guard joint.restLocalTransform.isValid, joint.inverseBindMatrix.isFinite,
+                  joint.boneLength.isFinite, joint.boneLength > 0 else {
+                throw PolyCoreError.invalidOperation("Joint '\(joint.name)' has an invalid rest transform or length.")
+            }
+        }
+        for (id, pose) in poseOverrides where !ids.contains(id) || !pose.isValid {
+            throw PolyCoreError.invalidOperation("A pose refers to a missing joint or invalid transform.")
+        }
+        guard let rig = rigAuthoring else { return }
+        func validIDs(_ values: [JointID]) -> Bool {
+            Set(values).count == values.count && values.allSatisfy(ids.contains)
+        }
+        guard validIDs(rig.lockedJoints),
+              Set(rig.collections.map(\.id)).count == rig.collections.count,
+              Set(rig.poses.map(\.id)).count == rig.poses.count,
+              Set(rig.constraints.map(\.id)).count == rig.constraints.count,
+              Set(rig.correctives.map(\.id)).count == rig.correctives.count,
+              rig.collections.allSatisfy({ !$0.name.isEmpty && validIDs($0.joints) }),
+              rig.poses.allSatisfy({ !$0.name.isEmpty && validIDs($0.joints.map(\.jointID)) &&
+                  $0.joints.allSatisfy { $0.rotation.normalized() != nil && $0.translation.isFinite && $0.scale.isFinite } }),
+              rig.constraints.allSatisfy({ ids.contains($0.jointID) && $0.target.isValid && (0...1).contains($0.influence) }),
+              rig.correctives.allSatisfy({ ids.contains($0.jointID) && $0.rotation.normalized() != nil &&
+                  (0.001...180).contains($0.falloffDegrees) && (0...1).contains($0.amplitude) }) else {
+            throw PolyCoreError.invalidOperation("Invalid bone collection, lock, pose, corrective or constraint reference.")
+        }
+    }
+
+    /// Keep rest edits atomic. Existing bindings retain their exact joint indices.
+    mutating func repairBindMatrices() throws {
+        var next = self
+        _ = try next.jointOrder()
+        next.recomputeInverseBindMatrices()
+        var rig = next.rigAuthoring ?? RigAuthoring()
+        guard rig.bindRevision < UInt64.max else { throw PolyCoreError.invalidOperation("Bind revision overflow.") }
+        rig.bindRevision += 1
+        next.rigAuthoring = rig
+        try next.validateRig()
+        self = next
+    }
+
+    @discardableResult
+    mutating func addBone(name: String, parent: JointID?, rest: Transform, length: Double) throws -> JointID {
+        try checkBoneName(name)
+        guard length.isFinite, length >= 0.01 else { throw PolyCoreError.invalidOperation("A new bone must be at least 0.01 m long.") }
+        let joint = JointNode(name: name, parentJointID: parent, restLocalTransform: rest, boneLength: length)
+        var next = self
+        next.joints.append(joint)
+        try next.repairBindMatrices()
+        self = next
+        return joint.id
+    }
+
+    mutating func editBone(_ id: JointID, name: String, parent: JointID?, rest: Transform, length: Double) throws {
+        try checkBoneName(name, except: id)
+        guard let i = joints.firstIndex(where: { $0.id == id }), length.isFinite, length >= 0.01 else {
+            throw PolyCoreError.invalidOperation("Choose a bone and a valid length.")
+        }
+        var next = self
+        let pose = poseOverrides[id].map { RigJointPose($0, relativeTo: joints[i]) }
+        next.joints[i].name = name
+        next.joints[i].parentJointID = parent
+        next.joints[i].restLocalTransform = rest
+        next.joints[i].boneLength = length
+        next.poseOverrides[id] = pose?.applied(to: next.joints[i])
+        try next.repairBindMatrices()
+        self = next
+    }
+
+    mutating func reparentBone(_ id: JointID, to parent: JointID?) throws {
+        guard let bone = joints.first(where: { $0.id == id }) else { throw PolyCoreError.invalidOperation("Unknown joint.") }
+        let matrices = restWorldMatrices()
+        guard let world = matrices[id] else { throw PolyCoreError.invalidOperation("Invalid joint hierarchy.") }
+        let parentWorld = parent.flatMap { matrices[$0] } ?? matrix_identity_double4x4
+        try editBone(id, name: bone.name, parent: parent, rest: Transform.decompose(matrix: parentWorld.inverse * world),
+                     length: bone.boneLength)
+    }
+
+    private func checkBoneName(_ value: String, except id: JointID? = nil) throws {
+        guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !joints.contains(where: { $0.name == value && $0.id != id }) else {
+            throw PolyCoreError.invalidOperation("Choose an unused bone name.")
+        }
+    }
+
+    static func mirroredName(_ value: String) -> String {
+        for (a,b) in [(".L",".R"), ("_L","_R"), ("-L","-R"), (".l",".r"), (" Left"," Right")] {
+            if value.hasSuffix(a) { return String(value.dropLast(a.count)) + b }
+            if value.hasSuffix(b) { return String(value.dropLast(b.count)) + a }
+        }
+        return value + ".R"
+    }
+
+    /// Reflect transforms across the skeleton X plane with a proper rotation
+    /// on the reflected side, retaining the existing hierarchy and skin indices.
+    @discardableResult
+    mutating func mirrorBranch(_ jointID: JointID) throws -> [JointID: JointID] {
+        try validateRig()
+        let worlds = restWorldMatrices()
+        var reflection = matrix_identity_double4x4
+        reflection.columns.0.x = -1
+        var next = self
+        var mapping: [JointID: JointID] = [:]
+        for i in try jointOrder() {
+            let source = joints[i]
+            let mirroredParent = source.parentJointID.flatMap { mapping[$0] }
+            guard source.id == jointID || mirroredParent != nil else { continue }
+            let reflected = reflection * worlds[source.id]! * reflection
+            var parentWorld = source.parentJointID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
+            if mirroredParent != nil { parentWorld = reflection * parentWorld * reflection }
+            let rest = try Transform.decompose(matrix: parentWorld.inverse * reflected)
+            let name = Self.mirroredName(source.name)
+            try next.checkBoneName(name)
+            let copy = JointNode(name: name, parentJointID: mirroredParent ?? source.parentJointID,
+                                 restLocalTransform: rest, boneLength: source.boneLength)
+            next.joints.append(copy)
+            mapping[source.id] = copy.id
+        }
+        guard !mapping.isEmpty else { throw PolyCoreError.invalidOperation("Select a branch to mirror.") }
+        if var rig = next.rigAuthoring {
+            for i in rig.collections.indices {
+                let copies = rig.collections[i].joints.compactMap { mapping[$0] }
+                rig.collections[i].joints.append(contentsOf: copies)
+            }
+            next.rigAuthoring = rig
+        }
+        try next.repairBindMatrices()
+        self = next
+        return mapping
+    }
+
+    @discardableResult
+    mutating func capturePose(name: String) throws -> UUID {
+        try validateRig()
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PolyCoreError.invalidOperation("Name this pose.")
+        }
+        var rig = rigAuthoring ?? RigAuthoring(mode: .pose)
+        let values = joints.map { RigJointPose(poseOverrides[$0.id] ?? $0.restLocalTransform, relativeTo: $0) }
+        let pose = RigPose(id: UUID(), name: name, joints: values)
+        rig.poses.append(pose)
+        rigAuthoring = rig
+        return pose.id
+    }
+
+    mutating func applyPose(_ id: UUID) throws {
+        try validateRig()
+        guard let pose = rigAuthoring?.poses.first(where: { $0.id == id }) else {
+            throw PolyCoreError.invalidOperation("Choose a saved pose.")
+        }
+        let targets = Dictionary(uniqueKeysWithValues: joints.map { ($0.id,$0) })
+        var next = self
+        for item in pose.joints {
+            if let target = targets[item.jointID] { next.poseOverrides[target.id] = item.applied(to: target) }
+        }
+        try next.validateRig()
+        self = next
+    }
+
+    /// Explicit mapping goes from source to destination. Without one, match
+    /// unique bone names and reject an empty or ambiguous mapping.
+    mutating func retargetPose(from source: SkeletonResource, mapping: [JointID: JointID] = [:]) throws {
+        try source.validateRig()
+        try validateRig()
+        var table = mapping
+        if table.isEmpty {
+            let byName = Dictionary(grouping: joints, by: \.name)
+            for bone in source.joints {
+                if let candidates = byName[bone.name] {
+                    guard candidates.count == 1 else { throw PolyCoreError.invalidOperation("Ambiguous bone '\(bone.name)'.") }
+                    table[bone.id] = candidates[0].id
+                }
+            }
+        }
+        let targets = Dictionary(uniqueKeysWithValues: joints.map { ($0.id,$0) })
+        guard !table.isEmpty, Set(table.values).count == table.count,
+              Set(table.keys).isSubset(of: Set(source.joints.map(\.id))), table.values.allSatisfy({ targets[$0] != nil }) else {
+            throw PolyCoreError.invalidOperation("Retargeting needs a one-to-one mapping between existing bones.")
+        }
+        var next = self
+        for bone in source.joints {
+            guard let id = table[bone.id], let target = targets[id] else { continue }
+            let tf = source.poseOverrides[bone.id] ?? bone.restLocalTransform
+            next.poseOverrides[id] = RigJointPose(tf, relativeTo: bone).applied(to: target)
+        }
+        try next.validateRig()
+        self = next
+    }
+}

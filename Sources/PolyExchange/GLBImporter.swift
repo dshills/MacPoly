@@ -308,6 +308,7 @@ public enum GLBImporter {
         var firstCameraObjectID: ObjectID? = nil
         var nodeNameAllocator = UniqueNameAllocator()
 
+        var rejectedInfluences = 0
         func emitNode(nodeIdx: Int, parentObjID: ObjectID?, siblingOrder: Int) {
             if parsedSkins.allJointNodeIndices.contains(nodeIdx) && !nodeHasNonJointPayload(nodeIdx) {
                 return
@@ -336,6 +337,7 @@ public enum GLBImporter {
                             var j = inf.jointIndices
                             var w = inf.weights
                             for c in 0..<4 {
+                                if j[c] > maxJoint && w[c] > 0 { rejectedInfluences += 1 }
                                 if j[c] > maxJoint || w[c] <= 0.0 || !w[c].isFinite {
                                     j[c] = 0
                                     w[c] = 0.0
@@ -435,6 +437,10 @@ public enum GLBImporter {
             rootSiblingOrder += 1
         }
 
+        guard rejectedInfluences == 0 else {
+            throw ExchangeError.invalidInput("Skin has \(rejectedInfluences) positive weights referring to invalid joints.")
+        }
+
         // 16. Parse animations (STEP, LINEAR, CUBICSPLINE vector -> cubicHermite; reject CUBICSPLINE rotation)
         let (clipsByID, firstClipID) = try parseAnimations(
             root: root,
@@ -460,7 +466,7 @@ public enum GLBImporter {
         renderSettings.activeCameraID = firstCameraObjectID
         renderSettings.activeClipID = firstClipID
 
-        let snapshot = DocumentSnapshot(
+        var snapshot = DocumentSnapshot(
             documentID: DocumentID(),
             generation: 0,
             revision: 0,
@@ -482,10 +488,31 @@ public enum GLBImporter {
             repairIssues: isPartialPreview ? warnings : []
         )
 
+        // glTF inverse binds contain the mesh-to-world bind transform. Native
+        // skinning applies this separately, so remove it once for each skin.
+        var bindSpaces = [SkeletonID: simd_double4x4]()
         var worldBounds = BoundingBox3d.empty
         for oid in objectOrder {
             guard let obj = objects[oid], case .mesh(let md) = obj.kind,
                   let handle = meshesByID[md.meshID] else { continue }
+            if let binding = md.skinBinding, var skeleton = snapshot.skeletons[binding.skeletonID] {
+                let world = snapshot.worldMatrix(objectID: oid)
+                guard world.inverse.isFinite, binding.weightReport(mesh: handle, skeleton: skeleton).isValid else {
+                    throw ExchangeError.invalidInput("Invalid skin, missing influences or singular bind space on '\(obj.name)'.")
+                }
+                if let first = bindSpaces[skeleton.id] {
+                    guard first == world else {
+                        throw ExchangeError.unsupportedFeature("A single skin on differently transformed mesh nodes needs separate bind matrices.")
+                    }
+                } else {
+                    bindSpaces[skeleton.id] = world
+                    for i in skeleton.joints.indices {
+                        skeleton.joints[i].inverseBindMatrix = skeleton.joints[i].inverseBindMatrix * world.inverse
+                    }
+                    try skeleton.validateRig()
+                    snapshot.skeletons[skeleton.id] = skeleton
+                }
+            }
             let localBox = handle.bounds
             if localBox.isValid {
                 let wm = snapshot.worldMatrix(objectID: oid)
@@ -1519,6 +1546,12 @@ public enum GLBImporter {
             }
 
             // Handle or reject skinning vertex attributes
+            if allowSkinsAndMorphs, attributes.keys.contains(where: {
+                ($0.hasPrefix("JOINTS_") && $0 != "JOINTS_0") || ($0.hasPrefix("WEIGHTS_") && $0 != "WEIGHTS_0")
+            }) {
+                throw ExchangeError.unsupportedFeature(
+                    "Mesh '\(meshName)' primitive \(primIdx) declares more than four influences. Limit and normalize the skin before import.")
+            }
             if (attributes["JOINTS_0"] != nil || attributes["WEIGHTS_0"] != nil) && !allowSkinsAndMorphs {
                 let msg = "Skinned mesh attributes (JOINTS_0/WEIGHTS_0) on mesh '\(meshName)' are not supported."
                 if allowPartialPreview {
@@ -1583,6 +1616,12 @@ public enum GLBImporter {
                 let w = try reader.readWeightsVec4(accessorIndex: weightsAccIdx)
                 guard j.count == vertCount && w.count == vertCount else {
                     throw ExchangeError.invalidInput("JOINTS_0/WEIGHTS_0 count does not match POSITION count (\(vertCount)) in mesh '\(meshName)'.")
+                }
+                for (i,weights) in w.enumerated() {
+                    let total = simd_reduce_add(weights)
+                    guard simd_reduce_min(weights) >= 0, total.isFinite, total > 1e-6 else {
+                        throw ExchangeError.invalidInput("Unbound or invalid weight in '\(meshName)' at vertex \(i).")
+                    }
                 }
                 primJoints = j
                 primWeights = w
@@ -2084,6 +2123,9 @@ public enum GLBImporter {
                 allJointNodeIndices.insert(nodeIdx)
             }
 
+            guard jointNodeIndices.count <= 65536, Set(jointNodeIndices).count == jointNodeIndices.count else {
+                throw ExchangeError.invalidInput("Skin '\(skelName)' has duplicate joints or exceeds 65536 joints.")
+            }
             let inverseBindMatrices: [simd_double4x4]
             if let ibmAccIdx = intValue(skinObj["inverseBindMatrices"]) {
                 let mats = try reader.readMat4(accessorIndex: ibmAccIdx)

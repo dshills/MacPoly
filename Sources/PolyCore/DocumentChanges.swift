@@ -26,7 +26,7 @@ public struct PropertyReference: Codable, Hashable, Sendable {
         guard scene.documentID == documentID else { return false }
         switch kind {
         case .document:
-            return entityID == documentID.rawValue && [.hierarchy, .environment, .renderSettings, .metadata].contains(property)
+            return entityID == documentID.rawValue && [.hierarchy, .environment, .renderSettings, .metadata, .animation].contains(property)
         case .collection:
             return scene.collections[CollectionID(entityID)] != nil && [.identity, .hierarchy, .visibility].contains(property)
         case .object:
@@ -173,6 +173,11 @@ public struct DocumentChangeSet: Sendable {
             record(.material, id.rawValue, .surface, .shading)
             objects.formUnion(old.objectsUsingMaterial(id))
             objects.formUnion(new.objectsUsingMaterial(id))
+        }
+        if old.propertyAnimation != new.propertyAnimation {
+            record(.document, documentID.rawValue, .animation, .time)
+            domains.formUnion([.transforms, .bindings, .shading, .camera, .modifiers])
+            objects.formUnion(new.objects.keys)
         }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)

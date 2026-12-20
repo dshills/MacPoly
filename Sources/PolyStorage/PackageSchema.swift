@@ -1030,7 +1030,7 @@ public enum PackageCodec {
 
     private static let clipKnownKeys: Set<String> = [
         "id", "name", "ticksPerSecond", "fps", "startFrame",
-        "endFrame", "terminalFrame", "loop", "channels"
+        "endFrame", "terminalFrame", "loop", "channels", "action"
     ]
 
     public static func encodeClip(
@@ -1141,6 +1141,11 @@ public enum PackageCodec {
             "channels": .array(channelValues)
         ]
 
+        if let settings = clip.action {
+            try clip.validateAction()
+            let bytes = try JSONEncoder().encode(settings)
+            obj["action"] = .object(try CanonicalJSONParser.parseObject(data: bytes, memberName: member, limits: limits))
+        }
         try mergeUnknownKeys(prefix: "clip:\(clip.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
         return try CanonicalJSONEncoder.encode(.object(obj), memberName: member, limits: limits)
     }
@@ -1348,7 +1353,7 @@ public enum PackageCodec {
             limits: limits
         )
 
-        let clip = AnimationClip(
+        var clip = AnimationClip(
             id: id,
             name: name,
             fps: fps,
@@ -1357,6 +1362,16 @@ public enum PackageCodec {
             terminalKeyFrame: terminalFrame,
             tracks: tracks
         )
+        if let raw = dict["action"] {
+            let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)
+            let settings = try JSONDecoder().decode(ActionSettings.self, from: bytes)
+            clip.action = settings
+            try clip.validateAction()
+            let parsed = try CanonicalJSONParser.parseObject(data: JSONEncoder().encode(settings),
+                                                              memberName: member, limits: limits)
+            let roundtrip = try CanonicalJSONEncoder.encode(.object(parsed), memberName: member, limits: limits)
+            return (clip, lossless && roundtrip == bytes)
+        }
         return (clip, lossless)
     }
 
@@ -1364,7 +1379,7 @@ public enum PackageCodec {
 
     private static let sceneKnownKeys: Set<String> = [
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "propertyAnimation",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1654,6 +1669,11 @@ public enum PackageCodec {
         if !snapshot.geometrySources.isEmpty {
             sceneObj["geometrySources"] = try encodeGeometrySources(snapshot, limits: limits)
         }
+        if let animation = snapshot.propertyAnimation {
+            try animation.validate(in: snapshot)
+            sceneObj["propertyAnimation"] = .object(try CanonicalJSONParser.parseObject(
+                data: animation.encoded(), memberName: member, limits: limits))
+        }
         if !snapshot.grooms.isEmpty {
             sceneObj["grooms"] = .array(try snapshot.grooms.keys.sorted().map { host in
                 guard snapshot.objects[host]?.kind.meshData != nil, let groom = snapshot.grooms[host] else {
@@ -1678,6 +1698,7 @@ public enum PackageCodec {
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
+        let propertyAnimation: PropertyAnimation?
         let grooms: [ObjectID: GroomResource]
         let collections: [CollectionID: CollectionNode]
         let objects: [ObjectID: SceneObject]
@@ -2238,6 +2259,20 @@ public enum PackageCodec {
         }
         let geometrySources = try decodeGeometrySources(dict["geometrySources"], declared: declaredMeshIDs,
                                                         limits: limits, lossless: &lossless)
+        let propertyAnimation: PropertyAnimation?
+        if let item = dict["propertyAnimation"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+                let animation = try JSONDecoder().decode(PropertyAnimation.self, from: bytes)
+                let canonical = try CanonicalJSONParser.parseObject(data: animation.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                propertyAnimation = animation
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid property animation. \(error.localizedDescription)")
+            }
+        } else { propertyAnimation = nil }
         var grooms: [ObjectID: GroomResource] = [:]
         if let item = dict["grooms"] {
             guard let values = item.arrayValue, values.count <= objects.count else {
@@ -2278,6 +2313,7 @@ public enum PackageCodec {
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
+            propertyAnimation: propertyAnimation,
             grooms: grooms,
             collections: collections,
             objects: objects,
@@ -2654,7 +2690,7 @@ public enum PackageCodec {
     // MARK: - Skeleton, Skin Binding & Shape Key Codecs (V1.5 / Track A)
 
     private static let skeletonKnownKeys: Set<String> = [
-        "id", "name", "joints", "poseOverrides", "ikConstraints"
+        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring"
     ]
 
     public static func encodeSkeleton(
@@ -2714,6 +2750,12 @@ public enum PackageCodec {
             "joints": .array(jointValues),
             "ikConstraints": .array(ikValues)
         ]
+
+        if let rig = skeleton.rigAuthoring {
+            try skeleton.validateRig()
+            obj["rigAuthoring"] = try CanonicalJSONParser.parse(
+                data: JSONEncoder().encode(rig), memberName: member, limits: limits)
+        }
 
         if !skeleton.poseOverrides.isEmpty {
             var overridesObj: [String: CanonicalJSONValue] = [:]
@@ -2880,13 +2922,28 @@ public enum PackageCodec {
             limits: limits
         )
 
-        let skeleton = SkeletonResource(
+        var skeleton = SkeletonResource(
             id: id,
             name: name,
             joints: joints,
             poseOverrides: poseOverrides,
             ikConstraints: ikConstraints
         )
+        if let value = dict["rigAuthoring"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(value, memberName: member, limits: limits)
+                let rig = try JSONDecoder().decode(RigAuthoring.self, from: bytes)
+                let known = try CanonicalJSONParser.parse(
+                    data: JSONEncoder().encode(rig), memberName: member, limits: limits)
+                guard try CanonicalJSONEncoder.encode(known, memberName: member, limits: limits) == bytes else {
+                    throw PolyCoreError.invalidOperation("Unknown rig fields would be lost on save.")
+                }
+                skeleton.rigAuthoring = rig
+                try skeleton.validateRig()
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid rig authoring data: \(error)")
+            }
+        }
         return (skeleton, lossless)
     }
 

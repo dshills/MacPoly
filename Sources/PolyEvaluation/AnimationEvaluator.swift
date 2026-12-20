@@ -12,6 +12,7 @@ public struct EvaluatedPose: Sendable, Equatable {
     public var jointTranslations: [JointID: SIMD3<Double>]
     public var jointRotations: [JointID: Quatd]
     public var shapeKeyWeights: [ShapeKeyID: Double]
+    public var propertyValues: [AnimatedPath: Double] = [:]
     public var evaluatedTick: Int64
     public var clipID: ClipID?
 
@@ -114,8 +115,7 @@ public struct AnimationEvaluator: Sendable {
         clipID: ClipID?,
         frame: Int
     ) -> EvaluatedPose {
-        let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
-        let tick = TimeClock.frameToTicks(frame: frame, fps: fps)
+        let tick = clipID.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         return evaluate(snapshot: snapshot, clipID: clipID, tick: tick)
     }
 
@@ -134,8 +134,7 @@ public struct AnimationEvaluator: Sendable {
         clipID: ClipID?,
         frame: Int
     ) -> AnimationEvaluationResult {
-        let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
-        let tick = TimeClock.frameToTicks(frame: frame, fps: fps)
+        let tick = clipID.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         return evaluateWithDiagnostics(snapshot: snapshot, clipID: clipID, tick: tick)
     }
 
@@ -144,6 +143,13 @@ public struct AnimationEvaluator: Sendable {
         snapshot: DocumentSnapshot,
         clipID: ClipID?,
         tick: Int64
+    ) -> AnimationEvaluationResult {
+        let result = sampledActions(snapshot: snapshot, clipID: clipID, tick: tick)
+        return PropertyDriverEvaluator.applying(result, snapshot: snapshot)
+    }
+
+    private static func sampledActions(
+        snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64
     ) -> AnimationEvaluationResult {
         var objectTransforms: [ObjectID: Transform] = [:]
         objectTransforms.reserveCapacity(snapshot.objects.count)
@@ -203,180 +209,199 @@ public struct AnimationEvaluator: Sendable {
         var jointRotations: [JointID: Quatd] = [:]
         var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
-        // 2. Apply keyed tracks deterministically.
-        for track in clip.tracks {
-            guard !track.keyframes.isEmpty else { continue }
-            let sortedKeys = ensureSortedKeyframes(track.keyframes)
-            let evalTick = remapTickForExtrapolation(tick, keyframes: sortedKeys, extrapolation: track.extrapolation)
+        // Resolve strip timing once, then blend in authored order over the previous layer.
+        for sample in clip.actionSamples(at: tick) {
+            guard let source = snapshot.clips[sample.clipID] else {
+                diagnostics.append(DiagnosticItem(code: "ANIM_ACTION_MISSING", severity: .error,
+                    message: "Missing action in '\(clip.name)'.", targetEntity: sample.clipID.uuidString))
+                continue
+            }
+            for track in source.tracks {
+                guard !track.keyframes.isEmpty else { continue }
+                let sortedKeys = ensureSortedKeyframes(track.keyframes)
+                let evalTick = remapTickForExtrapolation(sample.tick, keyframes: sortedKeys, extrapolation: track.extrapolation)
 
-            switch track.target {
-            case .objectTranslation(let oid):
-                guard let object = snapshot.objects[oid] else { continue }
-                let rest = objectTransforms[oid]?.translation ?? object.transform.translation
-                let sampled = sampleVec3(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                if sampled.isFinite {
-                    objectTransforms[oid]?.translation = sampled
-                }
-
-            case .objectRotation(let oid):
-                guard let object = snapshot.objects[oid] else { continue }
-                let rest = objectTransforms[oid]?.rotation ?? object.transform.rotation
-                let sampled = sampleQuaternion(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                objectTransforms[oid]?.rotation = sampled
-
-            case .objectScale(let oid):
-                guard let object = snapshot.objects[oid] else { continue }
-                let rest = objectTransforms[oid]?.scale ?? object.transform.scale
-                let scaleIssues = validateScaleTrack(track)
-                if !scaleIssues.isEmpty {
-                    diagnostics.append(contentsOf: scaleIssues)
-                }
-                let sampled = sampleVec3(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                let minMag = Transform.minScaleMagnitude
-                if !sampled.isFinite
-                    || abs(sampled.x) < minMag
-                    || abs(sampled.y) < minMag
-                    || abs(sampled.z) < minMag {
-                    // If not already reported by track validation, record runtime degenerate scale diagnostic.
-                    if scaleIssues.isEmpty {
-                        diagnostics.append(DiagnosticItem(
-                            code: "ANIM_SCALE_ZERO_CROSSING",
-                            severity: .error,
-                            message: "Animated scale on '\(object.name)' reached zero or non-finite value at tick \(tick).",
-                            targetEntity: track.id.uuidString,
-                            suggestedAction: "Adjust scale keyframes or cubic tangents so all axes stay away from zero."
-                        ))
+                let channel = source.action?.channels.first(where: { $0.trackID == track.id })
+                let target: TrackTarget
+                if let slot = sample.slot {
+                    guard let remapped = slot.remap(track.target) else { continue }
+                    target = remapped
+                } else { target = track.target }
+                switch target {
+                case .objectTranslation(let oid):
+                    guard let object = snapshot.objects[oid] else { continue }
+                    let rest = objectTransforms[oid]?.translation ?? object.transform.translation
+                    let sampled = sample.blend(sampleVec3(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics, channel: channel
+                    ), over: rest)
+                    if !sampled.isFinite {
+                        diagnostics.append(DiagnosticItem(code: "ANIM_NONFINITE_VALUE", severity: .error,
+                            message: "Invalid translation at tick \(tick).", targetEntity: track.id.uuidString))
+                    } else {
+                        objectTransforms[oid]?.translation = sampled
                     }
-                    // Keep rest scale to guarantee invertible transforms for downstream consumers.
-                    objectTransforms[oid]?.scale = rest
-                } else {
-                    objectTransforms[oid]?.scale = sampled
-                }
 
-            case .lightIntensity(let oid):
-                guard let object = snapshot.objects[oid],
-                      case .light(let lightData) = object.kind else { continue }
-                let rest = lightIntensities[oid] ?? lightData.intensity
-                let sampled = sampleScalar(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                if !sampled.isFinite {
-                    diagnostics.append(DiagnosticItem(
-                        code: "ANIM_NONFINITE_VALUE",
-                        severity: .error,
-                        message: "Light intensity track on '\(object.name)' evaluated to a non-finite value.",
-                        targetEntity: track.id.uuidString,
-                        suggestedAction: "Fix invalid keyframe values or tangents on the light intensity track."
-                    ))
-                } else if sampled < 0.0 {
-                    diagnostics.append(DiagnosticItem(
-                        code: "ANIM_NEGATIVE_LIGHT_INTENSITY",
-                        severity: .warning,
-                        message: "Light intensity on '\(object.name)' dipped below zero (\(sampled)); clamped to 0.",
-                        targetEntity: track.id.uuidString,
-                        suggestedAction: "Adjust cubic tangent handles on the light intensity curve."
-                    ))
-                    lightIntensities[oid] = 0.0
-                } else {
-                    lightIntensities[oid] = sampled
-                }
+                case .objectRotation(let oid):
+                    guard let object = snapshot.objects[oid] else { continue }
+                    let rest = objectTransforms[oid]?.rotation ?? object.transform.rotation
+                    let sampled = sample.blend(sampleQuaternion(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics
+                    ), over: rest)
+                    objectTransforms[oid]?.rotation = sampled
 
-            case .cameraFocalLength(let oid):
-                guard let object = snapshot.objects[oid],
-                      case .camera(let cameraData) = object.kind,
-                      case .perspective(let restFL) = cameraData.projection else { continue }
-                let rest = cameraFocalLengths[oid] ?? restFL
-                let sampled = sampleScalar(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                if !sampled.isFinite || sampled <= 0.1 {
-                    diagnostics.append(DiagnosticItem(
-                        code: "ANIM_INVALID_FOCAL_LENGTH",
-                        severity: .error,
-                        message: "Camera focal length on '\(object.name)' evaluated to \(sampled) mm (must be > 0.1 mm).",
-                        targetEntity: track.id.uuidString,
-                        suggestedAction: "Adjust focal length keyframes or tangent handles above 0.1 mm."
-                    ))
-                    cameraFocalLengths[oid] = max(rest, 0.1)
-                } else {
-                    cameraFocalLengths[oid] = sampled
-                }
+                case .objectScale(let oid):
+                    guard let object = snapshot.objects[oid] else { continue }
+                    let rest = objectTransforms[oid]?.scale ?? object.transform.scale
+                    let scaleIssues = validateScaleTrack(track, channel: channel)
+                    if !scaleIssues.isEmpty {
+                        diagnostics.append(contentsOf: scaleIssues)
+                    }
+                    let sampled = sample.blend(sampleVec3(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics, channel: channel
+                    ), over: rest)
+                    let minMag = Transform.minScaleMagnitude
+                    if !sampled.isFinite
+                        || abs(sampled.x) < minMag
+                        || abs(sampled.y) < minMag
+                        || abs(sampled.z) < minMag {
+                        // If not already reported by track validation, record runtime degenerate scale diagnostic.
+                        if scaleIssues.isEmpty {
+                            diagnostics.append(DiagnosticItem(
+                                code: "ANIM_SCALE_ZERO_CROSSING",
+                                severity: .error,
+                                message: "Animated scale on '\(object.name)' reached zero or non-finite value at tick \(tick).",
+                                targetEntity: track.id.uuidString,
+                                suggestedAction: "Adjust scale keyframes or cubic tangents so all axes stay away from zero."
+                            ))
+                        }
+                        // Keep rest scale to guarantee invertible transforms for downstream consumers.
+                        objectTransforms[oid]?.scale = rest
+                    } else {
+                        objectTransforms[oid]?.scale = sampled
+                    }
 
-            case .jointTranslation(let skeletonID, let jointID):
-                guard let skeleton = snapshot.skeletons[skeletonID],
-                      let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
-                let rest = skeleton.poseOverrides[jointID]?.translation ?? joint.restLocalTransform.translation
-                let sampled = sampleVec3(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                if sampled.isFinite {
-                    jointTranslations[jointID] = sampled
-                }
+                case .lightIntensity(let oid):
+                    guard let object = snapshot.objects[oid],
+                          case .light(let lightData) = object.kind else { continue }
+                    let rest = lightIntensities[oid] ?? lightData.intensity
+                    let sampled = sample.blend(sampleScalar(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics, channel: channel
+                    ), over: rest)
+                    if !sampled.isFinite {
+                        diagnostics.append(DiagnosticItem(
+                            code: "ANIM_NONFINITE_VALUE",
+                            severity: .error,
+                            message: "Light intensity track on '\(object.name)' evaluated to a non-finite value.",
+                            targetEntity: track.id.uuidString,
+                            suggestedAction: "Fix invalid keyframe values or tangents on the light intensity track."
+                        ))
+                    } else if sampled < 0.0 {
+                        diagnostics.append(DiagnosticItem(
+                            code: "ANIM_NEGATIVE_LIGHT_INTENSITY",
+                            severity: .warning,
+                            message: "Light intensity on '\(object.name)' dipped below zero (\(sampled)); clamped to 0.",
+                            targetEntity: track.id.uuidString,
+                            suggestedAction: "Adjust cubic tangent handles on the light intensity curve."
+                        ))
+                        lightIntensities[oid] = 0.0
+                    } else {
+                        lightIntensities[oid] = sampled
+                    }
 
-            case .jointRotation(let skeletonID, let jointID):
-                guard let skeleton = snapshot.skeletons[skeletonID],
-                      let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
-                let rest = skeleton.poseOverrides[jointID]?.rotation ?? joint.restLocalTransform.rotation
-                let sampled = sampleQuaternion(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                jointRotations[jointID] = sampled
+                case .cameraFocalLength(let oid):
+                    guard let object = snapshot.objects[oid],
+                          case .camera(let cameraData) = object.kind,
+                          case .perspective(let restFL) = cameraData.projection else { continue }
+                    let rest = cameraFocalLengths[oid] ?? restFL
+                    let sampled = sample.blend(sampleScalar(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics, channel: channel
+                    ), over: rest)
+                    if !sampled.isFinite || sampled <= 0.1 {
+                        diagnostics.append(DiagnosticItem(
+                            code: "ANIM_INVALID_FOCAL_LENGTH",
+                            severity: .error,
+                            message: "Camera focal length on '\(object.name)' evaluated to \(sampled) mm (must be > 0.1 mm).",
+                            targetEntity: track.id.uuidString,
+                            suggestedAction: "Adjust focal length keyframes or tangent handles above 0.1 mm."
+                        ))
+                        cameraFocalLengths[oid] = max(rest, 0.1)
+                    } else {
+                        cameraFocalLengths[oid] = sampled
+                    }
 
-            case .shapeKeyWeight(let oid, let shapeKeyID):
-                guard let object = snapshot.objects[oid],
-                      case .mesh(let meshData) = object.kind else { continue }
-                let rest = meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
-                let sampled = sampleScalar(
-                    keyframes: sortedKeys,
-                    at: evalTick,
-                    defaultValue: rest,
-                    trackID: track.id,
-                    diagnostics: &diagnostics
-                )
-                if !sampled.isFinite {
-                    diagnostics.append(DiagnosticItem(
-                        code: "ANIM_NONFINITE_VALUE",
-                        severity: .error,
-                        message: "Shape key weight track on '\(object.name)' evaluated to a non-finite value.",
-                        targetEntity: track.id.uuidString,
-                        suggestedAction: "Fix invalid keyframe values or tangents on the shape key weight track."
-                    ))
-                } else {
-                    shapeKeyWeights[shapeKeyID] = max(0.0, min(1.0, sampled))
+                case .jointTranslation(let skeletonID, let jointID):
+                    guard let skeleton = snapshot.skeletons[skeletonID],
+                          let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                    let rest = jointTranslations[jointID] ?? skeleton.poseOverrides[jointID]?.translation ?? joint.restLocalTransform.translation
+                    let sampled = sample.blend(sampleVec3(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics, channel: channel
+                    ), over: rest)
+                    if !sampled.isFinite {
+                        diagnostics.append(DiagnosticItem(code: "ANIM_NONFINITE_VALUE", severity: .error,
+                            message: "Invalid translation at tick \(tick).", targetEntity: track.id.uuidString))
+                    } else {
+                        jointTranslations[jointID] = sampled
+                    }
+
+                case .jointRotation(let skeletonID, let jointID):
+                    guard let skeleton = snapshot.skeletons[skeletonID],
+                          let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                    let rest = jointRotations[jointID] ?? skeleton.poseOverrides[jointID]?.rotation ?? joint.restLocalTransform.rotation
+                    let sampled = sample.blend(sampleQuaternion(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics
+                    ), over: rest)
+                    jointRotations[jointID] = sampled
+
+                case .shapeKeyWeight(let oid, let shapeKeyID):
+                    guard let object = snapshot.objects[oid],
+                          case .mesh(let meshData) = object.kind else { continue }
+                    let rest = shapeKeyWeights[shapeKeyID] ?? meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
+                    let sampled = sample.blend(sampleScalar(
+                        keyframes: sortedKeys,
+                        at: evalTick,
+                        defaultValue: rest,
+                        trackID: track.id,
+                        diagnostics: &diagnostics, channel: channel
+                    ), over: rest)
+                    if !sampled.isFinite {
+                        diagnostics.append(DiagnosticItem(
+                            code: "ANIM_NONFINITE_VALUE",
+                            severity: .error,
+                            message: "Shape key weight track on '\(object.name)' evaluated to a non-finite value.",
+                            targetEntity: track.id.uuidString,
+                            suggestedAction: "Fix invalid keyframe values or tangents on the shape key weight track."
+                        ))
+                    } else {
+                        shapeKeyWeights[shapeKeyID] = max(0.0, min(1.0, sampled))
+                    }
                 }
             }
         }
@@ -412,7 +437,7 @@ public struct AnimationEvaluator: Sendable {
             boundaryFrame = clip.endFrame + 1
         }
 
-        let cycleEndTick = TimeClock.frameToTicks(frame: boundaryFrame, fps: clip.fps)
+        let cycleEndTick = clip.tick(atFrame: boundaryFrame)
         let cycleTicks = cycleEndTick - startTick
         guard cycleTicks > 0 else { return startTick }
 
@@ -516,7 +541,7 @@ public struct AnimationEvaluator: Sendable {
         for track in clip.tracks {
             switch track.target {
             case .objectScale:
-                diagnostics.append(contentsOf: validateScaleTrack(track))
+                diagnostics.append(contentsOf: validateScaleTrack(track, channel: clip.action?.channels.first { $0.trackID == track.id }))
             case .objectRotation, .jointRotation:
                 for key in track.keyframes where key.interpolation == .cubicHermite {
                     diagnostics.append(DiagnosticItem(
@@ -536,7 +561,7 @@ public struct AnimationEvaluator: Sendable {
 
     /// Analytically checks every segment of a scale track for degenerate scale (`|s| < 1e-6`),
     /// sign flips across keys, or cubic Hermite overshoot crossing zero between keys.
-    public static func validateScaleTrack(_ track: AnimationTrack) -> [DiagnosticItem] {
+    public static func validateScaleTrack(_ track: AnimationTrack, channel: ActionChannel? = nil) -> [DiagnosticItem] {
         guard case .objectScale = track.target else { return [] }
         let keys = ensureSortedKeyframes(track.keyframes)
         guard !keys.isEmpty else { return [] }
@@ -574,7 +599,7 @@ public struct AnimationEvaluator: Sendable {
             guard case .vec3(let s0) = k0.value, case .vec3(let s1) = k1.value else { continue }
             guard s0.isFinite && s1.isFinite else { continue }
 
-            let dt = TimeClock.ticksToSeconds(k1.tick - k0.tick)
+            let dt = Double(Int128(k1.tick) - Int128(k0.tick)) / Double(TimeClock.ticksPerSecond)
             let p0Arr = [s0.x, s0.y, s0.z]
             let p1Arr = [s1.x, s1.y, s1.z]
 
@@ -595,8 +620,8 @@ public struct AnimationEvaluator: Sendable {
 
                 // 2. Analytic cubic Hermite interior extrema check for overshoot across zero
                 if k0.interpolation == .cubicHermite && dt > 0.0 {
-                    let m0 = tangentComponent(k0.outTangent, index: axis)
-                    let m1 = tangentComponent(k1.inTangent, index: axis)
+                    let m0 = tangentComponent(k0.outTangent, index: axis) * (channel?.handles.first { $0.keyID == k0.id }.map { $0.outgoing * 3 } ?? 1)
+                    let m1 = tangentComponent(k1.inTangent, index: axis) * (channel?.handles.first { $0.keyID == k1.id }.map { $0.incoming * 3 } ?? 1)
                     if cubicHermiteCrossesZero(p0: p0, p1: p1, m0: m0, m1: m1, dt: dt, minMagnitude: minScale) {
                         diagnostics.append(DiagnosticItem(
                             code: "ANIM_SCALE_ZERO_CROSSING",
@@ -627,26 +652,26 @@ public struct AnimationEvaluator: Sendable {
               last.tick > first.tick else {
             return tick
         }
-        let span = last.tick - first.tick
+        let span = Int128(last.tick) - Int128(first.tick)
         if tick >= first.tick && tick <= last.tick {
             return tick
         }
-        let offset = tick - first.tick
+        let offset = Int128(tick) - Int128(first.tick)
         switch extrapolation {
         case .constant:
             return tick
         case .cycle:
             var m = offset % span
             if m < 0 { m += span }
-            return first.tick + m
+            return Int64(Int128(first.tick) + m)
         case .pingPong:
             let doubleSpan = span * 2
             var m = offset % doubleSpan
             if m < 0 { m += doubleSpan }
             if m <= span {
-                return first.tick + m
+                return Int64(Int128(first.tick) + m)
             } else {
-                return first.tick + (doubleSpan - m)
+                return Int64(Int128(first.tick) + (doubleSpan - m))
             }
         }
     }
@@ -655,7 +680,8 @@ public struct AnimationEvaluator: Sendable {
     public static func sampleScalar(
         track: AnimationTrack,
         at tick: Int64,
-        defaultValue: Double
+        defaultValue: Double,
+        channel: ActionChannel? = nil
     ) -> Double {
         var ignored: [DiagnosticItem] = []
         let sorted = ensureSortedKeyframes(track.keyframes)
@@ -665,7 +691,7 @@ public struct AnimationEvaluator: Sendable {
             at: evalTick,
             defaultValue: defaultValue,
             trackID: track.id,
-            diagnostics: &ignored
+            diagnostics: &ignored, channel: channel
         )
     }
 
@@ -673,7 +699,8 @@ public struct AnimationEvaluator: Sendable {
     public static func sampleVec3(
         track: AnimationTrack,
         at tick: Int64,
-        defaultValue: SIMD3<Double>
+        defaultValue: SIMD3<Double>,
+        channel: ActionChannel? = nil
     ) -> SIMD3<Double> {
         var ignored: [DiagnosticItem] = []
         let sorted = ensureSortedKeyframes(track.keyframes)
@@ -683,7 +710,7 @@ public struct AnimationEvaluator: Sendable {
             at: evalTick,
             defaultValue: defaultValue,
             trackID: track.id,
-            diagnostics: &ignored
+            diagnostics: &ignored, channel: channel
         )
     }
 
@@ -707,11 +734,41 @@ public struct AnimationEvaluator: Sendable {
 
     // MARK: - Internal Sampling Math
 
-    private static func sampleScalar(
+    // Invert the monotone cubic time coordinate before evaluating the value
+    // polynomial. Rescale tangents to retain the authored slopes in units/second.
+    private static func weightedSegment(t: Double, from: KeyID, to: KeyID, channel: ActionChannel?)
+        -> (u: Double, left: Double, right: Double) {
+        guard let channel, !channel.handles.isEmpty else { return (t, 1, 1) }
+        let a = channel.handles.first { $0.keyID == from }?.outgoing ?? 1.0 / 3
+        let b = channel.handles.first { $0.keyID == to }?.incoming ?? 1.0 / 3
+        if a == 1.0 / 3 && b == 1.0 / 3 { return (t, 1, 1) }
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<48 {
+            let u = (lo + hi) * 0.5
+            let x = evaluateCubicHermite(p0: 0, p1: 1, m0: 3 * a, m1: 3 * b, dt: 1, u: u)
+            if x < t { lo = u } else { hi = u }
+        }
+        return ((lo + hi) * 0.5, 3 * a, 3 * b)
+    }
+
+    static func sampleScalar(
+        keyframes: [Keyframe], at tick: Int64, defaultValue: Double,
+        trackID: TrackID, diagnostics: inout [DiagnosticItem], channel: ActionChannel? = nil
+    ) -> Double {
+        let value = rawScalar(keyframes: keyframes, at: tick, defaultValue: defaultValue,
+                            trackID: trackID, channel: channel, diagnostics: &diagnostics)
+        guard let channel else { return value }
+        return channel.modifiers.reduce(value) { current, modifier in
+            modifier.apply(current, at: tick)
+        }
+    }
+
+    private static func rawScalar(
         keyframes: [Keyframe],
         at tick: Int64,
         defaultValue: Double,
         trackID: TrackID,
+        channel: ActionChannel?,
         diagnostics: inout [DiagnosticItem]
     ) -> Double {
         guard let first = keyframes.first, let last = keyframes.last else {
@@ -739,8 +796,8 @@ public struct AnimationEvaluator: Sendable {
             return v1
         }
 
-        let spanTicks = k1.tick - k0.tick
-        let u = Double(tick - k0.tick) / Double(spanTicks)
+        let spanTicks = Int128(k1.tick) - Int128(k0.tick)
+        let u = Double(Int128(tick) - Int128(k0.tick)) / Double(spanTicks)
 
         switch k0.interpolation {
         case .step:
@@ -748,10 +805,11 @@ public struct AnimationEvaluator: Sendable {
         case .linear:
             return v0 + (v1 - v0) * u
         case .cubicHermite:
-            let dt = TimeClock.ticksToSeconds(spanTicks)
+            let dt = Double(spanTicks) / Double(TimeClock.ticksPerSecond)
+            let weights = weightedSegment(t: u, from: k0.id, to: k1.id, channel: channel)
             let m0 = tangentComponent(k0.outTangent, index: 0)
             let m1 = tangentComponent(k1.inTangent, index: 0)
-            let value = evaluateCubicHermite(p0: v0, p1: v1, m0: m0, m1: m1, dt: dt, u: u)
+            let value = evaluateCubicHermite(p0: v0, p1: v1, m0: m0 * weights.left, m1: m1 * weights.right, dt: dt, u: weights.u)
             if !value.isFinite {
                 diagnostics.append(DiagnosticItem(
                     code: "ANIM_NONFINITE_VALUE",
@@ -765,11 +823,26 @@ public struct AnimationEvaluator: Sendable {
         }
     }
 
-    private static func sampleVec3(
+    static func sampleVec3(
+        keyframes: [Keyframe], at tick: Int64, defaultValue: SIMD3<Double>,
+        trackID: TrackID, diagnostics: inout [DiagnosticItem], channel: ActionChannel? = nil
+    ) -> SIMD3<Double> {
+        let value = rawVec3(keyframes: keyframes, at: tick, defaultValue: defaultValue,
+                            trackID: trackID, channel: channel, diagnostics: &diagnostics)
+        guard let channel else { return value }
+        return channel.modifiers.reduce(value) { current, modifier in
+            SIMD3(modifier.apply(current.x, at: tick),
+                  modifier.apply(current.y, at: tick),
+                  modifier.apply(current.z, at: tick))
+        }
+    }
+
+    private static func rawVec3(
         keyframes: [Keyframe],
         at tick: Int64,
         defaultValue: SIMD3<Double>,
         trackID: TrackID,
+        channel: ActionChannel?,
         diagnostics: inout [DiagnosticItem]
     ) -> SIMD3<Double> {
         guard let first = keyframes.first, let last = keyframes.last else {
@@ -797,8 +870,8 @@ public struct AnimationEvaluator: Sendable {
             return v1
         }
 
-        let spanTicks = k1.tick - k0.tick
-        let u = Double(tick - k0.tick) / Double(spanTicks)
+        let spanTicks = Int128(k1.tick) - Int128(k0.tick)
+        let u = Double(Int128(tick) - Int128(k0.tick)) / Double(spanTicks)
 
         switch k0.interpolation {
         case .step:
@@ -806,30 +879,31 @@ public struct AnimationEvaluator: Sendable {
         case .linear:
             return v0 + (v1 - v0) * u
         case .cubicHermite:
-            let dt = TimeClock.ticksToSeconds(spanTicks)
+            let dt = Double(spanTicks) / Double(TimeClock.ticksPerSecond)
+            let weights = weightedSegment(t: u, from: k0.id, to: k1.id, channel: channel)
             let x = evaluateCubicHermite(
                 p0: v0.x,
                 p1: v1.x,
-                m0: tangentComponent(k0.outTangent, index: 0),
-                m1: tangentComponent(k1.inTangent, index: 0),
+                m0: tangentComponent(k0.outTangent, index: 0) * weights.left,
+                m1: tangentComponent(k1.inTangent, index: 0) * weights.right,
                 dt: dt,
-                u: u
+                u: weights.u
             )
             let y = evaluateCubicHermite(
                 p0: v0.y,
                 p1: v1.y,
-                m0: tangentComponent(k0.outTangent, index: 1),
-                m1: tangentComponent(k1.inTangent, index: 1),
+                m0: tangentComponent(k0.outTangent, index: 1) * weights.left,
+                m1: tangentComponent(k1.inTangent, index: 1) * weights.right,
                 dt: dt,
-                u: u
+                u: weights.u
             )
             let z = evaluateCubicHermite(
                 p0: v0.z,
                 p1: v1.z,
-                m0: tangentComponent(k0.outTangent, index: 2),
-                m1: tangentComponent(k1.inTangent, index: 2),
+                m0: tangentComponent(k0.outTangent, index: 2) * weights.left,
+                m1: tangentComponent(k1.inTangent, index: 2) * weights.right,
                 dt: dt,
-                u: u
+                u: weights.u
             )
             let result = SIMD3<Double>(x, y, z)
             if !result.isFinite {

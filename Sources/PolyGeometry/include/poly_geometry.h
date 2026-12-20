@@ -351,6 +351,8 @@ PGStatus pg_mesh_dynamic_remesh(PGMeshRef mesh, PGVec3d center, double radius, d
                                 bool symmetryX, uint32_t triangleLimit, PGMeshRef* outMesh,
                                 uint32_t* splitCount, uint32_t* collapseCount, PGDiagnosticList* outDiagnostics);
 
+// Dense offset in pg_mesh_vertices, or UINT32_MAX when absent.
+uint32_t pg_mesh_vertex_index(PGMeshRef mesh, uint64_t vertexID);
 bool pg_mesh_find_vertex(PGMeshRef mesh, uint64_t vertexID, PGVertexRecord* outRec);
 bool pg_mesh_find_edge(PGMeshRef mesh, uint64_t edgeID, PGEdgeRecord* outRec);
 bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec);

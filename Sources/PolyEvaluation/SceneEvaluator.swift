@@ -57,8 +57,7 @@ public final class ScenePreviewSession {
         let token = PreviewCancellation()
         pending = token
         let clip = clipID ?? snapshot.renderSettings.activeClipID
-        let fps = clip.flatMap { snapshot.clips[$0]?.fps } ?? 24
-        let tick = TimeClock.frameToTicks(frame: frame, fps: fps)
+        let tick = clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         return Task { [weak self, weak history, evaluator] in
             guard !token.isCancelled, !Task.isCancelled else { return }
             let packet = await Task.detached(priority: .userInitiated) {
@@ -280,8 +279,7 @@ public final class SceneEvaluator: Sendable {
         changes: DocumentChangeSet? = nil
     ) -> RenderPacket {
         let effectiveClipID = clipID ?? snapshot.renderSettings.activeClipID
-        let fps = effectiveClipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
-        let tick = TimeClock.frameToTicks(frame: frame, fps: fps)
+        let tick = effectiveClipID.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         return evaluate(
             snapshot: snapshot,
             clipID: effectiveClipID,
@@ -372,11 +370,12 @@ public final class SceneEvaluator: Sendable {
             tick: tick
         )
         let pose = animResult.pose
+        let snapshot = pose.projectedSnapshot(from: snapshot)
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
-        let frame = TimeClock.nearestFrame(forTicks: tick, fps: fps)
+        let frame = clipID.flatMap { snapshot.clips[$0]?.nearestFrame(atTick: tick) } ?? TimeClock.nearestFrame(forTicks: tick, fps: fps)
         var diagnostics = animResult.diagnostics
         let effectiveAspect = aspectRatio ?? snapshot.renderSettings.aspectRatio
         var evaluatedSkeletons: [EvaluatedSkeleton] = []
@@ -956,8 +955,9 @@ public final class SceneEvaluator: Sendable {
         // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
         let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }
         let sourceSkeleton = meshData.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        let hasActiveShapeKeys = meshData.shapeKeys.contains { key in
-            let w = pose.shapeKeyWeights[key.id] ?? key.weight
+        let weights = SkinningEvaluator.correctedWeights(shapeKeys: meshData.shapeKeys, skeleton: sourceSkeleton,
+                                                        evaluated: evalSkeleton, pose: pose)
+        let hasActiveShapeKeys = zip(meshData.shapeKeys, weights).contains { key, w in
             return w.isFinite && abs(w) > 1e-9 && !key.vertexDeltas.isEmpty
         }
         let hasActiveSkinning = (meshData.skinBinding != nil && evalSkeleton != nil && !(meshData.skinBinding?.vertexWeights.isEmpty ?? true))
@@ -966,7 +966,7 @@ public final class SceneEvaluator: Sendable {
         if hasActiveShapeKeys || hasActiveSkinning {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex, shapeKeys: meshData.shapeKeys,
-                weights: meshData.shapeKeys.map { pose.shapeKeyWeights[$0.id] ?? $0.weight },
+                weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices,
                 world: hasActiveSkinning ? worldMatrix : nil)
             let lease = "deform:" + oid.uuidString

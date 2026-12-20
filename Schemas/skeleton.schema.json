@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macpoly.com/schemas/1.0/skeleton.schema.json",
+  "title": "MacPoly skeleton and authoring controls",
+  "type": "object",
+  "required": ["id", "name", "joints", "ikConstraints"],
+  "properties": {
+    "id": { "$ref": "#/$defs/id" },
+    "name": { "type": "string" },
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "parentJointID", "restLocalTransform", "inverseBindMatrix", "boneLength"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "name": { "type": "string" },
+          "parentJointID": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }] },
+          "restLocalTransform": { "$ref": "#/$defs/transform" },
+          "inverseBindMatrix": { "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } },
+          "boneLength": { "type": "number", "exclusiveMinimum": 0 }
+        }
+      }
+    },
+    "ikConstraints": {
+      "type": "array", "items": {
+        "type": "object", "required": ["id", "endEffectorJointID", "chainLength", "weight", "maxIterations"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "endEffectorJointID": { "$ref": "#/$defs/id" },
+          "chainLength": { "type": "integer", "minimum": 1, "maximum": 32 },
+          "maxIterations": { "type": "integer", "minimum": 1, "maximum": 64 },
+          "weight": { "$ref": "#/$defs/unit" }
+        }
+      }
+    },
+    "poseOverrides": { "type": "object", "additionalProperties": { "$ref": "#/$defs/transform" } },
+    "rigAuthoring": {
+      "type": "object",
+      "required": ["mode", "bindRevision", "collections", "poses", "lockedJoints", "constraints", "correctives"],
+      "properties": {
+        "mode": { "enum": ["edit", "pose", "weight"] },
+        "bindRevision": { "type": "integer", "minimum": 0 },
+        "collections": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
+        "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
+        "lockedJoints": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "constraints": { "type": "array", "items": {
+          "type": "object", "required": ["id", "channel", "space", "jointID", "target", "influence"],
+          "properties": {
+            "space": { "enum": ["local", "parent", "world"] },
+            "influence": { "$ref": "#/$defs/unit" }
+          }
+        } },
+        "correctives": { "type": "array", "items": {
+          "type": "object", "required": ["shapeKeyID", "jointID", "rotation", "falloffDegrees", "amplitude"],
+          "properties": {
+            "shapeKeyID": { "$ref": "#/$defs/id" },
+            "jointID": { "$ref": "#/$defs/id" },
+            "falloffDegrees": { "type": "number", "minimum": 0.001, "maximum": 180 },
+            "amplitude": { "$ref": "#/$defs/unit" }
+          }
+        } }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "format": "uuid" },
+    "unit": { "type": "number", "minimum": 0, "maximum": 1 },
+    "transform": { "type": "object", "required": ["translation", "rotation", "scale"] }
+  }
+}

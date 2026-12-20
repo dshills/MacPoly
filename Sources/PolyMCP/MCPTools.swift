@@ -509,6 +509,24 @@ internal struct MCPToolRegistry: Sendable {
             ])
         ),
 
+        MCPToolSchema(
+            name: "clip_action",
+            description: "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "clip": MCPSchemaBuilder.string("Clip name or UUID, defaults to active."),
+                "operation": MCPSchemaBuilder.string("Operation", enumValues: ["inspect", "migrate", "set", "clear", "bake"]),
+                "settings": MCPSchemaBuilder.object(properties: [
+                    "frameRate": MCPSchemaBuilder.object(properties: [
+                        "numerator": MCPSchemaBuilder.integer("Rate numerator"), "denominator": MCPSchemaBuilder.integer("Rate denominator")
+                    ]),
+                    "layers": MCPSchemaBuilder.array(items: .object([:]), description: "Ordered layers and strips, times in ticks."),
+                    "channels": MCPSchemaBuilder.array(items: .object([:]), description: "Track groups, handles and modifiers."),
+                    "markers": MCPSchemaBuilder.array(items: .object([:]), description: "Timeline markers."),
+                    "tweakStripID": MCPSchemaBuilder.string("Strip UUID to isolate and edit.")
+                ], required: ["layers", "channels", "markers"])
+            ], required: ["operation"])
+        ),
+
         // 36-38: Animation
         MCPToolSchema(
             name: "clip_create",
@@ -4243,6 +4261,7 @@ internal struct MCPToolRegistry: Sendable {
             case "environment_set": return try await handleEnvironmentSet(arguments)
 
             // Animation
+            case "clip_action": return try await handleClipAction(arguments)
             case "clip_create": return try await handleClipCreate(arguments)
             case "keyframe_insert": return try await handleKeyframeInsert(arguments)
             case "pose_evaluate": return try await handlePoseEvaluate(arguments)
@@ -4920,6 +4939,7 @@ internal struct MCPToolRegistry: Sendable {
                 "startFrame": .int(Int64(clip.startFrame)),
                 "endFrame": .int(Int64(clip.endFrame)),
                 "terminalKeyFrame": clip.terminalKeyFrame.map { .int(Int64($0)) } ?? .null,
+                "preciseFPS": .double(clip.preciseFPS),
                 "trackCount": .int(Int64(clip.tracks.count))
             ])
         }
@@ -6263,6 +6283,32 @@ internal struct MCPToolRegistry: Sendable {
         ]))
     }
 
+    private func handleClipAction(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
+        let operation = try requireString("operation", in: args)
+        switch operation {
+        case "inspect": break
+        case "bake":
+            clip = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: clip.id)
+            _ = try await host.applyCommand(.createClip(clip: clip), label: "Bake Action Copy")
+        case "migrate", "set", "clear":
+            if operation == "set" {
+                guard let raw = args["settings"] else {
+                    throw MCPToolError(code: "ACTION_SETTINGS", message: "Supply action settings from inspect or migrate.")
+                }
+                clip.action = try JSONDecoder().decode(ActionSettings.self, from: JSONEncoder().encode(raw))
+            } else {
+                clip.action = operation == "clear" ? nil : clip.layered()
+            }
+            _ = try await host.applyCommand(.setAction(clipID: clip.id, settings: clip.action), label: nil)
+        default: throw MCPToolError(code: "ACTION_OPERATION", message: "Unknown action operation.")
+        }
+        let value = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(clip.action))
+        return .json(.object(["clipID": .string(clip.id.uuidString), "settings": value,
+                              "preciseFPS": .double(clip.preciseFPS), "ticksPerSecond": .int(TimeClock.ticksPerSecond)]))
+    }
+
     private func handleKeyframeInsert(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
@@ -6319,7 +6365,10 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "INVALID_CHANNEL", message: "Unknown animation channel '\(channelStr)'.", suggestedAction: "Use translation, rotation, scale, lightIntensity, or cameraFocalLength.")
         }
 
-        let tick = TimeClock.frameToTicks(frame: frame, fps: clip.fps)
+        guard frame.magnitude <= UInt(Int64.max / TimeClock.ticksPerSecond) else {
+            throw MCPToolError(code: "INVALID_FRAME", message: "Frame is outside the tick range.")
+        }
+        let tick = clip.tick(atFrame: frame)
         let keyframe = Keyframe(tick: tick, value: keyValue, interpolation: interp)
         _ = try await host.applyCommand(
             .insertKeyframe(clipID: clip.id, target: target, keyframe: keyframe, replaceExisting: true),
@@ -9007,6 +9056,9 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let worldMat = commandMatrices[obj.id]!
+        guard jointIndex <= Int(UInt16.max), !skel.lockedWeightIndices.contains(UInt16(jointIndex)) else {
+            throw MCPToolError(code: "LOCKED_WEIGHT", message: "Unlock the selected joint before painting.")
+        }
         let (newBinding, result) = binding.paintingWeights(
             mesh: baseMesh,
             worldMatrix: worldMat,
@@ -9015,7 +9067,7 @@ internal struct MCPToolRegistry: Sendable {
             centerWorld: center,
             radiusMeters: radius,
             strength: strength,
-            mode: mode
+            mode: mode, lockedIndices: skel.lockedWeightIndices
         )
         let (updatedSnap, _, _) = try await host.applyCommand(
             .bindMeshToSkeleton(objectID: obj.id, binding: newBinding),

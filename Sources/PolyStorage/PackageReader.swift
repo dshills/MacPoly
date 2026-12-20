@@ -384,46 +384,11 @@ public struct PackageReader: Sendable {
             ))
         }
 
-        var sculpts: [MeshID: MultiresSculpt] = [:]
-        var sculptBytes = 0
-        for (id, record) in decodedScene.sculptRecords {
-            guard let cage = meshes[id] else {
-                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Missing sculpt cage.")
-            }
-            let sculpt = try MultiresSculpt(cage: cage, record: record)
-            sculptBytes += sculpt.retainedMeshBytes + record.memoryBytes
-            guard sculptBytes <= 1_073_741_824 else {
-                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt cache exceeds the opening budget.")
-            }
-            sculpts[id] = sculpt
-        }
-        let snapshot = DocumentSnapshot(
-            documentID: manifest.documentID,
-            generation: manifest.generation,
-            revision: 0,
-            name: decodedScene.name,
-            displayUnit: decodedScene.displayUnit,
-            rootCollectionID: decodedScene.rootCollectionID,
-            collections: decodedScene.collections,
-            sceneLayout: decodedScene.sceneLayout,
-            grooms: decodedScene.grooms,
-            objects: decodedScene.objects,
-            objectOrder: decodedScene.objectOrder,
-            meshes: meshes,
-            meshNames: decodedScene.meshNames,
-            sculpts: sculpts,
-            geometrySources: decodedScene.geometrySources,
-            materials: materials,
-            images: images,
-            clips: clips,
-            skeletons: skeletons,
-            environment: decodedScene.environment,
-            renderSettings: renderSettings,
-            unknownOptionalJSON: unknownOptionalJSON,
-            isReadOnly: !allUnknownsLossless,
-            repairIssues: repairIssues
-        )
-
+        let snapshot = try decodedScene.snapshot(
+            documentID: manifest.documentID, generation: manifest.generation, revision: 0,
+            meshes: meshes, materials: materials, images: images, clips: clips, skeletons: skeletons,
+            renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
+            readOnly: !allUnknownsLossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
         for id in snapshot.geometrySources.keys.sorted() {
             diagnostics += snapshot.geometrySources[id]?.diagnostics ?? []
@@ -608,5 +573,64 @@ public struct PackageReader: Sendable {
         default:
             return err
         }
+    }
+}
+
+extension PackageCodec.DecodedScenePayload {
+    /// Both the package reader and the recovery reader restore every scene
+    /// feature here. The caller selects the identity of the recovered copy.
+    func snapshot(documentID: DocumentID, generation: UInt64, revision: UInt64,
+                  meshes: [MeshID: MeshHandle], materials: [MaterialID: MaterialResource],
+                  images: [ImageID: ImageResource], clips: [ClipID: AnimationClip],
+                  skeletons: [SkeletonID: SkeletonResource], renderSettings: RenderSettings,
+                  unknownOptionalJSON: [String: Data], readOnly: Bool,
+                  repairIssues: [DiagnosticItem]) throws -> DocumentSnapshot {
+        var sculpts: [MeshID: MultiresSculpt] = [:]
+        var sculptBytes = 0
+        for (id, record) in self.sculptRecords {
+            guard let cage = meshes[id] else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Missing sculpt cage.")
+            }
+            let sculpt = try MultiresSculpt(cage: cage, record: record)
+            sculptBytes += sculpt.retainedMeshBytes + record.memoryBytes
+            guard sculptBytes <= 1_073_741_824 else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt cache exceeds the opening budget.")
+            }
+            sculpts[id] = sculpt
+        }
+        let snapshot = DocumentSnapshot(
+            documentID: documentID,
+            generation: generation,
+            revision: revision,
+            name: self.name,
+            displayUnit: self.displayUnit,
+            rootCollectionID: self.rootCollectionID,
+            collections: self.collections,
+            sceneLayout: self.sceneLayout,
+            propertyAnimation: self.propertyAnimation,
+            grooms: self.grooms,
+            objects: self.objects,
+            objectOrder: self.objectOrder,
+            meshes: meshes,
+            meshNames: self.meshNames,
+            sculpts: sculpts,
+            geometrySources: self.geometrySources,
+            materials: materials,
+            images: images,
+            clips: clips,
+            skeletons: skeletons,
+            environment: self.environment,
+            renderSettings: renderSettings,
+            unknownOptionalJSON: unknownOptionalJSON,
+            isReadOnly: readOnly,
+            repairIssues: repairIssues
+        )
+
+        do {
+            try snapshot.propertyAnimation?.validate(in: snapshot)
+        } catch {
+            throw StorageError.schemaValidationFailed(member: "scene.json", detail: error.localizedDescription)
+        }
+        return snapshot
     }
 }

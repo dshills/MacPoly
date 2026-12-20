@@ -3568,7 +3568,7 @@ public final class DocumentEditorState {
             guard commit(.createClip(clip: newClip)) else { return }
             clip = newClip
         }
-        let tick = TimeClock.frameToTicks(frame: currentFrame, fps: clip.fps)
+        let tick = clip.tick(atFrame: currentFrame)
         let clamped = max(0.0, min(1.0, weight))
         if commit(.insertKeyframe(
             clipID: clip.id,
@@ -3582,7 +3582,7 @@ public final class DocumentEditorState {
 
     public func hasShapeKeyKeyframeAtCurrentFrame(objectID: ObjectID, shapeKeyID: ShapeKeyID) -> Bool {
         guard let clip = activeClip else { return false }
-        let tick = TimeClock.frameToTicks(frame: currentFrame, fps: clip.fps)
+        let tick = clip.tick(atFrame: currentFrame)
         let target: TrackTarget = .shapeKeyWeight(objectID, shapeKeyID)
         return clip.tracks.contains { track in
             track.target == target && track.keyframes.contains(where: { $0.tick == tick })
@@ -3831,9 +3831,9 @@ public final class DocumentEditorState {
 
                 let nextFrame: Int
                 if let clip {
-                    let startOffsetSec = Double(self.playbackStartFrame - clip.startFrame) / Double(clip.fps)
+                    let startOffsetSec = Double(self.playbackStartFrame - clip.startFrame) / clip.preciseFPS
                     let tick = AnimationEvaluator.playbackTick(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
-                    nextFrame = TimeClock.nearestFrame(forTicks: tick, fps: clip.fps)
+                    nextFrame = clip.nearestFrame(atTick: tick)
                 } else {
                     let totalFrames = 48
                     let raw = self.playbackStartFrame + Int(floor(elapsed * Double(fps)))
@@ -3887,14 +3887,23 @@ public final class DocumentEditorState {
             clip = newClip
         }
 
-        let tick = TimeClock.frameToTicks(frame: currentFrame, fps: clip.fps)
+        let tick = clip.tick(atFrame: currentFrame)
+        let tweak = clip.action?.tweakStripID == nil ? nil : clip.actionSamples(at: tick).first
+        if clip.action?.tweakStripID != nil && tweak == nil {
+            reportTransientError("Move the playhead inside the strip before editing its source.")
+            return
+        }
+        let keyClip = tweak?.clipID ?? clip.id
+        let keyTick = tweak?.tick ?? tick
         for oid in selection.selectedObjectIDs {
+            if let slot = tweak?.slot, slot.target != oid { continue }
+            let targetID = tweak?.slot?.source ?? oid
             guard let obj = snapshot.objects[oid] else { continue }
             let pose = currentPacket?.evaluatedPose
             let t = pose?.objectTransforms[oid] ?? obj.transform
-            _ = commit(.insertKeyframe(clipID: clip.id, target: .objectTranslation(oid), keyframe: Keyframe(tick: tick, value: .vec3(t.translation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: clip.id, target: .objectRotation(oid), keyframe: Keyframe(tick: tick, value: .quat(t.rotation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: clip.id, target: .objectScale(oid), keyframe: Keyframe(tick: tick, value: .vec3(t.scale), interpolation: .linear), replaceExisting: true))
+            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectTranslation(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.translation), interpolation: .linear), replaceExisting: true))
+            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectRotation(targetID), keyframe: Keyframe(tick: keyTick, value: .quat(t.rotation), interpolation: .linear), replaceExisting: true))
+            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectScale(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.scale), interpolation: .linear), replaceExisting: true))
         }
         pendingTemporaryPoseWarning = nil
     }
