@@ -23,6 +23,7 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
     public var camera: ObjectID?
     public var cuts: [DeliveryCut]?
     public var image: DeliveryImage?
+    public var simulation: String?
     public var passes: Bool?
     public var graph: String?
     public var output: String?

@@ -20,13 +20,17 @@ public struct GeometrySpreadsheet: Sendable {
     public static func inspect(graph: GeometryNodeGraph, input: MeshHandle, nodeID: NodeID,
                                domain: GeometryFieldDomain, frame: Int = 0,
                                resume: GeometryFieldCheckpoint? = nil,
-                               offset: Int = 0, limit: Int = 64, stableID: UInt64? = nil) throws -> Self {
+                               offset: Int = 0, limit: Int = 64, stableID: UInt64? = nil,
+                               simulationCache: SimulationCache? = nil) throws -> Self {
         guard (1...256).contains(limit), offset >= 0, frame >= 0 else {
             throw PolyCoreError.invalidOperation("Enter a nonnegative frame and offset and a page size of 1–256.")
         }
         try graph.validateForEvaluation()
         guard let node = graph.nodes.first(where: { $0.id == nodeID }) else {
             throw PolyCoreError.invalidOperation("No matching geometry node.")
+        }
+        guard resume == nil || simulationCache == nil else {
+            throw SimulationCacheError("Choose either a manual checkpoint or a disk bake.")
         }
         switch domain {
         case .point, .instance:
@@ -42,7 +46,7 @@ public struct GeometrySpreadsheet: Sendable {
                 }
             } else { source = nil }
             let pointFields = domain == .point && node.kind == .instanceOnPoints ? node.fields : nil
-            guard resume == nil || pointFields != nil else {
+            guard (resume == nil && simulationCache == nil) || pointFields != nil else {
                 throw PolyCoreError.invalidOperation("Resume a simulation on its field domain.")
             }
             let evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: frame,
@@ -50,8 +54,15 @@ public struct GeometrySpreadsheet: Sendable {
             if domain == .point {
                 let points = evaluated.distributedPoints
                 if let pointFields {
-                    let fields = try GeometryFieldInterpreter.evaluate(pointFields, positions: points.map(\.position),
-                        ids: points.map(\.stableID), frame: frame, resume: resume)
+                    let positions = points.map(\.position), ids = points.map(\.stableID)
+                    let fields: GeometryFieldResult
+                    if let simulationCache {
+                        let solver = try GeometryZoneSolver(program: pointFields, positions: positions, ids: ids)
+                        fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
+                    } else {
+                        fields = try GeometryFieldInterpreter.evaluate(pointFields, positions: positions,
+                                                                        ids: ids, frame: frame, resume: resume)
+                    }
                     let columns = ["position", "normal"] + fields.columnNames.map { "field." + $0 }
                     return try page(ids: fields.ids, columns: columns, offset: offset, limit: limit,
                                     stableID: stableID, checkpoint: fields.checkpoint) { index in
@@ -96,7 +107,13 @@ public struct GeometrySpreadsheet: Sendable {
                 throw PolyCoreError.invalidOperation("Choose a distribution field to inspect the source mesh.")
             }
             let surface = try surfaceInput(of: node, graph: graph, base: input, frame: frame)
-            let fields = try GeometryFieldInterpreter.evaluate(program, mesh: surface, domain: domain, frame: frame, resume: resume)
+            let fields: GeometryFieldResult
+            if let simulationCache {
+                let solver = try GeometryZoneSolver(program: program, mesh: surface, domain: domain)
+                fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
+            } else {
+                fields = try GeometryFieldInterpreter.evaluate(program, mesh: surface, domain: domain, frame: frame, resume: resume)
+            }
             let columns = fields.columnNames
             return try page(ids: fields.ids, columns: columns, offset: offset, limit: limit,
                             stableID: stableID, checkpoint: fields.checkpoint) { index in

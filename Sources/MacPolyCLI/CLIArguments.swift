@@ -110,6 +110,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case deliver(DeliveryOptions)
     case renderTiles(TileOptions)
     case benchmark(BenchmarkOptions)
+    case fluid(FluidOptions)
     case mcp(MCPOptions)
 }
 
@@ -168,6 +169,9 @@ internal enum CLIArgumentParser {
         case "benchmark":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "benchmark") }
             return try .benchmark(parseBenchmark(Array(args.dropFirst())))
+        case "fluid":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "fluid") }
+            return try .fluid(FluidOptions(Array(args.dropFirst())))
         case "mcp":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "mcp") }
             return try .mcp(parseMCP(Array(args.dropFirst())))
@@ -1131,6 +1135,7 @@ internal enum CLIArgumentParser {
               --json                  Emit benchmark JSON report on stdout.
               -h, --help              Show this help message.
             """
+        case "fluid": return FluidOptions.help
         case "mcp":
             return """
             Usage: macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
@@ -1157,6 +1162,7 @@ internal enum CLIArgumentParser {
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
+              macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]
               macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]
               macpoly --version
               macpoly --help

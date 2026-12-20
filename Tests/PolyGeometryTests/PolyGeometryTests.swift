@@ -2,6 +2,24 @@ import XCTest
 import PolyGeometry
 
 final class PolyGeometryTests: XCTestCase {
+    func testSurfaceColliderDisplacesWaterBesideItWithoutAColumnAboveIt() {
+        var step = PGFluidStep()
+        step.resolution = 16
+        step.cellSize = 0.125
+        step.delta = 0.01
+        step.iterations = 8
+        step.obstacle = (8,8,8,2)
+        var cells = [PGFluidCell](repeating: PGFluidCell(), count: 4096)
+        for i in cells.indices where i / 16 % 16 < 8 { cells[i].density = 1 }
+        var stats = PGFluidStats()
+        let result = cells.withUnsafeMutableBufferPointer {
+            pg_fluid_step($0.baseAddress, $0.count, &step, &stats)
+        }
+        XCTAssertEqual(result, PG_OK)
+        XCTAssertEqual(stats.densitySum, 2048, accuracy: 0.00001)
+        XCTAssertTrue(cells.indices.allSatisfy { $0 / 16 % 16 <= 8 || cells[$0].density == 0 })
+    }
+
     private let testUUID: [UInt8] = [
         0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80,
         0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0, 0x01

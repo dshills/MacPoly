@@ -27,6 +27,7 @@ public struct InspectorView: View {
             }
         }
     }
+    @State private var showSimulationBake = false
     @State private var activeTab: InspectorTab = .object
 
     // Transform numeric input text buffers (accept signed decimals + explicit m/cm/mm)
@@ -188,6 +189,9 @@ public struct InspectorView: View {
                         }
 
                     case .scene:
+                        Button("Simulation Cache…", systemImage: "waveform.path.ecg") { showSimulationBake = true }
+                            .accessibilityIdentifier("macpoly.inspector.simulationCache")
+                            .sheet(isPresented: $showSimulationBake) { SimulationBakeView(editor: editorState) }
                         environmentSection
                         riggingAndSkinningSection(activeObject: editorState.activeObject)
                         measurementsSection

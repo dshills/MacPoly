@@ -75,6 +75,9 @@ private func runCLI() -> CLIExitCode {
     case .benchmark(let options):
         return BenchmarkCommand.run(options)
 
+    case .fluid(let options):
+        return FluidCommand.run(options)
+
     case .mcp(let options):
         return MCPCommand.run(options)
     }

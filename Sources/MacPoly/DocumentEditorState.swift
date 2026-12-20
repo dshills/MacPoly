@@ -832,6 +832,10 @@ public final class DocumentEditorState {
             bodies: bodies,
             options: RigidBodySimulationOptions(frameCount: frameCount, fps: fps, clipName: "PhysicsSim")
         )
+        if let error = baked.failure {
+            reportTransientError(error)
+            return
+        }
         if commit(.createClip(clip: baked.clip)) {
             statusBannerMessage = "Baked Rigid-Body Physics '\(baked.clip.name)' (\(baked.dynamicObjectCount) bodies, \(baked.totalCollisionContacts) contacts)"
         }

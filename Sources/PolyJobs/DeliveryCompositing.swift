@@ -8,6 +8,7 @@ import PolyMetal
 struct DeliveryCompositing {
     let graphs: [String: CompositeGraph]
     let schedule: DeliverySchedule
+    let simulations: [String: SimulationDelivery]
     let dependencies: [String: String]
     let files: DeliveryFiles
     private let processor: CompositeProcessor
@@ -17,6 +18,7 @@ struct DeliveryCompositing {
         self.files = files
         let plan = files.plan
         var graphs = [String: CompositeGraph]()
+        var bindingsByShot = [String: SimulationDelivery]()
         var hashes = [String: String]()
         var links = [String: [DeliverySchedule.Link]]()
         var requests = 0
@@ -26,6 +28,11 @@ struct DeliveryCompositing {
             return url
         }
         for shot in plan.shots {
+            if let path = shot.simulation {
+                let source = try DeliveryFiles.decode(SimulationDelivery.self, at: include(path), limit: 4 << 20)
+                try source.register(shot: shot, rate: plan.rate, include: include)
+                bindingsByShot[shot.name] = source
+            }
             if let audio = shot.audio { _ = try include(audio) }
             guard let path = shot.graph else { continue }
             let url = try include(path)
@@ -58,6 +65,7 @@ struct DeliveryCompositing {
                 }
             }
         }
+        simulations = bindingsByShot
         dependencies = hashes
         self.graphs = graphs
         schedule = try .init(plan: plan, links: links)

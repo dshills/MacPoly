@@ -41,6 +41,31 @@ typedef enum PGStatus {
     PG_ERR_EMPTY_RESULT = 16
 } PGStatus;
 
+// Eulerian, cubic, cell-centered scalar fields with staggered face velocity.
+// Velocity components point out of each cell through its positive-axis faces.
+typedef struct PGFluidCell {
+    float vx, vy, vz;
+    float density, heat, fuel, flame;
+} PGFluidCell;
+
+typedef struct PGFluidStep {
+    int32_t resolution, iterations;
+    bool gas;
+    float cellSize, delta, gravity, buoyancy, viscosity, turbulence, phase;
+    float sourceRate, drainRate, burnRate;
+    // Positions and radius in voxel coordinates, origin at the domain boundary.
+    float source[4], drain[4], obstacle[4], motion[3];
+} PGFluidStep;
+
+typedef struct PGFluidStats {
+    double densitySum, weightedY, maximumDivergence, maximumSpeed;
+    int32_t activeCells;
+} PGFluidStats;
+
+// Mutates a caller-owned working copy. Discard it on error.
+PGStatus pg_fluid_step(PGFluidCell* cells, size_t count,
+                       const PGFluidStep* settings, PGFluidStats* stats);
+
 typedef enum PGDomain {
     PG_DOMAIN_VERTEX = 0,
     PG_DOMAIN_EDGE = 1,

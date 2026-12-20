@@ -145,7 +145,11 @@ public enum DeliveryRunner {
                             try composite.composite(shot: shot, frame: task.frame, target: target,
                                                     cancellation: cancellation, sourceURL: url)
                         } else {
-                            let source = try selected(snapshot, shot)
+                            var source = try selected(snapshot, shot)
+                            if let simulation = composite.simulations[shot.name] {
+                                source = try simulation.apply(frame: task.frame, to: source, files: files,
+                                                              dependencies: composite.dependencies)
+                            }
                             let packet = evaluator.evaluate(snapshot: source,
                                 clipID: shot.clip ?? source.renderSettings.activeClipID,
                                 tick: plan.rate.ticks(at: Int64(task.frame)), quality: .full,

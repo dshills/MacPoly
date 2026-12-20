@@ -100,6 +100,13 @@ struct FieldEditorView: View {
                         TextField("Frame", value: $frame, format: .number).frame(width: 60)
                         Stepper("Frame", value: $frame, in: 0...4096).labelsHidden()
                         Spacer()
+                        if program.usesSimulation && (domain != .instance && domain != .point ||
+                            domain == .point && node.kind == .instanceOnPoints) {
+                            Button("Bake Zone") { inspect(bake: true) }
+                                .help("Save or resume simulation frames on disk through the selected frame.")
+                                .disabled(running)
+                            if running { Button("Stop") { cancelQuery() } }
+                        }
                         Button("Evaluate") { inspect() }
                         if let checkpoint {
                             Button("Resume from \(checkpoint.frame)") { inspect(resuming: checkpoint) }
@@ -218,7 +225,7 @@ struct FieldEditorView: View {
         running = false
     }
 
-    private func inspect(resuming resume: GeometryFieldCheckpoint? = nil) {
+    private func inspect(resuming resume: GeometryFieldCheckpoint? = nil, bake: Bool = false) {
         cancelQuery()
         error = nil
         page = nil
@@ -230,9 +237,11 @@ struct FieldEditorView: View {
                 try draft.editNode(node.id) { $0.fields = program }
             }
             let token = request
+            let directory = URL.cachesDirectory.appending(path: "MacPoly/Simulation/\(editor.snapshot.documentID)/zone-\(node.id)-\(domain.rawValue)")
             let job = Task.detached(priority: .userInitiated) { [draft, mesh, node, domain, frame, offset, limit] in
-                try GeometrySpreadsheet.inspect(graph: draft, input: mesh, nodeID: node.id, domain: domain,
-                    frame: frame, resume: resume, offset: offset, limit: limit, stableID: pinned)
+                let cache = bake ? try SimulationCache(directory: directory, diskQuotaBytes: 128 << 20) : nil
+                return try GeometrySpreadsheet.inspect(graph: draft, input: mesh, nodeID: node.id, domain: domain,
+                    frame: frame, resume: resume, offset: offset, limit: limit, stableID: pinned, simulationCache: cache)
             }
             running = true
             inspection = Task {

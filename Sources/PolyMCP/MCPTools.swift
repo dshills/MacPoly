@@ -9138,7 +9138,7 @@ internal struct MCPToolRegistry: Sendable {
             clipName: args["clipName"]?.stringValue ?? "PhysicsSim"
         )
 
-        let baked = PhysicsSimulator.simulateRigidBodies(snapshot: snapshot, bodies: bodies, options: opts)
+        let baked = try PhysicsSimulator.bakeRigidBodies(snapshot: snapshot, bodies: bodies, options: opts)
         let (updatedSnap, _, _) = try await host.applyCommand(.createClip(clip: baked.clip), label: "Bake Rigid-Body Physics")
         let hist = await host.readHistorySummary()
         return .json(.object([

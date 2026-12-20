@@ -457,3 +457,27 @@ The interruption suite uses deterministic mock images for 48-frame comparison at
 The M4 Pro initially retained autoreleased input data for each verification pass. A fixed-size read buffer capped at 1 MiB reduced peak process footprint on the same 7.6 GB job from 17.44 to 1.52 GB for a fresh delivery and from 8.25 GB to 203 MB for a completed resume. All 144 previous frame receipts verified in 3.20 seconds. These are single runs with other system activity.
 
 The integrated build passed 423 native and 40 Python tests. Independent decoding of the [Drift ProRes](milestones/P11-Drift.mov) matched all 48 distinct frames in order (minimum normalized spatial correlation 0.99991). Use Blender’s bundled Python with `Scripts/Parity/drift_verify.py Print --repeat Repeat` from the appropriate paths for the stricter repeat check. The check fails on this Mac. Two fresh deliveries first differed in seven frames. Draining each pass command buffer before submitting the next reduced that to one frame in a second pair. Of 96 EXRs, 95 were byte-identical. Distance frame 45 changed alpha and depth at 740 pixels within a single row batch. After filtering, 756 of 19.2 million display pixels differed by more than two levels, maximum 29. A separate render of Distance 45 matched the second run exactly, so the example uses the second delivery. The cause of intermittent Metal primary visibility differences remains open. The receipt checks establish reuse of saved outputs. Fresh GPU rendering across interruption, larger film workloads, artist verification and matched performance are unqualified.
+
+## P12 · Simulation and cache delivery integrated, qualification open
+
+[Regatta still](milestones/P12-Regatta.png) · [movie](milestones/P12-Regatta.mp4) · [editable frame 17](milestones/P12-Regatta.macpoly). The saved scene is a frozen pose. To recreate the complete input package, timeline, three caches and delivery job from the repository root, run the following after a Release build.
+
+```sh
+d=.build/parity/new-regatta
+cli=.build/DerivedData/Build/Products/Release/macpoly
+bash Scripts/Parity/regatta.sh "$d" Release 60
+"$cli" deliver "$d/job.json" --json
+"$cli" deliver "$d/job.json" --resume --json
+python3 Scripts/Parity/regatta_verify.py "$d"
+"$cli" render-tiles "$d/Regatta.macpoly" --width 1440 --height 1080 --spp 192 --bounces 6 --tile-size 192 --checkpoint-dir "$d/tiles" --output "$d/Regatta.png"
+```
+
+### Q25 · Replay and simulation edits
+
+443 native tests and 40 Python tests passed. The 240-frame box test on an M4 Pro recomputed frames 120–240 after changing a support, restoring frame 119. The initial Debug bake took 0.192 s, revision 0.123 s. The edited result agreed with a fresh run and a reopened cache. Separate checks exercise checkpoint eviction, corruption recovery, a field simulation zone, sparse reads, exact mesh identity on fluid replacement and rejection of stale delivery receipts. See [cache](PARITY_SIMULATION_CACHE.md) and [solid solver limits](PARITY_SOLIDS.md).
+
+Regatta baked two cloth sails and one 28³ liquid tank in 0.71 s combined. The two sails reached 156 and 143 mm of deflection along Z with zero measured pin drift at frame 60. Independent SHA-256 checks covered all 183 chunks, 53,873,259 payload bytes in total. FFmpeg decoded 60 distinct 960 × 720 H.264 frames at 24 fps. Raster delivery took 10.05 s and a complete verified resume 0.22 s. The 48-tile path-traced still took 25.71 s with no tile retries. These are single local observations with other work running. The buoy follows the same trajectory as the obstacle. The boat is fixed and does not react to the water.
+
+### Q26 · Fluids and volumes
+
+The initial solver pushed water up through an obstacle's column. A 16³ tank test stranded 16 cells of water above the surface layer. Local redistribution removed that column and conserved 2,048 cells of liquid within 0.000001. The two 240-frame tank tests measured relative volume drift below 10⁻⁸, and both smoke tests showed a rising centroid. OpenVDB round trips and independent Blender 5.3.0 reads checked the transforms and fields. See [measurements and profile limits](PARITY_FLUIDS.md). Working grids remain dense, OpenVDB needs an external adapter, the gas preview omits multiple scattering, and continuous cloth contact, production scale and paired performance remain open.
