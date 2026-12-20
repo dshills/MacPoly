@@ -63,6 +63,35 @@ final class PolyGeometryTests: XCTestCase {
     // T06: Core Mesh, Invariants, Triangulation, Raycast, Validation & Fallback
     // =========================================================================
 
+    func testQ07SteepWarpedQuadIsNotSelfCrossing() throws {
+        // Lift each corner of one W01 128² grid cell high enough for a projected edge to vanish.
+        let side = 2.0 / 128
+        for lift in [-0.043, 0.043] {
+            for corner in 0..<4 {
+                var pts = [PGVec3d(x: 2, y: 0, z: 0), PGVec3d(x: 2, y: 0, z: side),
+                           PGVec3d(x: 2 + side, y: 0, z: side), PGVec3d(x: 2 + side, y: 0, z: 0)]
+                pts[corner].y = lift
+                var raw: PGMeshRef?
+                XCTAssertEqual(pg_mesh_build_from_raw(nil, pts, 4, [4], 1, [0, 1, 2, 3], 4,
+                                                      nil, nil, nil, false, &raw, nil), PG_OK)
+                let mesh = try XCTUnwrap(raw)
+                defer { pg_mesh_release(mesh) }
+                assertValid(mesh)
+                let display = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil))
+                defer { pg_display_mesh_release(display) }
+                XCTAssertEqual(pg_display_mesh_index_count(display), 6)
+            }
+        }
+
+        // A genuine crossing still fails even when the two lobes have unequal signed areas.
+        let crossed = [PGVec3d(x: 0, y: 0, z: 0), PGVec3d(x: 1, y: 0, z: 1),
+                       PGVec3d(x: 0, y: 0, z: 1), PGVec3d(x: 2, y: 0, z: 0)]
+        var rejected: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, crossed, 4, [4], 1, [0, 1, 2, 3], 4,
+                                              nil, nil, nil, false, &rejected, nil), PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(rejected)
+    }
+
     func testT06CoreMeshAndValidation() {
         var uuid = testUUID
         guard let cube = pg_mesh_create_cube(&uuid, 2.0, 2.0, 2.0) else {
@@ -990,6 +1019,32 @@ final class PolyGeometryTests: XCTestCase {
     // =========================================================================
     // V1.3: Booleans & Bisect
     // =========================================================================
+
+    func testQ08BooleanTriangulationDoesNotChangePlanarBevelWidth() throws {
+        let box = try XCTUnwrap(pg_mesh_create_cube(nil, 2, 2, 2))
+        defer { pg_mesh_release(box) }
+        let cutter = try XCTUnwrap(pg_mesh_create_cube(nil, 1, 1, 1))
+        defer { pg_mesh_release(cutter) }
+        var cut: PGMeshRef?
+        XCTAssertEqual(pg_mesh_boolean(box, cutter, makeTranslation(1, 0, 0), PG_BOOL_DIFFERENCE, &cut, nil), PG_OK)
+        let recess = try XCTUnwrap(cut)
+        defer { pg_mesh_release(recess) }
+        var chamfer: PGMeshRef?
+        XCTAssertEqual(pg_modifier_bevel(recess, 0.05, 1, PG_BEVEL_FILTER_ANGLE, .pi / 6,
+                                         100_000, &chamfer, nil), PG_OK)
+        let result = try XCTUnwrap(chamfer)
+        defer { pg_mesh_release(result) }
+        assertValid(result)
+        XCTAssertEqual(pg_mesh_signed_volume(recess), 7.5, accuracy: 1e-8)
+        XCTAssertEqual(pg_mesh_signed_volume(result), 7.4725, accuracy: 1e-8)
+        let vertices = UnsafeBufferPointer(start: pg_mesh_vertices(result), count: pg_mesh_vertex_count(result))
+        // Each concave corner of the recess has both in-plane offsets of exactly 50 mm.
+        let corners = vertices.filter {
+            abs($0.position.x - 1) < 1e-8 && abs(abs($0.position.y) - 0.55) < 1e-8 &&
+            abs(abs($0.position.z) - 0.55) < 1e-8
+        }
+        XCTAssertEqual(corners.count, 4)
+    }
 
     func testV13BooleansAndBisect() {
         var uuid = testUUID

@@ -13,7 +13,99 @@ using namespace pg;
 // PGMeshOpaque::rebuildTopology
 // ============================================================================
 
+void PGMeshOpaque::refreshBounds() {
+    PGTraceSpan trace("Mesh.bounds");
+    AABB3d box;
+    for (const auto& v : vertices) if (isFinite(v.position)) box.expand(v.position);
+    if (box.valid()) {
+        cachedBounds = {box.min, box.max, true};
+        tolerance = std::max(1e-9, length(sub(box.max, box.min)) * 1e-10);
+    } else {
+        cachedBounds = {{0, 0, 0}, {0, 0, 0}, false};
+        tolerance = 1e-9;
+    }
+}
+
+void PGMeshOpaque::rebuildReplicatedTopology(const PGMeshOpaque& src, uint32_t copies,
+                                             const std::vector<uint8_t>& reverseFlags) {
+    PGTraceSpan trace("Mesh.replicatedIndices");
+    const size_t nv = src.vertices.size(), nf = src.faces.size(), ne = src.edges.size(), nc = src.corners.size();
+    const uint64_t stride = nv + nf + ne + nc;
+    if (!copies || reverseFlags.size() != copies || reverseFlags[0] ||
+        nv * copies != vertices.size() || nf * copies != faces.size() ||
+        ne * copies != edges.size() || nc * copies != corners.size() ||
+        sharedTopo == src.sharedTopo || !src.validated.load()) {
+        throw std::invalid_argument("Replicated topology requires complete blocks of a validated source");
+    }
+    validated = false;
+    sharedTopo->prototype = src.sharedTopo;
+    vertIndex.replicate(src.vertIndex, src.nextID, stride, copies);
+    faceIndex.replicate(src.faceIndex, src.nextID + nv, stride, copies);
+    edgeIndex.replicate(src.edgeIndex, src.nextID + nv + nf, stride, copies);
+    cornerIndex.replicate(src.cornerIndex, src.nextID + nv + nf + ne, stride, copies);
+    vertexEdges.allocateCopies(src.vertexEdges, copies);
+    vertexCorners.allocateCopies(src.vertexCorners, copies);
+    edgeCorners.allocateCopies(src.edgeCorners, copies);
+    cornerVert.resize(corners.size());
+    cornerFace.resize(corners.size());
+    cornerNext.resize(corners.size());
+    cornerPrev.resize(corners.size());
+    cornerTwin.resize(corners.size());
+
+    // A reflected block has more work than a direct copy. Partition by
+    // source ranges as well as block so a two-copy mirror uses all cores.
+    const size_t slices = std::max<size_t>(1, (nc + 8191) / 8192);
+    auto fill = [&](size_t task) noexcept {
+        const size_t block = task / slices, slice = task % slices;
+        auto begin = [&](size_t count) { return count * slice / slices; };
+        auto end = [&](size_t count) { return count * (slice + 1) / slices; };
+        const bool reverse = reverseFlags[block];
+        const uint32_t vBase = nv * block, eBase = ne * block, fBase = nf * block, cBase = nc * block;
+        auto vertexSlot = [&](uint32_t ci) {
+            if (!reverse) return cBase + ci;
+            const auto& f = src.faces[src.cornerFace[ci]];
+            return cBase + f.cornerStart + f.cornerCount - 1 - (ci - f.cornerStart);
+        };
+        auto edgeSlot = [&](uint32_t ci) {
+            return vertexSlot(reverse ? src.cornerNext[ci] : ci);
+        };
+        auto rows = [&](PGAdjacency& dest, const PGAdjacency& from, auto remap) {
+            size_t first = from.items.size() * block;
+            for (size_t row = begin(from.size()); row < end(from.size()); ++row) {
+                dest.offsets[from.size() * block + row] = first + from.offsets[row];
+            }
+            for (size_t i = begin(from.items.size()); i < end(from.items.size()); ++i) dest.items[first + i] = remap(from.items[i]);
+        };
+        rows(vertexEdges, src.vertexEdges, [eBase](uint32_t e) { return eBase + e; });
+        rows(vertexCorners, src.vertexCorners, vertexSlot);
+        rows(edgeCorners, src.edgeCorners, edgeSlot);
+        for (uint32_t ci = begin(nc); ci < end(nc); ++ci) {
+            const uint32_t slot = vertexSlot(ci);
+            cornerFace[slot] = fBase + src.cornerFace[ci];
+            cornerVert[slot] = vBase + src.cornerVert[ci];
+            cornerPrev[slot] = vertexSlot(reverse ? src.cornerNext[ci] : src.cornerPrev[ci]);
+            cornerNext[slot] = vertexSlot(reverse ? src.cornerPrev[ci] : src.cornerNext[ci]);
+            const auto twin = src.cornerTwin[reverse ? src.cornerPrev[ci] : ci];
+            cornerTwin[slot] = twin == kInvalidIdx ? kInvalidIdx : edgeSlot(twin);
+        }
+    };
+#if defined(__APPLE__)
+    if (corners.size() >= 16384 && copies > 1) {
+        dispatch_apply_f(copies * slices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &fill,
+            [](void* context, size_t i) { (*static_cast<decltype(fill)*>(context))(i); });
+    } else
+#endif
+    {
+        for (size_t i = 0; i < copies * slices; ++i) fill(i);
+    }
+    refreshBounds();
+}
+
 void PGMeshOpaque::rebuildTopology() {
+    PGTraceSpan trace("Mesh.indices");
+    validated = false;
+    replicaPlan.reset();
+    sharedTopo->prototype.reset();
     vertIndex.clear();
     edgeIndex.clear();
     faceIndex.clear();
@@ -24,24 +116,8 @@ void PGMeshOpaque::rebuildTopology() {
     faceIndex.reserve(faces.size());
     cornerIndex.reserve(corners.size());
 
-    AABB3d box;
-    for (uint32_t i = 0; i < vertices.size(); ++i) {
-        vertIndex[vertices[i].id] = i;
-        if (isFinite(vertices[i].position)) {
-            box.expand(vertices[i].position);
-        }
-    }
-    if (box.valid()) {
-        cachedBounds.min = box.min;
-        cachedBounds.max = box.max;
-        cachedBounds.valid = true;
-        double diag = length(sub(box.max, box.min));
-        tolerance = std::max(1e-9, diag * 1e-10);
-    } else {
-        cachedBounds = {{0, 0, 0}, {0, 0, 0}, false};
-        tolerance = 1e-9;
-    }
-
+    for (uint32_t i = 0; i < vertices.size(); ++i) vertIndex[vertices[i].id] = i;
+    refreshBounds();
     for (uint32_t i = 0; i < edges.size(); ++i) {
         edgeIndex[edges[i].id] = i;
     }
@@ -57,18 +133,20 @@ void PGMeshOpaque::rebuildTopology() {
     cornerNext.assign(corners.size(), kInvalidIdx);
     cornerPrev.assign(corners.size(), kInvalidIdx);
     cornerTwin.assign(corners.size(), kInvalidIdx);
-    edgeCorners.assign(edges.size(), {});
-    vertexCorners.assign(vertices.size(), {});
-    vertexEdges.assign(vertices.size(), {});
-
+    std::vector<uint32_t> cornerEdge(corners.size(), kInvalidIdx);
+    std::vector<std::pair<uint32_t, uint32_t>> endpoints(edges.size());
     for (uint32_t ei = 0; ei < edges.size(); ++ei) {
-        auto it0 = vertIndex.find(edges[ei].v0);
-        auto it1 = vertIndex.find(edges[ei].v1);
-        if (it0 != vertIndex.end()) vertexEdges[it0->second].push_back(ei);
-        if (it1 != vertIndex.end() && (it0 == vertIndex.end() || it1->second != it0->second)) {
-            vertexEdges[it1->second].push_back(ei);
-        }
+        auto a = vertIndex.find(edges[ei].v0), b = vertIndex.find(edges[ei].v1);
+        endpoints[ei] = {a != vertIndex.end() ? a->second : kInvalidIdx,
+                         b != vertIndex.end() ? b->second : kInvalidIdx};
     }
+    vertexEdges.build(vertices.size(), [&](auto add) {
+        for (uint32_t ei = 0; ei < endpoints.size(); ++ei) {
+            auto [a, b] = endpoints[ei];
+            if (a != kInvalidIdx) add(a, ei);
+            if (b != kInvalidIdx && a != b) add(b, ei);
+        }
+    });
 
     for (uint32_t fi = 0; fi < faces.size(); ++fi) {
         const auto& f = faces[fi];
@@ -86,14 +164,23 @@ void PGMeshOpaque::rebuildTopology() {
             auto vit = vertIndex.find(corners[ci].vertexID);
             if (vit != vertIndex.end()) {
                 cornerVert[ci] = vit->second;
-                vertexCorners[vit->second].push_back(ci);
+
             }
             auto eit = edgeIndex.find(corners[ci].edgeID);
             if (eit != edgeIndex.end()) {
-                edgeCorners[eit->second].push_back(ci);
+                cornerEdge[ci] = eit->second;
             }
         }
     }
+
+    vertexCorners.build(vertices.size(), [&](auto add) {
+        for (uint32_t ci = 0; ci < cornerVert.size(); ++ci)
+            if (cornerVert[ci] != kInvalidIdx) add(cornerVert[ci], ci);
+    });
+    edgeCorners.build(edges.size(), [&](auto add) {
+        for (uint32_t ci = 0; ci < cornerEdge.size(); ++ci)
+            if (cornerEdge[ci] != kInvalidIdx) add(cornerEdge[ci], ci);
+    });
 
     // Populate twins where an edge has exactly 2 opposite-directed corners
     for (uint32_t ei = 0; ei < edges.size(); ++ei) {
@@ -157,16 +244,38 @@ bool isFacePlanar(const std::vector<PGVec3d>& pts, const PGVec3d& normal, double
     return true;
 }
 
+// Validation and ear clipping must use the same projection. On a steep warped
+// face the dominant-axis projection can collapse a real edge to one point.
+// In that case project into a local frame orthogonal to the Newell normal.
+static void projectFace(const std::vector<PGVec3d>& pts, const PGVec3d& normal, std::vector<Vec2d>& out) {
+    int uAxis, vAxis;
+    double signFlip;
+    buildProjectionBasis(normal, uAxis, vAxis, signFlip);
+    for (size_t i = 0; i < pts.size(); ++i) {
+        out[i] = project2D(pts[i], uAxis, vAxis, signFlip);
+    }
+    auto prev = out.back();
+    for (const auto& p : out) {
+        if (p.x == prev.x && p.y == prev.y) {
+            // uAxis is retained, so its direction cannot be parallel to the normal.
+            const PGVec3d axis = uAxis == 0 ? v3(1, 0, 0) : uAxis == 1 ? v3(0, 1, 0) : v3(0, 0, 1);
+            const auto u = normalize(cross(normal, axis));
+            const auto v = cross(normal, u);
+            for (size_t i = 0; i < pts.size(); ++i) {
+                const auto local = sub(pts[i], pts.front());
+                out[i] = {dot(local, u), dot(local, v)};
+            }
+            return;
+        }
+        prev = p;
+    }
+}
+
 bool isPolygonSelfCrossing2D(const std::vector<PGVec3d>& pts, const PGVec3d& normal, double tol) {
     size_t n = pts.size();
     if (n <= 3) return false;
-    int uAxis = 0, vAxis = 1;
-    double signFlip = 1.0;
-    buildProjectionBasis(normal, uAxis, vAxis, signFlip);
     std::vector<Vec2d> p2(n);
-    for (size_t i = 0; i < n; ++i) {
-        p2[i] = project2D(pts[i], uAxis, vAxis, signFlip);
-    }
+    projectFace(pts, normal, p2);
     double eps = std::max(1e-12, tol * 0.1);
     for (size_t i = 0; i < n; ++i) {
         size_t i1 = (i + 1) % n;
@@ -194,13 +303,8 @@ bool triangulateFaceLocal(
         return true;
     }
 
-    int uAxis = 0, vAxis = 1;
-    double signFlip = 1.0;
-    buildProjectionBasis(faceNormal, uAxis, vAxis, signFlip);
     std::vector<Vec2d> p2(n);
-    for (size_t i = 0; i < n; ++i) {
-        p2[i] = project2D(pts[i], uAxis, vAxis, signFlip);
-    }
+    projectFace(pts, faceNormal, p2);
 
     // Signed 2D area to verify CCW orientation
     double signedArea2 = 0.0;
@@ -716,6 +820,7 @@ PGStatus validateAndPublish(
     PGMeshRef* outMesh,
     PGDiagnosticList* outDiagnostics
 ) {
+    PGTraceSpan trace("Mesh.publish");
     if (!candidate) return PG_ERR_OUT_OF_MEMORY;
     PGStatus st = pg_mesh_validate(candidate, outDiagnostics);
     if (st != PG_OK) {
@@ -739,6 +844,7 @@ bool meshHasSplitNormals(const PGMeshOpaque& mesh) {
 }
 
 std::vector<PGVec3d> computeVertexNormals(const PGMeshOpaque& mesh) {
+    PGTraceSpan trace("Mesh.normals");
     std::vector<PGVec3d> vNormals(mesh.vertices.size(), {0.0, 0.0, 0.0});
     std::vector<PGVec3d> fPts;
     for (uint32_t fi = 0; fi < mesh.faces.size(); ++fi) {
@@ -786,6 +892,7 @@ void pg_mesh_release(PGMeshRef mesh) {
 }
 
 PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
+    PGTraceSpan trace("Mesh.clone");
     if (!mesh) return nullptr;
     try {
         // Share immutable derived topology (vertIndex/edgeIndex/cornerVert/cornerTwin/adjacency)
@@ -908,6 +1015,7 @@ size_t pg_mesh_corner_count(PGMeshRef mesh) { return mesh ? mesh->corners.size()
 size_t pg_mesh_estimated_memory_bytes(PGMeshRef mesh) {
     if (!mesh) return 0;
     size_t bytes = sizeof(PGMeshOpaque);
+    if (auto plan = std::atomic_load(&mesh->replicaPlan)) bytes += plan->retainedBytes;
     bytes += mesh->vertices.size() * sizeof(PGVertexRecord);
     bytes += mesh->edges.size() * sizeof(PGEdgeRecord);
     bytes += mesh->faces.size() * sizeof(PGFaceRecord);
@@ -959,6 +1067,7 @@ bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec) {
 // ============================================================================
 
 PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
+    PGTraceSpan trace("Mesh.validate");
     if (!mesh) {
         DiagBuilder db;
         db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Null mesh pointer");
@@ -1255,6 +1364,7 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
         }
 
         db.flush(outDiagnostics);
+        mesh->validated.store(firstError == PG_OK);
         return firstError;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
@@ -1581,6 +1691,7 @@ PGRayHit pg_mesh_raycast(PGMeshRef mesh, PGVec3d origin, PGVec3d direction) {
 // ============================================================================
 
 PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
+    PGTraceSpan trace("Mesh.display");
     if (!mesh) return nullptr;
     try {
         auto* dm = new PGDisplayMeshOpaque();

@@ -382,7 +382,7 @@ PGStatus pg_mesh_decode_mpmesh(
                     };
                 }
             } else if (s.type == kSecCorners) {
-                candidate->corners.resize(static_cast<size_t>(s.count));
+                candidate->corners.resize(static_cast<size_t>(s.count), PGCornerRecord{});
                 for (size_t i = 0; i < s.count; ++i) {
                     const uint8_t* p = base + i * kStrideCorner;
                     candidate->corners[i] = {

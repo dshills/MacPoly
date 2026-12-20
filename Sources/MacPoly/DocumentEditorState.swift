@@ -2760,6 +2760,15 @@ public final class DocumentEditorState {
         }
     }
 
+    public func creaseSelectedEdges(_ mark: Bool) {
+        let edges = selection.selectedEdgeIDs.sorted()
+        guard !edges.isEmpty else { return }
+        let flag = UInt32(PG_EDGE_CREASE.rawValue)
+        runDirectMeshOp(label: mark ? "Crease Edges" : "Clear Creases") { mesh in
+            mesh.setEdgeFlags(edgeIDs: edges, setFlags: mark ? flag : 0, clearFlags: mark ? 0 : flag)
+        }
+    }
+
     public func markSelectedEdgesSeam(_ mark: Bool) {
         let edges = Array(selection.selectedEdgeIDs).sorted()
         guard !edges.isEmpty else {

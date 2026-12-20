@@ -3,6 +3,15 @@ import CryptoKit
 import simd
 import PolyGeometry
 
+/// Structural limits keep conversions to the kernel lossless. Actual growth
+/// depends on the cage, the caller's triangle budget and available scratch.
+public enum MeshBudget {
+    public static let arrayCopies = Int(UInt32.max)
+    public static let subdivisionLevels = 32
+    // Allow for editable and display records as well as the current work buffer.
+    public static let triangles = max(1, min(20_000_000, ResourceRequest.systemLimits.cpuScratchBytes / 768))
+}
+
 // MARK: - Geometry Enums
 
 public enum Axis3D: String, CaseIterable, Codable, Sendable, Hashable {
@@ -160,7 +169,7 @@ public enum ModifierKind: Sendable, Hashable, Codable {
     case array(count: Int, offset: SIMD3<Double>, rotationDegrees: SIMD3<Double>, scale: SIMD3<Double>)
     case bevel(width: Double, segments: Int, filter: BevelFilter, angleDegrees: Double)
     case solidify(thickness: Double, offset: Double, createRim: Bool)
-    case subdivide(levels: Int, viewportLevels: Int?, preserveBoundaries: Bool)
+    case subdivide(levels: Int, viewportLevels: Int?, preserveBoundaries: Bool, pinBoundaryCorners: Bool = false)
     /// V2.3 non-destructive Twist, Bend, or Taper deformer along an axis.
     case simpleDeform(mode: SimpleDeformMode, axis: Axis3D, angleDegrees: Double, factor: Double)
     /// V2.3 non-destructive procedural 3D fBM normal displacement.

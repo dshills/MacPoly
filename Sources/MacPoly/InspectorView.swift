@@ -969,7 +969,7 @@ public struct InspectorView: View {
                     copy.kind = .array(count: c, offset: offset, rotationDegrees: rot, scale: scl)
                     _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
                 }
-            ), in: 1...256)
+            ), in: 1...MeshBudget.arrayCopies)
             .font(.caption)
             HStack {
                 Text("Offset X")
@@ -1031,25 +1031,41 @@ public struct InspectorView: View {
             ))
             .font(.caption)
 
-        case .subdivide(let levels, let vpLevels, let preserve):
+        case .subdivide(let levels, let vpLevels, let preserve, let pin):
             Stepper("Full Levels: \(levels)", value: Binding(
                 get: { levels },
                 set: { l in
                     var copy = modifier
-                    copy.kind = .subdivide(levels: l, viewportLevels: vpLevels, preserveBoundaries: preserve)
+                    copy.kind = .subdivide(levels: l, viewportLevels: vpLevels, preserveBoundaries: preserve, pinBoundaryCorners: pin)
                     _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
                 }
-            ), in: 0...3)
+            ), in: 0...MeshBudget.subdivisionLevels)
             .font(.caption)
             Stepper("Viewport Levels: \(vpLevels ?? levels)", value: Binding(
                 get: { vpLevels ?? levels },
                 set: { v in
                     var copy = modifier
-                    copy.kind = .subdivide(levels: levels, viewportLevels: v == levels ? nil : v, preserveBoundaries: preserve)
+                    copy.kind = .subdivide(levels: levels, viewportLevels: v == levels ? nil : v, preserveBoundaries: preserve, pinBoundaryCorners: pin)
                     _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
                 }
-            ), in: 0...3)
+            ), in: 0...MeshBudget.subdivisionLevels)
             .font(.caption)
+
+            Toggle("Pin Boundary Corners", isOn: Binding(
+                get: { pin },
+                set: { value in
+                    var copy = modifier
+                    copy.kind = .subdivide(levels: levels, viewportLevels: vpLevels,
+                                           preserveBoundaries: preserve, pinBoundaryCorners: value)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ))
+            if !editorState.selection.selectedEdgeIDs.isEmpty {
+                HStack {
+                    Button("Crease") { editorState.creaseSelectedEdges(true) }
+                    Button("Clear Crease") { editorState.creaseSelectedEdges(false) }
+                }
+            }
 
         case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
             Picker("Mode", selection: Binding(

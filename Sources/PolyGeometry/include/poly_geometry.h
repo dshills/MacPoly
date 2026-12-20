@@ -51,7 +51,8 @@ typedef enum PGDomain {
 typedef enum PGEdgeFlag {
     PG_EDGE_NONE = 0,
     PG_EDGE_SHARP = 1 << 0,
-    PG_EDGE_SEAM = 1 << 1
+    PG_EDGE_SEAM = 1 << 1,
+    PG_EDGE_CREASE = 1 << 2
 } PGEdgeFlag;
 
 typedef enum PGFaceFlag {
@@ -649,6 +650,10 @@ PGStatus pg_modifier_solidify(
 );
 
 PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles);
+PGStatus pg_modifier_subdivide_with_corners(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners,
+    uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
 PGStatus pg_modifier_subdivide(
     PGMeshRef mesh,
     uint32_t levels,

@@ -1,5 +1,10 @@
 #include "pg_mesh_internal.hpp"
 #include <cmath>
+#include <type_traits>
+#if defined(__APPLE__)
+#include <dispatch/dispatch.h>
+#include <sys/sysctl.h>
+#endif
 
 using namespace pg;
 
@@ -72,6 +77,430 @@ PGVec3d mirrorPoint(PGVec3d p, PGAxis axis) {
     return p;
 }
 
+template <class Work>
+void parallelReplicaRanges(size_t tasks, size_t corners, Work&& work) {
+#if defined(__APPLE__)
+    if (corners >= 16384 && tasks > 1) {
+        dispatch_apply_f(tasks, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &work,
+                         [](void* context, size_t index) {
+            (*static_cast<std::remove_reference_t<Work>*>(context))(index);
+        });
+        return;
+    }
+#endif
+    for (size_t i = 0; i < tasks; ++i) work(i);
+}
+
+// Strict sufficient test for convex triangles and quads. Other cases take the
+// full reference validator, including n-gons, concavity and numerical ties.
+bool isRegularTriangleOrQuad(const PGMeshOpaque& mesh, const PGFaceRecord& face, double tol) {
+    const uint32_t n = face.cornerCount;
+    if (n != 3 && n != 4) return false;
+    PGVec3d p[4];
+    for (uint32_t j = 0; j < n; ++j) {
+        const auto ci = face.cornerStart + j;
+        const auto& c = mesh.corners[ci];
+        if (c.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
+            if (!isFinite(c.splitNormal) || lengthSq(toVec3d(c.splitNormal)) < 1e-12) return false;
+        }
+        p[j] = mesh.vertices[mesh.cornerVert[ci]].position;
+    }
+    // Match the reference Newell sum, including its rounding near large offsets.
+    PGVec3d normal{};
+    for (uint32_t j = 0; j < n; ++j) {
+        const auto& a = p[j];
+        const auto& b = p[j + 1 == n ? 0 : j + 1];
+        normal.x += (a.y - b.y) * (a.z + b.z);
+        normal.y += (a.z - b.z) * (a.x + b.x);
+        normal.z += (a.x - b.x) * (a.y + b.y);
+    }
+    normal = normalize(normal, 1e-18);
+    if (!(lengthSq(normal) > 0.5)) return false;
+    const double twiceAreaLimit = 2.0 * tol * tol;
+    PGVec3d area = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    if (n == 4) area = add(area, cross(sub(p[2], p[0]), sub(p[3], p[0])));
+    if (!(dot(area, normal) > twiceAreaLimit)) return false;
+    if (n == 3) return lengthSq(area) > twiceAreaLimit * twiceAreaLimit;
+    // Both unused points must be strictly on the same side of each oriented
+    // edge. This also bounds both possible triangulations away from zero area.
+    int u, v;
+    double sign;
+    buildProjectionBasis(normal, u, v, sign);
+    const double margin = std::max({1e-12, 0.1 * tol, twiceAreaLimit});
+    Vec2d quad[4];
+    for (unsigned j = 0; j < 4; ++j) quad[j] = project2D(p[j], u, v, sign);
+    for (unsigned j = 0; j < 4; ++j) {
+        const auto edge = quad[(j + 1) & 3] - quad[j];
+        if (!(edge.cross(quad[(j + 2) & 3] - quad[j]) > margin) ||
+            !(edge.cross(quad[(j + 3) & 3] - quad[j]) > margin)) return false;
+    }
+    return true;
+}
+
+using ReplicaEndpoints = PGReplicaPlan::Endpoints;
+
+// Only called by replicateMesh on disjoint copies of a validated immutable source.
+// The bijections on V/E/F/C and uniform per-copy orientation preserve ownership,
+// incidence, single fans, unique IDs, UVs, materials and masks. Geometric validity
+// does not automatically follow: each transformed copy can change the tolerance.
+PGStatus validateReplicasAndPublish(std::unique_ptr<PGMeshOpaque> candidate,
+                                    const std::vector<ReplicaEndpoints>& endpoints,
+                                    uint32_t count, PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
+    PGTraceSpan trace("Replicate.validate");
+    const auto& dst = *candidate;
+    const auto nv = dst.vertices.size() / count;
+    const auto ne = endpoints.size();
+    const size_t tasks = std::clamp<size_t>((dst.corners.size() + 8191) / 8192, 1, 16);
+    std::atomic<bool> regular{true};
+    parallelReplicaRanges(tasks, dst.corners.size(), [&](size_t task) noexcept {
+        auto lo = [&](size_t n) { return n * task / tasks; };
+        auto hi = [&](size_t n) { return n * (task + 1) / tasks; };
+        for (size_t i = lo(dst.vertices.size()); i < hi(dst.vertices.size()); ++i) {
+            if (!isFinite(dst.vertices[i].position)) { regular.store(false); return; }
+        }
+        const double tol = dst.tolerance;
+        for (size_t i = lo(dst.edges.size()); i < hi(dst.edges.size()); ++i) {
+            const auto [a, b] = endpoints[i % ne];
+            const size_t first = (i / ne) * nv;
+            if (!(distSq(dst.vertices[first + a].position, dst.vertices[first + b].position) > tol * tol)) {
+                regular.store(false);
+                return;
+            }
+        }
+        for (size_t i = lo(dst.faces.size()); i < hi(dst.faces.size()); ++i) {
+            if (!isRegularTriangleOrQuad(dst, dst.faces[i], tol)) { regular.store(false); return; }
+        }
+    });
+    if (!regular.load()) return validateAndPublish(candidate.release(), outMesh, diagnostics);
+    candidate->validated.store(true);
+    if (diagnostics) *diagnostics = {};
+    *outMesh = candidate.release();
+    return PG_OK;
+}
+
+// Replication keeps the editable source's stable IDs and topology in copy zero.
+// Later copies reserve disjoint contiguous ID ranges in vertex, face, edge, corner order.
+struct ReplicaTransform {
+    PGMat4d matrix;
+    double normal[9];
+};
+
+PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
+                       PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
+    PGTraceSpan replica("Replicate");
+    const size_t nv = src.vertices.size(), ne = src.edges.size();
+    const size_t nf = src.faces.size(), nc = src.corners.size();
+    const size_t stride = nv + nf + ne + nc;
+    auto fail = [&](PGStatus status, const char* message) {
+        DiagBuilder db;
+        db.add(status, PG_DOMAIN_FACE, 0, message);
+        db.flush(diagnostics);
+        return status;
+    };
+    if (std::max({nv, ne, nf, nc}) > UINT32_MAX / count ||
+        (count > 1 && stride > (UINT64_MAX - src.nextID) / (count - 1))) {
+        return fail(PG_ERR_OVERFLOW, "Replicated mesh exceeds index or element ID capacity");
+    }
+
+    if (!src.validated.load()) {
+        PGStatus status = pg_mesh_validate(&src, diagnostics);
+        if (status != PG_OK) return status;
+    }
+    // A one-copy stack is an identity. Keep the original index ranges even
+    // when no new IDs are available, and avoid retaining a chain of templates.
+    if (count == 1 || stride == 0) {
+        auto* clone = pg_mesh_clone(&src);
+        if (!clone) return fail(PG_ERR_OUT_OF_MEMORY, "Could not copy identity mesh");
+        clone->validated.store(true);
+        if (diagnostics) *diagnostics = {};
+        *outMesh = clone;
+        return PG_OK;
+    }
+    std::vector<ReplicaTransform> transforms(count);
+    std::vector<uint8_t> reversed(count);
+    PGMat4d matrix = mat4Identity();
+    for (uint32_t copy = 0; copy < count; ++copy) {
+        auto& transform = transforms[copy];
+        transform.matrix = matrix;
+        const double det = mat4Det3(matrix);
+        if (!std::isfinite(det) || !isFinite(matrix)) {
+            return fail(PG_ERR_NONFINITE, "Cumulative array transform is non-finite");
+        }
+        if (mat4MinColumnLength(matrix) < 1e-6 || !mat4NormalMatrix(matrix, transform.normal)) {
+            return fail(PG_ERR_DEGENERATE_GEOMETRY, "Cumulative array scale collapsed below tolerance");
+        }
+        reversed[copy] = det < 0;
+        matrix = mat4Mul(step, matrix);
+    }
+
+    // Convert the immutable topology to offsets once, independent of copy count.
+    auto prior = std::atomic_load(&src.replicaPlan);
+    if (prior && (prior->nextID != src.nextID || prior->reversed != reversed ||
+                  prior->topology->prototype != src.sharedTopo)) prior.reset();
+    std::shared_ptr<PGReplicaPlan> fresh;
+    if (!prior) {
+        PGTraceSpan trace("Replicate.offsets");
+        fresh = std::make_shared<PGReplicaPlan>();
+        fresh->nextID = src.nextID;
+        fresh->reversed = reversed;
+        fresh->topology = std::make_shared<PGMeshDerivedTopology>();
+        auto& endpoints = fresh->endpoints;
+        auto& cornerEdge = fresh->cornerEdge;
+        endpoints.resize(ne);
+        cornerEdge.resize(nc);
+        for (uint32_t ei = 0; ei < ne; ++ei) {
+            const auto& uses = src.edgeCorners[ei];
+            if (uses.empty()) {
+                const auto& edge = src.edges[ei];
+                endpoints[ei] = {src.vertIndex.at(edge.v0), src.vertIndex.at(edge.v1)};
+            } else {
+                uint32_t c = uses[0];
+                uint32_t a = src.cornerVert[c], b = src.cornerVert[src.cornerNext[c]];
+                endpoints[ei] = {std::min(a, b), std::max(a, b)};
+                for (uint32_t ci : uses) cornerEdge[ci] = ei;
+            }
+        }
+    }
+
+    const auto& plan = prior ? *prior : *fresh;
+    const auto& endpoints = plan.endpoints;
+    const auto& cornerEdge = plan.cornerEdge;
+    auto candidate = std::make_unique<PGMeshOpaque>(plan.topology);
+    auto& dst = *candidate;
+    std::memcpy(dst.uuid, src.uuid, sizeof(dst.uuid));
+    dst.nextID = src.nextID + (count - 1) * stride;
+    {
+        PGTraceSpan trace("Replicate.allocate");
+        dst.vertices.resize(nv * count);
+        dst.faces.resize(nf * count);
+        dst.edges.resize(ne * count);
+        dst.corners.resize(nc * count);
+    }
+
+    // Ranges never overlap, and the callback neither allocates nor throws. The
+    // source and the offsets above are immutable until all dispatch workers join.
+    const size_t slices = std::max<size_t>(1, std::min<size_t>(8, (nc + 16383) / 16384));
+    auto fill = [&](size_t task) noexcept {
+        const size_t copy = task / slices, slice = task % slices;
+        auto lo = [&](size_t n) { return n * slice / slices; };
+        auto hi = [&](size_t n) { return n * (slice + 1) / slices; };
+        if (!copy) {
+            auto copyRange = [&](const auto& input, auto& output) {
+                const auto n = input.size();
+                if (n) std::copy(input.begin() + lo(n), input.begin() + hi(n), output.begin() + lo(n));
+            };
+            copyRange(src.vertices, dst.vertices);
+            copyRange(src.faces, dst.faces);
+            copyRange(src.edges, dst.edges);
+            copyRange(src.corners, dst.corners);
+            return;
+        }
+        const auto& transform = transforms[copy];
+        const bool flip = reversed[copy];
+        const uint64_t first = src.nextID + (copy - 1) * stride;
+        const uint64_t firstEdge = first + nv + nf;
+        for (size_t vi = lo(nv); vi < hi(nv); ++vi) {
+            const auto& v = src.vertices[vi];
+            dst.vertices[copy * nv + vi] = {first + vi, mat4TransformPoint(transform.matrix, v.position), v.mask};
+        }
+        for (size_t ei = lo(ne); ei < hi(ne); ++ei) {
+            const auto [a, b] = endpoints[ei];
+            dst.edges[copy * ne + ei] = {firstEdge + ei, first + std::min(a, b), first + std::max(a, b), src.edges[ei].flags};
+        }
+        for (size_t fi = lo(nf); fi < hi(nf); ++fi) {
+            const auto& face = src.faces[fi];
+            auto& outFace = dst.faces[copy * nf + fi];
+            outFace = face;
+            outFace.id = first + nv + fi;
+            outFace.cornerStart += static_cast<uint32_t>(copy * nc);
+            for (uint32_t k = 0; k < face.cornerCount; ++k) {
+                const uint32_t source = face.cornerStart + (flip ? face.cornerCount - 1 - k : k);
+                const uint32_t outgoing = flip ? src.cornerPrev[source] : source;
+                auto& corner = dst.corners[outFace.cornerStart + k];
+                corner = src.corners[source];
+                corner.id = firstEdge + ne + face.cornerStart + k;
+                corner.vertexID = first + src.cornerVert[source];
+                corner.edgeID = firstEdge + cornerEdge[outgoing];
+                if (corner.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
+                    const auto normal = applyMat3RowMajor(transform.normal, toVec3d(corner.splitNormal));
+                    corner.splitNormal = toVec3f(normalize(normal));
+                }
+            }
+        }
+    };
+    {
+        PGTraceSpan trace("Replicate.fill");
+        parallelReplicaRanges(count * slices, nc * count, fill);
+    }
+    {
+        PGTraceSpan trace("Replicate.topology");
+        if (prior) dst.refreshBounds();
+        else dst.rebuildReplicatedTopology(src, count, reversed);
+    }
+    const auto status = validateReplicasAndPublish(std::move(candidate), endpoints, count, outMesh, diagnostics);
+    if (status == PG_OK && fresh && fresh->admit())
+        std::atomic_store(&src.replicaPlan, std::shared_ptr<const PGReplicaPlan>(std::move(fresh)));
+    return status;
+}
+
+// Weld and bisect change connectivity. Split each crossing edge exactly once,
+// while interpolating corner attributes independently on each side of a UV seam.
+PGStatus mirrorWithTopologyChange(PGMeshOpaque& src, PGAxis axis, bool weld, double tolerance,
+                                  bool bisect, uint64_t limit, PGMeshRef* out, PGDiagnosticList* diagnostics) {
+    PGTraceSpan mirror(bisect ? "Mirror.bisect" : "Mirror.weld");
+    if (!src.validated.load()) {
+        const auto status = pg_mesh_validate(&src, diagnostics);
+        if (status != PG_OK) return status;
+    }
+    const auto nv = src.vertices.size(), ne = src.edges.size(), nc = src.corners.size();
+    // At most one split per edge and one additional corner per boundary crossing.
+    const uint64_t maxIDs = nv + 3 * ne + src.faces.size() + 8 * nc;
+    if (maxIDs > UINT64_MAX - src.nextID || 2 * (nv + ne) > UINT32_MAX || 4 * nc + 2 * ne > UINT32_MAX) {
+        return PG_ERR_OVERFLOW;
+    }
+    uint64_t nextID = src.nextID;
+    const double epsilon = weld ? std::max(tolerance, 1e-9) : 1e-9;
+    std::vector<PGVertexRecord> vertices;
+    vertices.reserve(nv * 2);
+    std::unordered_map<uint64_t, uint64_t> reflected;
+    reflected.reserve(nv);
+    auto addVertex = [&](PGVertexRecord v) {
+        const double distance = axisCoord(v.position, axis);
+        if (std::abs(distance) <= epsilon) setAxisCoord(v.position, axis, 0);
+        reflected[v.id] = (weld && std::abs(distance) <= epsilon) ? v.id : 0;
+        vertices.push_back(v);
+    };
+    for (const auto& v : src.vertices) {
+        if (!bisect || axisCoord(v.position, axis) >= -epsilon) addVertex(v);
+    }
+
+    std::vector<uint64_t> cutVertex(ne, 0);
+    std::vector<PGEdgeRecord> retainedEdges;
+    retainedEdges.reserve(ne);
+    for (size_t i = 0; i < ne; ++i) {
+        auto edge = src.edges[i];
+        const bool keepA = reflected.contains(edge.v0), keepB = reflected.contains(edge.v1);
+        if (!keepA && !keepB) continue;
+        if (keepA != keepB) {
+            const auto& a = src.vertices[src.vertIndex.at(keepA ? edge.v0 : edge.v1)];
+            const auto& b = src.vertices[src.vertIndex.at(keepA ? edge.v1 : edge.v0)];
+            const double da = axisCoord(a.position, axis), db = axisCoord(b.position, axis);
+            // An endpoint already on the plane is the intersection. A second
+            // vertex here would manufacture a zero-length edge.
+            if (da <= epsilon) continue;
+            const double t = da / (da - db);
+            PGVertexRecord cut{nextID++, lerp(a.position, b.position, t),
+                               static_cast<float>((1 - t) * a.mask + t * b.mask)};
+            setAxisCoord(cut.position, axis, 0);
+            addVertex(cut);
+            cutVertex[i] = cut.id;
+            edge.v0 = a.id;
+            edge.v1 = cut.id;
+        }
+        retainedEdges.push_back(edge);
+    }
+    const size_t baseCount = vertices.size();
+    for (size_t i = 0; i < baseCount; ++i) {
+        auto v = vertices[i];
+        auto& mirrorID = reflected.at(v.id);
+        if (mirrorID) continue;
+        v.id = mirrorID = nextID++;
+        v.position = mirrorPoint(v.position, axis);
+        vertices.push_back(v);
+    }
+
+    std::unordered_map<EdgeKey, std::pair<uint64_t, uint32_t>, EdgeKeyHash> preserved;
+    std::vector<PGEdgeRecord> loose;
+    for (const auto& e : retainedEdges) {
+        const uint64_t a = reflected.at(e.v0), b = reflected.at(e.v1);
+        const bool shared = e.v0 == a && e.v1 == b;
+        if (src.edgeCorners[src.edgeIndex.at(e.id)].empty()) {
+            loose.push_back(e);
+            if (!shared) loose.push_back({nextID++, std::min(a,b), std::max(a,b), e.flags});
+        } else {
+            preserved[{e.v0, e.v1}] = {e.id, e.flags};
+            if (!shared) preserved[{a, b}] = {0, e.flags};
+        }
+    }
+
+    std::vector<FaceSpec> faces;
+    faces.reserve(src.faces.size() * 2);
+    uint64_t triangles = 0;
+    for (const auto& f : src.faces) {
+        FaceSpec base;
+        base.id = f.id;
+        base.materialSlot = f.materialSlot;
+        base.flags = f.flags;
+        auto append = [&](uint64_t id, PGVec2f uv, PGVec3f normal, uint32_t flags, uint64_t cornerID) {
+            base.vertexIDs.push_back(id);
+            base.uvs.push_back(uv);
+            base.splitNormals.push_back(normal);
+            base.cornerFlags.push_back(flags);
+            base.cornerIDs.push_back(cornerID);
+        };
+        for (uint32_t k = 0; k < f.cornerCount; ++k) {
+            const auto ci = f.cornerStart + k;
+            const auto& a = src.corners[ci];
+            if (reflected.contains(a.vertexID)) append(a.vertexID, a.uv, a.splitNormal, a.flags, a.id);
+            if (!bisect) continue;
+            const auto cut = cutVertex[src.edgeIndex.at(a.edgeID)];
+            if (!cut) continue;
+            const auto ni = src.cornerNext[ci];
+            const auto& b = src.corners[ni];
+            const double da = axisCoord(src.vertices[src.cornerVert[ci]].position, axis);
+            const double db = axisCoord(src.vertices[src.cornerVert[ni]].position, axis);
+            const double t = da / (da - db);
+            uint32_t flags = a.flags & b.flags;
+            flags |= (a.flags | b.flags) & PG_CORNER_UNMAPPED_UV;
+            PGVec3f normal{};
+            if ((a.flags | b.flags) & PG_CORNER_HAS_SPLIT_NORMAL) {
+                const auto na = (a.flags & PG_CORNER_HAS_SPLIT_NORMAL) ? toVec3d(a.splitNormal) : pg_mesh_face_normal(&src, f.id);
+                const auto nb = (b.flags & PG_CORNER_HAS_SPLIT_NORMAL) ? toVec3d(b.splitNormal) : pg_mesh_face_normal(&src, f.id);
+                const auto blended = lerp(na, nb, t);
+                normal = toVec3f(lengthSq(blended) > 1e-18 ? normalize(blended) : pg_mesh_face_normal(&src, f.id));
+                flags |= PG_CORNER_HAS_SPLIT_NORMAL;
+            }
+            append(cut, lerpUV(a.uv, b.uv, t), normal, flags, 0);
+        }
+        const auto& ids = base.vertexIDs;
+        if (ids.size() < 3) continue;
+        if (weld && std::all_of(ids.begin(), ids.end(), [&](auto id) { return reflected.at(id) == id; })) continue;
+        triangles += (ids.size() - 2) * 2;
+        if (triangles > limit) {
+            DiagBuilder db;
+            db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, f.id, triangles, limit, "Clipped mirror exceeds triangle budget");
+            db.flush(diagnostics);
+            return PG_ERR_LIMIT_EXCEEDED;
+        }
+        faces.push_back(std::move(base));
+    }
+    const size_t retained = faces.size();
+    for (size_t i = 0; i < retained; ++i) {
+        const auto& base = faces[i];
+        FaceSpec mirror;
+        mirror.id = nextID++;
+        mirror.flags = base.flags;
+        mirror.materialSlot = base.materialSlot;
+        for (size_t j = base.vertexIDs.size(); j-- > 0;) {
+            mirror.vertexIDs.push_back(reflected.at(base.vertexIDs[j]));
+            mirror.uvs.push_back(base.uvs[j]);
+            mirror.cornerFlags.push_back(base.cornerFlags[j]);
+            mirror.splitNormals.push_back(toVec3f(mirrorPoint(toVec3d(base.splitNormals[j]), axis)));
+        }
+        faces.push_back(std::move(mirror));
+    }
+    std::unique_ptr<PGMeshOpaque> candidate;
+    {
+        PGTraceSpan trace("Mirror.topology");
+        candidate.reset(buildMeshFromSpecs(src.uuid, nextID, vertices, faces, &preserved, false));
+        if (!loose.empty()) {
+            candidate->edges.insert(candidate->edges.end(), loose.begin(), loose.end());
+            candidate->rebuildTopology();
+        }
+    }
+    return validateAndPublish(candidate.release(), out, diagnostics);
+}
+
 std::vector<uint64_t> filterBevelEdges(const PGMeshOpaque& mesh, PGBevelFilter filter, double angleRadians) {
     std::vector<uint64_t> out;
     for (uint32_t ei = 0; ei < mesh.edges.size(); ++ei) {
@@ -104,7 +533,8 @@ std::vector<uint64_t> filterBevelEdges(const PGMeshOpaque& mesh, PGBevelFilter f
 // ============================================================================
 
 PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool weldCenter, uint64_t maxTriangles) {
-    (void)axis; (void)weldCenter;
+    (void)weldCenter;
+    if (axis != PG_AXIS_X && axis != PG_AXIS_Y && axis != PG_AXIS_Z) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mirror axis");
     if (!mesh) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Null mesh");
     uint64_t limit = effectiveLimit(maxTriangles);
     uint64_t tris = countMeshTriangles(*mesh);
@@ -143,7 +573,10 @@ PGStatus pg_modifier_mirror(
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
-    auto pre = pg_modifier_preflight_mirror(mesh, axis, weldCenter, maxTriangles);
+    // Clipping or removing welded caps can shrink the result. Only plain
+    // reflection has an exact double-input triangle count. Count emitted
+    // triangles in mirrorWithTopologyChange before publishing in other modes.
+    auto pre = pg_modifier_preflight_mirror(mesh, axis, weldCenter, bisect || weldCenter ? UINT64_MAX : maxTriangles);
     if (pre.status != PG_OK) {
         DiagBuilder db;
         db.add(pre.status, PG_DOMAIN_FACE, 0, static_cast<double>(pre.estimatedTriangles), static_cast<double>(effectiveLimit(maxTriangles)), pre.message);
@@ -152,160 +585,13 @@ PGStatus pg_modifier_mirror(
     }
 
     try {
-        double wTol = std::max(weldTolerance, 1e-9);
-        uint64_t nextID = mesh->nextID;
-
-        // Step 1: Build base half (optionally bisected to coord[axis] >= 0)
-        std::vector<PGVertexRecord> baseVerts = mesh->vertices;
-        std::unordered_map<uint64_t, PGVec3d> vPos;
-        for (const auto& v : baseVerts) vPos[v.id] = v.position;
-
-        std::vector<FaceSpec> baseFaces;
-        std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> clipEdgeVerts;
-
-        if (!bisect) {
-            baseFaces.reserve(mesh->faces.size());
-            for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
-                const auto& f = mesh->faces[fi];
-                FaceSpec fs;
-                fs.id = f.id;
-                fs.materialSlot = f.materialSlot;
-                fs.flags = f.flags;
-                for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    const auto& c = mesh->corners[f.cornerStart + k];
-                    fs.vertexIDs.push_back(c.vertexID);
-                    fs.uvs.push_back(c.uv);
-                    fs.cornerFlags.push_back(c.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
-                }
-                baseFaces.push_back(std::move(fs));
-            }
-        } else {
-            // Sutherland-Hodgman clip against coord[axis] >= 0
-            double clipEps = 1e-9;
-            for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
-                const auto& f = mesh->faces[fi];
-                FaceSpec fs;
-                fs.id = f.id;
-                fs.materialSlot = f.materialSlot;
-                fs.flags = f.flags;
-
-                for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    const auto& c0 = mesh->corners[f.cornerStart + k];
-                    const auto& c1 = mesh->corners[f.cornerStart + ((k + 1) % f.cornerCount)];
-                    const auto& p0 = vPos.at(c0.vertexID);
-                    const auto& p1 = vPos.at(c1.vertexID);
-                    double d0 = axisCoord(p0, axis);
-                    double d1 = axisCoord(p1, axis);
-                    bool in0 = d0 >= -clipEps;
-                    bool in1 = d1 >= -clipEps;
-
-                    if (in0) {
-                        fs.vertexIDs.push_back(c0.vertexID);
-                        fs.uvs.push_back(c0.uv);
-                        fs.cornerFlags.push_back(c0.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
-                    }
-                    if ((in0 && !in1) || (!in0 && in1)) {
-                        double denom = d0 - d1;
-                        double t = (std::abs(denom) > 1e-15) ? std::clamp(d0 / denom, 0.0, 1.0) : 0.5;
-                        EdgeKey ek(c0.vertexID, c1.vertexID);
-                        uint64_t clipVID = 0;
-                        auto cit = clipEdgeVerts.find(ek);
-                        if (cit != clipEdgeVerts.end()) {
-                            clipVID = cit->second;
-                        } else {
-                            PGVec3d cp = lerp(p0, p1, t);
-                            setAxisCoord(cp, axis, 0.0);
-                            clipVID = nextID++;
-                            baseVerts.push_back({clipVID, cp, 0.0f});
-                            vPos[clipVID] = cp;
-                            clipEdgeVerts[ek] = clipVID;
-                        }
-                        if (fs.vertexIDs.empty() || fs.vertexIDs.back() != clipVID) {
-                            fs.vertexIDs.push_back(clipVID);
-                            fs.uvs.push_back(lerpUV(c0.uv, c1.uv, t));
-                            fs.cornerFlags.push_back(PG_CORNER_NONE);
-                        }
-                    }
-                }
-                if (fs.vertexIDs.size() > 1 && fs.vertexIDs.front() == fs.vertexIDs.back()) {
-                    fs.vertexIDs.pop_back();
-                    fs.uvs.pop_back();
-                    fs.cornerFlags.pop_back();
-                }
-                if (fs.vertexIDs.size() >= 3) {
-                    baseFaces.push_back(std::move(fs));
-                }
-            }
+        if (!bisect && !weldCenter) {
+            PGVec3d scale{1, 1, 1};
+            setAxisCoord(scale, axis, -1);
+            return replicateMesh(*mesh, 2, mat4Scale(scale), outMesh, outDiagnostics);
         }
-
-        // Step 2: Identify centerline vertices for welding
-        std::unordered_set<uint64_t> centerVerts;
-        if (weldCenter) {
-            for (auto& v : baseVerts) {
-                if (std::abs(axisCoord(v.position, axis)) <= wTol) {
-                    setAxisCoord(v.position, axis, 0.0);
-                    vPos[v.id] = v.position;
-                    centerVerts.insert(v.id);
-                }
-            }
-        }
-
-        // Step 3: Filter out faces completely ON the mirror plane when weldCenter is true (avoids internal wall / duplicate face)
-        std::vector<FaceSpec> activeBaseFaces;
-        activeBaseFaces.reserve(baseFaces.size());
-        for (auto& fs : baseFaces) {
-            if (weldCenter) {
-                bool allOnPlane = true;
-                for (uint64_t vid : fs.vertexIDs) {
-                    if (!centerVerts.count(vid)) { allOnPlane = false; break; }
-                }
-                if (allOnPlane) continue;
-            }
-            activeBaseFaces.push_back(std::move(fs));
-        }
-
-        // Step 4: Create mirrored vertices & faces
-        std::unordered_map<uint64_t, uint64_t> mirrorVertMap;
-        std::vector<PGVertexRecord> allVerts = baseVerts;
-        for (const auto& v : baseVerts) {
-            if (weldCenter && centerVerts.count(v.id)) {
-                mirrorVertMap[v.id] = v.id;
-            } else {
-                uint64_t mid = nextID++;
-                PGVertexRecord mv = v;
-                mv.id = mid;
-                mv.position = mirrorPoint(v.position, axis);
-                allVerts.push_back(mv);
-                mirrorVertMap[v.id] = mid;
-            }
-        }
-
-        std::vector<FaceSpec> allFaces;
-        allFaces.reserve(activeBaseFaces.size() * 2);
-        for (const auto& fs : activeBaseFaces) {
-            allFaces.push_back(fs);
-        }
-        for (const auto& fs : activeBaseFaces) {
-            FaceSpec mf;
-            mf.id = nextID++;
-            mf.materialSlot = fs.materialSlot;
-            mf.flags = fs.flags;
-            size_t n = fs.vertexIDs.size();
-            mf.vertexIDs.reserve(n);
-            mf.uvs.reserve(n);
-            mf.cornerFlags.reserve(n);
-            // Reverse winding for reflection!
-            for (size_t k = 0; k < n; ++k) {
-                size_t src = n - 1 - k;
-                mf.vertexIDs.push_back(mirrorVertMap.at(fs.vertexIDs[src]));
-                mf.uvs.push_back(fs.uvs[src]);
-                mf.cornerFlags.push_back(fs.cornerFlags[src]);
-            }
-            allFaces.push_back(std::move(mf));
-        }
-
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, allVerts, allFaces, nullptr, true);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        return mirrorWithTopologyChange(*mesh, axis, weldCenter, weldTolerance, bisect,
+                                        effectiveLimit(maxTriangles), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
@@ -319,7 +605,6 @@ PGStatus pg_modifier_mirror(
 
 PGPreflightResult pg_modifier_preflight_array(PGMeshRef mesh, uint32_t count, uint64_t maxTriangles) {
     if (!mesh || count == 0) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mesh or array count == 0");
-    if (count > 256) return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Array count exceeds maximum limit of 256", 0, 0, 0, 0);
     uint64_t limit = effectiveLimit(maxTriangles);
     uint64_t tris = countMeshTriangles(*mesh);
     bool ov = false;
@@ -328,9 +613,31 @@ PGPreflightResult pg_modifier_preflight_array(PGMeshRef mesh, uint32_t count, ui
     uint64_t estT = safeMul(tris, count, ov);
     uint64_t estC = safeMul(mesh->corners.size(), count, ov);
     uint64_t estB = estimateBytes(estV, estF, estC);
-    if (ov || estT > limit) {
+    const uint64_t estimatedEdges = safeMul(mesh->edges.size(), count, ov);
+    const uint64_t edgeBytes = safeMul(estimatedEdges, sizeof(PGEdgeRecord) + 48, ov);
+    const uint64_t matrixBytes = safeMul(count, sizeof(ReplicaTransform) + 1, ov);
+    if (ov || estB > UINT64_MAX - edgeBytes || estB + edgeBytes > UINT64_MAX - matrixBytes ||
+        std::max({estV, estF, estC, estimatedEdges}) > UINT32_MAX) {
+        return makePreflightError(PG_ERR_OVERFLOW, "Array exceeds index or memory capacity", estV, estF, estT, UINT64_MAX);
+    }
+    estB += edgeBytes + matrixBytes;
+    if (count > 256 && !maxTriangles) {
+        return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "More than 256 copies requires an explicit triangle budget", estV, estF, estT, estB);
+    }
+    if (estT > limit) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Array modifier exceeds triangle limit", estV, estF, estT, estB);
     }
+#if defined(__APPLE__)
+    // A triangle budget alone cannot bound very large arrays of loose points.
+    static const uint64_t hostMemory = [] {
+        uint64_t bytes = 0;
+        size_t size = sizeof(bytes);
+        return sysctlbyname("hw.memsize", &bytes, &size, nullptr, 0) == 0 ? bytes : uint64_t{0};
+    }();
+    if (hostMemory && estB > hostMemory) {
+        return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Array estimate exceeds physical memory", estV, estF, estT, estB);
+    }
+#endif
     return makePreflightError(PG_OK, "OK", estV, estF, estT, estB);
 }
 
@@ -367,61 +674,14 @@ PGStatus pg_modifier_array(
     auto pre = pg_modifier_preflight_array(mesh, count, maxTriangles);
     if (pre.status != PG_OK) {
         DiagBuilder db;
-        db.add(pre.status, PG_DOMAIN_FACE, 0, static_cast<double>(count), 256.0, pre.message);
+        db.add(pre.status, PG_DOMAIN_FACE, 0, static_cast<double>(pre.estimatedTriangles), static_cast<double>(effectiveLimit(maxTriangles)), pre.message);
         db.flush(outDiagnostics);
         return pre.status;
     }
 
     try {
         PGMat4d stepMat = mat4Mul(mat4Translate(offset), mat4Mul(mat4RotateEulerXYZ(rotationRadians), mat4Scale(scale)));
-        PGMat4d curMat = mat4Identity();
-
-        uint64_t nextID = mesh->nextID;
-        std::vector<PGVertexRecord> allVerts;
-        allVerts.reserve(mesh->vertices.size() * count);
-        std::vector<FaceSpec> allFaces;
-        allFaces.reserve(mesh->faces.size() * count);
-
-        for (uint32_t copy = 0; copy < count; ++copy) {
-            double det = mat4Det3(curMat);
-            if (std::abs(det) < 1e-18 || mat4MinColumnLength(curMat) < 1e-6) {
-                DiagBuilder db;
-                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, det, 1e-6, "Cumulative array scale collapsed below tolerance");
-                db.flush(outDiagnostics);
-                return PG_ERR_DEGENERATE_GEOMETRY;
-            }
-            bool flip = (det < 0.0);
-
-            std::unordered_map<uint64_t, uint64_t> vMap;
-            vMap.reserve(mesh->vertices.size());
-            for (const auto& v : mesh->vertices) {
-                uint64_t vid = (copy == 0) ? v.id : nextID++;
-                PGVertexRecord nv = v;
-                nv.id = vid;
-                nv.position = (copy == 0) ? v.position : mat4TransformPoint(curMat, v.position);
-                allVerts.push_back(nv);
-                vMap[v.id] = vid;
-            }
-
-            for (const auto& f : mesh->faces) {
-                FaceSpec fs;
-                fs.id = (copy == 0) ? f.id : nextID++;
-                fs.materialSlot = f.materialSlot;
-                fs.flags = f.flags;
-                for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    uint32_t src = flip ? (f.cornerCount - 1 - k) : k;
-                    const auto& c = mesh->corners[f.cornerStart + src];
-                    fs.vertexIDs.push_back(vMap.at(c.vertexID));
-                    fs.uvs.push_back(c.uv);
-                    fs.cornerFlags.push_back(c.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
-                }
-                allFaces.push_back(std::move(fs));
-            }
-            curMat = mat4Mul(stepMat, curMat);
-        }
-
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, allVerts, allFaces, nullptr, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        return replicateMesh(*mesh, count, stepMat, outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
@@ -642,260 +902,421 @@ PGStatus pg_modifier_solidify(
 // Catmull-Clark Subdivision Modifier
 // ============================================================================
 
+#include <array>
+#include <mutex>
+
 PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles) {
+    PGTraceSpan trace("Subdivide.preflight");
     if (!mesh) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Null mesh");
-    if (levels > 3) return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Subdivision levels capped at 3");
-    uint64_t limit = effectiveLimit(maxTriangles);
+    if ((!maxTriangles && levels > 3) || levels > 32)
+        return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Subdivision needs an explicit, representable triangle budget");
 
-    if (levels == 0) {
-        uint64_t tris = countMeshTriangles(*mesh);
-        uint64_t bytes = estimateBytes(mesh->vertices.size(), mesh->faces.size(), mesh->corners.size());
-        if (tris > limit) return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Mesh already exceeds triangle limit", mesh->vertices.size(), mesh->faces.size(), tris, bytes);
-        return makePreflightError(PG_OK, "OK", mesh->vertices.size(), mesh->faces.size(), tris, bytes);
+    uint64_t v = mesh->vertices.size(), e = mesh->edges.size(), f = mesh->faces.size(), c = mesh->corners.size();
+    uint64_t nextID = mesh->nextID;
+    const uint64_t limit = effectiveLimit(maxTriangles);
+    if (!levels) {
+        const uint64_t tris = countMeshTriangles(*mesh);
+        return makePreflightError(tris <= limit ? PG_OK : PG_ERR_LIMIT_EXCEEDED,
+            tris <= limit ? "OK" : "Mesh already exceeds triangle limit", v, f, tris, estimateBytes(v, f, c));
     }
 
-    // Level 1 turns every face into cornerCount quads -> totalCorners quads!
-    // Each subsequent level multiplies quad count by 4.
-    bool ov = false;
-    uint64_t estFaces = mesh->corners.size();
-    uint64_t estVerts = mesh->vertices.size() + mesh->edges.size() + mesh->faces.size();
-    uint64_t estEdges = safeMul(mesh->edges.size(), 2, ov) + mesh->corners.size();
-
-    for (uint32_t l = 1; l < levels; ++l) {
-        uint64_t nextFaces = safeMul(estFaces, 4, ov);
-        uint64_t nextVerts = estVerts + estEdges + estFaces;
-        uint64_t nextEdges = safeMul(estEdges, 2, ov) + safeMul(estFaces, 4, ov);
-        estFaces = nextFaces;
-        estVerts = nextVerts;
-        estEdges = nextEdges;
+    // Every step consumes 32-bit-indexable domains, so these 64-bit sums and
+    // products are bounded independently of user-supplied levels and limits.
+    constexpr uint64_t maxIndex = UINT32_MAX - 1;
+    uint64_t bytes = 0;
+    for (uint32_t step = 0; step < levels; ++step) {
+        if (v > maxIndex || e > maxIndex || f > maxIndex || c > maxIndex)
+            return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Subdivision input exceeds index capacity");
+        const uint64_t newV = v + e + f, newE = 2 * e + c, newF = c, newC = 4 * c;
+        const uint64_t freshIDs = e + f + newE + newF + newC;
+        // Include index tables, adjacency, old/new levels and stencil scratch.
+        bytes = 2 * (newV * 256 + newE * 192 + newF * 128 + newC * 176);
+        if (newV > maxIndex || newE > maxIndex || newC > maxIndex ||
+            !nextID || freshIDs >= UINT64_MAX - nextID)
+            return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Subdivision exceeds index or ID capacity",
+                                      newV, newF, 2 * newF, bytes);
+        v = newV; e = newE; f = newF; c = newC;
+        nextID += freshIDs;
     }
-
-    uint64_t estTris = safeMul(estFaces, 2, ov);
-    uint64_t estCorners = safeMul(estFaces, 4, ov);
-    uint64_t estBytes = estimateBytes(estVerts, estFaces, estCorners);
-
-    if (ov || estTris > limit) {
-        return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Catmull-Clark subdivision exceeds triangle limit", estVerts, estFaces, estTris, estBytes);
-    }
-    return makePreflightError(PG_OK, "OK", estVerts, estFaces, estTris, estBytes);
+    if (2 * f > limit)
+        return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Catmull-Clark subdivision exceeds triangle limit",
+                                  v, f, 2 * f, bytes);
+    return makePreflightError(PG_OK, "OK", v, f, 2 * f, bytes);
 }
 
 namespace {
 
-PGMeshOpaque* catmullClarkOnce(const PGMeshOpaque& src, bool preserveBoundaries) {
-    size_t nv = src.vertices.size();
-    size_t ne = src.edges.size();
-    size_t nf = src.faces.size();
+// A child topology owns its stencil. No position, mask, UV, crease or normal
+// sample is cached. An entry expires when either the source or result is freed.
+struct SubdivisionTopology final : PGMeshDerivedTopology {
+    struct Edge { uint32_t a, b, left, right; };
+    std::vector<Edge> inputs;
+    std::vector<uint32_t> halfEdges;
+    bool hasLooseEdges = false;
+};
 
-    uint64_t nextID = src.nextID;
-    std::vector<PGVertexRecord> outVerts;
-    outVerts.reserve(nv + ne + nf);
+struct SubdivisionCache {
+    struct Entry {
+        std::weak_ptr<PGMeshDerivedTopology> source;
+        uint64_t nextID = 0;
+        std::weak_ptr<SubdivisionTopology> child;
+    };
+    std::mutex lock;
+    std::array<Entry, 16> slots;
+    size_t cursor = 0;
 
-    // 1. Face points
-    std::vector<PGVec3d> facePts(nf, {0, 0, 0});
-    std::vector<float> faceMasks(nf, 0.0f);
-    std::vector<uint64_t> facePtID(nf, 0);
-    std::vector<PGVec2f> faceCenterUV(nf, {0.0f, 0.0f});
-
-    for (size_t fi = 0; fi < nf; ++fi) {
-        const auto& f = src.faces[fi];
-        PGVec3d sumP{0, 0, 0};
-        double sumU = 0.0, sumV = 0.0;
-        float sumM = 0.0f;
-        for (uint32_t k = 0; k < f.cornerCount; ++k) {
-            const auto& c = src.corners[f.cornerStart + k];
-            const auto& v = src.vertices[src.vertIndex.at(c.vertexID)];
-            sumP = add(sumP, v.position);
-            sumM += v.mask;
-            sumU += c.uv.x;
-            sumV += c.uv.y;
-        }
-        double inv = 1.0 / static_cast<double>(f.cornerCount);
-        facePts[fi] = mul(sumP, inv);
-        faceMasks[fi] = sumM * static_cast<float>(inv);
-        faceCenterUV[fi] = {static_cast<float>(sumU * inv), static_cast<float>(sumV * inv)};
-    }
-
-    // 2. Edge points and midpoints
-    std::vector<PGVec3d> edgeMids(ne);
-    std::vector<PGVec3d> edgePts(ne);
-    std::vector<float> edgeMasks(ne);
-    std::vector<uint8_t> edgeIsBoundary(ne, 0);
-    std::vector<uint64_t> edgePtID(ne, 0);
-
-    for (size_t ei = 0; ei < ne; ++ei) {
-        const auto& e = src.edges[ei];
-        const auto& v0 = src.vertices[src.vertIndex.at(e.v0)];
-        const auto& v1 = src.vertices[src.vertIndex.at(e.v1)];
-        edgeMids[ei] = lerp(v0.position, v1.position, 0.5);
-        edgeMasks[ei] = 0.5f * (v0.mask + v1.mask);
-
-        const auto& ec = src.edgeCorners[ei];
-        if (ec.size() == 2) {
-            uint32_t f0 = src.cornerFace[ec[0]];
-            uint32_t f1 = src.cornerFace[ec[1]];
-            edgePts[ei] = mul(add(add(v0.position, v1.position), add(facePts[f0], facePts[f1])), 0.25);
-        } else {
-            edgeIsBoundary[ei] = 1;
-            edgePts[ei] = edgeMids[ei];
-        }
-    }
-
-    // 3. Updated original vertices
-    std::vector<uint64_t> origVertID(nv);
-    for (size_t vi = 0; vi < nv; ++vi) {
-        const auto& v = src.vertices[vi];
-        origVertID[vi] = v.id;
-
-        std::vector<uint32_t> bNeighbors;
-        for (uint32_t ei : src.vertexEdges[vi]) {
-            if (edgeIsBoundary[ei]) {
-                const auto& e = src.edges[ei];
-                uint64_t otherID = (e.v0 == v.id) ? e.v1 : e.v0;
-                bNeighbors.push_back(src.vertIndex.at(otherID));
+    std::shared_ptr<SubdivisionTopology> lookup(const PGMeshOpaque& mesh) {
+        std::lock_guard guard(lock);
+        for (const auto& entry : slots) {
+            if (entry.nextID == mesh.nextID && entry.source.lock() == mesh.sharedTopo) {
+                if (auto child = entry.child.lock()) return child;
             }
         }
+        return {};
+    }
 
-        PGVec3d newPos = v.position;
-        if (!bNeighbors.empty()) {
-            if (preserveBoundaries) {
-                if (bNeighbors.size() == 2) {
-                    // Cubic B-spline boundary crease: 3/4 * P + 1/8 * (B0 + B1)
-                    newPos = add(mul(v.position, 0.75),
-                                 mul(add(src.vertices[bNeighbors[0]].position,
-                                         src.vertices[bNeighbors[1]].position), 0.125));
-                } else {
-                    // Corner / dart stays pinned
-                    newPos = v.position;
-                }
-            } else {
-                // Non-preserving boundary: midpoint average of boundary neighbors
-                PGVec3d avg{0, 0, 0};
-                for (uint32_t nb : bNeighbors) avg = add(avg, src.vertices[nb].position);
-                avg = mul(avg, 1.0 / static_cast<double>(bNeighbors.size()));
-                newPos = lerp(v.position, avg, 0.25);
+    void store(const PGMeshOpaque& mesh, const std::shared_ptr<SubdivisionTopology>& child) {
+        std::lock_guard guard(lock);
+        slots[cursor++ % slots.size()] = {mesh.sharedTopo, mesh.nextID, child};
+    }
+};
+
+template<class Fill>
+void subdivisionFill(size_t size, const Fill& fill) {
+    constexpr size_t chunk = 2048;
+    parallelReplicaRanges((size + chunk - 1) / chunk, size, [&](size_t block) noexcept {
+        for (size_t i = block * chunk, end = std::min(size, (block + 1) * chunk); i < end; ++i)
+            fill(static_cast<uint32_t>(i));
+    });
+}
+
+std::shared_ptr<SubdivisionTopology> subdivisionStencil(const PGMeshOpaque& src) {
+    PGTraceSpan trace("Subdivide.stencil");
+    auto stencil = std::make_shared<SubdivisionTopology>();
+    stencil->inputs.resize(src.edges.size());
+    stencil->halfEdges.resize(src.corners.size());
+    for (uint32_t i = 0; i < src.edges.size(); ++i) {
+        const auto& e = src.edges[i];
+        const auto& uses = src.edgeCorners[i];
+        auto& edge = stencil->inputs[i];
+        edge = {src.vertIndex.at(e.v0), src.vertIndex.at(e.v1), kInvalidIdx, kInvalidIdx};
+        if (uses.empty()) stencil->hasLooseEdges = true;
+        if (uses.size() == 2) {
+            edge.left = src.cornerFace[uses[0]];
+            edge.right = src.cornerFace[uses[1]];
+        }
+        for (uint32_t c : uses) {
+            stencil->halfEdges[c] = 2 * i + (src.corners[c].vertexID == e.v1);
+        }
+    }
+    return stencil;
+}
+
+struct SubdivisionAttributes {
+    PGVec2f uv{};
+    PGVec3f normal{};
+    uint32_t flags = 0;
+};
+
+// Only interpolate split normals across corners of the same face. UV pins
+// belong to the original corner, and an unmapped input stays visible as such.
+SubdivisionAttributes subdivisionAverage(PGVec2f uv, PGVec3d sum, uint32_t flags, bool allNormals) {
+    SubdivisionAttributes result{uv, {}, flags & PG_CORNER_UNMAPPED_UV};
+    if (allNormals && lengthSq(sum) > 1e-24) {
+        result.normal = toVec3f(normalize(sum));
+        result.flags |= PG_CORNER_HAS_SPLIT_NORMAL;
+    }
+    return result;
+}
+
+SubdivisionAttributes subdivisionMidpoint(const PGCornerRecord& a, const PGCornerRecord& b) {
+    return subdivisionAverage(lerpUV(a.uv, b.uv, 0.5), add(toVec3d(a.splitNormal), toVec3d(b.splitNormal)),
+                              a.flags | b.flags, (a.flags & b.flags & PG_CORNER_HAS_SPLIT_NORMAL) != 0);
+}
+
+// Only original vertex IDs are sparse. All newly generated domains are dense.
+// Form adjacency directly from the subdivision stencil, without rebuilding
+// hash tables or resolving the same ID for every incident face.
+void indexSubdivision(const PGMeshOpaque& src, PGMeshOpaque& out, const SubdivisionTopology& stencil) {
+    const uint32_t nv = src.vertices.size(), ne = src.edges.size(), nf = src.faces.size(), nc = src.corners.size();
+    PGTraceSpan trace("Subdivide.index");
+    const uint64_t halfEdge = src.nextID + ne + nf;
+    out.sharedTopo->prototype = src.sharedTopo;
+    out.vertIndex.generated(src.nextID, ne + nf, &src.vertIndex);
+    out.edgeIndex.generated(halfEdge, out.edges.size());
+    out.faceIndex.generated(halfEdge + out.edges.size(), nc);
+    out.cornerIndex.generated(halfEdge + out.edges.size() + nc, 4 * nc);
+    out.cornerVert.resize(4 * nc);
+    out.cornerFace.resize(4 * nc);
+    out.cornerNext.resize(4 * nc);
+    out.cornerPrev.resize(4 * nc);
+    out.cornerTwin.assign(4 * nc, kInvalidIdx);
+    subdivisionFill(nc, [&](uint32_t c) {
+        const uint32_t start = 4 * c;
+        out.cornerVert[start] = src.cornerVert[c];
+        out.cornerVert[start + 1] = nv + stencil.halfEdges[c] / 2;
+        out.cornerVert[start + 2] = nv + ne + src.cornerFace[c];
+        out.cornerVert[start + 3] = nv + stencil.halfEdges[src.cornerPrev[c]] / 2;
+        for (uint32_t k = 0; k < 4; ++k) {
+            out.cornerFace[start + k] = c;
+            out.cornerNext[start + k] = start + ((k + 1) & 3);
+            out.cornerPrev[start + k] = start + ((k + 3) & 3);
+        }
+    });
+    out.vertexCorners.build(out.vertices.size(), [&](auto add) {
+        for (uint32_t i = 0; i < 4 * nc; ++i) add(out.cornerVert[i], i);
+    });
+    out.vertexEdges.build(out.vertices.size(), [&](auto add) {
+        for (uint32_t i = 0; i < ne; ++i) {
+            add(stencil.inputs[i].a, 2 * i);
+            add(nv + i, 2 * i);
+            add(stencil.inputs[i].b, 2 * i + 1);
+            add(nv + i, 2 * i + 1);
+        }
+        for (uint32_t c = 0; c < nc; ++c) {
+            add(out.cornerVert[4 * c + 1], 2 * ne + c);
+            add(out.cornerVert[4 * c + 2], 2 * ne + c);
+        }
+    });
+    out.edgeCorners.build(out.edges.size(), [&](auto add) {
+        for (uint32_t i = 0; i < 4 * nc; ++i) add(out.corners[i].edgeID - halfEdge, i);
+    });
+    subdivisionFill(out.edges.size(), [&](uint32_t i) {
+        const auto uses = out.edgeCorners[i];
+        if (uses.size() == 2) {
+            out.cornerTwin[uses[0]] = uses[1];
+            out.cornerTwin[uses[1]] = uses[0];
+        }
+    });
+}
+
+// Starting with a validated manifold, splitting each edge into two and joining
+// each edge point to the incident face points preserves fan connectivity,
+// orientation and corner ownership. Dedicated ID ranges prevent collisions.
+// Geometry and interpolated data still require checking at the new tolerance.
+bool regularSubdivision(const PGMeshOpaque& out) {
+    PGTraceSpan trace("Subdivide.validate.fast");
+    std::atomic<bool> valid = true;
+    const auto tolerance2 = out.tolerance * out.tolerance;
+    subdivisionFill(out.vertices.size(), [&](uint32_t i) {
+        const auto& v = out.vertices[i];
+        if (!isFinite(v.position) || !isFinite(v.mask)) valid.store(false, std::memory_order_relaxed);
+    });
+    subdivisionFill(out.faces.size(), [&](uint32_t i) {
+        const auto& face = out.faces[i];
+        for (uint32_t k = 0; k < 4; ++k) {
+            const uint32_t c = face.cornerStart + k;
+            const auto& a = out.vertices[out.cornerVert[c]];
+            const auto& b = out.vertices[out.cornerVert[out.cornerNext[c]]];
+            if (!isFinite(out.corners[c].uv) || !(distSq(a.position, b.position) > tolerance2)) {
+                valid.store(false, std::memory_order_relaxed);
+                return;
             }
-        } else {
-            // Interior vertex
-            size_t nFaces = src.vertexCorners[vi].size();
-            size_t nEdges = src.vertexEdges[vi].size();
-            if (nFaces > 0 && nEdges > 0) {
-                PGVec3d F{0, 0, 0};
-                for (uint32_t ci : src.vertexCorners[vi]) {
-                    F = add(F, facePts[src.cornerFace[ci]]);
-                }
-                F = mul(F, 1.0 / static_cast<double>(nFaces));
+        }
+        if (!isRegularTriangleOrQuad(out, face, out.tolerance)) valid.store(false, std::memory_order_relaxed);
+    });
+    return valid.load();
+}
 
-                PGVec3d R{0, 0, 0};
-                for (uint32_t ei : src.vertexEdges[vi]) {
-                    R = add(R, edgeMids[ei]);
-                }
-                R = mul(R, 1.0 / static_cast<double>(nEdges));
+std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
+    const PGMeshOpaque& src, bool preserveBoundaries, bool pinBoundaryCorners
+) {
+    static SubdivisionCache cache;
+    auto stencil = cache.lookup(src);
+    const bool reuse = bool(stencil);
+    if (!reuse) stencil = subdivisionStencil(src);
+    auto out = std::make_unique<PGMeshOpaque>(stencil);
+    std::memcpy(out->uuid, src.uuid, sizeof(out->uuid));
+    const uint32_t nv = src.vertices.size(), ne = src.edges.size(), nf = src.faces.size(), nc = src.corners.size();
 
-                double n = static_cast<double>(nFaces);
-                newPos = mul(add(add(F, mul(R, 2.0)), mul(v.position, n - 3.0)), 1.0 / n);
+    // One point per edge and face, two halves per edge, one spoke and one quad
+    // per corner. Disjoint ranges keep identity independent of thread ordering.
+    const uint64_t edgePoint = src.nextID;
+    const uint64_t facePoint = edgePoint + ne;
+    const uint64_t halfEdge = facePoint + nf;
+    const uint64_t spoke = halfEdge + 2 * ne;
+    const uint64_t quad = spoke + nc;
+    const uint64_t corner = quad + nc;
+    out->nextID = corner + 4 * nc;
+    std::vector<SubdivisionAttributes> faceValues;
+    std::vector<PGVec3d> midpoints;
+    std::vector<uint8_t> sharp;
+    {
+        PGTraceSpan trace("Subdivide.allocate");
+        out->vertices.resize(nv + ne + nf);
+        out->edges.resize(2 * ne + nc);
+        out->faces.resize(nc);
+        out->corners.resize(4 * nc, PGCornerRecord{});
+        faceValues.resize(nf);
+        midpoints.resize(ne);
+        sharp.resize(ne);
+    }
+    {
+        PGTraceSpan trace("Subdivide.fill");
+        subdivisionFill(nf, [&](uint32_t fi) {
+            const auto& face = src.faces[fi];
+            PGVec3d sum{}, normals{};
+            double u = 0, v = 0, mask = 0;
+            uint32_t flags = 0;
+            bool allNormals = true;
+            for (uint32_t c = face.cornerStart; c < face.cornerStart + face.cornerCount; ++c) {
+                const auto& p = src.vertices[src.cornerVert[c]];
+                const auto& loop = src.corners[c];
+                sum = add(sum, p.position);
+                mask += p.mask;
+                u += loop.uv.x; v += loop.uv.y;
+                flags |= loop.flags;
+                allNormals &= bool(loop.flags & PG_CORNER_HAS_SPLIT_NORMAL);
+                normals = add(normals, toVec3d(loop.splitNormal));
             }
-        }
-        outVerts.push_back({v.id, newPos, v.mask});
+            const double inv = 1.0 / face.cornerCount;
+            out->vertices[nv + ne + fi] = {facePoint + fi, mul(sum, inv), float(mask * inv)};
+            faceValues[fi] = subdivisionAverage({float(u * inv), float(v * inv)}, normals, flags, allNormals);
+        });
+
+        subdivisionFill(ne, [&](uint32_t i) {
+            const auto& e = src.edges[i];
+            const auto& indices = stencil->inputs[i];
+            const auto& a = src.vertices[indices.a];
+            const auto& b = src.vertices[indices.b];
+            const PGVec3d midpoint = lerp(a.position, b.position, 0.5);
+            midpoints[i] = midpoint;
+            sharp[i] = indices.left == kInvalidIdx || (e.flags & PG_EDGE_CREASE);
+            PGVec3d point = midpoint;
+            if (!sharp[i]) {
+                const auto& left = out->vertices[nv + ne + indices.left];
+                const auto& right = out->vertices[nv + ne + indices.right];
+                point = mul(add(add(a.position, b.position), add(left.position, right.position)), 0.25);
+            }
+            out->vertices[nv + i] = {edgePoint + i, point, (a.mask + b.mask) * 0.5f};
+            out->edges[2 * i] = {halfEdge + 2 * i, e.v0, edgePoint + i, e.flags};
+            out->edges[2 * i + 1] = {halfEdge + 2 * i + 1, e.v1, edgePoint + i, e.flags};
+        });
+
+        subdivisionFill(nv, [&](uint32_t i) {
+            const auto& p = src.vertices[i];
+            const auto& edges = src.vertexEdges[i];
+            const auto& corners = src.vertexCorners[i];
+            uint32_t creases = 0;
+            bool explicitCrease = false;
+            PGVec3d neighbors{}, edgeSum{};
+            for (uint32_t ei : edges) {
+                edgeSum = add(edgeSum, midpoints[ei]);
+                if (!sharp[ei]) continue;
+                explicitCrease |= bool(src.edges[ei].flags & PG_EDGE_CREASE);
+                const auto& edge = stencil->inputs[ei];
+                neighbors = add(neighbors, src.vertices[edge.a == i ? edge.b : edge.a].position);
+                ++creases;
+            }
+            PGVec3d position = p.position;
+            if (creases == 2) {
+                if (!pinBoundaryCorners || corners.size() != 1)
+                    position = add(mul(p.position, 0.75), mul(neighbors, 0.125));
+            } else if (creases && !explicitCrease && !preserveBoundaries) {
+                position = lerp(p.position, mul(neighbors, 1.0 / creases), 0.25);
+            } else if (creases < 2 && !corners.empty() && !edges.empty()) {
+                PGVec3d faceSum{};
+                for (uint32_t c : corners)
+                    faceSum = add(faceSum, out->vertices[nv + ne + src.cornerFace[c]].position);
+                const double n = static_cast<double>(corners.size());
+                const auto f = mul(faceSum, 1.0 / n);
+                const auto r = mul(edgeSum, 1.0 / edges.size());
+                position = mul(add(add(f, mul(r, 2.0)), mul(p.position, n - 3.0)), 1.0 / n);
+            }
+            out->vertices[i] = {p.id, position, p.mask};
+        });
+
+        subdivisionFill(nc, [&](uint32_t c) {
+            const uint32_t fi = src.cornerFace[c], prev = src.cornerPrev[c];
+            const auto& face = src.faces[fi];
+            const auto& loop = src.corners[c];
+            const uint32_t nextHalf = stencil->halfEdges[c], prevHalf = stencil->halfEdges[prev] ^ 1;
+            const uint64_t nextID = edgePoint + nextHalf / 2, prevID = edgePoint + prevHalf / 2;
+            out->edges[2 * ne + c] = {spoke + c, nextID, facePoint + fi, PG_EDGE_NONE};
+            out->faces[c] = {quad + c, 4 * c, 4, face.materialSlot, face.flags};
+            auto emit = [&](uint32_t offset, uint64_t vertex, uint64_t edge, SubdivisionAttributes values) {
+                const uint32_t index = 4 * c + offset;
+                out->corners[index] = {corner + index, vertex, edge, values.uv, values.normal, values.flags};
+            };
+            emit(0, loop.vertexID, halfEdge + nextHalf, {loop.uv, loop.splitNormal, loop.flags});
+            emit(1, nextID, spoke + c, subdivisionMidpoint(loop, src.corners[src.cornerNext[c]]));
+            emit(2, facePoint + fi, spoke + prev, faceValues[fi]);
+            emit(3, prevID, halfEdge + prevHalf, subdivisionMidpoint(loop, src.corners[prev]));
+        });
     }
-
-    // Add edge point vertices & propagate edge flags to child half-edges
-    std::unordered_map<EdgeKey, std::pair<uint64_t, uint32_t>, EdgeKeyHash> preservedEdges;
-    preservedEdges.reserve(ne * 2);
-    for (size_t ei = 0; ei < ne; ++ei) {
-        uint64_t eid = nextID++;
-        edgePtID[ei] = eid;
-        outVerts.push_back({eid, edgePts[ei], edgeMasks[ei]});
-        if (src.edges[ei].flags != PG_EDGE_NONE) {
-            preservedEdges[EdgeKey(src.edges[ei].v0, eid)] = {nextID++, src.edges[ei].flags};
-            preservedEdges[EdgeKey(src.edges[ei].v1, eid)] = {nextID++, src.edges[ei].flags};
-        }
+    if (!reuse) {
+        indexSubdivision(src, *out, *stencil);
+        cache.store(src, stencil);
     }
-
-    // Add face point vertices
-    for (size_t fi = 0; fi < nf; ++fi) {
-        uint64_t fid = nextID++;
-        facePtID[fi] = fid;
-        outVerts.push_back({fid, facePts[fi], faceMasks[fi]});
+    {
+        PGTraceSpan trace("Subdivide.bounds");
+        out->refreshBounds();
     }
-
-    // 4. Emit child quads: one per corner of src
-    std::vector<FaceSpec> outFaces;
-    outFaces.reserve(src.corners.size());
-    for (size_t fi = 0; fi < nf; ++fi) {
-        const auto& f = src.faces[fi];
-        uint64_t fpID = facePtID[fi];
-        PGVec2f fUV = faceCenterUV[fi];
-
-        for (uint32_t k = 0; k < f.cornerCount; ++k) {
-            uint32_t cCurr = f.cornerStart + k;
-            uint32_t cNext = f.cornerStart + ((k + 1) % f.cornerCount);
-            uint32_t cPrev = f.cornerStart + ((k + f.cornerCount - 1) % f.cornerCount);
-
-            uint64_t vID = src.corners[cCurr].vertexID;
-            uint32_t eNextIdx = src.edgeIndex.at(src.corners[cCurr].edgeID);
-            uint32_t ePrevIdx = src.edgeIndex.at(src.corners[cPrev].edgeID);
-
-            PGVec2f uvCurr = src.corners[cCurr].uv;
-            PGVec2f uvNext = lerpUV(uvCurr, src.corners[cNext].uv, 0.5);
-            PGVec2f uvPrev = lerpUV(uvCurr, src.corners[cPrev].uv, 0.5);
-
-            FaceSpec qf;
-            qf.id = nextID++;
-            qf.materialSlot = f.materialSlot;
-            qf.flags = f.flags;
-            qf.vertexIDs = {vID, edgePtID[eNextIdx], fpID, edgePtID[ePrevIdx]};
-            qf.uvs = {uvCurr, uvNext, fUV, uvPrev};
-            qf.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
-            outFaces.push_back(std::move(qf));
-        }
+    // A loose edge has no incident quad to witness its length. Route such cases,
+    // concave quads and borderline floating-point inputs to full validation.
+    if (src.validated.load() && !stencil->hasLooseEdges && regularSubdivision(*out)) {
+        out->validated.store(true);
     }
-
-    return buildMeshFromSpecs(src.uuid, nextID, outVerts, outFaces, &preservedEdges, false);
+    return out;
 }
 
 } // namespace
 
-PGStatus pg_modifier_subdivide(
-    PGMeshRef mesh,
-    uint32_t levels,
-    bool preserveBoundaries,
-    uint64_t maxTriangles,
-    PGMeshRef* outMesh,
-    PGDiagnosticList* outDiagnostics
+PGStatus pg_modifier_subdivide_with_corners(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 ) {
+    PGTraceSpan operation("Subdivide");
     if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
+    *outMesh = nullptr;
     if (mesh->readOnlyPreview) {
         DiagBuilder db;
         db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, 0, "Cannot apply modifier to read-only preview mesh");
         db.flush(outDiagnostics);
         return PG_ERR_UNSUPPORTED_OPERATION;
     }
-
-    auto pre = pg_modifier_preflight_subdivide(mesh, levels, maxTriangles);
+    const auto pre = pg_modifier_preflight_subdivide(mesh, levels, maxTriangles);
     if (pre.status != PG_OK) {
         DiagBuilder db;
-        db.add(pre.status, PG_DOMAIN_FACE, 0, static_cast<double>(pre.estimatedTriangles), static_cast<double>(effectiveLimit(maxTriangles)), pre.message);
+        db.add(pre.status, PG_DOMAIN_FACE, 0, static_cast<double>(pre.estimatedTriangles),
+               static_cast<double>(effectiveLimit(maxTriangles)), pre.message);
         db.flush(outDiagnostics);
         return pre.status;
     }
-
     if (levels == 0) {
         *outMesh = pg_mesh_clone(mesh);
-        return PG_OK;
+        return *outMesh ? PG_OK : PG_ERR_OUT_OF_MEMORY;
     }
-
     try {
-        PGMeshOpaque* cur = pg_mesh_clone(mesh);
-        for (uint32_t l = 0; l < levels; ++l) {
-            PGMeshOpaque* next = catmullClarkOnce(*cur, preserveBoundaries);
-            pg_mesh_release(cur);
-            cur = next;
+        if (!mesh->validated.load()) {
+            PGTraceSpan trace("Subdivide.validate.input");
+            const auto status = pg_mesh_validate(mesh, outDiagnostics);
+            if (status != PG_OK) return status;
         }
-        return validateAndPublish(cur, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> current;
+        for (uint32_t level = 0; level < levels; ++level) {
+            current = catmullClarkOnce(current ? *current : *mesh, preserveBoundaries, pinBoundaryCorners);
+            if (!current->validated.load()) {
+                PGTraceSpan trace("Subdivide.validate.full");
+                const auto status = pg_mesh_validate(current.get(), outDiagnostics);
+                if (status != PG_OK) return status;
+            }
+        }
+        if (outDiagnostics) *outDiagnostics = {};
+        PGTraceSpan trace("Subdivide.handoff");
+        *outMesh = current.release();
+        return PG_OK;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
+}
+
+PGStatus pg_modifier_subdivide(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, uint64_t maxTriangles,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    return pg_modifier_subdivide_with_corners(mesh, levels, preserveBoundaries, false,
+                                              maxTriangles, outMesh, outDiagnostics);
 }

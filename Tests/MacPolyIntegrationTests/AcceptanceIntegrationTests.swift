@@ -1640,3 +1640,60 @@ private struct SplitMix64: Sendable {
         return copy
     }
 }
+
+extension AcceptanceIntegrationTests {
+    func testQ08CreasedCageApplyUndoAndReopen() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let meshID = try XCTUnwrap(object.kind.meshData?.meshID)
+        let cage = try XCTUnwrap(scene.meshes[meshID])
+        let crease = UInt32(PG_EDGE_CREASE.rawValue)
+        let flagged = try cage.setEdgeFlags(edgeIDs: [cage.edges[0].id], setFlags: crease).get().mesh
+        scene.meshes[meshID] = flagged.clone(withNewID: meshID)
+        let history = TransactionHistory(initialSnapshot: scene)
+        let refine = ModifierSpec(kind: .subdivide(levels: 4, viewportLevels: 1, preserveBoundaries: true,
+                                                    pinBoundaryCorners: true))
+        let array = ModifierSpec(kind: .array(count: 257, offset: SIMD3(2, 0, 0),
+                                               rotationDegrees: .zero, scale: SIMD3(repeating: 1)))
+        for stage in [refine, array] {
+            XCTAssertTrue(history.commit(command: .addModifier(objectID: object.id, modifier: stage)).isCommitted)
+        }
+        let before = history.currentSnapshot
+        let root = try makeTempDirectory()
+        func check(_ name: String, _ snapshot: DocumentSnapshot) throws -> DocumentSnapshot {
+            let url = root.appendingPathComponent(name + ".macpoly")
+            let write = try PackageWriter().write(snapshot: snapshot, to: url)
+            XCTAssertEqual(write.manifest.minimumReaderVersion, "1.2.0")
+            XCTAssertEqual(write.manifest.requiredFeatures, ["extended-modifiers.v1"])
+            let reopened = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(snapshot.semanticHash(), reopened.semanticHash())
+            return reopened
+        }
+        let restored = try check("authored", before)
+        let modifiers = try XCTUnwrap(restored.objects[object.id]?.kind.meshData?.modifiers)
+        XCTAssertEqual(modifiers, [refine, array])
+        let base = try XCTUnwrap(restored.meshes[meshID])
+        XCTAssertNotEqual(base.edges[0].flags & crease, 0)
+        let start = ContinuousClock.now
+        let applied = try ModifierStackEvaluator.applyThrough(modifierID: refine.id, in: modifiers, baseMesh: base)
+        XCTAssertEqual(applied.mesh.faceCount, 6 * 256)
+        XCTAssertEqual(applied.mesh.edges.filter { $0.flags & crease != 0 }.count, 16)
+        XCTAssertTrue(history.commit(command: .applyModifiersThrough(
+            objectID: object.id, modifierID: refine.id, evaluatedMesh: applied.mesh)).isCommitted)
+        let commit = ContinuousClock.now
+        _ = try history.undo().get()
+        XCTAssertEqual(before.semanticHash(), history.currentSnapshot.semanticHash())
+        _ = try history.redo().get()
+        let redo = ContinuousClock.now
+        let baked = try check("applied", history.currentSnapshot)
+        let end = ContinuousClock.now
+        let result = try XCTUnwrap(baked.objects[object.id]?.kind.meshData)
+        XCTAssertEqual(result.modifiers, [array])
+        // Committing allocates a unique mesh ID. Normalize that one field
+        // before comparing the full canonical hash, which includes the UUID.
+        XCTAssertNotEqual(result.meshID, meshID)
+        let expected = applied.mesh.clone(withNewID: result.meshID)
+        XCTAssertEqual(baked.meshes[result.meshID]?.contentHashHex, expected.contentHashHex)
+        print("Q08 apply and commit \(commit - start), undo and redo \(redo - commit), save and reopen \(end - redo)")
+    }
+}

@@ -950,13 +950,13 @@ final class PolyJobsTests: XCTestCase {
             guard case .missingOrCorruptAsset = err else { return XCTFail("Unexpected \(err)") }
         }
 
-        // Blocking modifier evaluation error (Array count > 256 cap per GEO-03)
+        // Blocking modifier evaluation error (Array expansion over host triangle budget)
         var brokenModDoc = fixture.snapshot
         if case .mesh(var meshData) = brokenModDoc.objects[fixture.towerID]?.kind {
             meshData.modifiers.append(ModifierSpec(
                 name: "OverLimitArray",
                 enabled: true,
-                kind: .array(count: 500, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))
+                kind: .array(count: 2_000_000, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))
             ))
             brokenModDoc.objects[fixture.towerID]?.kind = .mesh(meshData)
         }

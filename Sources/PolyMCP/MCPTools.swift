@@ -379,7 +379,8 @@ internal struct MCPToolRegistry: Sendable {
                     "thickness": MCPSchemaBuilder.number("Solidify: shell thickness in meters (default 0.05)."),
                     "solidifyOffset": MCPSchemaBuilder.number("Solidify: offset in [-1, 1] (default 0)."),
                     "createRim": MCPSchemaBuilder.boolean("Solidify: generate connecting rim faces (default true)."),
-                    "levels": MCPSchemaBuilder.integer("Subdivide: Catmull-Clark levels (1-3, default 1)."),
+                    "levels": MCPSchemaBuilder.integer("Subdivide: Catmull-Clark levels (0-32, default 1), subject to mesh budget."),
+                    "pinBoundaryCorners": MCPSchemaBuilder.boolean("Subdivide: hold corner vertices on open boundaries."),
                     "viewportLevels": MCPSchemaBuilder.integer("Subdivide: optional reduced viewport levels."),
                     "preserveBoundaries": MCPSchemaBuilder.boolean("Subdivide: keep open boundaries sharp (default true).")
                 ],
@@ -5793,10 +5794,11 @@ internal struct MCPToolRegistry: Sendable {
             let createRim = args["createRim"]?.boolValue ?? true
             modKind = .solidify(thickness: thickness, offset: offset, createRim: createRim)
         case "subdivide":
-            let levels = max(1, min(3, args["levels"]?.intValue ?? 1))
+            let levels = args["levels"]?.intValue ?? 1
             let vpLevels = args["viewportLevels"]?.intValue
             let preserve = args["preserveBoundaries"]?.boolValue ?? true
-            modKind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve)
+            modKind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve,
+                                 pinBoundaryCorners: args["pinBoundaryCorners"]?.boolValue ?? false)
         case "simpledeform", "simple_deform", "twist", "bend", "taper":
             let modeStr = (args["deformMode"]?.stringValue ?? (kindStr == "twist" || kindStr == "bend" || kindStr == "taper" ? kindStr : "twist")).lowercased()
             let mode = SimpleDeformMode(rawValue: modeStr) ?? .twist

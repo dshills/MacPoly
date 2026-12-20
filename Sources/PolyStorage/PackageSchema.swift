@@ -2179,12 +2179,13 @@ public enum PackageCodec {
             obj["thickness"] = .double(thickness)
             obj["solidifyOffset"] = .double(offset)
             obj["createRim"] = .bool(createRim)
-        case .subdivide(let levels, let viewportLevels, let preserveBoundaries):
+        case .subdivide(let levels, let viewportLevels, let preserveBoundaries, let pin):
             obj["type"] = .string("subdivision")
             obj["levels"] = .int64(Int64(levels))
             if let vp = viewportLevels {
                 obj["viewportLevels"] = .int64(Int64(vp))
             }
+            if pin { obj["pinBoundaryCorners"] = .bool(true) }
             obj["preserveBoundaries"] = .bool(preserveBoundaries)
         case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
             obj["type"] = .string("simpleDeform")
@@ -2277,7 +2278,7 @@ public enum PackageCodec {
             let bisect = obj["bisect"]?.boolValue ?? false
             kind = .mirror(axis: axis, weldCenter: weldCenter, weldTolerance: weldTol, bisect: bisect)
         case "array":
-            guard let count = obj["count"]?.intValue, (1...256).contains(count),
+            guard let count = obj["count"]?.intValue, (1...MeshBudget.arrayCopies).contains(count),
                   let offVal = obj["offset"] else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid array modifier \(id.uuidString).")
             }
@@ -2317,20 +2318,24 @@ public enum PackageCodec {
             let offset = obj["solidifyOffset"]?.doubleValue ?? -1.0
             kind = .solidify(thickness: thickness, offset: offset, createRim: createRim)
         case "subdivision":
-            guard let levels = obj["levels"]?.intValue, (0...3).contains(levels),
+            guard let levels = obj["levels"]?.intValue, (0...MeshBudget.subdivisionLevels).contains(levels),
                   let preserve = obj["preserveBoundaries"]?.boolValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid subdivision modifier \(id.uuidString).")
             }
             let vpLevels: Int?
             if let vpVal = obj["viewportLevels"], !vpVal.isNull {
-                guard let vp = vpVal.intValue, (0...3).contains(vp) else {
+                guard let vp = vpVal.intValue, (0...MeshBudget.subdivisionLevels).contains(vp) else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Invalid viewportLevels on modifier \(id.uuidString).")
                 }
                 vpLevels = vp
             } else {
                 vpLevels = nil
             }
-            kind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve)
+            if let value = obj["pinBoundaryCorners"], value.boolValue == nil {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid pinBoundaryCorners.")
+            }
+            kind = .subdivide(levels: levels, viewportLevels: vpLevels, preserveBoundaries: preserve,
+                              pinBoundaryCorners: obj["pinBoundaryCorners"]?.boolValue ?? false)
         case "simpleDeform":
             guard let modeStr = obj["deformMode"]?.stringValue, let mode = SimpleDeformMode(rawValue: modeStr),
                   let axisStr = obj["axis"]?.stringValue, let axis = Axis3D(rawValue: axisStr) else {

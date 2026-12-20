@@ -1,0 +1,286 @@
+import XCTest
+import PolyGeometry
+import simd
+
+final class ReplicaModifierTests: XCTestCase {
+    private func twoSeamedQuads(offset: Double = 0, yOffset: Double = 0) throws -> PGMeshRef {
+        let vertices: [PGVec3d] = [
+            .init(x: offset + 1, y: yOffset, z: 0), .init(x: offset + 2, y: yOffset, z: 0), .init(x: offset + 3, y: yOffset, z: 0),
+            .init(x: offset + 1, y: yOffset + 1, z: 0), .init(x: offset + 2, y: yOffset + 1, z: 0), .init(x: offset + 3, y: yOffset + 1, z: 0)
+        ]
+        let indices: [UInt32] = [0, 1, 4, 3, 1, 2, 5, 4]
+        let uv: [PGVec2f] = (0..<8).map { index in
+            let x: Float = [1, 2].contains(index % 4) ? 1 : 0
+            return .init(x: x, y: index % 4 > 1 ? 1 : 0)
+        }
+        let normals = Array(repeating: PGVec3f(x: 0.6, y: 0, z: 0.8), count: 8)
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, vertices, vertices.count, [4, 4], 2, indices, indices.count,
+                                              uv, normals, [2, 7], false, &raw, nil), PG_OK)
+        let mesh = try XCTUnwrap(raw)
+        defer { pg_mesh_release(mesh) }
+        let shared = try XCTUnwrap(pg_mesh_corners(mesh))[1].edgeID
+        var marked: PGMeshRef?
+        let flags = UInt32(PG_EDGE_SEAM.rawValue | PG_EDGE_SHARP.rawValue)
+        XCTAssertEqual(pg_mesh_set_edge_flags(mesh, [shared], 1, flags, 0, &marked, nil), PG_OK)
+        return try XCTUnwrap(marked)
+    }
+
+    func testQ08ReplicaWindingEdgesNormalsUVsMaterialsAndTangentSigns() throws {
+        let source = try twoSeamedQuads()
+        defer { pg_mesh_release(source) }
+        let originalVertices = try XCTUnwrap(pg_mesh_vertices(source))
+        let originalCorners = try XCTUnwrap(pg_mesh_corners(source))
+        let originalEdges = try XCTUnwrap(pg_mesh_edges(source))
+        let originalFaces = try XCTUnwrap(pg_mesh_faces(source))
+        let firstID = pg_mesh_get_next_element_id(source)
+        let edges = pg_mesh_edge_count(source)
+        for mirrored in [true, false] {
+            var output: PGMeshRef?
+            if mirrored {
+                XCTAssertEqual(pg_modifier_mirror(source, PG_AXIS_X, false, 0, false, 0, &output, nil), PG_OK)
+            } else {
+                XCTAssertEqual(pg_modifier_array(source, 2, .init(x: 5, y: 6, z: 2), .init(x: 0, y: 0, z: .pi / 2),
+                                                  .init(x: -2, y: 3, z: 1), 0, &output, nil), PG_OK)
+            }
+            let mesh = try XCTUnwrap(output)
+            defer { pg_mesh_release(mesh) }
+            XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+            XCTAssertEqual(pg_mesh_vertex_count(mesh), 12)
+            XCTAssertEqual(pg_mesh_face_count(mesh), 4)
+            XCTAssertEqual(pg_mesh_edge_count(mesh), edges * 2)
+            XCTAssertEqual(pg_mesh_corner_count(mesh), 16)
+            let vertices = try XCTUnwrap(pg_mesh_vertices(mesh))
+            let corners = try XCTUnwrap(pg_mesh_corners(mesh))
+            let faces = try XCTUnwrap(pg_mesh_faces(mesh))
+            let outEdges = try XCTUnwrap(pg_mesh_edges(mesh))
+            for i in 0..<6 {
+                let p = originalVertices[i].position
+                XCTAssertEqual(vertices[i].id, originalVertices[i].id)
+                XCTAssertEqual(vertices[i + 6].position.x, mirrored ? -p.x : 5 - 3 * p.y, accuracy: 1e-12)
+                XCTAssertEqual(vertices[i + 6].position.y, mirrored ? p.y : 6 - 2 * p.x, accuracy: 1e-12)
+                XCTAssertEqual(vertices[i + 6].position.z, mirrored ? 0 : 2, accuracy: 1e-12)
+            }
+            for i in 0..<edges {
+                XCTAssertEqual(outEdges[i].id, originalEdges[i].id)
+                XCTAssertEqual(outEdges[i + edges].flags, originalEdges[i].flags)
+            }
+            let display = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil))
+            defer { pg_display_mesh_release(display) }
+            let rendered = try XCTUnwrap(pg_display_mesh_vertices(display))
+            let normal: SIMD3<Float> = mirrored ? SIMD3(-0.6, 0, 0.8) : simd_normalize(SIMD3(0, -0.3, 0.8))
+            for f in 0..<2 {
+                XCTAssertEqual(faces[f].id, originalFaces[f].id)
+                XCTAssertEqual(faces[f + 2].materialSlot, originalFaces[f].materialSlot)
+                XCTAssertEqual(faces[f + 2].flags, originalFaces[f].flags)
+                XCTAssertEqual(pg_mesh_face_normal(mesh, faces[f + 2].id).z, 1, accuracy: 1e-12)
+                for k in 0..<4 {
+                    let slot = 4 * f + k
+                    let src = 4 * f + 3 - k
+                    let dst = slot + 8
+                    let c = corners[dst]
+                    XCTAssertEqual(corners[slot].id, originalCorners[slot].id)
+                    XCTAssertEqual(c.flags, originalCorners[src].flags)
+                    XCTAssertEqual(c.uv.x, originalCorners[src].uv.x)
+                    XCTAssertEqual(c.uv.y, originalCorners[src].uv.y)
+                    let index = try XCTUnwrap((0..<6).first { originalVertices[$0].id == originalCorners[src].vertexID })
+                    XCTAssertEqual(c.vertexID, firstID + UInt64(index))
+                    let previous = 4 * f + (2 - k + 4) % 4
+                    let edge = try XCTUnwrap((0..<edges).first { originalEdges[$0].id == originalCorners[previous].edgeID })
+                    XCTAssertEqual(c.edgeID, outEdges[edges + edge].id)
+                    XCTAssertEqual(c.splitNormal.x, normal.x, accuracy: 1e-6)
+                    XCTAssertEqual(c.splitNormal.y, normal.y, accuracy: 1e-6)
+                    XCTAssertEqual(c.splitNormal.z, normal.z, accuracy: 1e-6)
+                    XCTAssertEqual(rendered[dst].tangent.w, -rendered[src].tangent.w)
+                }
+            }
+        }
+    }
+
+    func testQ08ReplicaBudgetsAndToleranceProtectInput() throws {
+        let mesh = try twoSeamedQuads()
+        defer { pg_mesh_release(mesh) }
+        var before = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(mesh, &before)
+        let unit = PGVec3d(x: 1, y: 1, z: 1)
+        var output: PGMeshRef?
+        XCTAssertEqual(pg_modifier_preflight_array(mesh, 257, 0).status, PG_ERR_LIMIT_EXCEEDED)
+        let estimate = pg_modifier_preflight_array(mesh, 257, 1_027)
+        XCTAssertEqual(estimate.status, PG_ERR_LIMIT_EXCEEDED)
+        XCTAssertEqual(estimate.estimatedTriangles, 1_028)
+        XCTAssertGreaterThan(estimate.estimatedBytes, 0)
+        XCTAssertEqual(pg_modifier_preflight_array(mesh, .max, .max).status, PG_ERR_OVERFLOW)
+        XCTAssertEqual(pg_modifier_array(mesh, 2, .init(x: 1e12, y: 0, z: 0), .init(), unit, 0, &output, nil),
+                       PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(output)
+        XCTAssertEqual(pg_modifier_array(mesh, 257, .init(x: 3, y: 0, z: 0), .init(), unit, 1_028, &output, nil), PG_OK)
+        let replicas = try XCTUnwrap(output)
+        defer { pg_mesh_release(replicas) }
+        XCTAssertEqual(pg_mesh_validate(replicas, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_face_count(replicas), 514)
+        var after = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(mesh, &after)
+        XCTAssertEqual(before, after)
+    }
+
+    func testQ08WeldAndBisectKeepSeamPinsMasksAndSplitNormals() throws {
+        for (offset, weld, bisect, v, e, slots, marks) in [
+            (-1.0, true, false, 10, 13, [2, 7, 2, 7], 2),
+            (-1.5, true, true, 10, 13, [2, 7, 2, 7], 2),
+            (-2.0, true, true, 6, 7, [7, 7], 1),
+            (-2.0, false, true, 8, 8, [7, 7], 2)
+        ] {
+            let source = try twoSeamedQuads(offset: offset)
+            defer { pg_mesh_release(source) }
+            let oldCorners = try XCTUnwrap(pg_mesh_corners(source))
+            let markedID = oldCorners[1].edgeID
+            var masked: PGMeshRef?
+            XCTAssertEqual(pg_mesh_mask_invert(source, &masked), PG_OK)
+            defer { pg_mesh_release(masked) }
+            var pinned: PGMeshRef?
+            XCTAssertEqual(pg_uv_set_pins(masked, [oldCorners[4].id], 1, true, &pinned, nil), PG_OK)
+            defer { pg_mesh_release(pinned) }
+            var mirrored: PGMeshRef?
+            XCTAssertEqual(pg_modifier_mirror(pinned, PG_AXIS_X, weld, 1e-6, bisect, UInt64(slots.count * 2), &mirrored, nil), PG_OK)
+            let mesh = try XCTUnwrap(mirrored)
+            defer { pg_mesh_release(mesh) }
+            XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+            XCTAssertEqual(pg_mesh_vertex_count(mesh), v)
+            XCTAssertEqual(pg_mesh_edge_count(mesh), e)
+            XCTAssertEqual(pg_mesh_face_count(mesh), slots.count)
+            XCTAssertEqual(pg_mesh_corner_count(mesh), 4 * slots.count)
+            let vertices = UnsafeBufferPointer(start: pg_mesh_vertices(mesh), count: pg_mesh_vertex_count(mesh))
+            let edges = UnsafeBufferPointer(start: pg_mesh_edges(mesh), count: pg_mesh_edge_count(mesh))
+            let faces = UnsafeBufferPointer(start: pg_mesh_faces(mesh), count: pg_mesh_face_count(mesh))
+            let corners = UnsafeBufferPointer(start: pg_mesh_corners(mesh), count: pg_mesh_corner_count(mesh))
+            XCTAssertTrue(vertices.allSatisfy { $0.mask == 1 })
+            XCTAssertEqual(vertices.filter { $0.position.x == 0 }.count, weld ? 2 : 4)
+            let flags = UInt32(PG_EDGE_SEAM.rawValue | PG_EDGE_SHARP.rawValue)
+            let marked = edges.filter { $0.flags & flags == flags }
+            XCTAssertEqual(marked.count, marks)
+            XCTAssertTrue(marked.contains { $0.id == markedID })
+            let pins = corners.filter { $0.flags & UInt32(PG_CORNER_UV_PINNED.rawValue) != 0 }
+            XCTAssertEqual(pins.count, 2)
+            XCTAssertTrue(pins.contains { $0.id == oldCorners[4].id })
+            XCTAssertEqual(faces.map { Int($0.materialSlot) }, slots)
+            for (index, face) in faces.enumerated() {
+                XCTAssertEqual(pg_mesh_face_normal(mesh, face.id).z, 1, accuracy: 1e-12)
+                let start = Int(face.cornerStart)
+                for c in corners[start..<(start + Int(face.cornerCount))] {
+                    let p = try XCTUnwrap(vertices.first { $0.id == c.vertexID }).position
+                    let u = abs(p.x) - offset - (face.materialSlot == 2 ? 1 : 2)
+                    XCTAssertEqual(Double(c.uv.x), u, accuracy: 1e-6)
+                    XCTAssertEqual(Double(c.uv.y), p.y, accuracy: 1e-6)
+                    XCTAssertNotEqual(c.flags & UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue), 0)
+                    XCTAssertEqual(c.splitNormal.x, index < slots.count / 2 ? 0.6 : -0.6, accuracy: 1e-6)
+                    XCTAssertEqual(c.splitNormal.z, 0.8, accuracy: 1e-6)
+                }
+            }
+        }
+    }
+
+    func testQ08ClippedTriangleChecksActualBudgetAndInterpolatesNormals() throws {
+        let vertices: [PGVec3d] = [.init(x: -1, y: 0, z: 0), .init(x: 1, y: 0, z: 0), .init(x: 1, y: 1, z: 0)]
+        let normals: [PGVec3f] = [.init(x: 0.6, y: 0, z: 0.8), .init(x: -0.6, y: 0, z: 0.8), .init(x: -0.6, y: 0, z: 0.8)]
+        var source: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, vertices, 3, [3], 1, [0, 1, 2], 3, nil, normals, [5], false, &source, nil), PG_OK)
+        defer { pg_mesh_release(source) }
+        var before = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(source, &before)
+        var output: PGMeshRef?
+        XCTAssertEqual(pg_modifier_mirror(source, PG_AXIS_X, true, 0, true, 2, &output, nil), PG_ERR_LIMIT_EXCEEDED)
+        XCTAssertNil(output)
+        XCTAssertEqual(pg_modifier_mirror(source, PG_AXIS_X, true, 0, true, 4, &output, nil), PG_OK)
+        let mesh = try XCTUnwrap(output)
+        defer { pg_mesh_release(mesh) }
+        XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_vertex_count(mesh), 6)
+        XCTAssertEqual(pg_mesh_corner_count(mesh), 8)
+        let points = UnsafeBufferPointer(start: pg_mesh_vertices(mesh), count: pg_mesh_vertex_count(mesh))
+        let corners = UnsafeBufferPointer(start: pg_mesh_corners(mesh), count: pg_mesh_corner_count(mesh))
+        let center = Set(points.filter { $0.position.x == 0 }.map(\.id))
+        XCTAssertEqual(center.count, 2)
+        for c in corners where center.contains(c.vertexID) {
+            XCTAssertEqual(c.splitNormal.x, 0, accuracy: 1e-6)
+            XCTAssertEqual(c.splitNormal.z, 1, accuracy: 1e-6)
+        }
+        var after = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(source, &after)
+        XCTAssertEqual(before, after)
+    }
+
+    func testQ08SharedSeamCutCreatesOneVertexWithTwoUVsAndSupportsFurtherArrays() throws {
+        let source = try twoSeamedQuads(yOffset: -0.5)
+        defer { pg_mesh_release(source) }
+        let seam = try XCTUnwrap(pg_mesh_corners(source))[1].edgeID
+        var output: PGMeshRef?
+        XCTAssertEqual(pg_modifier_mirror(source, PG_AXIS_Y, true, 0, true, 8, &output, nil), PG_OK)
+        let mesh = try XCTUnwrap(output)
+        defer { pg_mesh_release(mesh) }
+        XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_vertex_count(mesh), 9)
+        XCTAssertEqual(pg_mesh_edge_count(mesh), 12)
+        let points = UnsafeBufferPointer(start: pg_mesh_vertices(mesh), count: pg_mesh_vertex_count(mesh))
+        let shared = points.filter { $0.position.x == 2 && $0.position.y == 0 }
+        XCTAssertEqual(shared.count, 1)
+        let center = try XCTUnwrap(shared.first).id
+        let corners = UnsafeBufferPointer(start: pg_mesh_corners(mesh), count: pg_mesh_corner_count(mesh))
+        let crossing = corners.filter { $0.vertexID == center }
+        XCTAssertEqual(crossing.map(\.uv.x).sorted(), [0, 0, 1, 1])
+        XCTAssertTrue(crossing.allSatisfy { $0.uv.y == 0.5 })
+        let edges = UnsafeBufferPointer(start: pg_mesh_edges(mesh), count: pg_mesh_edge_count(mesh))
+        let flags = UInt32(PG_EDGE_SEAM.rawValue | PG_EDGE_SHARP.rawValue)
+        let marked = edges.filter { $0.flags & flags == flags }
+        XCTAssertEqual(marked.count, 2)
+        XCTAssertTrue(marked.contains { $0.id == seam })
+        XCTAssertTrue(marked.allSatisfy { $0.v0 == center || $0.v1 == center })
+
+        // A clipped mesh has sparse, non-monotonic IDs. Replicate it through
+        // both orientation changes and exercise the resulting lookup tables.
+        var signatures: [[UInt8]] = []
+        for _ in 0..<2 {
+            var array: PGMeshRef?
+            XCTAssertEqual(pg_modifier_array(mesh, 3, .init(x: 0, y: 0, z: 2), .init(),
+                                             .init(x: -1, y: 1, z: 1), 24, &array, nil), PG_OK)
+            defer { pg_mesh_release(array) }
+            XCTAssertEqual(pg_mesh_validate(array, nil), PG_OK)
+            let faces = UnsafeBufferPointer(start: pg_mesh_faces(array), count: pg_mesh_face_count(array))
+            XCTAssertEqual(faces.count, 12)
+            for face in faces {
+                XCTAssertEqual(pg_mesh_face_normal(array, face.id).z, 1, accuracy: 1e-12)
+            }
+            var hash = [UInt8](repeating: 0, count: 32)
+            pg_mesh_compute_hash(array, &hash)
+            signatures.append(hash)
+        }
+        XCTAssertEqual(signatures[0], signatures[1])
+    }
+
+    func testQ08IdentityAndReflectedCappedNgonSurviveSourceRelease() throws {
+        let prism = try XCTUnwrap(pg_mesh_create_cylinder(nil, 1, 3, 7, true))
+        var before = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(prism, &before)
+        let volume = pg_mesh_signed_volume(prism)
+        var identity: PGMeshRef?
+        XCTAssertEqual(pg_modifier_array(prism, 1, .init(), .init(), .init(x: -1, y: 1, z: 1),
+                                         0, &identity, nil), PG_OK)
+        pg_mesh_release(prism)
+        var after = [UInt8](repeating: 0, count: 32)
+        pg_mesh_compute_hash(identity, &after)
+        XCTAssertEqual(before, after)
+        var reflected: PGMeshRef?
+        XCTAssertEqual(pg_modifier_array(identity, 2, .init(x: 5, y: 0, z: 0), .init(),
+                                         .init(x: -1, y: 1, z: 1), 0, &reflected, nil), PG_OK)
+        pg_mesh_release(identity)
+        let mesh = try XCTUnwrap(reflected)
+        defer { pg_mesh_release(mesh) }
+        XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+        let faces = UnsafeBufferPointer(start: pg_mesh_faces(mesh), count: pg_mesh_face_count(mesh))
+        XCTAssertEqual(faces.filter { $0.cornerCount == 7 }.count, 4)
+        XCTAssertEqual(pg_mesh_signed_volume(mesh), volume * 2, accuracy: 1e-8)
+        for face in faces {
+            let normal = pg_mesh_face_normal(mesh, face.id)
+            XCTAssertEqual(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z, 1, accuracy: 1e-8)
+        }
+    }
+}

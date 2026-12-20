@@ -3,6 +3,7 @@
 #include "poly_geometry.h"
 #include "pg_math.hpp"
 #include <atomic>
+#include <type_traits>
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
@@ -16,6 +17,40 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include <span>
+
+#if defined(__APPLE__)
+#include <os/signpost.h>
+#endif
+
+// Opt-in Instruments intervals. Every operation has a distinct ID even when
+// nested workers evaluate the same modifier in several documents concurrently.
+class PGTraceSpan {
+#if defined(__APPLE__)
+    static os_log_t log() {
+        static os_log_t channel = os_log_create("com.macpoly.geometry", OS_LOG_CATEGORY_POINTS_OF_INTEREST);
+        return channel;
+    }
+    os_signpost_id_t id = OS_SIGNPOST_ID_INVALID;
+#endif
+public:
+    explicit PGTraceSpan(const char* label) noexcept {
+#if defined(__APPLE__)
+        if (os_signpost_enabled(log())) {
+            id = os_signpost_id_generate(log());
+            os_signpost_interval_begin(log(), id, "Geometry", "%{public}s", label);
+        }
+#else
+        (void)label;
+#endif
+    }
+    PGTraceSpan(const PGTraceSpan&) = delete;
+    ~PGTraceSpan() {
+#if defined(__APPLE__)
+        if (id != OS_SIGNPOST_ID_INVALID) os_signpost_interval_end(log(), id, "Geometry");
+#endif
+    }
+};
 
 // High-speed contiguous open-addressed uint64_t -> uint32_t hash table (zero per-node mallocs!)
 class PGFlatIDMap {
@@ -25,10 +60,33 @@ public:
         uint64_t first{kEmptyKey};
         uint32_t second{0};
     };
-    using iterator = Entry*;
-    using const_iterator = const Entry*;
+    struct Lookup {
+        Entry value;
+        const Entry* operator->() const { return &value; }
+        bool operator==(Lookup rhs) const { return value.first == rhs.value.first; }
+    };
+
+    // Generated domains occupy an arithmetic ID range per copy. The first
+    // block retains the original sparse IDs, held by sharedTopo->prototype.
+    void replicate(const PGFlatIDMap& base, uint64_t first, uint64_t stride, uint32_t copies) {
+        clear();
+        base_ = &base;
+        first_ = first;
+        stride_ = stride;
+        count_ = base.size() * copies;
+    }
+
+    void generated(uint64_t first, size_t count, const PGFlatIDMap* prefix = nullptr) {
+        clear();
+        first_ = first;
+        base_ = prefix;
+        generated_ = true;
+        count_ = (prefix ? prefix->size() : 0) + count;
+    }
 
     void clear() {
+        generated_ = false;
+        base_ = nullptr;
         table_.clear();
         mask_ = 0;
         count_ = 0;
@@ -44,41 +102,49 @@ public:
     size_t size() const { return count_; }
     bool empty() const { return count_ == 0; }
 
-    iterator end() { return table_.data() + table_.size(); }
-    const_iterator end() const { return table_.data() + table_.size(); }
+    static Lookup end() { return Lookup{Entry{}}; }
 
-    iterator find(uint64_t key) {
-        if (table_.empty() || key == kEmptyKey) return end();
-        size_t idx = hash64(key) & mask_;
-        while (true) {
-            uint64_t k = table_[idx].first;
-            if (k == key) return &table_[idx];
-            if (k == kEmptyKey) return end();
-            idx = (idx + 1) & mask_;
+    Lookup find(uint64_t key) const {
+        if (key == kEmptyKey) return end();
+        auto map = this;
+        while (map->base_ || map->generated_) {
+            if (map->generated_) {
+                if (key >= map->first_) {
+                    const auto skip = map->base_ ? map->base_->size() : 0;
+                    const auto offset = key - map->first_;
+                    if (offset >= map->count_ - skip) return end();
+                    return Lookup{{key, static_cast<uint32_t>(skip + offset)}};
+                }
+                if (!map->base_) return end();
+                map = map->base_;
+                continue;
+            }
+            if (key >= map->first_) {
+                if (!map->stride_) return end();
+                const auto delta = key - map->first_;
+                const auto offset = delta % map->stride_;
+                const auto width = map->base_->size();
+                if (offset >= width) return end();
+                const auto block = delta / map->stride_;
+                if (block >= map->count_ / width - 1) return end();
+                return Lookup{{key, static_cast<uint32_t>((block + 1) * width + offset)}};
+            }
+            map = map->base_;
         }
-    }
-
-    const_iterator find(uint64_t key) const {
-        if (table_.empty() || key == kEmptyKey) return end();
-        size_t idx = hash64(key) & mask_;
+        if (map->table_.empty()) return end();
+        size_t idx = hash64(key) & map->mask_;
         while (true) {
-            uint64_t k = table_[idx].first;
-            if (k == key) return &table_[idx];
-            if (k == kEmptyKey) return end();
-            idx = (idx + 1) & mask_;
+            const auto& cell = map->table_[idx];
+            if (cell.first == key) return Lookup{cell};
+            if (cell.first == kEmptyKey) return end();
+            idx = (idx + 1) & map->mask_;
         }
     }
 
     size_t count(uint64_t key) const { return find(key) != end() ? 1 : 0; }
 
-    uint32_t& at(uint64_t key) {
-        auto it = find(key);
-        if (it == end()) throw std::out_of_range("PGFlatIDMap::at missing key");
-        return it->second;
-    }
-
-    const uint32_t& at(uint64_t key) const {
-        auto it = find(key);
+    uint32_t at(uint64_t key) const {
+        const auto it = find(key);
         if (it == end()) throw std::out_of_range("PGFlatIDMap::at missing key");
         return it->second;
     }
@@ -126,12 +192,44 @@ private:
         }
     }
 
+    bool generated_{false};
+    const PGFlatIDMap* base_{nullptr};
+    uint64_t first_{0}, stride_{0};
     std::vector<Entry> table_;
     size_t mask_{0};
     size_t count_{0};
 };
 
+// Compressed sparse rows. Construction counts incidence, prefix sums the
+// offsets and fills the final contiguous allocation in deterministic order.
+struct PGAdjacency {
+    std::vector<size_t> offsets;
+    std::vector<uint32_t> items;
+    size_t size() const { return offsets.empty() ? 0 : offsets.size() - 1; }
+    std::span<const uint32_t> operator[](size_t i) const {
+        return std::span<const uint32_t>(items).subspan(offsets[i], offsets[i+1] - offsets[i]);
+    }
+
+    template<class Enumerate>
+    void build(size_t n, Enumerate enumerate) {
+        offsets.assign(n + 1, 0);
+        enumerate([&](uint32_t row, uint32_t) { ++offsets[row + 1]; });
+        for (size_t i = 1; i <= n; ++i) offsets[i] += offsets[i-1];
+        items.resize(offsets.back());
+        std::vector<size_t> cursor(offsets);
+        enumerate([&](uint32_t row, uint32_t item) { items[cursor[row]++] = item; });
+    }
+
+    void allocateCopies(const PGAdjacency& source, uint32_t count) {
+        offsets.resize(source.size() * count + 1);
+        offsets.back() = source.items.size() * count;
+        items.resize(offsets.back());
+    }
+};
+
 struct PGMeshDerivedTopology {
+    std::shared_ptr<const PGMeshDerivedTopology> prototype;
+
     PGFlatIDMap vertIndex;
     PGFlatIDMap edgeIndex;
     PGFlatIDMap faceIndex;
@@ -142,21 +240,77 @@ struct PGMeshDerivedTopology {
     std::vector<uint32_t> cornerNext;
     std::vector<uint32_t> cornerPrev;
     std::vector<uint32_t> cornerTwin; // UINT32_MAX if boundary or non-manifold
-    std::vector<std::vector<uint32_t>> edgeCorners;
-    std::vector<std::vector<uint32_t>> vertexCorners; // corners whose vertexID == v
-    std::vector<std::vector<uint32_t>> vertexEdges;   // edges incident to v
+    PGAdjacency edgeCorners;
+    PGAdjacency vertexCorners; // corners whose vertexID == v
+    PGAdjacency vertexEdges;   // edges incident to v
 };
+
+// Only connectivity and index offsets. Never retain authored attributes or
+// transformed output records. The source mesh releases its entry on close.
+struct PGReplicaPlan {
+    struct Endpoints { uint32_t a, b; };
+    std::shared_ptr<PGMeshDerivedTopology> topology;
+    std::vector<Endpoints> endpoints;
+    std::vector<uint32_t> cornerEdge;
+    std::vector<uint8_t> reversed;
+    uint64_t nextID = 0;
+    size_t retainedBytes = 0;
+
+    inline static std::atomic<size_t> resident{0};
+    static constexpr size_t capacity = 64 * 1024 * 1024;
+    ~PGReplicaPlan() { if (retainedBytes) resident.fetch_sub(retainedBytes); }
+    bool admit() {
+        const auto& t = *topology;
+        size_t bytes = sizeof(*this) + sizeof(t) + reversed.capacity() +
+            endpoints.capacity() * sizeof(Endpoints) + cornerEdge.capacity() * sizeof(uint32_t);
+        for (auto row : {&t.vertexEdges, &t.vertexCorners, &t.edgeCorners}) {
+            bytes += row->offsets.capacity() * sizeof(size_t) + row->items.capacity() * sizeof(uint32_t);
+        }
+        for (auto v : {&t.cornerVert, &t.cornerFace, &t.cornerNext, &t.cornerPrev, &t.cornerTwin})
+            bytes += v->capacity() * sizeof(uint32_t);
+        size_t used = resident.load();
+        while (bytes <= capacity - used) {
+            if (resident.compare_exchange_weak(used, used + bytes)) {
+                retainedBytes = bytes;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// Replication assigns every field of every loop before a result is
+// observable. Begin the lifetime of the trivial record without also
+// clearing several MiB that the parallel fill immediately overwrites.
+template<class T>
+struct PGOverwriteAllocator : std::allocator<T> {
+    using value_type = T;
+    PGOverwriteAllocator() = default;
+    template<class U> PGOverwriteAllocator(const PGOverwriteAllocator<U>&) noexcept {}
+    template<class U> void construct(U* p) {
+        static_assert(std::is_trivially_default_constructible_v<U>);
+        ::new (static_cast<void*>(p)) U;
+    }
+    template<class U, class First, class... Rest>
+    void construct(U* p, First&& first, Rest&&... rest) {
+        std::construct_at(p, std::forward<First>(first), std::forward<Rest>(rest)...);
+    }
+};
+
+using PGCornerBuffer = std::vector<PGCornerRecord, PGOverwriteAllocator<PGCornerRecord>>;
 
 struct PGMeshOpaque {
     std::atomic<uint32_t> refCount{1};
     uint8_t uuid[16]{};
     uint64_t nextID{1};
     bool readOnlyPreview{false};
+    std::atomic<bool> validated{false};
+    std::shared_ptr<const PGReplicaPlan> replicaPlan; // atomic_load / atomic_store
 
     std::vector<PGVertexRecord> vertices;
     std::vector<PGEdgeRecord> edges;
     std::vector<PGFaceRecord> faces;
-    std::vector<PGCornerRecord> corners;
+    PGCornerBuffer corners;
 
     // Shared immutable derived topology (zero-allocation clone for vertex/UV/flag edits!)
     std::shared_ptr<PGMeshDerivedTopology> sharedTopo;
@@ -171,9 +325,9 @@ struct PGMeshOpaque {
     std::vector<uint32_t>& cornerNext;
     std::vector<uint32_t>& cornerPrev;
     std::vector<uint32_t>& cornerTwin;
-    std::vector<std::vector<uint32_t>>& edgeCorners;
-    std::vector<std::vector<uint32_t>>& vertexCorners;
-    std::vector<std::vector<uint32_t>>& vertexEdges;
+    PGAdjacency& edgeCorners;
+    PGAdjacency& vertexCorners;
+    PGAdjacency& vertexEdges;
 
     PGBounds3d cachedBounds{};
     double tolerance{1e-9};
@@ -201,6 +355,8 @@ struct PGMeshOpaque {
 
     uint64_t allocID() { return nextID++; }
     void rebuildTopology();
+    void refreshBounds();
+    void rebuildReplicatedTopology(const PGMeshOpaque& source, uint32_t copies, const std::vector<uint8_t>& reverseFlags);
 };
 
 struct PGDisplayMeshOpaque {

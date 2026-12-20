@@ -375,7 +375,7 @@ PGStatus pg_mesh_transform_vertices(
             RemapBuilder remap;
             std::vector<PGEdgeRecord> newEdges = mesh->edges;
             std::vector<PGFaceRecord> outFaces;
-            std::vector<PGCornerRecord> outCorners;
+            PGCornerBuffer outCorners;
             outFaces.reserve(mesh->faces.size() + warpedFaces.size() * 2);
             outCorners.reserve(mesh->corners.size() + warpedFaces.size() * 6);
 
@@ -1562,35 +1562,26 @@ PGStatus pg_mesh_bevel_edges(
             faceNormals[fi] = pg_mesh_face_normal(mesh, mesh->faces[fi].id);
         }
 
-        // Helper: compute offset point inside a face at corner ci when its two edges (prevEdge, outEdge) have known bevel status
-        auto computeCornerOffset = [&](uint32_t fi, uint32_t ci, bool prevBeveled, bool outBeveled) -> PGVec3d {
-            const auto& c = mesh->corners[ci];
-            uint32_t vi = mesh->vertIndex.at(c.vertexID);
+        // A planar sector may span several triangles after a Boolean. Its two boundary
+        // edges determine the miter, regardless of the intervening triangulation.
+        auto computeCornerOffset = [&](uint32_t fi, uint32_t ci, bool prevBeveled, bool outBeveled,
+                                       uint32_t lastCorner = kInvalidIdx) -> PGVec3d {
+            uint32_t vi = mesh->cornerVert[ci];
             PGVec3d p = mesh->vertices[vi].position;
-
-            uint32_t nextC = mesh->cornerNext[ci];
+            uint32_t nextC = mesh->cornerNext[lastCorner == kInvalidIdx ? ci : lastCorner];
             uint32_t prevC = mesh->cornerPrev[ci];
-            PGVec3d pNext = mesh->vertices[mesh->vertIndex.at(mesh->corners[nextC].vertexID)].position;
-            PGVec3d pPrev = mesh->vertices[mesh->vertIndex.at(mesh->corners[prevC].vertexID)].position;
-
-            PGVec3d dOut = normalize(sub(pNext, p));
-            PGVec3d dPrev = normalize(sub(pPrev, p));
+            PGVec3d dOut = normalize(sub(mesh->vertices[mesh->cornerVert[nextC]].position, p));
+            PGVec3d dPrev = normalize(sub(mesh->vertices[mesh->cornerVert[prevC]].position, p));
 
             if (prevBeveled && outBeveled) {
-                // Miter inside face fi: offset perpendicular to both edges by width
-                PGVec3d fn = faceNormals[fi];
-                PGVec3d nOut = normalize(cross(fn, dOut));          // inward from out edge
-                PGVec3d nPrev = normalize(cross(dPrev, fn));        // inward from prev edge
-                // Solve p + s * dOut + t * dPrev such that dot(offset, nOut) = width and dot(offset, nPrev) = width
-                double sinA = length(cross(dOut, dPrev));
-                if (sinA > 1e-4) {
-                    // Since dPrev . nOut = sinA (for convex corner) and dOut . nPrev = sinA:
-                    double dPnO = dot(dPrev, nOut);
-                    double dOnP = dot(dOut, nPrev);
-                    if (std::abs(dPnO) > 1e-4 && std::abs(dOnP) > 1e-4) {
-                        return add(p, add(mul(dPrev, width / dPnO), mul(dOut, width / dOnP)));
-                    }
-                }
+                const auto fn = faceNormals[fi];
+                const auto nOut = normalize(cross(fn, dOut));
+                const auto nPrev = normalize(cross(dPrev, fn));
+                // Project the displacement onto each inward normal to get exactly width.
+                // At a straight split (opposite edge directions) both normals coincide.
+                const double denominator = 1.0 + dot(nPrev, nOut);
+                if (denominator > 1e-8)
+                    return add(p, mul(add(nPrev, nOut), width / denominator));
                 return add(p, mul(normalize(add(dOut, dPrev)), width));
             } else if (outBeveled) {
                 // Slide along prev edge by width
@@ -1769,45 +1760,28 @@ PGStatus pg_mesh_bevel_edges(
                         idx = (idx + 1) % valence;
                     }
 
-                    if (secCorners.size() == 1) {
-                        // Single face bounded by BOTH beveled edges!
-                        uint32_t c = secCorners[0];
-                        uint32_t fi = mesh->cornerFace[c];
-                        PGVec3d pos = computeCornerOffset(fi, c, true, true);
-                        uint64_t id = createVert(pos, vMask);
-                        sectorVert[s] = id;
-                        sectorPos[s] = pos;
-                        cornerReplacement[c] = {id};
-                        cornerVertAtBevel[faceVertKey(fi, vi)] = id;
+                    const uint32_t first = secCorners.front(), last = secCorners.back();
+                    const uint32_t face = mesh->cornerFace[first];
+                    const bool planar = std::all_of(secCorners.begin(), secCorners.end(), [&](uint32_t c) {
+                        return dot(faceNormals[face], faceNormals[mesh->cornerFace[c]]) >= 1.0 - 1e-10;
+                    });
+                    PGVec3d pos;
+                    if (planar) {
+                        pos = computeCornerOffset(face, first, true, true, last);
                     } else if (secCorners.size() == 2) {
-                        // Two faces sharing 1 unbeveled edge! Both slide along that shared edge to the exact same point!
-                        uint32_t cA = secCorners[0]; // prev edge is beveled, out edge is shared unbeveled
-                        uint32_t cB = secCorners[1]; // prev edge is shared unbeveled, out edge is beveled
-                        uint32_t fA = mesh->cornerFace[cA];
-                        uint32_t fB = mesh->cornerFace[cB];
-                        PGVec3d pos = computeCornerOffset(fA, cA, true, false);
-                        uint64_t id = createVert(pos, vMask);
-                        sectorVert[s] = id;
-                        sectorPos[s] = pos;
-                        cornerReplacement[cA] = {id};
-                        cornerReplacement[cB] = {id};
-                        cornerVertAtBevel[faceVertKey(fA, vi)] = id;
-                        cornerVertAtBevel[faceVertKey(fB, vi)] = id;
+                        // The two planes meet along the intervening unselected edge.
+                        pos = computeCornerOffset(face, first, true, false);
                     } else {
-                        // >2 faces in one sector (e.g. high-valence pole with 2 or 3 beveled edges):
-                        // Slide along average of the two boundary unbeveled edges of the sector so all faces share 1 clean vertex!
-                        uint32_t cFirst = secCorners.front();
-                        uint32_t cLast = secCorners.back();
-                        PGVec3d p1 = computeCornerOffset(mesh->cornerFace[cFirst], cFirst, true, false);
-                        PGVec3d p2 = computeCornerOffset(mesh->cornerFace[cLast], cLast, false, true);
-                        PGVec3d pos = lerp(p1, p2, 0.5);
-                        uint64_t id = createVert(pos, vMask);
-                        sectorVert[s] = id;
-                        sectorPos[s] = pos;
-                        for (uint32_t c : secCorners) {
-                            cornerReplacement[c] = {id};
-                            cornerVertAtBevel[faceVertKey(mesh->cornerFace[c], vi)] = id;
-                        }
+                        const auto a = computeCornerOffset(face, first, true, false);
+                        const auto b = computeCornerOffset(mesh->cornerFace[last], last, false, true);
+                        pos = lerp(a, b, 0.5);
+                    }
+                    const uint64_t id = createVert(pos, vMask);
+                    sectorVert[s] = id;
+                    sectorPos[s] = pos;
+                    for (uint32_t c : secCorners) {
+                        cornerReplacement[c] = {id};
+                        cornerVertAtBevel[faceVertKey(mesh->cornerFace[c], vi)] = id;
                     }
                 }
 

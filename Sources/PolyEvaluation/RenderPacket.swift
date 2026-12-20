@@ -12,6 +12,7 @@ public struct EvaluationStats: Sendable, Equatable {
     public var changedVertexSpan = 0
     public var transformEvaluations = 0
     public var deformationEvaluations = 0
+    public var reusedModifierStages = 0
     public var deformationCacheHits = 0
     public var transformCacheHits = 0
     public var scheduledBranches = 0

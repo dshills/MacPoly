@@ -97,3 +97,75 @@ The script saves a native copy through MCP, relocates it, reopens both projects 
 **Remaining scope.** The optional descriptor schema preserves future data. Later phases still need the editors, evaluators and migration logic for those feature families. Linked images currently require identical bytes. P14 owns richer linked-asset updates. Further physical hardware and interactive presentation tests remain open.
 
 **Release timing on this Mac.** The 1M material and 250k solid 1080p p95 times were 13.86 and 4.70 ms at P01. During concurrent movie work the P02 run measured 49.28 and 15.04 ms, missing the 40 ms material target. Two idle reruns measured 18.74 and 9.22 ms, then 20.88 and 9.03 ms. These are local offscreen checks. The slowdown merits investigation in P04 with paired runs and actual presentation timestamps.
+
+## P03 · Editable geometry and modifier cost
+
+[Interval render](milestones/P03-Interval.png) · [Editable scene](milestones/P03-Interval.macpoly)
+
+Interval reuses the floor, plinths, lighting and mesh resources from the bundled Non-Destructive Modifier Atelier. Its three sculptures share a cube. Change the Array angle or scale on Solstice to reshape 257 individual gold plates. Lagoon adds subdivision before replication. The saved copy reopened at 48,250 evaluated triangles. The 1600 × 900 still used Metal path tracing with 192 samples and six bounces.
+
+### Implementation
+
+- The native mesh keeps contiguous editable vertex, edge, face and corner records. Incident lists use flat offset tables. Generated IDs resolve using checked ranges, with a retained reference to the sparse source index. Editing, triangulation and the binary codec still see complete records.
+- Replication builds disjoint parallel slices. Reflections reverse face winding and remap outgoing edges and split normals. Welding and bisecting use an explicit clipping path. A source retains one orientation-specific connectivity plan, subject to a 64 MiB combined cap. Transforms, output records, bounds and geometric checks run again for every request. Releasing the source drops its cache reservation. Live outputs own their indices independently.
+- Catmull–Clark reuses topology and stencils while a matching child remains alive. Positions, corner UVs and masks are resampled. Subdivision can pin open boundary corners and propagate fully creased edges. The inspector exposes both features. Bevel ignores coplanar internal diagonals when computing miter offsets. The validator and ear clipper switch to a local projection when a steep face would collapse an edge on the dominant plane.
+- Swift evaluates under a host triangle budget of one triangle per 768 bytes of the nominal CPU scratch pool, capped at 20 million. Actual byte estimates, memory pressure and index capacity can reject work sooner. Explicit native budgets can exceed the earlier defaults. Passing zero to the C API still requests the original conservative limits. Packages with extended counts, crease flags or pinned corners require reader 1.2.0 and declare `extended-modifiers.v1`. The original import limits for external formats are separate.
+- Each clean prefix can be reused under a key covering the base, active operations, quality, referenced geometry and transforms, time where applicable, document and limit. Errors and warnings bypass retention. A smaller limit cannot reuse a successful larger-budget result. Instruments signposts use the `com.macpoly.geometry` subsystem for both the Swift cache and native work.
+
+### Reproduction
+
+Use the P00 build and environment above. Use a new output directory for each run. The grid capture and offline verification commands in P00 are unchanged.
+
+```sh
+run="$(mktemp -d "$PWD/.build/geometry.XXXXXX")"
+release=.build/DerivedData/Build/Products/Release
+clang++ -std=c++20 -O2 -I Sources/PolyGeometry/include -I Sources/PolyGeometry/src \
+  Scripts/Parity/geometry_topology.cpp "$release/libPolyGeometry.a" -o "$run/topology"
+"$run/topology"
+python3 Scripts/Parity/geometry.py --output "$run/corpus"
+python3 Scripts/Parity/subdivision.py --sanitize
+python3 Scripts/Parity/geometry_models.py --output "$run/models"
+python3 Scripts/Parity/w01_topology.py --output "$run/grid-oracle"
+python3 Scripts/Parity/w01.py --output "$run/reads" --blocks 20
+"$release/macpoly" render docs/milestones/P03-Interval.macpoly --frame 0 --width 1600 --height 900 \
+  --engine pathtracer --spp 192 --bounces 6 --output "$run/interval.png" --json
+```
+
+### Correctness on the M4 Pro
+
+- All 235 unit and Metal suite tests passed, plus recovery, exchange and CLI checks and 32 Python tests. The Q08 integration test applied level four on a creased cage with a reduced preview, retained the 257-copy suffix and checked canonical mesh data after undo, redo and reopening. Commit intentionally assigns a fresh mesh ID. This Debug sample took 39.0 ms for evaluation and commit, 0.29 ms for undo and redo, and 68.3 ms for verified save and reopen.
+- The seed-421 address and undefined-behaviour sanitizer campaign ran 100,000 operations, comprising 50,000 checked outputs, 25,000 rejections and 25,000 malformed inputs. Valid results were fully rechecked. Malformed data went through the full input validator. Separate tests checked every lookup, incidence row and face cycle after rebuilding editable indices.
+- Six Blender comparisons covered nonplanar strips with UV and material boundaries, clipping and welding, transformed arrays, 257 copies, creases and level four. Sixteen additional subdivision comparisons had worst position error 1.453 × 10⁻⁷ m. The independent grid verifier compared 80 static and edited outputs including the curved UV seam. The sampled Boolean and bevel surfaces passed both directions and signed volume. The largest observed bevel difference fell from 37.116 mm to 0.016 mm. These are sampled bounds.
+- A 128² grid replicated 153 times produced 5,013,504 triangles. The test read every domain and verified refusal with the default and one fewer triangle. Package round-trip at this size remains open.
+
+### Timing scope
+
+These diagnostic runs use the same Mac and Blender build as P00. Each grid run has 20 fresh-process pairs. The original grid probe measures a native materialized kernel against a Blender dependency graph update. It reads coordinates outside the timer. Every ratio is MacPoly time divided by Blender time. Smaller is better.
+
+The first P03 run (manifest `7ef7e32d7b9410a267c6cac4334901d027f1213f12a435d8d504fb279af4ea78`) had larger-grid ratios of 1.224, 1.500 and 0.146 for Mirror, Array and subdivision. Reusing the orientation-specific connectivity plan (manifest `0a713cec73526838bf38f256bcfcebc64dd9aa6131e162800c3a7cef5eee4e8e`) improved these to 0.737, 1.068 and 0.142. Array still missed with a paired interval of 1.037–1.099. Both offline verdicts reproduced exactly.
+
+The separate scene-level smoke test also computes a display packet or Blender loop triangles, then reads all coordinates and UVs. Each cell gives MacPoly / Blender median milliseconds on 128² with two diagnostic pairs after connectivity reuse. The dirty case moves one vertex or changes the first stack parameter. The resident case measures retrieving and consuming a previous result. Swift reads native records directly. Blender copies using Python bulk access into NumPy. This asymmetry affects the resident results in particular.
+
+| Operation | Cache disabled | Changed input | Resident |
+|---|---:|---:|---:|
+| Mirror | 9.598 / 2.387 | 10.703 / 2.142 | 0.137 / 1.529 |
+| Array | 16.451 / 4.049 | 17.591 / 3.880 | 0.239 / 3.174 |
+| Subdivision | 17.762 / 19.136 | 18.142 / 8.067 | 0.240 / 3.029 |
+| Array and subdivision | 33.104 / 38.425 | 28.272 / 16.396 | 0.469 / 6.185 |
+
+**Remaining work.** All four dirty results were slower. Profile packet construction, hashing, display triangles and attribute transfer. Wider bevel, Boolean, remesh, decimation, split-normal, skin-weight and custom-attribute workflows still need coverage. The offscreen material p95 reached 137.21 ms during concurrent testing. P04 separates actual presentations and contention. Full qualification remains open.
+
+### Final P03 kernel diagnostic
+
+The final candidate avoids clearing the corner storage before the parallel replication pass writes every record. The 20-block grid run has manifest digest `8521a012fa71527eaff91ee2c11b2c5cf5012252c31023b1393672e900a9d040`. Offline verification reproduced the recorded verdict byte for byte. Times below are pooled trial medians in ms. Ratios and bounds come from paired block statistics.
+
+| Grid and operation | MacPoly | Blender | Ratio | Interval | Timing |
+|---|---:|---:|---:|---:|---|
+| 32² Mirror | 0.0591 | 0.3146 | 0.1850 | 0.1812–0.1870 | pass |
+| 32² Array | 0.0828 | 0.3173 | 0.2595 | 0.2502–0.2644 | pass |
+| 32² Subdivision | 0.2341 | 1.6141 | 0.1455 | 0.1434–0.1468 | pass |
+| 128² Mirror | 0.3263 | 0.5098 | 0.6292 | 0.6049–0.6545 | pass |
+| 128² Array | 0.6086 | 0.6220 | 0.9260 | 0.8929–1.0657 | unverified |
+| 128² Subdivision | 2.8294 | 19.3127 | 0.1414 | 0.1389–0.1443 | pass |
+
+The final geometry, topology, sanitizer and app suites passed again. Offscreen p95 measured 14.66 ms for solid and 28.43 ms for material. These probes establish local kernel costs and regression coverage only. The scene-level and hardware qualification gaps above still apply.

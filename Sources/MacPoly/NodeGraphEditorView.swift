@@ -1066,7 +1066,7 @@ public struct NodeGraphEditorView: View {
             intParamRow(
                 label: "Levels",
                 value: node.parameters["levels"]?.intValue ?? 1,
-                range: 0...3
+                range: 0...MeshBudget.subdivisionLevels
             ) { v in
                 updateGeometryParam(nodeID: node.id, key: "levels", value: .int(v), in: graph, objectID: objectID)
             }

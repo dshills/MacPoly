@@ -1,20 +1,24 @@
 import Foundation
 import Darwin
 import PolyCore
+import PolyGeometry
 
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
 
     public var minimumReader: String {
         switch self {
+        case .extendedModifiers: return "1.2.0"
         case .linkedImages: return "1.1.0"
         }
     }
 
     public var reason: String {
         switch self {
+        case .extendedModifiers: return "Evaluate budgeted expansion and crease or corner rules."
         case .linkedImages: return "Preserve image source identities and their embedded offline copies."
         }
     }
@@ -22,8 +26,28 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     static func requirements(for snapshot: DocumentSnapshot, limits: StorageLimits) throws
         -> (minimumReader: String, features: [String]) {
         let links = try PackageLinks.inventory(in: snapshot, limits: limits)
-        if links.isEmpty { return (PolyStorageModule.currentMinimumReaderVersion, []) }
-        return (linkedImages.minimumReader, [linkedImages.rawValue])
+        let extended = snapshot.objects.values.contains { object in
+            guard let data = object.kind.meshData else { return false }
+            if data.geometryGraph?.nodes.contains(where: {
+                $0.kind == .subdivide && ($0.parameters["levels"]?.intValue ?? 1) > 3
+            }) == true { return true }
+            return data.modifiers.contains { modifier in
+                switch modifier.kind {
+                case .array(let count, _, _, _): return count > 256
+                case .subdivide(let levels, let preview, _, let pin):
+                    return pin || levels > 3 || (preview ?? 0) > 3
+                default: return false
+                }
+            }
+        } || snapshot.meshes.values.contains { mesh in
+            mesh.edges.contains { $0.flags & UInt32(PG_EDGE_CREASE.rawValue) != 0 }
+        }
+        var features = links.isEmpty ? [] : [linkedImages.rawValue]
+        if extended {
+            features.append(extendedModifiers.rawValue)
+            return (extendedModifiers.minimumReader, features.sorted())
+        }
+        return (links.isEmpty ? PolyStorageModule.currentMinimumReaderVersion : linkedImages.minimumReader, features)
     }
 
     static func validate(manifest: PackageManifest, snapshot: DocumentSnapshot, limits: StorageLimits) throws {

@@ -822,7 +822,7 @@ final class PolyExchangeTests: XCTestCase {
         brokenModDoc.objects[subObj.id]?.kind = .mesh(MeshObjectData(
             meshID: meshID,
             materialSlots: [hdrMat.id],
-            modifiers: [ModifierSpec(name: "BrokenArray", enabled: true, kind: .array(count: 999, offset: .zero, rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))]
+            modifiers: [ModifierSpec(name: "BrokenArray", enabled: true, kind: .array(count: 2_000_000, offset: .zero, rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))]
         ))
         let brokenReport = GLBExporter.preflightGLBExport(snapshot: brokenModDoc)
         XCTAssertTrue(brokenReport.isBlocked)

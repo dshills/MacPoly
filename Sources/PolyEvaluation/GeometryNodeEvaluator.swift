@@ -77,7 +77,7 @@ public enum GeometryNodeEvaluator {
     public static func evaluate(
         graph: GeometryNodeGraph,
         inputMesh: MeshHandle,
-        maxTriangles: Int = 5_000_000
+        maxTriangles: Int = MeshBudget.triangles
     ) -> Result<GeometryGraphEvaluationResult, PolyCoreError> {
         let order: [NodeID]
         switch graph.topologicalOrder() {
@@ -353,7 +353,10 @@ public enum GeometryNodeEvaluator {
 
             case .subdivide:
                 let source = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
-                let levels = max(0, min(3, node.parameters["levels"]?.intValue ?? 1))
+                let levels = node.parameters["levels"]?.intValue ?? 1
+                guard (0...MeshBudget.subdivisionLevels).contains(levels) else {
+                    return .failure(.invalidOperation("Subdivision level is outside the kernel range."))
+                }
                 let preserveBoundaries = node.parameters["preserveBoundaries"]?.boolValue ?? true
                 if levels == 0 {
                     meshOutputs[nodeID] = source
@@ -366,6 +369,15 @@ public enum GeometryNodeEvaluator {
                             diagnostics: []
                         ))
                     }
+                    let lease: ResourceLease
+                    do {
+                        lease = try ResourceBroker.shared.acquire(
+                            ResourceRequest(cpuScratchBytes: Int(clamping: preflight.estimatedBytes)),
+                            priority: .foreground)
+                    } catch {
+                        return .failure(.invalidOperation(error.localizedDescription))
+                    }
+                    defer { lease.release() }
                     switch source.applySubdivide(
                         levels: UInt32(levels),
                         preserveBoundaries: preserveBoundaries,

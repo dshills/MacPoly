@@ -1385,7 +1385,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         )
     }
 
-    public func preflightMirror(axis: Axis3D, weldCenter: Bool, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+    public func preflightMirror(axis: Axis3D, weldCenter: Bool, maxTriangles: UInt64 = UInt64(MeshBudget.triangles)) -> MeshPreflightResult {
         Self.convertPreflight(pg_modifier_preflight_mirror(rawRef, axis.pgAxis, weldCenter, maxTriangles))
     }
 
@@ -1394,7 +1394,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         weldCenter: Bool,
         weldTolerance: Double,
         bisect: Bool,
-        maxTriangles: UInt64 = 5_000_000
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1407,7 +1407,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
-    public func preflightArray(count: UInt32, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+    public func preflightArray(count: UInt32, maxTriangles: UInt64 = UInt64(MeshBudget.triangles)) -> MeshPreflightResult {
         Self.convertPreflight(pg_modifier_preflight_array(rawRef, count, maxTriangles))
     }
 
@@ -1416,7 +1416,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         offset: SIMD3<Double>,
         rotationDegrees: SIMD3<Double>,
         scale: SIMD3<Double>,
-        maxTriangles: UInt64 = 5_000_000
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1434,7 +1434,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         segments: UInt32,
         filter: BevelFilter,
         angleDegrees: Double,
-        maxTriangles: UInt64 = 5_000_000
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
     ) -> MeshPreflightResult {
         Self.convertPreflight(pg_modifier_preflight_bevel(rawRef, segments, filter.pgFilter, angleDegrees * .pi / 180.0, maxTriangles))
     }
@@ -1444,7 +1444,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         segments: UInt32,
         filter: BevelFilter,
         angleDegrees: Double,
-        maxTriangles: UInt64 = 5_000_000
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1457,7 +1457,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
-    public func preflightSolidify(createRim: Bool, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+    public func preflightSolidify(createRim: Bool, maxTriangles: UInt64 = UInt64(MeshBudget.triangles)) -> MeshPreflightResult {
         Self.convertPreflight(pg_modifier_preflight_solidify(rawRef, createRim, maxTriangles))
     }
 
@@ -1465,7 +1465,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         thickness: Double,
         offset: Double,
         createRim: Bool,
-        maxTriangles: UInt64 = 5_000_000
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1478,19 +1478,20 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
-    public func preflightSubdivide(levels: UInt32, maxTriangles: UInt64 = 5_000_000) -> MeshPreflightResult {
+    public func preflightSubdivide(levels: UInt32, maxTriangles: UInt64 = UInt64(MeshBudget.triangles)) -> MeshPreflightResult {
         Self.convertPreflight(pg_modifier_preflight_subdivide(rawRef, levels, maxTriangles))
     }
 
     public func applySubdivide(
         levels: UInt32,
         preserveBoundaries: Bool,
-        maxTriangles: UInt64 = 5_000_000
+        pinBoundaryCorners: Bool = false,
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
         defer { pg_diagnostic_list_free(&diagList) }
-        let st = pg_modifier_subdivide(rawRef, levels, preserveBoundaries, maxTriangles, &outMesh, &diagList)
+        let st = pg_modifier_subdivide_with_corners(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
         let diags = extractDiagnostics(diagList)
         guard st == PG_OK, let ref = outMesh else {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Subdivide modifier failed"))

@@ -1728,8 +1728,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Mirror weld tolerance must be finite and non-negative.")
             }
         case .array(let count, let offset, let rot, let scale):
-            guard (1...256).contains(count) else {
-                throw PolyCoreError.invalidOperation("Array modifier count must be between 1 and 256.")
+            guard (1...MeshBudget.arrayCopies).contains(count) else {
+                throw PolyCoreError.invalidOperation("Array modifier count must be between 1 and \(MeshBudget.arrayCopies).")
             }
             guard offset.isFinite, rot.isFinite, scale.isFinite,
                   abs(scale.x) >= Transform.minScaleMagnitude,
@@ -1746,12 +1746,12 @@ public enum DocumentReducer {
             guard thickness.isFinite, offset.isFinite else {
                 throw PolyCoreError.invalidOperation("Solidify parameters must be finite.")
             }
-        case .subdivide(let levels, let viewportLevels, _):
-            guard (0...3).contains(levels) else {
-                throw PolyCoreError.invalidOperation("Subdivide levels must be in 0...3.")
+        case .subdivide(let levels, let viewportLevels, _, _):
+            guard (0...MeshBudget.subdivisionLevels).contains(levels) else {
+                throw PolyCoreError.invalidOperation("Subdivide levels must be in 0...\(MeshBudget.subdivisionLevels).")
             }
-            if let vp = viewportLevels, !(0...3).contains(vp) {
-                throw PolyCoreError.invalidOperation("Subdivide viewport levels must be in 0...3.")
+            if let vp = viewportLevels, !(0...MeshBudget.subdivisionLevels).contains(vp) {
+                throw PolyCoreError.invalidOperation("Subdivide viewport levels must be in 0...\(MeshBudget.subdivisionLevels).")
             }
         case .simpleDeform(_, _, let angleDegrees, let factor):
             guard angleDegrees.isFinite, (-720.0...720.0).contains(angleDegrees) else {

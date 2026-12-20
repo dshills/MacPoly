@@ -677,8 +677,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedTag("bevel"); feedDouble(width); feedInt64(Int64(segs)); feedString(filter.rawValue); feedDouble(angle)
                     case .solidify(let thickness, let offset, let rim):
                         feedTag("solidify"); feedDouble(thickness); feedDouble(offset); feedBool(rim)
-                    case .subdivide(let levels, let vpLevels, let preserve):
+                    case .subdivide(let levels, let vpLevels, let preserve, let pin):
                         feedTag("subdivide"); feedInt64(Int64(levels)); feedInt64(Int64(vpLevels ?? -1)); feedBool(preserve)
+                        if pin { feedTag("pinBoundaryCorners") }
                     case .simpleDeform(let mode, let axis, let angle, let factor):
                         feedTag("simpleDeform"); feedString(mode.rawValue); feedString(axis.rawValue); feedDouble(angle); feedDouble(factor)
                     case .displace(let strength, let scale, let octaves, let seed):

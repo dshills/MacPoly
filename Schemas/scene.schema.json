@@ -432,14 +432,15 @@
           "description": "Subdivision: full Catmull-Clark level count for display, render, and export (0..3, GEO-03).",
           "type": "integer",
           "minimum": 0,
-          "maximum": 3
+          "maximum": 32
         },
         "viewportLevels": {
           "description": "Subdivision: optional reduced viewport level count (0..3); UI displays a badge when less than levels.",
           "type": "integer",
           "minimum": 0,
-          "maximum": 3
+          "maximum": 32
         },
+        "pinBoundaryCorners": { "type": "boolean", "default": false },
         "preserveBoundaries": {
           "description": "Subdivision: crease/preserve open mesh boundary edges.",
           "type": "boolean"
@@ -452,7 +453,7 @@
         },
         {
           "if": { "properties": { "type": { "const": "array" } }, "required": ["type"] },
-          "then": { "required": ["count", "offset"], "properties": { "count": { "maximum": 256 } } }
+          "then": { "required": ["count", "offset"], "properties": { "count": { "maximum": 4294967295 } } }
         },
         {
           "if": { "properties": { "type": { "const": "hairStrands" } }, "required": ["type"] },

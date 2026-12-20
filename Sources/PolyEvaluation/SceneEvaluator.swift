@@ -155,6 +155,7 @@ private final class MeshBranchScheduler: Sendable {
 /// - Display meshes use the evaluated mesh content hash.
 /// - Independent view and selection edits reuse resident geometry.
 public final class SceneEvaluator: Sendable {
+    private static let geometryTrace = OSSignposter(subsystem: "com.macpoly.geometry", category: "Stack")
     public static let defaultMaxCacheBytes: Int = 512 * 1024 * 1024 // 512 MiB
 
     private struct StackCacheEntry: Sendable {
@@ -425,6 +426,7 @@ public final class SceneEvaluator: Sendable {
         )
 
         // 4. Evaluate mesh instances using content-addressed stack & display caches
+        var reusedModifierStages = 0
         var meshEvaluations = 0
         var meshCacheHits = 0
         var deformations = 0
@@ -505,6 +507,7 @@ public final class SceneEvaluator: Sendable {
             case .reused: deformationHits += 1
             case .inactive: break
             }
+            reusedModifierStages += branch.reusedStages
             allocatedMeshBytes += branch.allocatedBytes
             if branch.hit {
                 meshCacheHits += 1
@@ -726,6 +729,7 @@ public final class SceneEvaluator: Sendable {
         stats.transformCacheHits = worldMatrices.count - plan.recomputed
         stats.scheduledBranches = reference ? 0 : meshIDs.count
         stats.queueWaitMilliseconds = wait
+        stats.reusedModifierStages = reusedModifierStages
         stats.allocatedMeshBytes = allocatedMeshBytes
         stats.allocatedDisplayBytes = allocatedDisplayBytes
 
@@ -822,6 +826,7 @@ public final class SceneEvaluator: Sendable {
         let bounds: BoundingBox3d
         let hit: Bool
         let allocatedBytes: Int
+        let reusedStages: Int
     }
 
     private func prepareBranch(
@@ -939,12 +944,23 @@ public final class SceneEvaluator: Sendable {
         let evaluatedMeshHash: String
         let localBounds: BoundingBox3d
 
+        var reusedStages = 0
         if let hit = stackLookup {
             stackResult = hit.result.remapped(for: meshData.modifiers)
             evaluatedMeshHash = hit.evaluatedMeshHash
             localBounds = hit.localBounds
         } else {
             let evaluated: EvaluatedStackResult
+            let prefixScope = scope + "prefix:" + String(maxTriangles) + ":"
+            let prefixes: ModifierStackEvaluator.PrefixCache? = reference || maxCacheBytes == 0 ? nil : .init(
+                lookup: { [self] key in lookupStackCache(key: prefixScope + key)?.result },
+                store: { [self] key, result in
+                    guard result.mesh.estimatedMemoryBytes <= maxCacheBytes else { return }
+                    // Prefix entries are never displayed directly. The full stack
+                    // computes its display hash only after the last stage.
+                    storeStackCache(key: prefixScope + key, documentID: snapshot.documentID, result: result,
+                                    evaluatedMeshHash: key, localBounds: result.mesh.bounds, epoch: epoch)
+                }, reused: { reusedStages = $0 })
             if let geoGraph = meshData.geometryGraph {
                 switch GeometryNodeEvaluator.evaluate(
                     graph: geoGraph,
@@ -952,13 +968,13 @@ public final class SceneEvaluator: Sendable {
                     maxTriangles: maxTriangles
                 ) {
                 case .success(let geoResult):
-                    let modResult = ModifierStackEvaluator.evaluate(
+                    let modResult = ModifierStackEvaluator.evaluateStages(
                         baseMesh: geoResult.mesh,
                         modifiers: meshData.modifiers,
                         quality: quality,
                         maxTriangles: maxTriangles,
                         sceneContext: modSceneCtx, resourceBroker: resourceBroker, priority: priority,
-                        documentID: snapshot.documentID
+                        documentID: snapshot.documentID, prefixes: prefixes
                     )
                     if geoResult.diagnostics.isEmpty && modResult.contentKey == stackKey {
                         evaluated = modResult
@@ -996,13 +1012,13 @@ public final class SceneEvaluator: Sendable {
                     )
                 }
             } else {
-                evaluated = ModifierStackEvaluator.evaluate(
+                evaluated = ModifierStackEvaluator.evaluateStages(
                     baseMesh: effectiveBaseMesh,
                     modifiers: meshData.modifiers,
                     quality: quality,
                     maxTriangles: maxTriangles,
                     sceneContext: modSceneCtx, resourceBroker: resourceBroker, priority: priority,
-                    documentID: snapshot.documentID
+                    documentID: snapshot.documentID, prefixes: prefixes
                 )
             }
             let evalHash = evaluated.mesh.contentHashHex
@@ -1019,7 +1035,7 @@ public final class SceneEvaluator: Sendable {
         var allocatedBytes = deformation == .computed ? effectiveBaseMesh.estimatedMemoryBytes : 0
         if stackLookup == nil && stackResult.mesh !== effectiveBaseMesh { allocatedBytes += stackResult.mesh.estimatedMemoryBytes }
         return Branch(deformation: deformation, key: stackKey, hash: evaluatedMeshHash, result: stackResult, bounds: localBounds,
-                      hit: stackLookup != nil, allocatedBytes: allocatedBytes)
+                      hit: stackLookup != nil, allocatedBytes: allocatedBytes, reusedStages: reusedStages)
     }
 
     // MARK: - Internal Cache Operations
@@ -1044,7 +1060,10 @@ public final class SceneEvaluator: Sendable {
 
 
     private func lookupStackCache(key: String) -> (result: EvaluatedStackResult, evaluatedMeshHash: String, localBounds: BoundingBox3d)? {
-        state.withLock { s in
+        let trace = Self.geometryTrace
+        let interval = trace.beginInterval("CacheLookup", id: trace.makeSignpostID())
+        defer { trace.endInterval("CacheLookup", interval) }
+        return state.withLock { s in
             guard var entry = s.stackCache[key] else { return nil }
             s.accessClock &+= 1
             entry.lastAccess = s.accessClock
@@ -1067,6 +1086,9 @@ public final class SceneEvaluator: Sendable {
         evaluatedMeshHash: String,
         localBounds: BoundingBox3d, epoch: UInt64
     ) {
+        let trace = Self.geometryTrace
+        let interval = trace.beginInterval("CacheHandoff", id: trace.makeSignpostID())
+        defer { trace.endInterval("CacheHandoff", interval) }
         let bytes = max(64, result.mesh.estimatedMemoryBytes)
         state.withLock { s in
             guard s.epoch == epoch, s.maxCacheBytes > 0,

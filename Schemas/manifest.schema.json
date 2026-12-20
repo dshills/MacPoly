@@ -169,6 +169,10 @@
   },
   "allOf": [
     {
+      "if": { "properties": { "requiredFeatures": { "contains": { "const": "extended-modifiers.v1" } } } },
+      "then": { "properties": { "minimumReaderVersion": { "enum": ["1.2", "1.2.0"] } } }
+    },
+    {
       "if": {
         "required": [
           "sourceInventory"
@@ -184,7 +188,9 @@
           "minimumReaderVersion": {
             "enum": [
               "1.1",
-              "1.1.0"
+              "1.1.0",
+              "1.2",
+              "1.2.0"
             ]
           }
         }

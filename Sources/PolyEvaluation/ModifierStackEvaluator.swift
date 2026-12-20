@@ -152,9 +152,9 @@ public struct ModifierSceneContext: Sendable {
 
 /// Evaluates an ordered local-space modifier stack with preflight growth checks and failure containment.
 public struct ModifierStackEvaluator: Sendable {
-    public static let defaultMaxTriangles: Int = 5_000_000
-    public static let maxArrayCopies: Int = 256
-    public static let maxSubdivideLevels: Int = 3
+    public static let defaultMaxTriangles = MeshBudget.triangles
+    public static let maxArrayCopies = MeshBudget.arrayCopies
+    public static let maxSubdivideLevels = MeshBudget.subdivisionLevels
     public static let evaluatorVersion: String = PolyEvaluationModule.version
 
     public init() {}
@@ -246,7 +246,7 @@ public struct ModifierStackEvaluator: Sendable {
                 feedDouble(offset)
                 feedBool(createRim)
 
-            case .subdivide(let levels, let viewportLevels, let preserveBoundaries):
+            case .subdivide(let levels, let viewportLevels, let preserveBoundaries, let pin):
                 feedTag("subdivide")
                 let effectiveLevels: Int
                 if quality == .viewport, let vp = viewportLevels {
@@ -257,6 +257,7 @@ public struct ModifierStackEvaluator: Sendable {
                 feedInt64(Int64(levels))
                 feedInt64(Int64(effectiveLevels))
                 feedBool(preserveBoundaries)
+                feedBool(pin)
 
             case .simpleDeform(let mode, let axis, let angleDegrees, let factor):
                 feedTag("simpleDeform")
@@ -347,7 +348,27 @@ public struct ModifierStackEvaluator: Sendable {
         priority: ResourcePriority = .foreground,
         documentID: DocumentID? = nil
     ) -> EvaluatedStackResult {
-        let key = contentKey(baseMesh: baseMesh, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
+        evaluateStages(baseMesh: baseMesh, modifiers: modifiers, quality: quality, maxTriangles: maxTriangles,
+                       sceneContext: sceneContext, resourceBroker: resourceBroker, priority: priority,
+                       documentID: documentID, prefixes: nil)
+    }
+
+    /// Keys form a chain over the base geometry and enabled operations. Each
+    /// link includes its own context, so changing a late operand preserves
+    /// earlier links. Prefixes share the evaluator's eviction and lease policy.
+    struct PrefixCache {
+        let lookup: (String) -> EvaluatedStackResult?
+        let store: (String, EvaluatedStackResult) -> Void
+        let reused: (Int) -> Void
+    }
+
+    static func evaluateStages(
+        baseMesh: MeshHandle, modifiers: [ModifierSpec], quality: EvaluationQuality, maxTriangles: Int,
+        sceneContext: ModifierSceneContext?, resourceBroker: ResourceBroker, priority: ResourcePriority,
+        documentID: DocumentID?, prefixes: PrefixCache?
+    ) -> EvaluatedStackResult {
+        let baseHash = baseMesh.contentHashHex
+        let key = contentKey(baseMeshHash: baseHash, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
         let triLimit = UInt64(max(1, maxTriangles))
 
         var currentMesh = baseMesh
@@ -359,9 +380,24 @@ public struct ModifierStackEvaluator: Sendable {
         var isValid = true
         var enabledStageIdx = 0
 
-        for modifier in modifiers {
-            guard modifier.enabled else { continue }
-
+        let enabled = modifiers.filter(\.enabled)
+        var prefixKeys: [String] = []
+        if let prefixes, enabled.count > 1 {
+            var link = baseHash
+            for stage in enabled.dropLast() {
+                link = contentKey(baseMeshHash: link, modifiers: [stage], quality: quality, sceneContext: sceneContext)
+                prefixKeys.append(link)
+            }
+            for index in prefixKeys.indices.reversed() {
+                guard let hit = prefixes.lookup(prefixKeys[index]) else { continue }
+                enabledStageIdx = index + 1
+                currentMesh = hit.mesh
+                usedViewportReducedLevel = hit.usedViewportReducedLevel
+                prefixes.reused(enabledStageIdx)
+                break
+            }
+        }
+        for modifier in enabled.dropFirst(enabledStageIdx) {
             let stageResult = evaluateSingleStage(
                 mesh: currentMesh,
                 modifier: modifier,
@@ -392,6 +428,13 @@ public struct ModifierStackEvaluator: Sendable {
 
             if !isValid {
                 break
+            }
+            if enabledStageIdx < prefixKeys.count && allDiagnostics.isEmpty {
+                let prefixKey = prefixKeys[enabledStageIdx]
+                prefixes?.store(prefixKey, EvaluatedStackResult(
+                    mesh: currentMesh, baseCage: baseMesh, isValid: true,
+                    usedViewportReducedLevel: usedViewportReducedLevel,
+                    triangleCount: derivedTriangleCount(of: currentMesh), contentKey: prefixKey))
             }
             enabledStageIdx += 1
         }
@@ -738,7 +781,7 @@ public struct ModifierStackEvaluator: Sendable {
                 return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
             }
 
-        case .subdivide(let levels, let viewportLevels, let preserveBoundaries):
+        case .subdivide(let levels, let viewportLevels, let preserveBoundaries, let pin):
             guard levels >= 0 && levels <= maxSubdivideLevels else {
                 return .failure(makeDiagnostic(
                     modifier: modifier,
@@ -779,7 +822,7 @@ public struct ModifierStackEvaluator: Sendable {
             if let failure = reserve(Int(clamping: preflight.estimatedBytes)) { return failure }
             switch mesh.applySubdivide(
                 levels: UInt32(effectiveLevels),
-                preserveBoundaries: preserveBoundaries,
+                preserveBoundaries: preserveBoundaries, pinBoundaryCorners: pin,
                 maxTriangles: maxTriangles
             ) {
             case .success(let output):
@@ -1454,7 +1497,7 @@ public struct ModifierStackEvaluator: Sendable {
         return DiagnosticItem(
             code: "MOD_PREFLIGHT_\(preflight.status.rawValue)",
             severity: .error,
-            message: "Modifier '\(modifier.name)' rejected before allocation: \(baseMessage) (estimated \(preflight.estimatedTriangles) triangles, limit \(maxTriangles)).",
+            message: "Modifier '\(modifier.name)' rejected before allocation: \(baseMessage) (estimated \(preflight.estimatedBytes) bytes and \(preflight.estimatedTriangles) triangles, limit \(maxTriangles)).",
             targetEntity: modifier.id.uuidString,
             suggestedAction: suggestedAction,
             rawDetails: "status=\(preflight.status.description), estTriangles=\(preflight.estimatedTriangles), estVerts=\(preflight.estimatedVertices), estBytes=\(preflight.estimatedBytes), limit=\(maxTriangles)"

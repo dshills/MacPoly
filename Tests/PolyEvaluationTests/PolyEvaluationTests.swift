@@ -640,11 +640,11 @@ final class PolyEvaluationTests: XCTestCase {
     func testT10OverLimitRejectionBeforeAllocationAndDisableBrokenStage() {
         let cube = MeshHandle.cube(size: SIMD3<Double>(2, 2, 2))
 
-        // 1. Array count > 256 rejected BEFORE allocation
+        // 1. Array exceeding host triangle budget rejected BEFORE allocation
         let badArray = ModifierSpec(
             name: "TooManyCopies",
             enabled: true,
-            kind: .array(count: 257, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))
+            kind: .array(count: 2_000_000, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1))
         )
         let suffixSubdiv = ModifierSpec(
             name: "SuffixSubdiv",
@@ -759,7 +759,7 @@ final class PolyEvaluationTests: XCTestCase {
     func testT10BlockingErrorPropagatedToRenderPacket() {
         var snapshot = DocumentSnapshot.makeDefault()
         let cubeObjID = snapshot.objects.values.first(where: { $0.kind.meshData != nil })!.id
-        let brokenMod = ModifierSpec(kind: .array(count: 300, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
+        let brokenMod = ModifierSpec(kind: .array(count: 2_000_000, offset: SIMD3<Double>(1, 0, 0), rotationDegrees: .zero, scale: SIMD3<Double>(1, 1, 1)))
         if case .mesh(var md) = snapshot.objects[cubeObjID]?.kind {
             md.modifiers = [brokenMod]
             snapshot.objects[cubeObjID]?.kind = .mesh(md)

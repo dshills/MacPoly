@@ -1,3 +1,4 @@
+import PolyCore
 import AppKit
 import SwiftUI
 import PolyStorage
@@ -131,7 +132,7 @@ public struct HelpTutorialView: View {
             Text("MacPoly \(PolyStorageModule.version) · Format & Conversion Limits")
                 .font(.title2.weight(.bold))
             Text("• Package Format: .macpoly v\(PolyStorageModule.currentSchemaMajor).\(PolyStorageModule.currentSchemaMinor) (\(PolyStorageModule.packageFormatTag))")
-            Text("• Security & Resource Limits: 256 hierarchy levels, 100,000 objects, 64 MiB per JSON member, 8 GiB payload, 8192 px max texture axis, 1 GiB decoded textures, 5,000,000 triangles per evaluated mesh, 256 array copies.")
+            Text("• Security & Resource Limits: 256 hierarchy levels, 100,000 objects, 64 MiB per JSON member, 8 GiB payload, 8192 px max texture axis, 1 GiB decoded textures, up to \(MeshBudget.triangles) triangles per evaluated mesh. Modifier growth also depends on available memory.")
             Text("• GLB Interchange (glTF 2.0): Core PBR Metal/Roughness, 1 UV set, embedded PNG/JPEG, perspective & ortho cameras, TRS animations (STEP/LINEAR + baked cubic). Skins, morph targets, and external URIs are rejected in 1.0.")
             Text("• Final Rendering: Full-quality Metal raster PBR (16..4096 px, 1× or 4× rotated-grid samples, color-tagged 8-bit sRGB PNG, optional straight alpha). Path tracing is planned for a future release.")
         }
