@@ -538,6 +538,19 @@ PGStatus pg_mesh_build_from_raw(
 
 PGStatus pg_mesh_select_grow(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
 PGStatus pg_mesh_select_shrink(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
+// Non-manifold selects isolated vertices, non-disk fans and edges without
+// exactly two opposite incident corners. Sharpness is a local angle in radians.
+typedef enum PGTopologyQuery {
+    PG_QUERY_NON_MANIFOLD,
+    PG_QUERY_LOOSE,
+    PG_QUERY_SHARP,
+    PG_QUERY_SIDES_EQUAL,
+    PG_QUERY_SIDES_NOT_EQUAL,
+    PG_QUERY_SIDES_LESS,
+    PG_QUERY_SIDES_GREATER
+} PGTopologyQuery;
+PGStatus pg_mesh_select_topology(PGMeshRef mesh, PGDomain domain, PGTopologyQuery query,
+                                 double threshold, PGIDList* outIDs);
 PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs);
 PGStatus pg_mesh_select_loop(PGMeshRef mesh, uint64_t startEdgeID, PGIDList* outEdgeIDs);
 PGStatus pg_mesh_select_ring(PGMeshRef mesh, uint64_t startEdgeID, PGIDList* outEdgeIDs);

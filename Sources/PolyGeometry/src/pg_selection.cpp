@@ -165,6 +165,101 @@ PGStatus pg_mesh_select_shrink(PGMeshRef mesh, PGDomain domain, const uint64_t* 
     }
 }
 
+PGStatus pg_mesh_select_topology(PGMeshRef mesh, PGDomain domain, PGTopologyQuery query,
+                                 double threshold, PGIDList* outIDs) {
+    if (!mesh || !outIDs || !std::isfinite(threshold)) return PG_ERR_INVALID_ARGUMENT;
+    try {
+        std::vector<uint64_t> result;
+        switch (query) {
+        case PG_QUERY_NON_MANIFOLD:
+            if (domain == PG_DOMAIN_EDGE) {
+                for (size_t i = 0; i < mesh->edges.size(); ++i) {
+                    auto uses = mesh->edgeCorners[i];
+                    if (uses.size() != 2 || mesh->cornerTwin[uses[0]] == kInvalidIdx)
+                        result.push_back(mesh->edges[i].id);
+                }
+            } else if (domain == PG_DOMAIN_VERTEX) {
+                for (size_t i = 0; i < mesh->vertices.size(); ++i) {
+                    const auto fan = mesh->vertexCorners[i];
+                    // One closed ring must visit every face exactly once.
+                    // Comparing valence also catches loose wires at a closed fan.
+                    bool valid = !fan.empty() && fan.size() == mesh->vertexEdges[i].size();
+                    if (valid) {
+                        uint32_t current = fan[0];
+                        size_t visited = 0;
+                        do {
+                            current = mesh->cornerTwin.at(mesh->cornerPrev.at(current));
+                            if (current == kInvalidIdx) break;
+                            ++visited;
+                        } while (current != fan[0] && visited < fan.size());
+                        valid = visited == fan.size() && current == fan[0];
+                    }
+                    if (!valid) result.push_back(mesh->vertices[i].id);
+                }
+            } else return PG_ERR_INVALID_ARGUMENT;
+            break;
+        case PG_QUERY_LOOSE:
+            if (domain == PG_DOMAIN_VERTEX) {
+                for (size_t i = 0; i < mesh->vertices.size(); ++i)
+                    if (mesh->vertexEdges[i].empty()) result.push_back(mesh->vertices[i].id);
+            } else if (domain == PG_DOMAIN_EDGE) {
+                for (size_t i = 0; i < mesh->edges.size(); ++i)
+                    if (mesh->edgeCorners[i].empty()) result.push_back(mesh->edges[i].id);
+            } else if (domain == PG_DOMAIN_FACE) {
+                for (const auto& f : mesh->faces) {
+                    bool isolated = true;
+                    for (uint32_t j = 0; j < f.cornerCount; ++j) {
+                        const auto e = mesh->edgeIndex.at(mesh->corners[f.cornerStart + j].edgeID);
+                        if (mesh->edgeCorners[e].size() != 1) { isolated = false; break; }
+                    }
+                    if (isolated) result.push_back(f.id);
+                }
+            } else return PG_ERR_INVALID_ARGUMENT;
+            break;
+        case PG_QUERY_SHARP: {
+            if (domain != PG_DOMAIN_EDGE || threshold < 0 || threshold > std::acos(-1.0))
+                return PG_ERR_INVALID_ARGUMENT;
+            const double limit = std::cos(threshold);
+            std::vector<PGVec3d> normals;
+            normals.reserve(mesh->faces.size());
+            std::vector<PGVec3d> points;
+            for (const auto& f : mesh->faces) {
+                points.clear();
+                for (uint32_t j = 0; j < f.cornerCount; ++j)
+                    points.push_back(mesh->vertices.at(mesh->cornerVert.at(f.cornerStart + j)).position);
+                normals.push_back(computeNewellNormal(points));
+            }
+            for (size_t i = 0; i < mesh->edges.size(); ++i) {
+                const auto uses = mesh->edgeCorners[i];
+                if (uses.size() != 2) continue;
+                const auto a = normals.at(mesh->cornerFace.at(uses[0])), b = normals.at(mesh->cornerFace.at(uses[1]));
+                if (dot(a,b) < limit - 1e-14) result.push_back(mesh->edges[i].id);
+            }
+            break;
+        }
+        case PG_QUERY_SIDES_EQUAL: case PG_QUERY_SIDES_NOT_EQUAL:
+        case PG_QUERY_SIDES_LESS: case PG_QUERY_SIDES_GREATER:
+            if (domain != PG_DOMAIN_FACE || threshold < 3 || threshold > UINT32_MAX || std::floor(threshold) != threshold)
+                return PG_ERR_INVALID_ARGUMENT;
+            for (const auto& f : mesh->faces) {
+                const auto n = f.cornerCount;
+                if ((query == PG_QUERY_SIDES_EQUAL && n == threshold) ||
+                    (query == PG_QUERY_SIDES_NOT_EQUAL && n != threshold) ||
+                    (query == PG_QUERY_SIDES_LESS && n < threshold) ||
+                    (query == PG_QUERY_SIDES_GREATER && n > threshold)) result.push_back(f.id);
+            }
+            break;
+        default: return PG_ERR_INVALID_ARGUMENT;
+        }
+        *outIDs = makeSortedUniqueIDList(std::move(result));
+        return PG_OK;
+    } catch (const std::out_of_range&) {
+        return PG_ERR_TOPOLOGY_INVARIANT;
+    } catch (...) {
+        return PG_ERR_OUT_OF_MEMORY;
+    }
+}
+
 PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs) {
     if (!mesh || !outIDs) return PG_ERR_INVALID_ARGUMENT;
     try {

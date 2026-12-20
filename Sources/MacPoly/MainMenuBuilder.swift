@@ -162,6 +162,17 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Delete", action: #selector(StudioWindowController.deleteSelectionAction(_:)), keyEquivalent: "\u{08}")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Select All", action: #selector(StudioWindowController.selectAllAction(_:)), keyEquivalent: "a")
+        let topology = NSMenu(title: "Mesh Selection")
+        let topologyItem = NSMenuItem(title: topology.title, action: nil, keyEquivalent: "")
+        topologyItem.submenu = topology
+        menu.addItem(topologyItem)
+        for (tag, title) in ["Non-Manifold", "Loose Geometry", "Faces by Sides…", "Sharp Edges…",
+                             "Edge Ring", "Select Linked", "Grow Selection", "Shrink Selection"].enumerated() {
+            if tag == 4 { topology.addItem(.separator()) }
+            let entry = topology.addItem(withTitle: title,
+                action: #selector(StudioWindowController.selectMeshTopology(_:)), keyEquivalent: "")
+            entry.tag = tag
+        }
         menu.addItem(withTitle: "Invert Selection", action: #selector(StudioWindowController.invertSelectionAction(_:)), keyEquivalent: "i")
 
         menu.addItem(.separator())

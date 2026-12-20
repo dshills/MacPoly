@@ -110,6 +110,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshRecalculateNormals(_:)),
             #selector(meshTriangulate(_:))
         ]
+        if menuItem.action == #selector(selectMeshTopology(_:)) {
+            let selection = state.selection
+            guard selection.mode == .edit, !state.hasActivePreview else { return false }
+            if menuItem.tag == 4 {
+                return selection.domain == .edge && !selection.selectedEdgeIDs.isEmpty
+            }
+            return menuItem.tag < 5 || selection.totalComponentCount > 0
+        }
         if let action = menuItem.action, editOnlyActions.contains(action) {
             return state.selection.mode == .edit && state.isMetalAvailable && !state.hasActivePreview
         }
@@ -362,6 +370,68 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func deleteSelectionAction(_ sender: Any?) { state.deleteSelection() }
     @objc public func selectAllAction(_ sender: Any?) { state.selectAll() }
+    @objc public func selectMeshTopology(_ item: NSMenuItem) {
+        guard validateMenuItem(item) else { return }
+        let query: MeshTopologyQuery
+        var extend = false
+        switch item.tag {
+        case 0: query = .nonManifold(state.selection.domain == .vertex ? .vertex : .edge)
+        case 1: query = .loose(state.selection.domain)
+        case 2, 3:
+            let sides = item.tag == 2
+            let dialog = NSAlert()
+            dialog.messageText = sides ? "Select Faces by Sides" : "Select Sharp Edges"
+            dialog.informativeText = sides ? "Compare each polygon’s side count to an integer of at least 3."
+                : "Select edges between two faces with a bend greater than this angle in degrees (0–180)."
+            let value = NSTextField(string: sides ? "4" : "30")
+            value.setAccessibilityLabel(sides ? "Number of sides" : "Angle in degrees")
+            let comparison = NSPopUpButton()
+            comparison.addItems(withTitles: ["Equal to", "Not equal to", "Less than", "Greater than"])
+            comparison.setAccessibilityLabel("Compare sides")
+            let add = NSButton(checkboxWithTitle:"Extend current selection",target:nil,action:nil)
+            add.isEnabled = state.selection.domain == (sides ? .face : .edge)
+            let options = NSStackView(views: sides ? [comparison, value, add] : [value, add])
+            options.orientation = .vertical
+            options.alignment = .leading
+            options.frame = NSRect(x:0,y:0,width:280,height:sides ? 94 : 60)
+            value.widthAnchor.constraint(equalToConstant: 160).isActive = true
+            dialog.accessoryView = options
+            dialog.window.initialFirstResponder = value
+            dialog.addButton(withTitle:"Select")
+            dialog.addButton(withTitle:"Cancel")
+            guard dialog.runModal() == .alertFirstButtonReturn else { return }
+            extend = add.state == .on
+            let input = value.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+            if sides {
+                guard let n = UInt32(input), n >= 3 else {
+                    state.reportTransientError("Enter a whole number of sides, at least 3.")
+                    return
+                }
+                query = .faceSides(MeshTopologyQuery.Comparison.allCases[comparison.indexOfSelectedItem],Int(n))
+            } else {
+                guard let angle = Double(input), (0...180).contains(angle) else {
+                    state.reportTransientError("Enter an angle between 0 and 180 degrees.")
+                    return
+                }
+                query = .sharpEdges(radians:angle * .pi / 180)
+            }
+        case 4:
+            let edges = state.selection.selectedEdgeIDs
+            if let edge = state.selection.activeElementID.flatMap({ edges.contains($0) ? $0 : nil }) ?? edges.min() {
+                state.selectEdgeRing(startEdgeID:edge)
+            }
+            return
+        case 5: state.selectConnectedComponents(); return
+        case 6, 7: state.growOrShrinkSelection(grow:item.tag == 6); return
+        default: return
+        }
+        var next = state.selection
+        do {
+            try next.selectTopology(query,in:state.committedSnapshot,extend:extend)
+            state.updateSelection { $0 = next }
+        } catch { state.reportTransientError(error.localizedDescription) }
+    }
+
     @objc public func invertSelectionAction(_ sender: Any?) { state.invertSelection() }
     @objc public func openCommandPaletteAction(_ sender: Any?) { state.isCommandPalettePresented = true }
 

@@ -163,6 +163,29 @@ public struct SelectionState: Sendable, Hashable, Codable {
         setComponents(next, for: object)
     }
 
+    /// Resolve every cage before publishing a replacement selection.
+    public mutating func selectTopology(_ query: MeshTopologyQuery, in scene: DocumentSnapshot, extend: Bool = false) throws {
+        guard mode == .edit, !selectedObjectIDs.isEmpty else {
+            throw PolyCoreError.invalidOperation("Enter mesh edit mode to select by topology.")
+        }
+        var next = self
+        next.domain = query.domain
+        for object in selectedObjectIDs {
+            guard let id = scene.objects[object]?.kind.meshData?.meshID, let mesh = scene.meshes[id],
+                  !scene.effectiveLocked(objectID: object),
+                  scene.effectiveViewportVisible(objectID: object) else {
+                throw PolyCoreError.invalidOperation("Select visible, unlocked meshes.")
+            }
+            let matches = try mesh.selectTopology(query)
+            var group = MeshComponentSelection()
+            group[query.domain] = Set(matches)
+            if extend && query.domain == domain { group[domain].formUnion(components(for: object)[domain]) }
+            group.active = matches.first ?? group[query.domain].min()
+            next.setComponents(group, for: object)
+        }
+        self = next
+    }
+
     public func componentCount(in domain: ComponentDomain) -> Int {
         let count: Int
         switch domain {

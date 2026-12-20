@@ -129,6 +129,39 @@ public enum BakeMapType: Int32, Sendable, CaseIterable, Codable, Hashable {
     }
 }
 
+public enum MeshTopologyQuery: Sendable {
+    public enum Comparison: String, Sendable, CaseIterable {
+        case equal, notEqual, less, greater
+    }
+    case nonManifold(ComponentDomain)
+    case loose(ComponentDomain)
+    case faceSides(Comparison, Int)
+    case sharpEdges(radians: Double)
+
+    public var domain: ComponentDomain {
+        switch self {
+        case .nonManifold(let domain), .loose(let domain): return domain
+        case .sharpEdges: return .edge
+        case .faceSides: return .face
+        }
+    }
+
+    fileprivate var parameters: (PGTopologyQuery, Double) {
+        switch self {
+        case .nonManifold: return (PG_QUERY_NON_MANIFOLD, 0)
+        case .loose: return (PG_QUERY_LOOSE, 0)
+        case .sharpEdges(let radians): return (PG_QUERY_SHARP, radians)
+        case .faceSides(let comparison, let n):
+            switch comparison {
+            case .equal: return (PG_QUERY_SIDES_EQUAL, Double(n))
+            case .notEqual: return (PG_QUERY_SIDES_NOT_EQUAL, Double(n))
+            case .less: return (PG_QUERY_SIDES_LESS, Double(n))
+            case .greater: return (PG_QUERY_SIDES_GREATER, Double(n))
+            }
+        }
+    }
+}
+
 public enum MeshDomain: UInt32, Sendable, Hashable, Codable {
     case vertex = 0
     case edge = 1
@@ -957,6 +990,17 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         }
         guard st == PG_OK else { return .failure(makeGeometryError(st, diagnostics: [], fallback: "Select shrink failed")) }
         return .success(extractIDs(outList))
+    }
+
+    public func selectTopology(_ query: MeshTopologyQuery) throws -> [UInt64] {
+        var ids = PGIDList(ids: nil, count: 0)
+        defer { pg_id_list_free(&ids) }
+        let (kind, value) = query.parameters
+        let status = pg_mesh_select_topology(rawRef, MeshDomain(componentDomain: query.domain).pgDomain, kind, value, &ids)
+        guard status == PG_OK else {
+            throw makeGeometryError(status, diagnostics: [], fallback: "Cannot select this topology in the current domain.")
+        }
+        return extractIDs(ids)
     }
 
     public func selectConnected(domain: MeshDomain, ids: [UInt64]) -> Result<[UInt64], PolyCoreError> {
