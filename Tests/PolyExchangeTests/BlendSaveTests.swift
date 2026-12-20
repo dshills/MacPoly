@@ -24,6 +24,25 @@ final class BlendSaveTests: XCTestCase {
         XCTAssertNil(try Data(contentsOf:copy).range(of:Data("private text".utf8)))
     }
 
+    func testMixedSmoothingAndSharedSharpEdges() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let initial = try XCTUnwrap(scene.meshes.values.first)
+        let smooth = try initial.setFaceAttributes(faceIDs:[initial.faces[1].id,initial.faces[4].id],smooth:true).get().mesh
+        let input = try smooth.setEdgeFlags(edgeIDs:[smooth.edges[1].id,smooth.edges[8].id],setFlags:1).get().mesh
+        scene.meshes[input.meshID] = input
+        func sharpPairs(_ mesh:MeshHandle) -> Set<[Int]> {
+            let lookup = Dictionary(uniqueKeysWithValues:mesh.vertices.enumerated().map { ($0.element.id,$0.offset) })
+            return Set(mesh.edges.filter { $0.flags & 1 != 0 }.map { [lookup[$0.v0]!,lookup[$0.v1]!].sorted() })
+        }
+        let url = try scratch().appendingPathComponent("Shaded.blend")
+        _ = try BlendSave.write(snapshot:scene,to:url,acceptLosses:true)
+        let restored = try BlendProject(from:url).convert(acceptLosses:true)
+        let result = try XCTUnwrap(restored.meshes.values.first)
+        XCTAssertEqual(result.faces.map { $0.flags & 1 },input.faces.map { $0.flags & 1 })
+        XCTAssertEqual(sharpPairs(result),sharpPairs(input))
+        XCTAssertEqual(sharpPairs(result).count,2)
+    }
+
     func testFreshSceneExclusiveWriteReadAndEdit() throws {
         let dir = try scratch()
         var scene = DocumentSnapshot.makeDefault(name:"Azul")

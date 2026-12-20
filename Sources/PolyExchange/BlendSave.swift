@@ -224,8 +224,8 @@ struct BlendSavePlan {
                     errors.insert("Use up to eight uniquely named UV sets. Avoid internal attribute names.")
                 }
                 if !mesh.colorLayers.isEmpty || mesh.vertices.contains(where:{$0.mask != 0}) ||
-                    mesh.corners.contains(where:{$0.flags != 0}) || mesh.edges.contains(where:{$0.flags != 0}) {
-                    losses.insert("Pins, unmapped flags, split normals, edge flags, color layers and sculpt masks stay in MacPoly.")
+                    mesh.corners.contains(where:{$0.flags != 0}) || mesh.edges.contains(where:{$0.flags & ~UInt32(1) != 0}) {
+                    losses.insert("Pins, unmapped flags, split normals, seam and crease flags, color layers and sculpt masks stay in MacPoly.")
                 }
                 polygons += mesh.faceCount
                 slotsByMesh[data.meshID] = data.materialSlots

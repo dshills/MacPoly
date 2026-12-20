@@ -55,6 +55,9 @@ extension BlendWriter {
         try append(".corner_vert",kind:3,domain:3,count:corners.count,vertexByCorner)
         try append(".corner_edge",kind:3,domain:3,count:corners.count,edgeByCorner)
         try append("sharp_face",kind:0,domain:2,count:faces.count,flat)
+        if edges.contains(where:{ $0.flags & 1 != 0 }) {
+            try append("sharp_edge",kind:0,domain:1,count:edges.count,Data(edges.map { UInt8($0.flags & 1) }))
+        }
         if !slots.isEmpty { try append("material_index",kind:3,domain:2,count:faces.count,slotIndex) }
         let uvLayers = mesh.uvLayers
         for layer in uvLayers {

@@ -170,14 +170,39 @@ extension BlendRecord {
                               attributes.count <= 512 && a.layouts[attributes.schema].name == "Attribute")
         var positions = [SIMD3<Double>](), indices = [UInt32](), slots: [UInt32]?
         var uvs = [(String,[SIMD2<Float>])]()
+        let edges = try int("totedge")
+        try BlendLimits.check((0...12_000_000).contains(edges),"Unsupported edge count.")
+        var flat: [UInt8]?, sharp: [UInt8]?, edgeByCorner: BlendBlock?
         for index in 0..<attributes.count {
             let item = try a.record(attributes,index)
             let nameBlock = try item.target("name"), label = try a.string(nameBlock.start,nameBlock.length)
             let kind = try item.short("data_type")
             let domain = try a.value(item.field("domain",size:1),UInt8.self)
             let uv = kind == 6 && domain == 3
-            guard uv || ["position",".corner_vert","material_index"].contains(label) else { continue }
+            guard uv || ["position",".corner_vert","material_index","sharp_face","sharp_edge",".corner_edge"].contains(label) else { continue }
             let array = try a.record(item.target("data"))
+            if label == "sharp_face" || label == "sharp_edge" {
+                let isFace = label == "sharp_face"
+                let n = isFace ? faces : edges
+                let single = array.layout.name == "AttributeSingle"
+                try BlendLimits.check(kind == 0 && domain == (isFace ? 2 : 1) &&
+                    (single || array.layout.name == "AttributeArray") && (isFace ? flat == nil : sharp == nil),
+                    "Unexpected or duplicate shading attribute.")
+                let data = try array.target("data")
+                let count = single ? 1 : n
+                // Raw Blender blocks can include padding to a four-byte boundary.
+                try BlendLimits.check(data.length >= count && data.length <= (count+3)/4*4)
+                var bits = [UInt8]()
+                bits.reserveCapacity(n)
+                for i in 0..<count {
+                    let value = try a.value(data.start+i,UInt8.self)
+                    try BlendLimits.check(value <= 1,"Invalid shading flag.")
+                    bits.append(value)
+                }
+                if single { bits = Array(repeating:bits[0],count:n) }
+                if isFace { flat = bits } else { sharp = bits }
+                continue
+            }
             if label == "material_index" && array.layout.name == "AttributeSingle" {
                 let data = try array.target("data")
                 try BlendLimits.check(data.length == 4)
@@ -195,6 +220,9 @@ extension BlendRecord {
                     let p = data.start+i*12
                     positions.append(try SIMD3(a.float(p),a.float(p+8),-a.float(p+4)))
                 }
+            case ".corner_edge":
+                try BlendLimits.check(kind == 3 && domain == 3 && data.length == loops*4 && edgeByCorner == nil)
+                edgeByCorner = data
             case ".corner_vert":
                 try BlendLimits.check(kind == 3 && domain == 3 && data.length == loops*4 && indices.isEmpty)
                 indices.reserveCapacity(loops)
@@ -226,6 +254,29 @@ extension BlendRecord {
         try BlendLimits.check(slots?.allSatisfy { $0 < max(1,materialCount) } ?? true)
         var mesh = try MeshHandle.buildFromRaw(positions:positions,faceCornerCounts:counts,faceVertexIndices:indices,
             cornerUVs:uvs.first?.1,faceMaterialSlots:slots).get().mesh
+        // Blender stores the inverse of the smooth flag. Absent sharp_face
+        // means every face is smooth. The raw builder starts with flat faces.
+        let smooth = mesh.faces.enumerated().compactMap { i,face in
+            (flat?[i] ?? 0) == 0 ? face.id : nil
+        }
+        if !smooth.isEmpty {
+            mesh = try mesh.setFaceAttributes(faceIDs:smooth,smooth:true).get().mesh
+        }
+        if let sharp, sharp.contains(1) {
+            guard let mapping = edgeByCorner else { throw ExchangeError.invalidInput("Missing corner edge mapping.") }
+            var marked = Set<UInt64>()
+            var ids = [UInt64](repeating:0,count:edges)
+            for (i,corner) in mesh.corners.enumerated() {
+                let index = Int(try a.value(mapping.start+i*4,UInt32.self))
+                try BlendLimits.check(index < edges && (ids[index] == 0 || ids[index] == corner.edgeID),
+                                      "Inconsistent corner edge reference.")
+                ids[index] = corner.edgeID
+                if sharp[index] != 0 { marked.insert(corner.edgeID) }
+            }
+            try BlendLimits.check(marked.count == sharp.filter { $0 == 1 }.count,
+                                  "A sharp edge did not resolve to the polygon cage.")
+            mesh = try mesh.setEdgeFlags(edgeIDs:marked.sorted(),setFlags:1).get().mesh
+        }
         if let first = uvs.first, mesh.uvLayers.first?.name != first.0 {
             mesh = try mesh.renamingLayer(0,color:false,name:first.0)
         }

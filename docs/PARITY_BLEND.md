@@ -193,3 +193,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 Blender 5.3.0 and 5.3.1 reported a maximum absolute matrix component discrepancy of 4.77 × 10⁻⁷. The Blender process checks the active camera, framing, lighting, mesh count and material assignments and writes a compressed copy. The comparison restores the native world and display transform explicitly on reimport, then renders both versions in MacPoly with 96 samples per pixel at 640 × 448. This measures file exchange through Blender. A Cycles image comparison is a separate test.
 
 The [first replay](milestones/Iris-Initial.json) through Blender 5.3.1 had 1.71% linear RGB error and display SSIM 0.99624. The importer at that point omitted per-face smoothing.
+
+### Face and edge shading
+
+The reader preserves Blender’s per-face smooth state and linked sharp edges. A missing `sharp_face` attribute means smooth. Uniform and array Boolean storage are supported. Sharp edges follow the corner-to-edge table, so changing the order of the edge buffer leaves a mark on the correct edge. The writer emits explicit face flags and a sharp edge attribute on marked meshes. Seams, creases and authored split normals have separate semantics and remain outside this profile.
+
+Run `bash Scripts/Parity/blend_shading.sh .build/parity/shading-new` after building Release. Blender 5.3.0 and 5.3.1 each authored flat, smooth and mixed meshes. Both verified all 18 faces and 36 edges after native conversion and export.
+
+The [second Iris replay](milestones/Iris-Shading.json) reused the same compressed Blender file, original EXR and sample settings. Debug and Release both reduced the relative RGB error from 1.71% to 0.39%. Display SSIM rose to 0.99997 and 99.98% of pixels were within two display levels in every channel. Alpha and silhouette disagreement stayed zero.
