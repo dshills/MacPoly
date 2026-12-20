@@ -1,0 +1,86 @@
+{
+  "blender": {
+    "activeSection": "UNSUPPORTED",
+    "assetsSection": "not selectable",
+    "build": "02f0899d78e3",
+    "defaults": {
+      "enabled": true,
+      "folder": "{project_root}/Assets",
+      "method": "PACK",
+      "name": "Rigs",
+      "relative": true
+    },
+    "edited": {
+      "enabled": false,
+      "folder": "{project_root}/Assets",
+      "method": "LINK",
+      "name": "Rigs",
+      "relative": false
+    },
+    "editor": "PROJECT",
+    "methods": [
+      "APPEND",
+      "APPEND_REUSE",
+      "LINK",
+      "PACK"
+    ],
+    "name": "Harbor",
+    "registeredPanels": [
+      "PROJECT_PT_asset_libraries",
+      "PROJECT_PT_color_management",
+      "PROJECT_PT_main",
+      "PROJECT_PT_main_unset",
+      "PROJECT_PT_navigation_bar",
+      "PROJECT_PT_save_project",
+      "PROJECT_PT_splash_screen",
+      "PROJECT_PT_variables"
+    ],
+    "reopened": {
+      "enabled": true,
+      "folder": "{project_root}/Assets",
+      "method": "LINK",
+      "name": "Rigs",
+      "relative": true
+    },
+    "root": "Relocated",
+    "version": "5.3.0"
+  },
+  "macpoly": {
+    "defaults": {
+      "enabled": true,
+      "folder": "{project_root}/Assets",
+      "method": "PACK",
+      "name": "Rigs",
+      "relative": true
+    },
+    "edited": {
+      "enabled": false,
+      "folder": "{project_root}/Assets",
+      "method": "LINK",
+      "name": "Rigs",
+      "relative": false
+    },
+    "methods": [
+      "APPEND",
+      "LINK",
+      "PACK"
+    ],
+    "name": "Harbor",
+    "reopened": {
+      "enabled": false,
+      "folder": "{project_root}/Assets",
+      "method": "LINK",
+      "name": "Rigs",
+      "relative": false
+    },
+    "resolvedLinkAfterEnabling": "Assets/Rig.macpoly",
+    "root": "Relocated"
+  },
+  "missingImportMethods": [
+    "APPEND_REUSE"
+  ],
+  "reopenedDifferences": [
+    "enabled",
+    "relative"
+  ]
+}

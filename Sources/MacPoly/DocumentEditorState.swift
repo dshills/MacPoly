@@ -277,6 +277,10 @@ public final class DocumentEditorState {
     // Sheets / overlays driven by document state
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
+    // This session is local to the open shot. It grants no persistent access.
+    public var activeProject: ProjectFile?
+    public var showProjectSettings = false
+
     public var showImageLinks = false
     public var activeExchangeSheet: ExchangeSheetKind?
 

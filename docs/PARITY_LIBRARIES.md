@@ -2,6 +2,8 @@
 
 Open **Studio Library → Linked**. Drag a native package onto the index area or choose **Index library**. Enter comma-separated tags before indexing. The index stores package locations, thumbnails and tags in the user's Application Support directory. Refresh an entry to re-read a changed package. Re-indexing a moved library updates its catalog location. Choose **Relink** on a shot to update the saved reference.
 
+For libraries grouped by project, use [File → Project Settings](PARITY_PROJECT.md). Each open shot can select a separate local library list without adding entries to the shared index.
+
 ## Use and update
 
 * **Link** imports the package's authored collection, object, mesh, sculpt, rig, action, driver, material, image, scene and layer dependencies under fresh identifiers. The open shot retains its own render, compositor and timeline settings. The source package stays unchanged. **Append** makes an independent copy without a link.

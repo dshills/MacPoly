@@ -190,6 +190,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.activeExchangeSheet) { sheetKind in
             ExchangeSheetContainerView(editorState: editorState, kind: sheetKind)
         }
+        .sheet(isPresented: $editorState.showProjectSettings) {
+            ProjectSettingsView(editor: editorState)
+        }
         .sheet(isPresented: $editorState.showImageLinks) {
             ImageLinksSheet(editor: editorState)
         }

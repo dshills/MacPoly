@@ -192,6 +192,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         state.activeExchangeSheet = .exportUSDZ(currentPose: false)
     }
 
+    @objc public func projectSettingsAction(_ sender: Any?) {
+        guard window?.attachedSheet == nil else { return }
+        state.showProjectSettings = true
+    }
+
     @objc public func manageImageLinksAction(_ sender: Any?) {
         state.showImageLinks = true
     }

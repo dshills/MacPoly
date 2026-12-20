@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyStorage
 @testable import MacPoly
 
 /// In-process smoke only. Never request AX trust, post to the system event
@@ -166,6 +167,34 @@ struct KeyboardSmoke {
                     "Window layout crossed sessions or wrote document data")
     }
 
+    static func checkProject(_ scene: DocumentSnapshot) throws {
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        let other = DocumentEditorState(initialSnapshot: scene)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("Gallery.macproject")
+        editor.activeProject = try ProjectFile.create(ProjectSettings(name: "Gallery"), at: file)
+        let panel = try host(ProjectSettingsView(editor: editor))
+        defer { panel.orderOut(nil) }
+        guard let input = find(panel.contentView, NSTextField.self), input.stringValue == "Gallery",
+              panel.makeFirstResponder(input), let field = input.currentEditor() else {
+            throw Failure("Missing project name field")
+        }
+        field.selectAll(nil)
+        try keyboard(panel, code: 4, text: "h")
+        try keyboard(panel, code: 0, text: "a")
+        try keyboard(panel, code: 37, text: "l")
+        try keyboard(panel, code: 37, text: "l")
+        try require(input.stringValue == "hall" && editor.activeProject?.settings.name == "Gallery",
+                    "Project draft did not remain local")
+        try keyboard(panel, code: 1, text: "s", flags: [.command], shortcut: true)
+        try wait("Save Project did not apply the draft") { editor.activeProject?.settings.name == "hall" }
+        let persisted = try ProjectFile.open(file)
+        try require(persisted == editor.activeProject && editor.snapshot == scene && !editor.canUndo &&
+                    other.activeProject == nil, "Project save crossed windows or changed scene history")
+    }
+
     static func checkStudios(_ scene: DocumentSnapshot) throws {
         let editor = DocumentEditorState(initialSnapshot: scene)
         let other = DocumentEditorState(initialSnapshot: scene)
@@ -214,6 +243,7 @@ struct KeyboardSmoke {
         let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
+        try checkProject(scene)
         try checkAreas(scene)
         try checkStudios(scene)
         let a = DocumentEditorState(initialSnapshot: scene)
@@ -270,7 +300,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"projectSave":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

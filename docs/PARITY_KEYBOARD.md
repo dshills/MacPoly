@@ -51,3 +51,7 @@ Drag the divider, use its accessibility adjustment or choose Smaller or Larger i
 The in-process test switches from Empty to Outliner, places the insertion point in Search, joins the area and checks the actual AppKit first responder. The other editor and both document histories stay unchanged. Tests also cover resizing, minimums, temporary collapse and direction changes. This implementation supports one extra area. Arbitrary nesting, layout persistence across restarts and independent viewport cameras remain open.
 
 Run `blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/areas.py -- areas.json` in a disposable session. Blender 5.3.0 and 5.3.1 each exposed EMPTY but left VIEW_3D unchanged on direct assignment. Splitting the view added one area and replacing its editor yielded VIEW_3D and OUTLINER. The native blank area is an explicit choice before editor replacement. The background comparison does not test pointer interaction or focus.
+
+### Project Settings
+
+The offscreen keyboard probe creates a disposable project and hosts the settings sheet. It selects the project name field, types a replacement and verifies that the active project keeps the previous value until Command-S. It then waits for the save, opens the file independently and checks for the edited name. The other session has no active project and the scene has no new undo entry. Folder selection, full-window menu routing and VoiceOver remain manual checks.
