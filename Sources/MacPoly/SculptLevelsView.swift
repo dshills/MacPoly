@@ -23,6 +23,14 @@ struct SculptLevelsView: View {
                         .accessibilityIdentifier("macpoly.sculpt.level")
                         Text("\(sculpt.activeMesh.faceCount) quads · \(sculpt.current?.patches.count ?? 0) detail points")
                             .foregroundStyle(.secondary)
+                        Button(sculpt.levels >= 6 ? "Maximum level reached" : "Subdivide to level \(sculpt.levels + 1)") {
+                            do {
+                                _ = editor.commit(try editor.snapshot.subdivideSculpt(meshID: id))
+                            } catch { editor.reportTransientError(error.localizedDescription) }
+                        }
+                        .disabled(sculpt.levels >= 6 || editor.hasActivePreview)
+                        .help("Add one level above the highest detailed surface. Keep existing levels and masks.")
+                        .accessibilityIdentifier("macpoly.sculpt.subdivide")
                         if sculpt.activeLevel == 0 {
                             Text("Use Edit mode to move cage points. Keep their connectivity to retain higher levels.")
                         } else {

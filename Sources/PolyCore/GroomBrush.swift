@@ -26,6 +26,7 @@ public extension GroomResource {
     /// One transaction per stroke. Coordinates, brush radius and delta are
     /// emitter local. Mirror the closest dab only, including on the symmetry plane.
     func applying(_ brush: GroomBrush, samples: [SculptSample], on mesh: MeshHandle) throws -> Self {
+        guard !guides.isEmpty else { throw GroomError.noGuides }
         guard brush.radius.isFinite, brush.radius > 0, (0...1).contains(brush.strength),
               !samples.isEmpty else { throw GroomError.invalidSettings }
         let frames = try guides.map { try GroomFrame(mesh: mesh, guide: $0) }

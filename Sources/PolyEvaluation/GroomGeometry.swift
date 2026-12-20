@@ -7,6 +7,7 @@ import PolyCore
 enum GroomGeometry {
     static func build(_ groom: GroomResource, on mesh: MeshHandle, broker: ResourceBroker,
                       priority: ResourcePriority, documentID: DocumentID) throws -> MeshHandle? {
+        guard !groom.guides.isEmpty else { return nil }
         let scratch = groom.segmentCount * 4096
         let lease = try broker.acquire(ResourceRequest(cpuScratchBytes: scratch), priority: priority, documentID: documentID)
         defer { withExtendedLifetime(lease) {} }

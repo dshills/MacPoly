@@ -19,6 +19,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case layeredActions = "layered-actions.v1"
     case rigAuthoring = "rig-authoring.v1"
     case propertyAnimation = "property-animation.v1"
+    case emptyGroom = "empty-groom.v1"
     case grooms = "groom-guides.v1"
     case multires = "multires-sculpt.v1"
     case materialPrograms = "material-programs.v2"
@@ -41,6 +42,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .compositeGraph: return "1.9.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
+        case .emptyGroom: return "1.12.0"
         case .grooms, .multires: return "1.6.0"
         case .materialPrograms, .surfaceLayers: return "1.5.0"
         case .geometryFields: return "1.4.0"
@@ -65,6 +67,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .layeredActions: return "Evaluate action strips, weighted channels and rational frame rates."
         case .rigAuthoring: return "Keep bone collections, constraints, corrective dependencies and pose libraries."
         case .propertyAnimation: return "Evaluate animated properties and their driver dependencies."
+        case .emptyGroom: return "Keep empty groom layers and their strand settings."
         case .grooms: return "Resolve groom roots and editable guides on their deformed surfaces."
         case .multires: return "Preserve editable sculpt levels and displacement on the original quad cage."
         case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
@@ -143,6 +146,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")
             }
             features.append(.grooms)
+            if snapshot.grooms.values.contains(where: { $0.guides.isEmpty }) {
+                features.append(.emptyGroom)
+            }
         }
         try snapshot.validateSculpts()
         if !snapshot.sculpts.isEmpty {

@@ -11,6 +11,7 @@ extension SolidSolver {
         }
         if mode == .groom {
             guard let groom else { throw SimulationCacheError("Select a groomed emitter.") }
+            guard !groom.guides.isEmpty else { throw SimulationCacheError("Add guides before simulating a groom.") }
             topology.append(groom.contentHash)
             for strand in try groom.deformed(on: mesh, includeChildren: false) {
                 for (segment, position) in strand.points.enumerated() {

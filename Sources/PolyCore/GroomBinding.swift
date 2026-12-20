@@ -78,6 +78,76 @@ public struct GroomStrand: Sendable, Equatable {
 }
 
 public extension GroomResource {
+    /// An editable layer may exist before its first root is planted. Binding
+    /// zero guides by mistake still fails in the existing distributed API.
+    static func empty(on mesh: MeshHandle, children: Int = 0, clump: Float = 0,
+                      materialSlot: UInt32 = 0) throws -> Self {
+        guard mesh.faceCount > 0, !mesh.isReadOnlyPreview else { throw GroomError.noSurface }
+        return try Self(guides: [], children: children, clump: clump, materialSlot: materialSlot)
+    }
+
+    private func validateAppend(to mesh: MeshHandle, count: Int, length: Double,
+                                radius: Double, segments: Int) throws -> UInt64 {
+        let last = guides.last?.id ?? 0
+        guard count > 0, count <= 100_000 - guides.count, (1...32).contains(segments),
+              (1e-6...1e6).contains(length), (1e-7...100).contains(radius),
+              UInt64(count) <= UInt64.max - last else { throw GroomError.invalidSettings }
+        guard count * segments * (children + 1) <= 500_000 - segmentCount else { throw GroomError.segmentBudget }
+        // Do not append to a groom that has lost a previous attachment.
+        for guide in guides { _ = try GroomFrame(mesh: mesh, guide: guide) }
+        return last
+    }
+
+    /// Preserve every existing ID and edited point. Consecutive equal-sized
+    /// batches get independent deterministic distributions even with one seed.
+    func addingGuides(on mesh: MeshHandle, count: Int, length: Double, radius: Double,
+                      segments: Int = 4, seed: UInt64 = 1) throws -> Self {
+        let last = try validateAppend(to: mesh, count: count, length: length, radius: radius, segments: segments)
+        let batch = try Self.bind(to: mesh, count: count, length: length, radius: radius, segments: segments,
+            children: children, clump: clump, materialSlot: materialSlot, seed: seed &+ (last &* 0xD1342543DE82EF95))
+        if guides.isEmpty { return batch }
+        var updated = guides
+        updated.reserveCapacity(guides.count + count)
+        for guide in batch.guides {
+            updated.append(.init(id: last + guide.id, root: guide.root, points: guide.points,
+                                 radius: guide.radius, density: guide.density))
+        }
+        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot)
+    }
+
+    /// Surface hits are local to the evaluated emitter. Reject stale hits rather
+    /// than silently pinning them to a different triangle or an earlier pose.
+    func planting(on mesh: MeshHandle, hits: [SurfaceHit], length: Double, radius: Double,
+                  segments: Int = 4) throws -> Self {
+        let last = try validateAppend(to: mesh, count: hits.count, length: length, radius: radius, segments: segments)
+        let points = (1...segments).map { SIMD3<Float>(0, 0, Float(length * Double($0) / Double(segments))) }
+        var updated = guides
+        updated.reserveCapacity(guides.count + hits.count)
+        for (i, hit) in hits.enumerated() {
+            let id = last + UInt64(i + 1)
+            let root = try Self.root(for: hit, on: mesh, id: id)
+            let guide = GroomGuide(id: id, root: root, points: points, radius: Float(radius), density: 1)
+            let frame = try GroomFrame(mesh: mesh, guide: guide)
+            guard simd_distance(frame.origin, hit.point) <= 1e-8 * max(1, simd_length(hit.point)) else {
+                throw GroomError.invalidRoot(id)
+            }
+            updated.append(guide)
+        }
+        return try Self(guides: updated, children: children, clump: clump, materialSlot: materialSlot)
+    }
+
+    private static func root(for hit: SurfaceHit, on mesh: MeshHandle, id: UInt64) throws -> GroomRoot {
+        var face = PGFaceRecord()
+        guard pg_mesh_find_face(mesh.rawRef, hit.faceID, &face) else { throw GroomError.invalidRoot(id) }
+        var vertices = SIMD3<UInt64>.zero
+        for j in 0..<Int(face.cornerCount) {
+            let c = mesh.corners[Int(face.cornerStart) + j]
+            for k in 0..<3 where hit.cornerIDs[k] == c.id { vertices[k] = c.vertexID }
+        }
+        return GroomRoot(faceID: hit.faceID, cornerIDs: hit.cornerIDs, vertexIDs: vertices,
+                         barycentric: hit.barycentric, restPoint: hit.point)
+    }
+
     static func bind(to mesh: MeshHandle, count: Int, length: Double, radius: Double, segments: Int = 4,
                      children: Int = 0, clump: Float = 0, materialSlot: UInt32 = 0, seed: UInt64 = 1) throws -> Self {
         guard (1...100_000).contains(count), (1...32).contains(segments), (0...16).contains(children),
@@ -133,6 +203,7 @@ public extension GroomResource {
     /// Explicit and atomic. Use an optional posed mesh to project the last
     /// valid roots instead of projecting from their original rest positions.
     func rebound(to mesh: MeshHandle, maxDistance: Double, from source: MeshHandle? = nil) throws -> GroomRebind {
+        guard !guides.isEmpty else { throw GroomError.noGuides }
         guard maxDistance.isFinite, maxDistance > 0 else { throw GroomError.invalidSettings }
         let index = try mesh.makeSurfaceIndex().get()
         var next = guides
@@ -143,15 +214,7 @@ public extension GroomResource {
             guard let hit = index.nearest(to: query, maxDistance: maxDistance) else {
                 throw GroomError.rebindFailed(guide.id, maxDistance)
             }
-            var face = PGFaceRecord()
-            guard pg_mesh_find_face(mesh.rawRef, hit.faceID, &face) else { throw GroomError.invalidRoot(guide.id) }
-            var vertices = SIMD3<UInt64>.zero
-            for j in 0..<Int(face.cornerCount) {
-                let c = mesh.corners[Int(face.cornerStart) + j]
-                for k in 0..<3 where hit.cornerIDs[k] == c.id { vertices[k] = c.vertexID }
-            }
-            next[i].root = GroomRoot(faceID: hit.faceID, cornerIDs: hit.cornerIDs, vertexIDs: vertices,
-                                     barycentric: hit.barycentric, restPoint: hit.point)
+            next[i].root = try Self.root(for: hit, on: mesh, id: guide.id)
             _ = try GroomFrame(mesh: mesh, guide: next[i])
             sum += hit.distance
             maximum = max(maximum, hit.distance)

@@ -8,10 +8,10 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         let object = S.string("Mesh object name or UUID.")
         return [
-            MCPToolSchema(name: "mesh_groom", description: "Bind, style or inspect an editable groom on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.",
+            MCPToolSchema(name: "mesh_groom", description: "Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.",
                 inputSchema: S.object(properties: [
                     "object": object,
-                    "action": S.string("Operation", enumValues: ["bind","inspect","stroke","configure","rebind","remove"]),
+                    "action": S.string("Operation", enumValues: ["empty","bind","append","plant","inspect","stroke","configure","rebind","remove"]),
                     "count": S.integer("Guide count, 1 to 100000."),
                     "segments": S.integer("Segments per guide, 1 to 32."),
                     "length": S.number("Initial guide length."),
@@ -20,18 +20,18 @@ extension MCPToolRegistry {
                     "children": S.integer("Interpolated children per guide, 0 to 16."),
                     "clump": S.number("Child attraction to parent tips, 0 to 1."),
                     "materialSlot": S.integer("Zero-based emitter material slot."),
-                    "maxDistance": S.number("Maximum local reprojection distance. Required for rebind."),
+                    "maxDistance": S.number("Maximum local projection distance. Required for rebind and plant."),
                     "brush": S.string("Guide operation", enumValues: GroomBrushKind.allCases.map(\.rawValue)),
-                    "points": S.array(items: S.vec3("World point"), description: "Ordered world-space samples."),
+                    "points": S.array(items: S.vec3("World point"), description: "Ordered world-space stroke samples or root locations for plant."),
                     "pressures": S.array(items: S.number("Per-point pressure from 0 to 1."), description: "One pressure per point."),
                     "radius": S.number("Brush radius."),
                     "strength": S.number("Brush strength from 0 to 1."),
                     "invert": S.boolean("Reverse density, size or comb."),
                     "symmetryX": S.boolean("Mirror dabs on local X.")
                 ], required: ["object","action"])),
-            MCPToolSchema(name: "mesh_multires", description: "Create, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.",
+            MCPToolSchema(name: "mesh_multires", description: "Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.",
                 inputSchema: S.object(properties: [
-                    "object": object, "action": S.string("Operation", enumValues: ["create","switch","reshape","reproject","inspect","remove"]),
+                    "object": object, "action": S.string("Operation", enumValues: ["create","subdivide","switch","reshape","reproject","inspect","remove"]),
                     "levels": S.integer("Subdivision levels to initialize."),
                     "level": S.integer("Level to edit."),
                     "target": S.string("Local-space mesh providing new positions or a replacement cage."),
@@ -45,6 +45,13 @@ extension MCPToolRegistry {
         let (object, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let action = try requireString("action", in: args)
         let id = object.id
+        for key in ["count", "segments", "seed", "children", "materialSlot"] {
+            guard let raw = args[key] else { continue }
+            if case .int = raw { continue }
+            guard let value = raw.doubleValue, Int(exactly: value) != nil else {
+                throw MCPToolError(code: "GROOM_INVALID_INTEGER", message: "Provide an integer for \(key).")
+            }
+        }
         var groom = snapshot.grooms[id]
         var result: [String: JSONValue] = ["objectID": .string(id.uuidString)]
         if action == "remove" {
@@ -61,7 +68,13 @@ extension MCPToolRegistry {
             }
             let children = args["children"]?.intValue ?? groom?.children ?? 0
             let clump = Float(args["clump"]?.doubleValue ?? Double(groom?.clump ?? 0))
-            if action == "bind" {
+            if action == "empty" {
+                guard args["count"] == nil || args["count"]?.intValue == 0 else {
+                    throw MCPToolError(code: "GROOM_EMPTY_COUNT", message: "Use bind to create a populated layer.")
+                }
+                guard groom == nil else { throw MCPToolError(code: "GROOM_EXISTS", message: "A groom already exists. Append guides or remove the layer first.") }
+                groom = try .empty(on: mesh, children: children, clump: clump, materialSlot: slot)
+            } else if action == "bind" {
                 guard groom == nil else { throw MCPToolError(code: "GROOM_EXISTS", message: "Remove or rebind the existing guides first.") }
                 groom = try .bind(to: mesh, count: Int(args["count"]?.intValue ?? 256),
                     length: args["length"]?.doubleValue ?? 0.15, radius: args["rootRadius"]?.doubleValue ?? 0.002,
@@ -70,9 +83,38 @@ extension MCPToolRegistry {
             } else {
                 guard let current = groom else { throw MCPToolError(code: "GROOM_NOT_FOUND", message: "Bind guides to this mesh first.") }
                 switch action {
+                case "append", "plant":
+                    guard children == current.children, clump == current.clump, slot == current.materialSlot else {
+                        throw MCPToolError(code: "GROOM_SETTINGS", message: "Use configure to edit layer settings separately.")
+                    }
+                    let length = args["length"]?.doubleValue ?? 0.15
+                    let radius = args["rootRadius"]?.doubleValue ?? 0.002
+                    let segments = args["segments"]?.intValue ?? 4
+                    if action == "append" {
+                        groom = try current.addingGuides(on: mesh, count: args["count"]?.intValue ?? 256,
+                            length: length, radius: radius, segments: segments,
+                            seed: UInt64(bitPattern: Int64(args["seed"]?.intValue ?? 1)))
+                    } else {
+                        guard let distance = args["maxDistance"]?.doubleValue, distance.isFinite, distance > 0,
+                              let points = args["points"]?.arrayValue, !points.isEmpty,
+                              points.count <= 100_000 - current.guides.count else {
+                            throw MCPToolError(code: "GROOM_PLANT_INPUT", message: "Provide root positions and a positive projection limit. Use at most 100,000 guides per layer.")
+                        }
+                        let index = try mesh.makeSurfaceIndex().get()
+                        let inverse = instance.worldMatrix.inverse
+                        let hits = try points.map { value -> SurfaceHit in
+                            guard let point = value.vec3Value, point.isFinite,
+                                  let hit = index.nearest(to: inverse.transformPoint(point), maxDistance: distance) else {
+                                throw MCPToolError(code: "GROOM_PLANT_MISSED", message: "At least one point missed the evaluated surface. No roots changed.")
+                            }
+                            return hit
+                        }
+                        groom = try current.planting(on: mesh, hits: hits, length: length, radius: radius, segments: segments)
+                    }
+                    result["added"] = .int(Int64((groom?.guides.count ?? 0) - current.guides.count))
                 case "inspect":
                     let strands = try current.deformed(on: mesh, includeChildren: false)
-                    result["firstRoot"] = .from(strands[0].points[0])
+                    result["firstRoot"] = strands.first?.points.first.map { .from($0) } ?? .null
                 case "configure": groom = try current.configured(children: children, clump: clump, materialSlot: slot)
                 case "rebind":
                     let report = try current.rebound(to: mesh, maxDistance: args["maxDistance"]?.doubleValue ?? 0)
@@ -119,6 +161,8 @@ extension MCPToolRegistry {
             guard current == nil else { throw MCPToolError(code: "MULTIRES_EXISTS", message: "This mesh already has sculpt levels.") }
             let sculpt = try MultiresSculpt(cage: mesh, levels: Int(args["levels"]?.intValue ?? 4))
             command = .setMultires(meshID: id, sculpt: sculpt)
+        case "subdivide":
+            command = try snapshot.subdivideSculpt(meshID: id)
         case "switch":
             guard let current, let level = args["level"]?.intValue else {
                 throw MCPToolError(code: "MISSING_LEVEL", message: "An existing sculpt and target level are required.")
@@ -138,7 +182,9 @@ extension MCPToolRegistry {
         if let command { output = try await host.applyCommand(command, label: "Edit Sculpt Levels").snapshot }
         let sculpt = output.sculpts[id]
         return .json(.object(["objectID": .string(object.id.uuidString), "levels": .int(Int64(sculpt?.levels ?? 0)),
-                              "level": .int(Int64(sculpt?.activeLevel ?? 0))]))
+                              "level": .int(Int64(sculpt?.activeLevel ?? 0)),
+                              "quads": .int(Int64(sculpt?.activeMesh.faceCount ?? 0)),
+                              "detailSamples": .int(Int64(sculpt?.record.levels.reduce(0) { $0 + $1.patches.count } ?? 0))]))
     }
 
     func strokePressures(_ value: JSONValue?, count: Int) throws -> [Double] {

@@ -5,6 +5,12 @@ import PolyEvaluation
 
 @MainActor @Observable
 final class GroomTool {
+    struct PlantSettings {
+        var length = 0.15
+        var radius = 0.002
+        var segments = 4
+    }
+
     private struct Stroke {
         let host: ObjectID
         let revision: UInt64
@@ -12,9 +18,13 @@ final class GroomTool {
         let index: MeshSurfaceIndex
         let inverse: simd_double4x4
         let brush: GroomBrush
+        let plant: PlantSettings?
+        var hit: SurfaceHit?
         var samples: [SculptSample] = []
     }
     var brush = GroomBrush()
+    var planting = false
+    var settings = PlantSettings()
     var activeHost: ObjectID?
     private var stroke: Stroke?
     var drawing: Bool { stroke != nil }
@@ -23,20 +33,27 @@ final class GroomTool {
 
     func begin(editor: DocumentEditorState) {
         cancel()
-        guard let host = activeHost, host == editor.selection.activeObjectID, editor.snapshot.grooms[host] != nil,
+        guard let host = activeHost, host == editor.selection.activeObjectID, let groom = editor.snapshot.grooms[host],
+              planting || !groom.guides.isEmpty,
               !editor.hasActivePreview, !editor.snapshot.effectiveLocked(objectID: host),
-              let packet = editor.currentPacket,
+              let packet = editor.currentPacket, packet.documentRevision == editor.snapshot.revision,
               let instance = packet.instances.first(where: { $0.objectID == host }), !instance.hasInvalidModifier,
               let mesh = packet.meshes[instance.contentKey]?.meshHandle else { return }
         do {
             stroke = Stroke(host: host, revision: editor.snapshot.revision, surface: mesh,
-                index: try mesh.makeSurfaceIndex().get(), inverse: instance.worldMatrix.inverse, brush: brush)
+                index: try mesh.makeSurfaceIndex().get(), inverse: instance.worldMatrix.inverse, brush: brush,
+                plant: planting ? settings : nil)
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
     func sample(origin: SIMD3<Double>, direction: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double>) {
         guard let inverse = stroke?.inverse, let direction = inverse.transformDirection(direction).normalized(),
               let hit = stroke?.index.raycast(origin: inverse.transformPoint(origin), direction: direction) else { return }
+        if stroke?.plant != nil {
+            // A click, including any pointer jitter before mouse-up, creates one root.
+            if stroke?.hit == nil { stroke?.hit = hit }
+            return
+        }
         let delta = hit.point - (stroke?.samples.last?.position ?? hit.point)
         stroke?.samples.append(SculptSample(position: hit.point, normal: hit.normal,
             pressure: min(1, max(0, pressure)), tilt: tilt, delta: delta))
@@ -44,10 +61,18 @@ final class GroomTool {
 
     func finish(editor: DocumentEditorState) {
         defer { cancel() }
-        guard let stroke, !stroke.samples.isEmpty, editor.snapshot.revision == stroke.revision,
+        guard let stroke, editor.snapshot.revision == stroke.revision,
               editor.selection.activeObjectID == stroke.host, let groom = editor.snapshot.grooms[stroke.host] else { return }
         do {
-            let updated = try groom.applying(stroke.brush, samples: stroke.samples, on: stroke.surface)
+            let updated: GroomResource
+            if let settings = stroke.plant {
+                guard let hit = stroke.hit else { return }
+                updated = try groom.planting(on: stroke.surface, hits: [hit], length: settings.length,
+                                             radius: settings.radius, segments: settings.segments)
+            } else {
+                guard !stroke.samples.isEmpty else { return }
+                updated = try groom.applying(stroke.brush, samples: stroke.samples, on: stroke.surface)
+            }
             if updated != groom { editor.commit(.setGroom(objectID: stroke.host, groom: updated)) }
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
@@ -57,8 +82,6 @@ struct GroomInspector: View {
     @Bindable var editor: DocumentEditorState
     let host: ObjectID
     @State private var count = 256
-    @State private var length = 0.15
-    @State private var radius = 0.002
     @State private var distance = 0.02
     @State private var children = 0
     @State private var clump: Float = 0
@@ -68,12 +91,48 @@ struct GroomInspector: View {
 
     private func update(_ make: (MeshHandle) throws -> GroomResource) {
         do {
-            guard let packet = editor.currentPacket,
+            guard let packet = editor.currentPacket, packet.documentRevision == editor.snapshot.revision,
                   let instance = packet.instances.first(where: { $0.objectID == host }), !instance.hasInvalidModifier,
                   let mesh = packet.meshes[instance.contentKey]?.meshHandle else { throw GroomError.noSurface }
             let updated = try make(mesh)
-            editor.commit(.setGroom(objectID: host, groom: updated))
+            if editor.commit(.setGroom(objectID: host, groom: updated)) { editor.groomTool.cancel() }
         } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
+    private func mode(_ plant: Bool) -> Binding<Bool> {
+        let tool = editor.groomTool
+        return Binding(get: { tool.activeHost == host && tool.planting == plant }, set: { enabled in
+            tool.cancel()
+            tool.activeHost = enabled ? host : nil
+            tool.planting = plant
+        })
+    }
+
+    @ViewBuilder
+    private func newGuides(_ existing: GroomResource?) -> some View {
+        @Bindable var tool = editor.groomTool
+        TextField("Length (m)", value: $tool.settings.length, format: .number)
+        TextField("Root radius (m)", value: $tool.settings.radius, format: .number)
+        Stepper("Segments  \(tool.settings.segments)", value: $tool.settings.segments, in: 1...32)
+        if existing != nil {
+            Toggle("Plant in viewport", isOn: mode(true))
+                .accessibilityIdentifier("macpoly.groom.plant")
+            if tool.activeHost == host && tool.planting {
+                Text("Click the surface in Object mode to plant one guide. Press Esc before release to cancel.").font(.caption)
+            }
+        }
+        HStack {
+            TextField("Guides", value: $count, format: .number)
+            Button(existing == nil ? "Bind guides" : "Add guides") {
+                let settings = tool.settings
+                update { mesh in
+                    let layer = try existing ?? GroomResource.empty(on: mesh)
+                    return try layer.addingGuides(on: mesh, count: count, length: settings.length,
+                                                  radius: settings.radius, segments: settings.segments)
+                }
+            }
+            .accessibilityIdentifier("macpoly.groom.addGuides")
+        }
     }
 
     var body: some View {
@@ -82,11 +141,15 @@ struct GroomInspector: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let groom {
                     Text("\(groom.guides.count) guides • \(groom.segmentCount) segments").font(.caption)
-                    Toggle("Brush in viewport", isOn: Binding(get: { tool.activeHost == host }, set: {
-                        tool.cancel()
-                        tool.activeHost = $0 ? host : nil
-                    }))
-                    if tool.activeHost == host {
+                    if groom.guides.isEmpty {
+                        Text("Plant individual guides or add a batch to this surface.").font(.caption)
+                        newGuides(groom)
+                    } else {
+                        DisclosureGroup("Add guides") { newGuides(groom) }
+                    }
+                    Toggle("Brush in viewport", isOn: mode(false))
+                        .disabled(groom.guides.isEmpty)
+                    if tool.activeHost == host && !tool.planting && !groom.guides.isEmpty {
                         Picker("Brush", selection: $tool.brush.kind) {
                             ForEach(GroomBrushKind.allCases, id: \.self) { kind in Text(kind.rawValue.capitalized).tag(kind) }
                         }
@@ -105,7 +168,9 @@ struct GroomInspector: View {
                     Button("Apply strand settings") {
                         update { _ in try groom.configured(children: children, clump: clump, materialSlot: UInt32(slot)) }
                     }
-                    TextField("Rebind limit (m)", value: $distance, format: .number)
+                    if !groom.guides.isEmpty {
+                        TextField("Rebind limit (m)", value: $distance, format: .number)
+                    }
                     HStack {
                         Button("Rebind") {
                             update { mesh in
@@ -114,6 +179,7 @@ struct GroomInspector: View {
                                 return value.groom
                             }
                         }
+                        .disabled(groom.guides.isEmpty)
                         Button("Remove", role: .destructive) {
                             tool.cancel()
                             tool.activeHost = nil
@@ -122,17 +188,21 @@ struct GroomInspector: View {
                     }
                     if !report.isEmpty { Text(report).font(.caption) }
                 } else {
-                    TextField("Guides", value: $count, format: .number)
-                    TextField("Length (m)", value: $length, format: .number)
-                    TextField("Root radius (m)", value: $radius, format: .number)
-                    Button("Bind guides") {
-                        update { try GroomResource.bind(to: $0, count: count, length: length, radius: radius) }
+                    Button("Create empty groom") {
+                        update { try GroomResource.empty(on: $0) }
                     }
+                    .accessibilityIdentifier("macpoly.groom.createEmpty")
+                    newGuides(nil)
                 }
             }
             .controlSize(.small)
             .disabled(editor.snapshot.effectiveLocked(objectID: host))
             .onChange(of: groom?.contentHash, initial: true) {
+                if tool.activeHost == host && (groom == nil || (groom?.guides.isEmpty == true && !tool.planting)) {
+                    tool.cancel()
+                    tool.activeHost = nil
+                }
+                if groom?.guides.isEmpty != false { report = "" }
                 children = groom?.children ?? 0
                 clump = groom?.clump ?? 0
                 slot = Int(groom?.materialSlot ?? 0)

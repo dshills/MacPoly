@@ -69,6 +69,11 @@ public struct MultiresSculpt: Sendable, Equatable {
     }
 
     public init(cage: MeshHandle, record: Record) throws {
+        try self.init(cage: cage, record: record, extending: nil)
+    }
+
+    // A validated prefix can be reused only when appending to the same cage.
+    private init(cage: MeshHandle, record: Record, extending prefix: Self?) throws {
         guard !cage.isReadOnlyPreview, cage.faceCount > 0, cage.faces.allSatisfy({ $0.cornerCount == 4 }),
               Self.topology(cage) == record.topology else {
             throw Self.invalid("Quad connectivity changed. Duplicate the sculpt or reproject onto a replacement cage.")
@@ -111,8 +116,9 @@ public struct MultiresSculpt: Sendable, Equatable {
         }
         self.record = record
         cageHash = cage.contentHashHex
-        var mesh = cage, rest = cage
-        for level in record.levels.prefix(record.activeLevel) {
+        var mesh = prefix?.activeMesh ?? cage
+        var rest = mesh
+        for level in record.levels.prefix(record.activeLevel).dropFirst(prefix?.activeLevel ?? 0) {
             rest = try Self.subdivide(mesh)
             mesh = try Self.restore(level, to: rest)
         }
@@ -159,6 +165,29 @@ public struct MultiresSculpt: Sendable, Equatable {
         }
         guard status == PG_OK else { throw invalid("Cannot form a local frame on this surface.") }
         return values.map { Patch(vertex: $0.vertex, delta: SIMD3(pgVec3d: $0.delta), maskDelta: $0.maskDelta) }
+    }
+
+    /// Extend the detailed surface, even when the artist is viewing a coarser
+    /// level. Subdivision emits one child per corner of the full quad mesh.
+    /// Never use the visibility-filtered mesh as the input stencil.
+    public func subdivided(cage: MeshHandle) throws -> Self {
+        guard levels < 6 else { throw Self.invalid("This sculpt already has six levels.") }
+        guard cageHash == cage.contentHashHex else { throw Self.invalid("The cage changed. Refresh the sculpt first.") }
+        try Task.checkCancellation()
+        var next = record
+        var child = Level()
+        for region in record.levels[levels - 1].faceSets {
+            var faces = [UInt32]()
+            faces.reserveCapacity(region.faces.count * 4)
+            for index in region.faces {
+                let first = index * 4
+                faces.append(contentsOf: first..<(first + 4))
+            }
+            child.faceSets.append(.init(name: region.name, faces: faces, hidden: region.hidden))
+        }
+        next.levels.append(child)
+        next.activeLevel = next.levels.count
+        return try Self(cage: cage, record: next, extending: self)
     }
 
     public func switching(to level: Int, cage: MeshHandle) throws -> Self {
@@ -288,6 +317,20 @@ public final class MultiresSession {
 }
 
 public extension DocumentSnapshot {
+    func subdivideSculpt(meshID: MeshID) throws -> DocumentCommand {
+        guard let cage = meshes[meshID], let sculpt = sculpts[meshID] else {
+            throw PolyCoreError.invalidOperation("Build multiresolution on this mesh first.")
+        }
+        for owner in objectsUsingMesh(meshID) {
+            guard !effectiveLocked(objectID: owner) else { throw PolyCoreError.objectLocked(owner) }
+            guard grooms[owner]?.guides.isEmpty != false else {
+                throw PolyCoreError.invalidOperation("A groom is bound to this surface. Subdivide a copy without guides.")
+            }
+        }
+        let result = try sculpt.subdivided(cage: cage)
+        return .setMultires(meshID: meshID, sculpt: result)
+    }
+
     func validateSculpts() throws {
         for (id, sculpt) in sculpts {
             guard let mesh = meshes[id], mesh.contentHashHex == sculpt.cageHash, geometrySources[id] == nil else {

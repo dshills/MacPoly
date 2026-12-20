@@ -37,7 +37,7 @@ public struct GroomResource: Sendable, Equatable {
     }
 
     init(guides: [GroomGuide], children: Int, clump: Float, materialSlot: UInt32) throws {
-        guard (1...100_000).contains(guides.count), (0...16).contains(children), (0...1).contains(clump),
+        guard (0...100_000).contains(guides.count), (0...16).contains(children), (0...1).contains(clump),
               materialSlot < 65_536 else { throw GroomError.invalidSettings }
         var previous: UInt64 = 0
         var count = 0
@@ -69,10 +69,11 @@ public struct GroomResource: Sendable, Equatable {
 }
 
 public enum GroomError: Error, LocalizedError, Equatable {
-    case invalidSettings, segmentBudget, invalidGuide(UInt64), noSurface, invalidRoot(UInt64)
+    case noGuides, invalidSettings, segmentBudget, invalidGuide(UInt64), noSurface, invalidRoot(UInt64)
     case rebindFailed(UInt64, Double), corruptData
     public var errorDescription: String? {
         switch self {
+        case .noGuides: "Add guides to this empty groom first."
         case .invalidSettings: "Provide 1–100,000 guides, 1–32 segments, positive dimensions, 0–16 children and clump in 0–1."
         case .segmentBudget: "Reduce the number of children, guides or segments to at most 500,000 total segments."
         case .invalidGuide(let id): "Guide \(id) has invalid control points, radius, density or root coordinates."
@@ -126,7 +127,7 @@ public extension GroomResource {
             let children = try Int(take(UInt32.self))
             let clump = try Float(bitPattern: take(UInt32.self))
             let slot = try take(UInt32.self)
-            guard (1...100_000).contains(count), count * 136 <= bytes.count,
+            guard (0...100_000).contains(count), count * 136 <= bytes.count - offset,
                   children <= 16 else { throw GroomError.corruptData }
             var guides = [GroomGuide]()
             guides.reserveCapacity(count)
