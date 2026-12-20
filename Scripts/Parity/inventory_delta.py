@@ -142,7 +142,10 @@ def generate(baseline, *, followup=False, modeling=False):
     if followup:
         review = overlay(review, read_review(catalogue.FIXTURES / "followup.json"))
     if modeling:
-        review = extend_modeling(review, modeling_group(), cat)
+        group = modeling_group()
+        if followup:
+            group = overlay(group, read_review(catalogue.FIXTURES / "modeling_followup.json"))
+        review = extend_modeling(review, group, cat)
     return reconcile(ref, cat, review)
 
 

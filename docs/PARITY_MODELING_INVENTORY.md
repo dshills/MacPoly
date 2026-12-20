@@ -31,3 +31,9 @@ There are 33 candidate routes and 12 gaps among these 45 decisions. The combined
 | Primitives | Four generation routes need independent comparisons for dimensions, caps, poles, generated UVs and alignment in Edit mode. |
 
 The [focused native tests](../Tests/PolyCoreTests/ModelingInventoryTests.swift) check selections on a grid and separated islands, invert and clear, independent sharp and seam flags, face smoothing and winding, and duplicate-only spin endpoints. Run `ModelingInventoryTests` in `PolyCoreTests` separately from the inventory audit. Cross-tool geometry, modal behavior and the complete hinged case in Q11 remain distinct checks.
+
+## Follow-up
+
+With both flags, the [modeling follow-up](../Fixtures/Parity/Catalogue/modeling_followup.json) revisits explicit gaps while retaining the original 45 decisions when only `--modeling` is specified. [Shortest paths](PARITY_SHORTEST_PATH.md) have endpoint, checker and tie-breaking limits. The Mesh menu now also exposes Mark Sharp, Clear Sharp, Shade Smooth and Shade Flat on selected components in Edit mode. These actions apply across cages with a single Undo. Custom split normals still take precedence.
+
+The combined review now contains 255 scoped candidates and eight gaps. Another 17,949 IDs await review. Zero operations qualify from the review.

@@ -119,6 +119,23 @@ class InventoryDeltaTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "previously reviewed"):
             inv.reconcile(self.ref, self.cat, {"rows": {}})
 
+    def testModelingFollowupPreservesOriginalAndRequiresAnchors(self):
+        base = inv.modeling_group()
+        original = deepcopy(base)
+        changes = inv.read_review(inv.catalogue.FIXTURES / "modeling_followup.json")
+        merged = inv.overlay(base, changes)
+        self.assertEqual(base, original)
+        self.assertEqual(set(base["rows"]), set(merged["rows"]))
+        cat = {**self.cat, "rows": dict.fromkeys(merged["rows"])}
+        cache = {}
+        for key, fields in changes["rows"].items():
+            self.assertIsNone(base["rows"][key][1])
+            item, evidence = inv.proposal(key, fields, cat, cache)
+            self.assertEqual(item["state"], "candidate")
+            self.assertEqual(evidence[1]["kind"], "test")
+        with self.assertRaises(ValueError):
+            inv.overlay(merged, changes)
+
     def testMissingAndAmbiguousEvidence(self):
         for target in ["Sources/*#Mirror", "Sources/../Scripts/Parity/catalogue.py#ROOT",
                        "Sources/PolyCore/DocumentModel.swift#public",

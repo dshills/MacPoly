@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "columns": ["test", "action", "remaining", "source", "check"],
+  "rows": {
+    "operator:mesh.faces_shade_flat": ["Q11", "Set selected faces to flat shading", "Authored custom split normals retain precedence.", "Sources/PolyCore/MeshEditOperation.swift#case shadeFlat =", "Tests/PolyCoreTests/FaceShadingTests.swift#func testSmoothAndFlatAcrossTwoCagesUndoOnceAndKeepLayers"],
+    "operator:mesh.faces_shade_smooth": ["Q11", "Set selected faces to smooth shading", "Authored custom split normals retain precedence.", "Sources/PolyCore/MeshEditOperation.swift#case shadeSmooth =", "Tests/PolyCoreTests/FaceShadingTests.swift#func testSmoothAndFlatAcrossTwoCagesUndoOnceAndKeepLayers"],
+    "operator:mesh.mark_sharp": ["Q11", "Set or clear sharp flags on selected edges", "Explicit edge selection. No automatic angle classification during marking.", "Sources/PolyCore/MeshEditOperation.swift#case markSharp =", "Tests/PolyCoreTests/FaceShadingTests.swift#func testMarkAndClearSharpSplitOnlySelectedSmoothFanWithoutRemovingSeamOrCrease"],
+    "operator:mesh.shortest_path_select": ["Q11", "Select shortest paths between two endpoints", "Equal-cost routes can differ. Edge tags are excluded.", "Sources/PolyCore/MeshShortestPath.swift#func shortestPath(in domain:", "Tests/PolyCoreTests/MeshShortestPathTests.swift#func testBlenderPaths"]
+  }
+}
