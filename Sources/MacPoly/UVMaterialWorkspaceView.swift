@@ -942,6 +942,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
     case persianSilkCarpet = "Persian Silk Carpet"
     case glacierBlueIce = "Himalayan Glacier Blue Ice"
     case tibetanMandalaGold = "Tibetan Mandala Gold"
+    case bioluminescentJellyfish = "Bioluminescent Moon Jelly"
+    case wroughtIronScrollwork = "Victorian Wrought Iron"
 
     public var id: String { rawValue }
 
@@ -1022,6 +1024,8 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
         case .persianSilkCarpet: return Color(red: 0.60, green: 0.10, blue: 0.14)
         case .glacierBlueIce: return Color(red: 0.24, green: 0.72, blue: 0.95)
         case .tibetanMandalaGold: return Color(red: 0.92, green: 0.72, blue: 0.22)
+        case .bioluminescentJellyfish: return Color(red: 0.92, green: 0.24, blue: 0.86)
+        case .wroughtIronScrollwork: return Color(red: 0.16, green: 0.18, blue: 0.20)
         }
     }
 
@@ -2194,6 +2198,38 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
             copy.patternScale = 1.45
             copy.sheenColor = .zero
             copy.sheenRoughness = 0.4
+            copy.doubleSided = false
+        case .bioluminescentJellyfish:
+            copy.baseColorFactor = SIMD4<Double>(0.10, 0.78, 0.96, 1.0)
+            copy.metallicFactor = 0.0
+            copy.roughnessFactor = 0.14
+            copy.clearcoatFactor = 0.85
+            copy.clearcoatRoughness = 0.06
+            copy.transmissionFactor = 0.35
+            copy.ior = 1.38
+            copy.dispersion = 0.02
+            copy.iridescenceFactor = 0.55
+            copy.subsurfaceFactor = 0.45
+            copy.surfacePattern = .bioluminescentJellyfish
+            copy.patternScale = 1.15
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.3
+            copy.doubleSided = true
+        case .wroughtIronScrollwork:
+            copy.baseColorFactor = SIMD4<Double>(0.12, 0.13, 0.15, 1.0)
+            copy.metallicFactor = 0.86
+            copy.roughnessFactor = 0.44
+            copy.clearcoatFactor = 0.10
+            copy.clearcoatRoughness = 0.25
+            copy.transmissionFactor = 0.0
+            copy.ior = 1.5
+            copy.dispersion = 0.0
+            copy.iridescenceFactor = 0.0
+            copy.subsurfaceFactor = 0.0
+            copy.surfacePattern = .wroughtIronScrollwork
+            copy.patternScale = 1.85
+            copy.sheenColor = .zero
+            copy.sheenRoughness = 0.5
             copy.doubleSided = false
         }
         return copy

@@ -200,8 +200,8 @@ targets:
       properties:
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "8.4"
-        CFBundleVersion: "840"
+        CFBundleShortVersionString: "8.5"
+        CFBundleVersion: "850"
         LSApplicationCategoryType: public.app-category.graphics-design
         NSHighResolutionCapable: true
         CFBundleDocumentTypes:

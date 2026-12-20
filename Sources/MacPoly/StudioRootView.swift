@@ -619,7 +619,7 @@ public struct StudioRootView: View {
                 showingRenderCompareSheet = true
             }
             .disabled(!editorState.isMetalAvailable || editorState.requiresRepair)
-            .help("Interactive Split-Wipe Render Comparator: Metal Raster vs Hardware Path Tracer 2.0")
+            .help("3-Mode Studio Previewer: Split Wipe, 4-Up Cinema Lookboard & 4-Angle Contact Sheet")
             .accessibilityIdentifier("macpoly.toolbar.compareRenderButton")
 
             StudioHairlineDivider(vertical: true, length: 16)
@@ -1594,6 +1594,16 @@ public struct StudioRootView: View {
             QuickAddEntry(id: "cablecar", title: "Alpine Cable Car", category: "Wonders", icon: "cablecar.fill", tint: .red) {
                 if let mesh = try? HimalayanAlpineGenerators.alpineCableCar() {
                     insertQuickAddMesh(name: "AlpineCableCar", mesh: mesh, liftY: 3.0)
+                }
+            },
+            QuickAddEntry(id: "conservatory", title: "Victorian Conservatory", category: "Wonders", icon: "building.2.fill", tint: .mint) {
+                if let mesh = try? VictorianAbyssalGenerators.victorianConservatory() {
+                    insertQuickAddMesh(name: "VictorianConservatory", mesh: mesh, liftY: 0.0)
+                }
+            },
+            QuickAddEntry(id: "jellyfish", title: "Biolum Jellyfish", category: "Wonders", icon: "sparkle", tint: .cyan) {
+                if let mesh = try? VictorianAbyssalGenerators.deepSeaJellyfish() {
+                    insertQuickAddMesh(name: "BiolumJellyfish", mesh: mesh, liftY: 1.5)
                 }
             },
             QuickAddEntry(id: "mushroom", title: "Biolum Mushroom Tree", category: "Wonders", icon: "sparkles", tint: .mint) {

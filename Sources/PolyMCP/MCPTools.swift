@@ -3857,6 +3857,72 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputPath"]
             )
+        ),
+
+        // V8.5 256 NATIVE MCP TOOLS MILESTONE (2^8 Tools · 68 3D Shaders · 3-Mode Studio Previewer & Lookboard!)
+        MCPToolSchema(
+            name: "object_add_victorian_conservatory",
+            description: "Create a monumental Kew Gardens / Crystal Palace Victorian Iron-and-Glass Botanical Conservatory Pavilion with carved limestone dwarf walls, arched wrought-iron rib trusses, central glazed cupola dome, portico & glowing warm botanical interior (4 material slots: 0=stone walls/plinth, 1=wrought iron trusses, 2=crystal conservatory glass, 3=warm interior glow).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default VictorianConservatory)."),
+                    "width": MCPSchemaBuilder.number("Conservatory width in meters (10.0..32.0, default 18.0)."),
+                    "depth": MCPSchemaBuilder.number("Conservatory depth in meters (6.0..18.0, default 9.0)."),
+                    "height": MCPSchemaBuilder.number("Overall height in meters (7.0..20.0, default 11.5)."),
+                    "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (limestone plinth & dwarf walls)."),
+                    "ironMaterial": MCPSchemaBuilder.string("Material for slot 1 (blackened Victorian wrought iron)."),
+                    "glassMaterial": MCPSchemaBuilder.string("Material for slot 2 (crystal skylight glazing)."),
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm glowing botanical interior)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_deep_sea_jellyfish",
+            description: "Create a sculpted Bioluminescent Abyssal Moon-Jellyfish with scalloped translucent bell dome, luminous radial margin ring, 4 billowing oral arms & 8 waving S-curved trailing tentacles (3 material slots: 0=bell dome, 1=luminous margin & oral arms, 2=trailing tentacles).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default BiolumJellyfish)."),
+                    "bellRadius": MCPSchemaBuilder.number("Bell dome radius in meters (0.35..4.0, default 1.15)."),
+                    "tentacleLength": MCPSchemaBuilder.number("Trailing tentacle length in meters (0.8..9.0, default 3.2)."),
+                    "bellMaterial": MCPSchemaBuilder.string("Material for slot 0 (bioluminescent translucent bell)."),
+                    "marginMaterial": MCPSchemaBuilder.string("Material for slot 1 (glowing margin ring & oral hood)."),
+                    "tentacleMaterial": MCPSchemaBuilder.string("Material for slot 2 (waving trailing tentacles)."),
+                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_create_hanging_botanical_planters",
+            description: "Create a symmetrical row of Victorian wrought-iron hanging botanical planters with suspension rods, sculptural foliage canopies & warm Edison glow bulbs in a single atomic transaction.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "namePrefix": MCPSchemaBuilder.string("Prefix for planter objects (default HangingPlanter)."),
+                    "count": MCPSchemaBuilder.integer("Number of hanging planters in the row (2..12, default 6)."),
+                    "spanX": MCPSchemaBuilder.number("Total horizontal X span in meters (default 14.0)."),
+                    "ceilingY": MCPSchemaBuilder.number("Ceiling anchor Y height in meters (default 6.8)."),
+                    "zPosition": MCPSchemaBuilder.number("World Z coordinate of the row (default -5.0)."),
+                    "ironMaterial": MCPSchemaBuilder.string("Optional wrought-iron basket/rod material."),
+                    "foliageMaterial": MCPSchemaBuilder.string("Optional lush moss/foliage material.")
+                ]
+            )
+        ),
+        MCPToolSchema(
+            name: "scene_export_lookboard_contact_sheet",
+            description: "Render a 2x2 Cinema Film Look A/B/C/D Contact Sheet PNG comparing Kodak 2383 (TL), Fuji Velvia 50 (TR), Golden Hour (BL), and Moonlight Teal (BR) under AgX tone mapping in a single call.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "outputPath": MCPSchemaBuilder.string("Destination 2x2 PNG file path (required)."),
+                    "tileWidth": MCPSchemaBuilder.integer("Width per quadrant tile in px (160..960, default 480)."),
+                    "tileHeight": MCPSchemaBuilder.integer("Height per quadrant tile in px (90..540, default 270)."),
+                    "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel per tile (4..64, default 24).")
+                ],
+                required: ["outputPath"]
+            )
         )
     ]
 
@@ -4260,6 +4326,12 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_alpine_cable_car": return try await handleObjectAddAlpineCableCar(arguments)
             case "scene_create_prayer_flag_canopy": return try await handleSceneCreatePrayerFlagCanopy(arguments)
             case "scene_export_studio_portfolio_html": return try await handleSceneExportStudioPortfolioHTML(arguments)
+
+            // V8.5 256 NATIVE MCP TOOLS MILESTONE (2^8 Tools · 68 3D Shaders · 3-Mode Studio Previewer!)
+            case "object_add_victorian_conservatory": return try await handleObjectAddVictorianConservatory(arguments)
+            case "object_add_deep_sea_jellyfish": return try await handleObjectAddDeepSeaJellyfish(arguments)
+            case "scene_create_hanging_botanical_planters": return try await handleSceneCreateHangingBotanicalPlanters(arguments)
+            case "scene_export_lookboard_contact_sheet": return try await handleSceneExportLookboardContactSheet(arguments)
 
             default:
                 return .error(
@@ -15701,7 +15773,7 @@ internal struct MCPToolRegistry: Sendable {
         }
         let emissiveMatCount = snapshot.materials.values.filter {
             ($0.emissiveFactor.x + $0.emissiveFactor.y + $0.emissiveFactor.z) > 0.05 ||
-            [.obsidianLava, .bioluminescentCircuit, .bioluminescentRunes, .bioluminescentCoral, .celestialStarfield, .crystalWaterCaustics, .neonRainStreaks, .auroraPlasmaCore, .shojiPaperLattice, .galaxyNebulaCrystal, .bioluminescentMycelium].contains($0.surfacePattern)
+            [.obsidianLava, .bioluminescentCircuit, .bioluminescentRunes, .bioluminescentCoral, .celestialStarfield, .crystalWaterCaustics, .neonRainStreaks, .auroraPlasmaCore, .shojiPaperLattice, .galaxyNebulaCrystal, .bioluminescentMycelium, .bioluminescentJellyfish].contains($0.surfacePattern)
         }.count
         let ambient = max(0.01, snapshot.environment.ambientIntensity)
         let contrastRatio = maxLightIntensity / ambient
@@ -16203,6 +16275,242 @@ internal struct MCPToolRegistry: Sendable {
             "engine": .string(engineLabel),
             "renderTimeMilliseconds": .double(renderMs),
             "totalFaces": .int(Int64(totalFaces))
+        ]))
+    }
+
+    // MARK: - V8.5 256 NATIVE MCP TOOLS MILESTONE Handlers (2^8 Tools!)
+
+    private func handleObjectAddVictorianConservatory(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let width = args["width"]?.doubleValue ?? 18.0
+        let depth = args["depth"]?.doubleValue ?? 9.0
+        let height = args["height"]?.doubleValue ?? 11.5
+        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let ironMat: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try VictorianAbyssalGenerators.victorianConservatory(width: width, depth: depth, height: height)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VictorianConservatory", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, ironMat, glassMat, glowMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Victorian Conservatory"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleObjectAddDeepSeaJellyfish(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let bellRadius = args["bellRadius"]?.doubleValue ?? 1.15
+        let tentacleLength = args["tentacleLength"]?.doubleValue ?? 3.2
+        let bellMat: MaterialID? = try args["bellMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let marginMat: MaterialID? = try args["marginMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let tentMat: MaterialID? = try args["tentacleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        let mesh = try VictorianAbyssalGenerators.deepSeaJellyfish(bellRadius: bellRadius, tentacleLength: tentacleLength)
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BiolumJellyfish", in: snapshot)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bellMat, marginMat, tentMat]))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: "Add Bioluminescent Jellyfish"
+        )
+        return .json(.object([
+            "objectID": .string(objID.uuidString),
+            "meshID": .string(mesh.meshID.uuidString),
+            "name": .string(uniqueName),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount)),
+            "bounds": .from(mesh.bounds),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneCreateHangingBotanicalPlanters(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let prefix = args["namePrefix"]?.stringValue ?? "HangingPlanter"
+        let count = max(2, min(12, Int(args["count"]?.intValue ?? 6)))
+        let spanX = max(2.0, min(40.0, args["spanX"]?.doubleValue ?? 14.0))
+        let ceilingY = max(2.2, min(20.0, args["ceilingY"]?.doubleValue ?? 6.8))
+        let zPos = args["zPosition"]?.doubleValue ?? -5.0
+
+        var cmds: [DocumentCommand] = []
+        let ironID: MaterialID
+        if let m = args["ironMaterial"]?.stringValue {
+            ironID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "\(prefix)WroughtIron")
+            mat.baseColorFactor = SIMD4(0.10, 0.11, 0.13, 1.0)
+            mat.metallicFactor = 0.85
+            mat.roughnessFactor = 0.42
+            mat.surfacePattern = .wroughtIronScrollwork
+            mat.patternScale = 2.0
+            cmds.append(.createMaterial(material: mat))
+            ironID = mat.id
+        }
+        let foliageID: MaterialID
+        if let m = args["foliageMaterial"]?.stringValue {
+            foliageID = try resolveMaterial(m, in: snapshot).id
+        } else {
+            var mat = MaterialResource(name: "\(prefix)MossFoliage")
+            mat.baseColorFactor = SIMD4(0.12, 0.46, 0.22, 1.0)
+            mat.roughnessFactor = 0.72
+            mat.surfacePattern = .emeraldMoss
+            mat.patternScale = 1.6
+            cmds.append(.createMaterial(material: mat))
+            foliageID = mat.id
+        }
+
+        let rodMesh = MeshHandle.cylinder(radius: 0.03, height: 1.8, segments: 8)
+        let potMesh = MeshHandle.cone(radiusBottom: 0.22, radiusTop: 0.48, height: 0.46, segments: 14)
+        let canopyMesh = MeshHandle.uvSphere(radius: 0.56, segments: 14, rings: 10)
+        var addedMeshes = false
+        var created: [JSONValue] = []
+        for i in 0..<count {
+            let frac = count == 1 ? 0.0 : (Double(i) / Double(count - 1) - 0.5)
+            let px = frac * spanX
+            let dropH = 1.8
+            let potY = ceilingY - dropH
+            let rodObj = SceneObject(
+                id: ObjectID(),
+                name: makeUniqueName(base: "\(prefix)_Rod_\(i + 1)", in: snapshot),
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(px, ceilingY - dropH * 0.5, zPos)),
+                kind: .mesh(MeshObjectData(meshID: rodMesh.meshID, materialSlots: [ironID]))
+            )
+            let potObj = SceneObject(
+                id: ObjectID(),
+                name: makeUniqueName(base: "\(prefix)_Pot_\(i + 1)", in: snapshot),
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(px, potY, zPos)),
+                kind: .mesh(MeshObjectData(meshID: potMesh.meshID, materialSlots: [ironID]))
+            )
+            let bushObj = SceneObject(
+                id: ObjectID(),
+                name: makeUniqueName(base: "\(prefix)_Canopy_\(i + 1)", in: snapshot),
+                collectionID: snapshot.rootCollectionID,
+                transform: Transform(translation: SIMD3(px, potY + 0.36, zPos), scale: SIMD3(1.15, 0.78, 1.15)),
+                kind: .mesh(MeshObjectData(meshID: canopyMesh.meshID, materialSlots: [foliageID]))
+            )
+            cmds.append(.addObject(object: rodObj, mesh: addedMeshes ? nil : rodMesh, meshName: addedMeshes ? nil : "\(prefix)RodMesh"))
+            cmds.append(.addObject(object: potObj, mesh: addedMeshes ? nil : potMesh, meshName: addedMeshes ? nil : "\(prefix)PotMesh"))
+            cmds.append(.addObject(object: bushObj, mesh: addedMeshes ? nil : canopyMesh, meshName: addedMeshes ? nil : "\(prefix)CanopyMesh"))
+            addedMeshes = true
+            created.append(.string(bushObj.name))
+        }
+
+        let (updated, _, _) = try await host.applyCommand(.batch(commands: cmds, label: "Create Hanging Botanical Planters"), label: "Create Hanging Botanical Planters")
+        return .json(.object([
+            "planterCount": .int(Int64(count)),
+            "createdCanopies": .array(created),
+            "revision": .int(Int64(updated.revision))
+        ]))
+    }
+
+    private func handleSceneExportLookboardContactSheet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        guard let outputPath = args["outputPath"]?.stringValue, !outputPath.isEmpty else {
+            throw MCPToolError(
+                code: "MISSING_ARGUMENT",
+                message: "'outputPath' is required.",
+                suggestedAction: "Provide a destination .png file path."
+            )
+        }
+        let baseSnapshot = await host.readSnapshot()
+        let tileW = max(160, min(960, Int(args["tileWidth"]?.intValue ?? 480)))
+        let tileH = max(90, min(540, Int(args["tileHeight"]?.intValue ?? 270)))
+        let spp = max(4, min(64, Int(args["spp"]?.intValue ?? 24)))
+
+        let looks: [(String, ColorGradeLook)] = [
+            ("Kodak 2383", .kodak2383),
+            ("Fuji Velvia 50", .fujiVelvia),
+            ("Golden Hour", .goldenHour),
+            ("Moonlight Teal", .moonlightTeal)
+        ]
+
+        let fullW = tileW * 2
+        let fullH = tileH * 2
+        var stitched = [UInt8](repeating: 255, count: fullW * fullH * 4)
+        let eval = SceneEvaluator()
+        let tracer = try? MetalPathTracer()
+        let offscreen = tracer == nil ? try OffscreenRenderer() : nil
+        var totalMs = 0.0
+
+        for (idx, (_, look)) in looks.enumerated() {
+            var snapCopy = baseSnapshot
+            snapCopy.environment.postProcess.toneMapper = .agx
+            snapCopy.environment.postProcess.colorLook = look
+            let packet = eval.evaluate(snapshot: snapCopy)
+            let tileBytes: [UInt8]
+            if let pt = tracer {
+                let out = try pt.renderFrame(
+                    packet: packet,
+                    width: tileW,
+                    height: tileH,
+                    settings: PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
+                )
+                tileBytes = out.rgba8SRGBBytes
+                totalMs += out.renderTimeMilliseconds
+            } else if let off = offscreen {
+                var rs = snapCopy.renderSettings
+                rs.width = tileW
+                rs.height = tileH
+                rs.samplesPerPixel = 4
+                let out = try off.renderFrame(packet: packet, settings: rs)
+                tileBytes = out.rgba8SRGBBytes
+                totalMs += out.renderTimeMilliseconds
+            } else {
+                continue
+            }
+            let ox = (idx % 2) * tileW
+            let oy = (idx / 2) * tileH
+            for row in 0..<tileH {
+                let srcOffset = row * tileW * 4
+                let dstOffset = ((oy + row) * fullW + ox) * 4
+                for b in 0..<(tileW * 4) {
+                    stitched[dstOffset + b] = tileBytes[srcOffset + b]
+                }
+            }
+        }
+
+        let pngData = try OffscreenRenderer.encodeSRGBPNG(
+            rgba8Bytes: stitched,
+            width: fullW,
+            height: fullH,
+            transparentBackground: false
+        )
+        let outURL = URL(fileURLWithPath: outputPath)
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try pngData.write(to: outURL, options: .atomic)
+
+        return .json(.object([
+            "outputPath": .string(outURL.path),
+            "width": .int(Int64(fullW)),
+            "height": .int(Int64(fullH)),
+            "looks": .array(looks.map { .string($0.0) }),
+            "renderTimeMilliseconds": .double(totalMs),
+            "bytes": .int(Int64(pngData.count))
         ]))
     }
 

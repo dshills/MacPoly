@@ -277,6 +277,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
     case persianCarpetWeave
     case glacierBlueIce
     case tibetanMandalaGold
+    case bioluminescentJellyfish
+    case wroughtIronScrollwork
 
     public var shaderCode: UInt32 {
         switch self {
@@ -347,6 +349,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .persianCarpetWeave: return 64
         case .glacierBlueIce: return 65
         case .tibetanMandalaGold: return 66
+        case .bioluminescentJellyfish: return 67
+        case .wroughtIronScrollwork: return 68
         }
     }
 
@@ -419,6 +423,8 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
         case .persianCarpetWeave: return "Persian Silk Carpet"
         case .glacierBlueIce: return "Himalayan Glacier Blue Ice"
         case .tibetanMandalaGold: return "Tibetan Mandala Gold"
+        case .bioluminescentJellyfish: return "Bioluminescent Moon Jelly"
+        case .wroughtIronScrollwork: return "Victorian Wrought Iron"
         }
     }
 }

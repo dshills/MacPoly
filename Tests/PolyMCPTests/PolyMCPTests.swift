@@ -3791,4 +3791,70 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.tibetanMandalaGold.shaderCode, 66)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 252, "Expected 252+ native MCP tools in MacPoly V8.4!")
     }
+
+    func testV85ConservatoryJellyfishPlantersLookboard68Shaders256ToolsMilestone() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+
+        let matJelly = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("MoonJellyGlow"),
+            "baseColor": .array([.double(0.10), .double(0.78), .double(0.96), .double(1.0)]),
+            "surfacePattern": .string("bioluminescentJellyfish"),
+            "patternScale": .double(1.2)
+        ])
+        XCTAssertFalse(matJelly.isError)
+
+        let matIron = try await callTool(server: server, name: "material_create", arguments: [
+            "name": .string("KewWroughtIron"),
+            "baseColor": .array([.double(0.12), .double(0.13), .double(0.15), .double(1.0)]),
+            "metallic": .double(0.86),
+            "surfacePattern": .string("wroughtIronScrollwork"),
+            "patternScale": .double(1.8)
+        ])
+        XCTAssertFalse(matIron.isError)
+
+        let consRes = try await callTool(server: server, name: "object_add_victorian_conservatory", arguments: [
+            "name": .string("KewPalmHouse"),
+            "ironMaterial": .string("KewWroughtIron"),
+            "translation": .array([.double(0.0), .double(0.0), .double(-14.0)])
+        ])
+        XCTAssertFalse(consRes.isError, "object_add_victorian_conservatory failed: \(consRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(consRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let jellyRes = try await callTool(server: server, name: "object_add_deep_sea_jellyfish", arguments: [
+            "name": .string("AbyssalMoonJelly"),
+            "bellMaterial": .string("MoonJellyGlow"),
+            "translation": .array([.double(0.0), .double(2.2), .double(-4.0)])
+        ])
+        XCTAssertFalse(jellyRes.isError, "object_add_deep_sea_jellyfish failed: \(jellyRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(jellyRes.parsedText?["faceCount"]?.intValue ?? 0, 250)
+
+        let plantersRes = try await callTool(server: server, name: "scene_create_hanging_botanical_planters", arguments: [
+            "count": .int(4),
+            "spanX": .double(10.0),
+            "ceilingY": .double(6.5),
+            "zPosition": .double(-6.0),
+            "ironMaterial": .string("KewWroughtIron")
+        ])
+        XCTAssertFalse(plantersRes.isError, "scene_create_hanging_botanical_planters failed: \(plantersRes.parsedText ?? .null)")
+        XCTAssertEqual(plantersRes.parsedText?["planterCount"]?.intValue, 4)
+
+        let tmpLook = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macpoly_v85_lookboard_\(UUID().uuidString).png").path
+        defer { try? FileManager.default.removeItem(atPath: tmpLook) }
+        let lookRes = try await callTool(server: server, name: "scene_export_lookboard_contact_sheet", arguments: [
+            "outputPath": .string(tmpLook),
+            "tileWidth": .int(160),
+            "tileHeight": .int(90),
+            "spp": .int(4)
+        ])
+        XCTAssertFalse(lookRes.isError, "scene_export_lookboard_contact_sheet failed: \(lookRes.parsedText ?? .null)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: tmpLook))
+        XCTAssertEqual(lookRes.parsedText?["width"]?.intValue, 320)
+        XCTAssertEqual(lookRes.parsedText?["height"]?.intValue, 180)
+
+        XCTAssertEqual(ProceduralSurfacePattern.bioluminescentJellyfish.shaderCode, 67)
+        XCTAssertEqual(ProceduralSurfacePattern.wroughtIronScrollwork.shaderCode, 68)
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 256, "Expected 256+ native MCP tools in MacPoly V8.5!")
+    }
 }

@@ -1790,6 +1790,34 @@ static inline float3 applyProceduralSurfacePattern(
         col = mix(col, coralRed, cornerJewel * 0.82f);
         baseColor = saturate(col);
         roughness = clamp(mix(0.42f, 0.16f, saturate(ornament + jewelCenter)), 0.10f, 0.62f);
+    } else if (patternCode == 67u) {
+        // V8.5 67th Built-In 3D Shader (12th Self-Illuminated 3D Shader!): Abyssal Bioluminescent Moon-Jellyfish Filaments!
+        float radial = atan2(p.z, p.x);
+        float rDist = length(float2(p.x, p.z));
+        float warp = procFBM3(p * 2.2f);
+        float ribPulse = pow(saturate(0.5f + 0.5f * cos(radial * 16.0f + warp * 2.4f)), 4.0f);
+        float marginBand = pow(saturate(0.5f + 0.5f * sin(p.y * 5.5f + rDist * 3.8f + warp * 3.0f)), 3.2f);
+        float filament = saturate(ribPulse * 0.78f + marginBand * 0.65f);
+        float3 deepIndigo = float3(0.05f, 0.06f, 0.24f);
+        float3 neonCyan   = float3(0.08f, 0.92f, 1.0f);
+        float3 neonMag    = float3(0.96f, 0.20f, 0.82f);
+        float3 glowCol = mix(neonCyan, neonMag, smoothstep(0.22f, 0.78f, 0.5f + 0.5f * sin(p.y * 3.0f + warp * 4.0f)));
+        baseColor = saturate(mix(deepIndigo, glowCol, filament * 0.90f));
+        roughness = clamp(0.10f + (1.0f - filament) * 0.14f, 0.04f, 0.34f);
+        return glowCol * (filament * 3.6f + ribPulse * marginBand * 3.2f);
+    } else if (patternCode == 68u) {
+        // V8.5 68th Built-In 3D Shader: Hand-Forged Parisian / Victorian Blackened Wrought-Iron Scrollwork!
+        float2 uvI = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.35f) * 2.4f;
+        float2 f = fract(uvI) - 0.5f;
+        float scrollA = 1.0f - smoothstep(0.05f, 0.12f, abs(length(f - float2(0.18f, 0.14f)) - 0.22f));
+        float scrollB = 1.0f - smoothstep(0.05f, 0.12f, abs(length(f + float2(0.18f, 0.14f)) - 0.22f));
+        float stem = 1.0f - smoothstep(0.03f, 0.08f, abs(f.x - sin(f.y * 6.28318f) * 0.14f));
+        float relief = saturate(max(max(scrollA, scrollB), stem));
+        float forgeScale = 0.82f + 0.28f * procFBM3(p * 11.0f);
+        float3 darkIron = float3(0.07f, 0.08f, 0.095f) * forgeScale;
+        float3 burnishedRidge = float3(0.32f, 0.35f, 0.39f) * forgeScale;
+        baseColor = saturate(mix(darkIron, burnishedRidge, relief * 0.75f));
+        roughness = clamp(mix(0.62f, 0.28f, relief), 0.18f, 0.78f);
     }
     return float3(0.0f);
 }
@@ -2255,6 +2283,15 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float rad = length(f) * 2.0f;
         float ring = (1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.36f))) + (1.0f - smoothstep(0.03f, 0.09f, abs(rad - 0.74f)));
         return saturate(ring) * 0.72f + procNoise3(p * 14.0f) * 0.28f;
+    } else if (patternCode == 67u) {
+        float radial = atan2(p.z, p.x);
+        float rib = pow(saturate(0.5f + 0.5f * cos(radial * 16.0f + procFBM3(p * 2.2f) * 2.4f)), 4.0f);
+        return rib * 0.65f + procNoise3(p * 6.0f) * 0.35f;
+    } else if (patternCode == 68u) {
+        float2 f = fract(float2(p.x + p.z * 0.7071f, p.y + p.z * 0.35f) * 2.4f) - 0.5f;
+        float sA = 1.0f - smoothstep(0.05f, 0.12f, abs(length(f - float2(0.18f, 0.14f)) - 0.22f));
+        float sB = 1.0f - smoothstep(0.05f, 0.12f, abs(length(f + float2(0.18f, 0.14f)) - 0.22f));
+        return max(sA, sB) * 0.74f + procFBM3(p * 11.0f) * 0.26f;
     }
     return 0.0f;
 }
@@ -2344,6 +2381,8 @@ static inline float3 applyProceduralSurfaceBump(
                 (patternCode == 64u) ? 0.016f :
                 (patternCode == 65u) ? 0.022f :
                 (patternCode == 66u) ? 0.019f :
+                (patternCode == 67u) ? 0.014f :
+                (patternCode == 68u) ? 0.024f :
                 (patternCode == 3u) ? 0.014f :
                 (patternCode == 2u) ? 0.010f :
                 (patternCode == 7u) ? 0.010f :
