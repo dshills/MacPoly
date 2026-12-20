@@ -142,6 +142,7 @@ public final class DocumentEditorState {
     public let history: TransactionHistory
     public let sessionReports: SessionReportLog
     public var showInfoReports = false
+    public var faceMergeRequest: FaceMergeMode?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -2345,7 +2346,10 @@ public final class DocumentEditorState {
                                                worldMatrices: currentPacket?.worldMatrices ?? [:])
             if commit(result.command) {
                 let merged = result.remaps.values.reduce(0) { $0 + $1.mergedCount }
-                if merged > 0 { statusBannerMessage = "Merged \(merged) vertices." }
+                if case .mergeFaces = operation {
+                    let regions = result.remaps.values.reduce(0) { $0 + $1.createdFaces.count }
+                    statusBannerMessage = "Joined \(merged + regions) faces into \(regions)."
+                } else if merged > 0 { statusBannerMessage = "Merged \(merged) vertices." }
             }
         } catch { reportTransientError(error.localizedDescription) }
     }
@@ -3931,6 +3935,13 @@ public final class DocumentEditorState {
         let availability = preferences.commandRegistry.evaluateAvailability(commandID: id, context: currentCommandContext)
         if case .disabled(let reason) = availability {
             reportTransientError(reason)
+            return
+        }
+        if let mode = FaceMergeMode(rawValue: id) {
+            Task { @MainActor [weak self] in
+                await Task.yield() // Let the command palette finish dismissing.
+                self?.faceMergeRequest = mode
+            }
             return
         }
         if let shading = MeshShadingAction(rawValue: id) {

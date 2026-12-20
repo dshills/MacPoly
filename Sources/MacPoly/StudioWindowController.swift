@@ -79,6 +79,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.canRedo
         }
 
+        if menuItem.action == #selector(meshMergeFaces(_:)) {
+            guard let id = menuItem.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return false }
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshShading(_:)) {
             guard let id = menuItem.representedObject as? String, MeshShadingAction(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -705,6 +709,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func meshSeparateFaces(_ sender: Any?) { state.separateSelectedFaces() }
     @objc public func objectJoinAction(_ sender: Any?) { state.joinSelectedObjects() }
+
+    @objc public func meshMergeFaces(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return }
+        state.executeCommand(id: id)
+    }
 
     @objc public func meshShading(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String, MeshShadingAction(rawValue: id) != nil else { return }

@@ -1344,6 +1344,30 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
     }
 
+    /// A valid selection without a compatible pair returns the original mesh and an empty face remap.
+    public func mergeFaces(faceIDs: [UInt64], settings: FaceMergeSettings) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagnostics = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagnostics)
+        }
+        let options = PGFaceMergeOptions(faceAngle: settings.faceAngleDegrees * .pi / 180,
+            shapeAngle: settings.shapeAngleDegrees * .pi / 180, trianglesOnly: settings.mode == .trianglesToQuads,
+            compareUVs: settings.compareUVs, compareColors: settings.compareColors, compareSeams: settings.compareSeams,
+            compareSharp: settings.compareSharp, compareMaterials: settings.compareMaterials,
+            deselectJoined: settings.mode == .trianglesToQuads && settings.deselectJoined)
+        let status = faceIDs.withUnsafeBufferPointer {
+            pg_mesh_merge_faces(rawRef, $0.baseAddress, $0.count, options, &outMesh, &remap, &diagnostics)
+        }
+        let issues = extractDiagnostics(diagnostics)
+        guard status == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(status, diagnostics: issues, fallback: settings.mode.title + " failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: issues))
+    }
+
     public func separateFaces(
         faceIDs: [UInt64],
         newMeshID: MeshID = MeshID()

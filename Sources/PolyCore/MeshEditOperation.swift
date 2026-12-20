@@ -143,6 +143,7 @@ public enum MeshEditOperation: Sendable {
     case flipNormals
     case recalculateNormals
     case edgeFlags(set: UInt32, clear: UInt32)
+    case mergeFaces(FaceMergeSettings)
     case shading(MeshShadingAction)
     case triangulate
     case delete
@@ -163,6 +164,10 @@ public enum MeshEditOperation: Sendable {
             input = selection.domain; result = nil
         case .poke, .subdivide, .spin, .flipNormals: input = .face; result = .face
         case .edgeFlags: input = .edge; result = .edge
+        case .mergeFaces:
+            guard selection.domain == .face else { throw PolyCoreError.invalidOperation("Select faces first.") }
+            input = .face
+            result = .face
         case .shading(let action):
             guard selection.domain == action.domain else {
                 throw PolyCoreError.invalidOperation(action.domain == .edge ? "Select edges first." : "Select faces first.")
@@ -279,6 +284,9 @@ public enum MeshEditOperation: Sendable {
                 }
                 outputs.append((data.meshID, edited))
                 continue
+            case .mergeFaces(let settings):
+                output = try mesh.mergeFaces(faceIDs: ids, settings: settings).get()
+                if output.remap.deletedFaces.isEmpty { continue }
             case .shading(let action):
                 outputs.append((data.meshID, try action.apply(to: mesh, ids: ids)))
                 continue
@@ -318,6 +326,9 @@ public enum MeshEditOperation: Sendable {
                 after.active = after[result].min()
             }
             next.setComponents(after, for: id)
+        }
+        if case .mergeFaces = self, outputs.isEmpty {
+            throw PolyCoreError.invalidOperation("No compatible adjacent faces. Check your selection, angles and protected boundaries.")
         }
         guard !outputs.isEmpty else { throw PolyCoreError.invalidOperation("Select components to edit.") }
         let commands = outputs.map { DocumentCommand.replaceMesh(meshID: $0.0, newMesh: $0.1,

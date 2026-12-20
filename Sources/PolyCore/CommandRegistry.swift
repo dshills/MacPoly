@@ -496,6 +496,19 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        for mode in FaceMergeMode.allCases {
+            reg.register(CommandDescriptor(id: mode.rawValue, title: mode.title, category: "Modeling",
+                tooltip: mode == .dissolveFaces ? "Remove selected interior edges." : "Pair adjoining triangles into convex quads.",
+                scope: .editMode)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard ctx.mode == .edit, ctx.domain == .face,
+                      ctx.selection.selectedObjectIDs.contains(where: { ctx.selection.components(for: $0).faces.count >= 2 }) else {
+                    return .disabled(reason: "Select adjacent faces in Edit mode.")
+                }
+                return .enabled
+            }
+        }
+
         for action in MeshShadingAction.allCases {
             let edges = action.domain == .edge
             reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "Modeling",

@@ -731,6 +731,29 @@ PGStatus pg_mesh_dissolve_edges(
     PGDiagnosticList* outDiagnostics
 );
 
+// Angles are in radians. The shape limit is the maximum deviation from 90 degrees.
+typedef struct PGFaceMergeOptions {
+    double faceAngle;
+    double shapeAngle;
+    bool trianglesOnly;
+    bool compareUVs;
+    bool compareColors;
+    bool compareSeams;
+    bool compareSharp;
+    bool compareMaterials;
+    bool deselectJoined;
+} PGFaceMergeOptions;
+
+PGStatus pg_mesh_merge_faces(
+    PGMeshRef mesh,
+    const uint64_t* faceIDs,
+    size_t faceCount,
+    PGFaceMergeOptions options,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
 PGStatus pg_mesh_separate_faces(
     PGMeshRef mesh,
     const uint64_t* faceIDs,

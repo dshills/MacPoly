@@ -277,6 +277,10 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Separate Selected Faces", action: #selector(StudioWindowController.meshSeparateFaces(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Join Selected Meshes", action: #selector(StudioWindowController.objectJoinAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        for mode in FaceMergeMode.allCases {
+            let entry = menu.addItem(withTitle: mode.title + "…", action: #selector(StudioWindowController.meshMergeFaces(_:)), keyEquivalent: "")
+            entry.representedObject = mode.rawValue
+        }
         for action in MeshShadingAction.allCases {
             let item = menu.addItem(withTitle: action.title, action: #selector(StudioWindowController.meshShading(_:)), keyEquivalent: "")
             item.representedObject = action.rawValue
