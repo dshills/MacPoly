@@ -128,3 +128,87 @@ struct DrawingSVGPath {
         return (points,closed)
     }
 }
+
+extension DrawingSVGPath {
+    /// Exact SVG controls for model curves. Drawing Studio samples contours for
+    /// painting, so do not reconstruct authoring knots from its flattened points.
+    mutating func authoring(limit: Int) throws -> [SVGContour] {
+        var contours = [SVGContour]()
+        var knots = [CurvePoint]()
+        var current = V.zero
+        var command: UInt8 = 0
+        var cubicControl: V?
+        var quadraticControl: V?
+        var remaining = limit
+
+        func position(_ point: V) -> SIMD3<Double> { SIMD3(point,0) }
+        func push(_ p: V, incoming: V? = nil) throws {
+            remaining -= 1
+            guard remaining >= 0, knots.count < 4097, abs(p.x) <= 1e9, abs(p.y) <= 1e9 else {
+                throw DrawingError("SVG curve exceeds the coordinate or control point limit.")
+            }
+            knots.append(CurvePoint(position(p),incoming:incoming.map(position)))
+            current = p
+        }
+        func finish(_ closed: Bool) throws {
+            guard knots.count >= 2, contours.count < 512 else {
+                throw DrawingError("Check the number of paths and incomplete SVG moveto commands.")
+            }
+            if closed {
+                let start = knots[0].position
+                current = V(start.x,start.y)
+                if knots.last?.position == start {
+                    knots[0].incoming = knots.removeLast().incoming
+                }
+            }
+            contours.append(SVGContour(points:knots,closed:closed))
+            knots.removeAll(keepingCapacity:false)
+        }
+        space()
+        while index < bytes.count {
+            if (65...90).contains(peek) || (97...122).contains(peek) {
+                command = peek
+                index += 1
+                canSeparate = false
+            }
+            let origin = command >= 97 ? current : V.zero
+            let op = command | 32
+            guard !knots.isEmpty || op == 109 else {
+                throw DrawingError("Start each SVG contour with M or m.")
+            }
+            let previousCubic = cubicControl, previousQuadratic = quadraticControl
+            cubicControl = nil
+            quadraticControl = nil
+            switch op {
+            case 109: // M, subsequent pairs are implicit line segments.
+                if !knots.isEmpty { try finish(false) }
+                try push(pair(origin))
+                command = command == 109 ? 108 : 76
+            case 108: try push(pair(origin))
+            case 104: try push(V(try number()+origin.x,current.y))
+            case 118: try push(V(current.x,try number()+origin.y))
+            case 99,115: // C, S
+                let a = op == 99 ? try pair(origin) : 2*current - (previousCubic ?? current)
+                let b = try pair(origin), end = try pair(origin)
+                knots[knots.count-1].outgoing = position(a)
+                try push(end,incoming:b)
+                cubicControl = b
+            case 113,116: // Q, T. Elevate the quadratic to a cubic exactly.
+                let a = op == 113 ? try pair(origin) : 2*current - (previousQuadratic ?? current)
+                let end = try pair(origin)
+                knots[knots.count-1].outgoing = position(current + (a-current)*(2.0/3))
+                try push(end,incoming:end+(a-end)*(2.0/3))
+                quadraticControl = a
+            case 122:
+                try finish(true)
+                command = 0
+            default:
+                throw DrawingError("Unsupported SVG path. Convert arcs to cubics and use M L H V C S Q T Z.")
+            }
+            space()
+        }
+        if !knots.isEmpty { try finish(false) }
+        guard !contours.isEmpty else { throw DrawingError("Empty SVG path.") }
+        return contours
+    }
+}

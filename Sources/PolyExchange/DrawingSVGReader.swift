@@ -6,6 +6,18 @@ extension DrawingVectors {
     /// No script, image, font, CSS or URI evaluation. Blender's exact public
     /// declaration is removed locally before the bytes reach the XML parser.
     public static func decodeSVG(_ data: Data) throws -> DrawingProject {
+        let reader = try DrawingSVGReader.parse(data)
+        let drawing = DrawingProject(width: reader.width, height: reader.height, rate: try RationalRate(24),
+                                     start: 0, end: 0, layers: reader.layers, materials: reader.materials)
+        _ = try drawing.encoded()
+        return drawing
+    }
+}
+
+final class DrawingSVGReader: NSObject, XMLParserDelegate {
+    private var curves: SVGCurveCollector?
+
+    static func parse(_ data: Data, curves: SVGCurveCollector? = nil) throws -> DrawingSVGReader {
         guard data.count <= 8 << 20, !data.contains(0), var xml = String(data: data, encoding: .utf8) else {
             throw DrawingError("Use a UTF-8 SVG of at most 8 MiB.")
         }
@@ -25,23 +37,19 @@ extension DrawingVectors {
         }
         let parser = XMLParser(data: Data(xml.utf8))
         let reader = DrawingSVGReader()
+        reader.curves = curves
         parser.delegate = reader
         parser.shouldResolveExternalEntities = false
         parser.externalEntityResolvingPolicy = .never
         let success = parser.parse()
         if let failure = reader.failure { throw failure }
         guard success, parser.parserError == nil, reader.stack.isEmpty,
-              reader.width > 0, !reader.layers.isEmpty else {
+              reader.width > 0, curves != nil || !reader.layers.isEmpty else {
             throw DrawingError("Malformed SVG or no visible editable paths.")
         }
-        let drawing = DrawingProject(width: reader.width, height: reader.height, rate: try RationalRate(24),
-                                     start: 0, end: 0, layers: reader.layers, materials: reader.materials)
-        _ = try drawing.encoded()
-        return drawing
+        return reader
     }
-}
 
-private final class DrawingSVGReader: NSObject, XMLParserDelegate {
     typealias V = SIMD2<Double>
     typealias Color = SIMD4<Float>
     typealias Attributes = [String:String]
@@ -105,10 +113,21 @@ private final class DrawingSVGReader: NSObject, XMLParserDelegate {
 
     private func scalar(_ string: String?, px: Bool = false) throws -> Double {
         guard var string else { throw DrawingError("Missing SVG length.") }
+        var factor = 1.0
         if px && string.hasSuffix("px") { string.removeLast(2) }
+        else if px && curves != nil {
+            let units = ["mm":90/25.4, "cm":90/2.54, "in":90.0, "pt":90/72.0, "pc":90/6.0]
+            if let scale = units[String(string.suffix(2))] {
+                factor = scale
+                string.removeLast(2)
+            } else if string.hasSuffix("Q") {
+                factor = 90/101.6
+                string.removeLast()
+            }
+        }
         var scanner = DrawingSVGPath(string)
         guard let number = try scanner.numbers(limit: 1).first else { throw DrawingError("Expected SVG number.") }
-        return number
+        return number * factor
     }
 
     private func alpha(_ text: String) throws -> Float {
@@ -143,10 +162,16 @@ private final class DrawingSVGReader: NSObject, XMLParserDelegate {
         }
         let w = try attrs["width"].map { try scalar($0,px:true) } ?? (box.isEmpty ? 0 : box[2])
         let h = try attrs["height"].map { try scalar($0,px:true) } ?? (box.isEmpty ? 0 : box[3])
-        guard w > 0, h > 0, w <= 8192, h <= 8192 else { throw DrawingError("Check SVG width and height in pixels.") }
+        let cap = curves == nil ? 8192.0 : 1_000_000.0
+        guard w > 0, h > 0, w <= cap, h <= cap else { throw DrawingError("Check SVG width and height in pixels.") }
+        curves?.canvasHeight = h
         width = Int(ceil(w))
         height = Int(ceil(h))
         if box.isEmpty { return .identity }
+        if attrs["preserveAspectRatio"] == "none", curves != nil {
+            return CGAffineTransform(a:w/box[2], b:0, c:0, d:h/box[3],
+                                     tx:-box[0]*w/box[2], ty:-box[1]*h/box[3])
+        }
         let s = min(w/box[2],h/box[3])
         let x = (w-box[2]*s)/2-box[0]*s, y = (h-box[3]*s)/2-box[1]*s
         return CGAffineTransform(a:s,b:0,c:0,d:s,tx:x,ty:y)
@@ -179,8 +204,10 @@ private final class DrawingSVGReader: NSObject, XMLParserDelegate {
             }
             let m = operation
             let length = hypot(m.a,m.b)
-            guard length > 0, abs(length-hypot(m.c,m.d)) <= 1e-8*length,
-                  abs(m.a*m.c+m.b*m.d) <= 1e-8*length*length else {
+            if curves != nil {
+                guard abs(m.a*m.d-m.b*m.c) > 1e-18 else { throw DrawingError("Singular SVG transform.") }
+            } else if length == 0 || abs(length-hypot(m.c,m.d)) > 1e-8*length ||
+                      abs(m.a*m.c+m.b*m.d) > 1e-8*length*length {
                 throw DrawingError("Shear and unequal SVG scaling cannot preserve round pen widths.")
             }
             matrix = operation.concatenating(matrix)
@@ -208,7 +235,8 @@ private final class DrawingSVGReader: NSObject, XMLParserDelegate {
         c.element = name
         if name == "svg" { c.transform = try viewport(attrs) }
         if let text = attrs["transform"] { c.transform = try transform(text,parent:c.transform) }
-        guard (1e-9...1e9).contains(c.scale), abs(c.transform.tx) <= 1e9, abs(c.transform.ty) <= 1e9 else {
+        guard (1e-9...1e9).contains(c.scale), (1e-9...1e9).contains(hypot(c.transform.c,c.transform.d)),
+              abs(c.transform.tx) <= 1e9, abs(c.transform.ty) <= 1e9 else {
             throw DrawingError("Invalid SVG transformation.")
         }
         var style = attrs
@@ -232,6 +260,8 @@ private final class DrawingSVGReader: NSObject, XMLParserDelegate {
         for (key,value) in style where !allowed.contains(key) {
             switch key {
             case "id","transform": break
+            case "preserveAspectRatio" where name == "svg" && curves != nil &&
+                    ["none","xMidYMid meet","xMidYMid"].contains(value): break
             case "fill": c.fill = try color(value)
             case "stroke": c.stroke = try color(value)
             case "fill-opacity": c.fillAlpha = try alpha(value)
@@ -252,7 +282,11 @@ private final class DrawingSVGReader: NSObject, XMLParserDelegate {
         }
         guard c.width >= 0 else { throw DrawingError("Negative SVG pen width.") }
         stack.append(c)
-        if name != "g" && name != "svg" { try shape(c,attrs) }
+        if name != "g" && name != "svg" {
+            if let curves {
+                try curves.add(c,attrs) { try self.scalar($0,px:true) }
+            } else { try shape(c,attrs) }
+        }
     }
 
     private func shape(_ c: Context, _ a: Attributes) throws {

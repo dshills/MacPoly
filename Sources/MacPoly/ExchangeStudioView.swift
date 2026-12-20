@@ -16,6 +16,7 @@ struct ExchangeStudioView: View {
     @State private var format = ExchangeFormat.gltf
     @State private var direction = ExchangeDirection.write
     @State private var sidecars = false
+    @State private var svgCurves = false
     @State private var selected = false
     @State private var pose = false
     @State private var root: URL?
@@ -26,9 +27,12 @@ struct ExchangeStudioView: View {
     @State private var busy = false
     @State private var showBatch = false
 
-    private var profile: ExchangeProfile { ExchangeRegistry.profile(format, direction: direction) }
+    private var importCurves: Bool { direction == .read && format == .svg && svgCurves }
+    private var profile: ExchangeProfile {
+        importCurves ? SVGCurveImport.profile : ExchangeRegistry.profile(format, direction: direction)
+    }
     private var needsMTL: Bool { format == .obj && sidecars }
-    private var reviewKey: String { "\(profile.id)/\(needsMTL)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var reviewKey: String { "\(profile.id)/\(importCurves)/\(needsMTL)/\(selected)/\(pose)/\(root?.path ?? "")" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -66,6 +70,10 @@ struct ExchangeStudioView: View {
                 Text("Import into a new MacPoly document. Existing files will remain unchanged.").font(.caption)
                 HStack {
                     Button("Choose Source…", action: readFile).disabled(!profile.available)
+                    if format == .svg {
+                        Toggle("Editable Bézier curves", isOn: $svgCurves)
+                            .accessibilityIdentifier("macpoly.exchange.svgCurves")
+                    }
                     if [.obj,.gltf,.usd,.usda,.usdc].contains(format) {
                         Button("Authorize Folder…", action: chooseRoot)
                         if let root {
@@ -152,11 +160,13 @@ struct ExchangeStudioView: View {
         imported = nil
         check = nil
         busy = true
-        let target = format, folder = root
+        let target = format, folder = root, curves = importCurves
         Task {
             defer { busy = false }
             do {
-                let result = try await Task.detached { try ExchangeRegistry.read(target, from: url, authorizedRoot: folder) }.value
+                let result = try await Task.detached {
+                    try curves ? SVGCurveImport.read(url) : ExchangeRegistry.read(target, from: url, authorizedRoot: folder)
+                }.value
                 imported = result
                 check = result.report
             } catch { failure = error.localizedDescription }

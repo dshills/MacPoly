@@ -1,0 +1,38 @@
+{
+  "blender": "5.3.1 6dba84d904e6",
+  "operator": "import_curve.svg",
+  "refusals": {
+    "invalid.svg": "cli.exchange",
+    "other.ply": "cli.exchange.arguments",
+    "physical.svg": "cli.exchange.arguments",
+    "pixel.svg": "cli.exchange.arguments"
+  },
+  "sha256": {
+    "macpoly": "b867f70294ebbe80a3fa1b9eb35b46bcace8c3f58a4e7d9c23d3e62e9715175d",
+    "physical.svg": "fc5d18f3087a2dbb03b8325dc793202d92a16f587be2c66b1d2cd7f854aca62f",
+    "pixel.svg": "62a163d72007dc9435604d4870818770ae4fa0ef73fe32545785dbcc510256b4",
+    "svg_curves.py": "8ff798400dfcc5c99172a9b9d9212673af9a69f950b29d516993b222978b5174"
+  },
+  "sizing": "90 dpi and mm",
+  "tests": {
+    "physical": {
+      "blenderStrokeMaterialCount": 0,
+      "blenderVsNativeMeters": 1.635211706162154e-05,
+      "checkedExplicitHandles": 6,
+      "checkedKnots": 11,
+      "maxFillLinearError": 5.348272674732257e-08,
+      "maxNativeAnalyticMeters": 1.3877787807814457e-17,
+      "maxNativeStrokeLinearError": 7.804148227652519e-08
+    },
+    "pixel": {
+      "blenderStrokeMaterialCount": 0,
+      "blenderVsNativeMeters": 1.8411178588875754e-05,
+      "checkedExplicitHandles": 6,
+      "checkedKnots": 11,
+      "maxFillLinearError": 5.348272674732257e-08,
+      "maxNativeAnalyticMeters": 0,
+      "maxNativeStrokeLinearError": 7.804148227652519e-08
+    }
+  },
+  "validatedAndRefusedOverwrite": true
+}
