@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
 import PolyMetal
+import PolyExchange
 
 struct DrawingStudioView: View {
     private enum Tool: String, CaseIterable { case pencil, line, move, erase }
@@ -58,9 +59,19 @@ struct DrawingStudioView: View {
             HStack {
                 Text("Drawing Studio").font(.title2.bold())
                 Spacer()
-                Button("Open…") { openDrawing() }
+                Menu("Open") {
+                    Button("Drawing…") { openDrawing() }
+                    Button("Add SVG Layers…") { addSVG() }
+                        .accessibilityIdentifier("macpoly.drawing.addSVG")
+                }
                 Button("Save As…") { save() }
-                Menu("Export Frame") {
+                Menu("Export") {
+                    Button("SVG Frame…") { vectors(pdf: false) }
+                        .accessibilityIdentifier("macpoly.drawing.svg")
+                    Button("PDF Frame…") { vectors(pdf: true) }
+                    Button("PDF Key Pages…") { vectors(pdf: true, keys: true) }
+                        .accessibilityIdentifier("macpoly.drawing.pdf")
+                    Divider()
                     Button("PNG…") { export(exr: false) }
                     Button("EXR with drawing pass…") { export(exr: true) }
                 }
@@ -307,10 +318,10 @@ struct DrawingStudioView: View {
         }
     }
 
-    private func camera() throws -> DrawingCamera {
+    private func camera(at target: Int? = nil) throws -> DrawingCamera {
         guard let editor else { throw DrawingError("Choose an active or tracked camera.") }
         let snapshot = editor.snapshot
-        let tick = drawing.rate.ticks(at: Int64(frame))
+        let tick = drawing.rate.ticks(at: Int64(target ?? frame))
         let packet = editor.evaluator.evaluate(snapshot: snapshot, clipID: snapshot.renderSettings.activeClipID,
             tick: tick, cameraObjectID: snapshot.renderSettings.activeCameraID,
             aspectRatio: Double(drawing.width)/Double(drawing.height))
@@ -411,6 +422,55 @@ struct DrawingStudioView: View {
             if kind == 2 { depth = film }
             status = ""
             generation += 1
+        } catch { status = error.localizedDescription }
+    }
+
+    private func addSVG() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.svg]
+        panel.message = "Fit SVG layers to this canvas as new keys at frame \(frame). Curves become editable points with round joins and caps."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let artwork = try DrawingVectors.readSVG(url)
+            let next = try DrawingVectors.adding(artwork, to: drawing, at: frame)
+            let firstLayer = drawing.layers.count, firstMaterial = drawing.materials.count
+            change { $0 = next }
+            selectedLayer = firstLayer
+            selectedMaterial = firstMaterial
+            status = "Added \(artwork.layers.count) SVG layers at frame \(frame)."
+        } catch { status = error.localizedDescription }
+    }
+
+    private func vectors(pdf: Bool, keys: Bool = false) {
+        let pages = keys ? Set(drawing.layers.filter(\.visible).flatMap { $0.exposures.map(\.frame) }).sorted() : [frame]
+        guard (1...240).contains(pages.count) else {
+            status = "PDF key pages require 1 to 240 distinct visible key frames."
+            return
+        }
+        let panel = NSSavePanel()
+        let stem = keys ? "Drawing-Keys" : "Drawing-\(frame)"
+        panel.nameFieldStringValue = stem + (pdf ? ".pdf" : ".svg")
+        panel.allowedContentTypes = [pdf ? .pdf : .svg]
+        let scope = keys ? "\(pages.count) pages in key order" : "Frame \(frame)"
+        panel.message = "\(scope). Visible drawing only. Camera and effects are baked, pressure becomes round segments, colours use 8-bit sRGB. Plates, depth and onion skins are excluded."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            var cameraFrame: Int?
+            var cached: DrawingProjection?
+            let projection: DrawingVectors.Projection = { sample, point in
+                if let project { return try project(point) }
+                if cameraFrame != sample {
+                    cached = try camera(at: sample).project
+                    cameraFrame = sample
+                }
+                guard let cached else { throw DrawingError("Choose a camera for world strokes.") }
+                return try cached(point)
+            }
+            let data = try pdf
+                ? DrawingVectors.pdf(drawing, frames: pages, projection: projection)
+                : DrawingVectors.svg(drawing, frame: frame, projection: projection)
+            try DrawingVectors.publish(data, to: url, overwrite: true)
+            status = "Exported \(scope) to \(url.lastPathComponent)"
         } catch { status = error.localizedDescription }
     }
 

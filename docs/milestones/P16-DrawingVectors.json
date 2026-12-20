@@ -1,0 +1,71 @@
+{
+  "blenderPDFGreenSamplesOf290": 290,
+  "consumer": {
+    "build": "6dba84d904e6",
+    "camera": "640x360 orthographic",
+    "maxImportError": {
+      "diameterPx": 9.668154898889725e-08,
+      "linearRGBA": 1.130873715227132e-07,
+      "positionPx": 1.3141181511855393e-05
+    },
+    "options": {
+      "selected_object_type": "ACTIVE",
+      "use_uniform_width": true
+    },
+    "version": "5.3.1"
+  },
+  "greenVerticalSpanAt390": {
+    "pdf": [
+      [
+        236,
+        243
+      ],
+      [
+        266,
+        273
+      ],
+      [
+        296,
+        303
+      ]
+    ],
+    "svg": [
+      236,
+      243
+    ]
+  },
+  "nativeReturn": {
+    "blenderSVGWidthsPx": [
+      0.0945859328,
+      0.12602073
+    ],
+    "editableContours": 3,
+    "editableLayers": 2,
+    "maxPositionErrorPx": 0.0001699999999971169,
+    "readerPreservesBlenderWidths": true,
+    "sourceWidthsPx": [
+      6,
+      8
+    ],
+    "sourceWidthsSurviveBlenderExport": false
+  },
+  "pressureWidthsAt120_300_480": {
+    "pdf": [
+      4,
+      18,
+      30
+    ],
+    "svg": [
+      4,
+      18,
+      30
+    ]
+  },
+  "sha256": {
+    "blender.svg": "0bf8cf82acc0e83c00bb7230cfdaf0385f7fe8b77f1a967b6940beaea91bb46b",
+    "ink_vectors.py": "31be4d81d2b55d78c5e2c22f39eda133d6d72b5b817b342af25694ce98300bc7",
+    "ink_vectors.swift": "5e5563a6bdbbfa0553931ed28783ed0cf4d0abe6f584ebb2a0ff59b8c34f187e",
+    "libPolyExchange.a": "4620b391e0768daf0036d2555cb74126052224b1c35f98e3a90ebc42ab39b556",
+    "native.svg": "e991c8ad2237e30b00e227e88d02f486bf624164b21f75b6990562cd1ec8a4c7"
+  }
+}
