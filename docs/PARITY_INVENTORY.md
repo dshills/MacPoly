@@ -70,17 +70,22 @@ The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revi
 | --- | --- | --- |
 | Q03 | [Child Of](PARITY_CHILD_OF.md) | World-space objects with inverse binding and animated influence |
 | Q13, Q14 | [Point spacing and realization depth](PARITY_GEOMETRY_SOCKETS.md) | Scalar inputs, seeded candidates and ordered placement ranges |
+| Q16 | [Ray portals](PARITY_RAY_PORTAL.md) | Redirect CPU and Metal paths, including chained crossings |
 | Q17, Q18 | [Sculpt subdivision and empty grooms](PARITY_BRUSH_OPERATORS.md) | Existing detail preservation, root planting and batch append |
 | Q19 | [Bone extrusion](PARITY_ARMATURE_EXTRUDE.md) | Single head or tail, connected joint motion and editable roll |
 | Q21 | [Named shader passes](PARITY_SHADER_AOV.md) | Per-sample color and scalar outputs on CPU and Metal |
 | Q23 | [Guided denoise](PARITY_COMPOSITOR.md#denoise-a-render) | Spatial CPU and Metal filters on linear passes |
+| Q26 | [Gas detail](PARITY_GAS_DETAIL.md) | Bake a separate advected field from cached base data |
+| Q29 | [Project Settings](PARITY_PROJECT.md) | Configure project-relative library folders and imports |
 | Q30 | [Motion capture](PARITY_MOTION_CAPTURE.md) | BVH read and write |
 | Q30 | [Editorial interchange](PARITY_OTIO.md) | Flat timeline read and write |
-| Q26 | [Gas detail](PARITY_GAS_DETAIL.md) | Bake a separate advected field from cached base data |
 | Q30 | [Vector drawing exchange](PARITY_DRAWING_VECTORS.md) | SVG read and write, multi-page PDF export |
 | Q30 | [Collection export](PARITY_COLLECTION_EXPORT.md) | Atomic export batches for five profiles |
 | Q30 | [SVG curves](PARITY_SVG_CURVES.md) | Editable path handles and restricted paint |
 | Q30 | [Gaussian splats](PARITY_SPLATS.md) | Read SPZ and inspect the source separately from the scene mesh |
+| Q30 | [Draco](PARITY_EXCHANGE.md) | Compressed glTF and GLB using a sequential codec |
+| Q32 | [Relative remap](PARITY_BLEND.md) | Move supported Blender copies while preserving asset resolution |
+| Q33 | [Split areas](PARITY_KEYBOARD.md#split-and-rejoin-a-workspace) | Switch editors and return focus to the viewport |
 | Q33 | [Info & Reports](PARITY_INFO_REPORTS.md) | Session history, diagnostic filters and scoped replay |
 
-This overlay changes 20 of the 31 gaps into candidates. It leaves 11 recorded gaps, 207 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
+This overlay changes 25 of the 31 gaps into candidates. It leaves 6 recorded gaps, 212 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
