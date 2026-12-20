@@ -2381,7 +2381,10 @@ public final class DocumentEditorState {
                                                worldMatrices: currentPacket?.worldMatrices ?? [:])
             if commit(result.command) {
                 let merged = result.remaps.values.reduce(0) { $0 + $1.mergedCount }
-                if case .mergeFaces = operation {
+                if case .dissolveVertices = operation {
+                    let count = result.remaps.values.reduce(0) { $0 + $1.deletedVertices.count }
+                    statusBannerMessage = count == 1 ? "Dissolved 1 vertex." : "Dissolved \(count) vertices."
+                } else if case .mergeFaces = operation {
                     let regions = result.remaps.values.reduce(0) { $0 + $1.createdFaces.count }
                     statusBannerMessage = "Joined \(merged + regions) faces into \(regions)."
                 } else if merged > 0 { statusBannerMessage = "Merged \(merged) vertices." }
@@ -4021,6 +4024,7 @@ public final class DocumentEditorState {
         case "model.mergeActive": applyMeshOperation(.merge(toActive: true), label: "Merge Vertices to Active")
         case "model.weld": applyMeshOperation(.weld(distance: 1e-3), label: "Weld by Distance")
         case "model.split": applyMeshOperation(.split, label: "Split Edges")
+        case "model.dissolveVertices": applyMeshOperation(.dissolveVertices, label: "Dissolve Vertices")
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()

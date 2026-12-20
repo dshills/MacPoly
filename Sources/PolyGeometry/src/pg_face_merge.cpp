@@ -272,3 +272,206 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
         return handleUnknownException(outDiagnostics);
     }
 }
+
+PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, size_t vertexCount,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics) {
+    if (outMesh) *outMesh = nullptr;
+    if (outRemap) *outRemap = {};
+    try {
+        auto fail = [&](PGStatus status, PGDomain domain, uint64_t id, const char* message) {
+            DiagBuilder errors;
+            errors.add(status, domain, id, message);
+            errors.flush(outDiagnostics);
+            return status;
+        };
+        if (!mesh || !outMesh || !vertexIDs || !vertexCount || vertexCount > mesh->vertices.size())
+            return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Select vertices to dissolve.");
+        if (mesh->readOnlyPreview)
+            return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, 0, "Cannot edit a read-only mesh.");
+        if (!mesh->validated.load()) {
+            auto status = pg_mesh_validate(mesh, outDiagnostics);
+            if (status != PG_OK) return status;
+        }
+
+        const auto nf = mesh->faces.size();
+        std::vector<uint8_t> selected(mesh->vertices.size()), touched(nf);
+        auto pinned = [&](uint32_t ci) {
+            if (mesh->corners[ci].flags & PG_CORNER_UV_PINNED) return true;
+            if (mesh->layers) for (const auto& layer : mesh->layers->uv.maps)
+                if (layer.data && (layer.data->flags[ci] & PG_CORNER_UV_PINNED)) return true;
+            return false;
+        };
+        for (size_t i = 0; i < vertexCount; ++i) {
+            auto found = mesh->vertIndex.find(vertexIDs[i]);
+            if (found == mesh->vertIndex.end() || selected[found->second])
+                return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, vertexIDs[i], "Missing or repeated vertex.");
+            const uint32_t v = found->second;
+            selected[v] = true;
+            for (auto ci : mesh->vertexCorners[v]) {
+                if (pinned(ci)) return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_CORNER, mesh->corners[ci].id,
+                    "A selected vertex has a pinned UV. Unpin it in every map before dissolving.");
+                touched[mesh->cornerFace[ci]] = true;
+            }
+        }
+        if (UINT64_MAX - mesh->nextID < mesh->edges.size() + nf)
+            return fail(PG_ERR_OVERFLOW, PG_DOMAIN_FACE, 0, "Not enough mesh identifiers.");
+
+        auto dst = std::make_unique<PGMeshOpaque>();
+        std::memcpy(dst->uuid, mesh->uuid, sizeof(dst->uuid));
+        dst->nextID = mesh->nextID;
+        RemapBuilder remap;
+        for (uint32_t i = 0; i < mesh->vertices.size(); ++i) {
+            if (selected[i]) remap.deletedVertices.push_back(mesh->vertices[i].id);
+            else dst->vertices.push_back(mesh->vertices[i]);
+        }
+
+        // A two-edge vertex shortens each incident face independently. Higher
+        // valence requires removing the spokes and joining the corresponding fan.
+        FaceGroups groups(nf);
+        PGFaceMergeOptions protection{};
+        protection.compareUVs = protection.compareColors = protection.compareSharp = true;
+        for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
+            const auto& e = mesh->edges[ei];
+            const auto v = mesh->vertIndex.at(e.v0), w = mesh->vertIndex.at(e.v1);
+            if (!selected[v] && !selected[w]) {
+                dst->edges.push_back(e);
+                continue;
+            }
+            const auto uses = mesh->edgeCorners[ei];
+            if (uses.empty()) return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
+                "Dissolve requires a surface or isolated vertices. Deselect wire edges.");
+            if (e.flags & (PG_EDGE_SEAM | PG_EDGE_SHARP | PG_EDGE_CREASE))
+                return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
+                    "Dissolve would remove a seam, sharp edge or crease. Deselect its endpoints.");
+            remap.deletedEdges.push_back(e.id);
+            if (uses.size() == 1) continue;
+            const uint32_t a = uses[0], b = uses[1], i = mesh->cornerFace[a], j = mesh->cornerFace[b];
+            if (!sameCorner(*mesh, a, mesh->cornerNext[b], protection) ||
+                !sameCorner(*mesh, b, mesh->cornerNext[a], protection))
+                return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
+                    "Dissolve would cross a UV, color or split normal boundary. Deselect its endpoints.");
+            if ((selected[v] && mesh->vertexEdges[v].size() > 2) ||
+                (selected[w] && mesh->vertexEdges[w].size() > 2)) {
+                if (mesh->faces[i].materialSlot != mesh->faces[j].materialSlot || mesh->faces[i].flags != mesh->faces[j].flags)
+                    return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
+                        "Dissolve would merge different materials or shading. Deselect the shared vertices.");
+                groups.join(i, j);
+            }
+        }
+
+        std::unordered_map<uint32_t, std::vector<uint32_t>> regions;
+        for (uint32_t fi = 0; fi < nf; ++fi) if (touched[fi]) regions[groups.root(fi)].push_back(fi);
+
+        // The first/last old edges identify a shortened chain on both sides.
+        // Keep unrelated chains distinct, even when the endpoints match.
+        std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> shortcuts;
+        std::vector<uint32_t> source;
+        source.reserve(mesh->corners.size());
+        auto append = [&](uint32_t ci) {
+            source.push_back(ci);
+            dst->corners.push_back(mesh->corners[ci]);
+        };
+        for (uint32_t fi = 0; fi < nf; ++fi) {
+            if (groups.root(fi) != fi) continue;
+            auto face = mesh->faces[fi];
+            auto oldStart = face.cornerStart;
+            face.cornerStart = uint32_t(dst->corners.size());
+            if (!touched[fi]) {
+                for (uint32_t k = 0; k < face.cornerCount; ++k) append(oldStart + k);
+                dst->faces.push_back(face);
+                continue;
+            }
+
+            const auto& region = regions.at(fi);
+            std::unordered_map<uint32_t, uint32_t> outgoing;
+            uint32_t start = kInvalidIdx;
+            for (auto f : region) {
+                const auto& previous = mesh->faces[f];
+                for (uint32_t k = 0; k < previous.cornerCount; ++k) {
+                    const uint32_t ci = previous.cornerStart + k, twin = mesh->cornerTwin[ci];
+                    const uint32_t v = mesh->cornerVert[ci];
+                    if (twin != kInvalidIdx && groups.root(mesh->cornerFace[twin]) == fi) {
+                        if (!selected[v] && !selected[mesh->cornerVert[twin]])
+                            return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, mesh->corners[ci].edgeID,
+                                "This selection encloses an unselected edge. Dissolve a smaller region.");
+                        continue;
+                    }
+                    if (!outgoing.emplace(v, ci).second)
+                        return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id, "The resulting boundary touches itself.");
+                    if (!selected[v]) start = std::min(start, v);
+                }
+            }
+            if (start == kInvalidIdx) return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id,
+                "Dissolve must leave at least three vertices around each face.");
+            uint32_t current = start;
+            std::vector<PGVec3d> points;
+            std::vector<uint64_t> chainEdges;
+            do {
+                auto next = outgoing.find(current);
+                if (next == outgoing.end()) return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id,
+                    "The resulting boundary is open.");
+                const auto ci = next->second;
+                outgoing.erase(next);
+                if (!selected[current]) {
+                    append(ci);
+                    points.push_back(mesh->vertices[current].position);
+                }
+                const uint32_t end = mesh->cornerVert[mesh->cornerNext[ci]];
+                if (selected[current] || selected[end]) chainEdges.push_back(mesh->corners[ci].edgeID);
+                if (selected[current] && !selected[end]) {
+                    auto& previous = dst->corners.back();
+                    const EdgeKey chain(previous.edgeID, mesh->corners[ci].edgeID);
+                    const auto [it, fresh] = shortcuts.try_emplace(chain, dst->nextID);
+                    if (fresh) {
+                        dst->edges.push_back({dst->allocID(), previous.vertexID, mesh->vertices[end].id, PG_EDGE_NONE});
+                        remap.createdEdges.push_back(it->second);
+                        for (auto old : chainEdges) remap.edgeRemaps.push_back({old, it->second});
+                    }
+                    chainEdges.clear();
+                    previous.edgeID = it->second;
+                }
+                current = end;
+            } while (current != start);
+            if (!outgoing.empty()) return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, face.id,
+                "Cannot dissolve a region containing holes.");
+            if (points.size() < 3) return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id,
+                "Dissolve must leave at least three vertices around each face.");
+            if (points.size() > 8192) return fail(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, face.id,
+                "Dissolve would create a face larger than 8192 corners.");
+            const auto normal = computeNewellNormal(points);
+            face.id = dst->allocID();
+            face.cornerCount = uint32_t(points.size());
+            for (auto f : region) {
+                const auto old = mesh->faces[f].id;
+                if (!(dot(normal, pg_mesh_face_normal(mesh, old)) > 0))
+                    return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, old, "Dissolve would reverse a face.");
+                remap.deletedFaces.push_back(old);
+                remap.faceRemaps.push_back({old, face.id});
+            }
+            remap.createdFaces.push_back(face.id);
+            dst->faces.push_back(face);
+        }
+        transferMapLayers(*mesh, *dst, source);
+        dst->rebuildTopology();
+        if (outRemap) {
+            remap.flush(outRemap);
+            if (outRemap->edgeRemapCount != remap.edgeRemaps.size() ||
+                outRemap->faceRemapCount != remap.faceRemaps.size() ||
+                outRemap->deletedVertices.count != vertexCount ||
+                outRemap->deletedEdges.count != remap.deletedEdges.size() ||
+                outRemap->deletedFaces.count != remap.deletedFaces.size() ||
+                outRemap->createdEdges.count != remap.createdEdges.size() ||
+                outRemap->createdFaces.count != remap.createdFaces.size()) {
+                pg_remap_table_free(outRemap);
+                return PG_ERR_OUT_OF_MEMORY;
+            }
+        }
+        auto status = validateAndPublish(dst.release(), outMesh, outDiagnostics);
+        if (status != PG_OK && outRemap) pg_remap_table_free(outRemap);
+        return status;
+    } catch (const std::exception& e) {
+        return handleStdException(e, outDiagnostics);
+    } catch (...) {
+        return handleUnknownException(outDiagnostics);
+    }
+}

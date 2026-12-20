@@ -121,6 +121,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshRecalculateNormals(_:)),
             #selector(meshTriangulate(_:))
         ]
+        if menuItem.action == #selector(meshDissolveVertices(_:)) {
+            return state.isMetalAvailable && !state.hasActivePreview &&
+                state.preferences.commandRegistry.evaluateAvailability(
+                    commandID: "model.dissolveVertices", context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(selectMeshTopology(_:)) {
             let selection = state.selection
             guard selection.mode == .edit, !state.hasActivePreview else { return false }
@@ -711,6 +716,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func meshSplitEdges(_ sender: Any?) {
         state.applyMeshOperation(.split, label: "Split Edges")
+    }
+
+    @objc public func meshDissolveVertices(_ sender: Any?) {
+        state.executeCommand(id: "model.dissolveVertices")
     }
 
     @objc public func meshDissolveEdges(_ sender: Any?) {

@@ -1356,6 +1356,32 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
     }
 
+    /// Dissolve interior fans or shorten boundary chains without crossing protected attributes.
+    public func dissolveVertices(vertexIDs: [UInt64], broker: ResourceBroker = .shared,
+                                 documentID: DocumentID? = nil) throws -> MeshEditResult {
+        guard !vertexIDs.isEmpty, vertexIDs.count <= vertexCount else {
+            throw PolyCoreError.invalidOperation("Select vertices to dissolve.")
+        }
+        let lease = try broker.acquire(.init(cpuScratchBytes: 4 * estimatedMemoryBytes), documentID: documentID)
+        defer { lease.release() }
+        var output: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var list = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&list)
+        }
+        let status = vertexIDs.withUnsafeBufferPointer {
+            pg_mesh_dissolve_vertices(rawRef, $0.baseAddress, $0.count, &output, &remap, &list)
+        }
+        let diagnostics = extractDiagnostics(list)
+        guard status == PG_OK, let output else {
+            throw makeGeometryError(status, diagnostics: diagnostics, fallback: "Dissolve vertices failed")
+        }
+        return MeshEditResult(mesh: MeshHandle(takingOwnership: output),
+                              remap: extractRemap(remap), diagnostics: diagnostics)
+    }
+
     public func dissolveEdges(edgeIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
         var outMesh: PGMeshRef?
         var remap = makeEmptyRemapTable()

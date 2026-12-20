@@ -133,6 +133,7 @@ public enum MeshEditOperation: Sendable {
     case bridge(twist: Int32)
     case split
     case dissolve
+    case dissolveVertices
     case merge(toActive: Bool)
     case weld(distance: Double)
     case poke(offset: Double)
@@ -183,6 +184,10 @@ public enum MeshEditOperation: Sendable {
         case .bevel, .fill, .bridge, .dissolve: input = .edge; result = .face
         case .connect: input = .vertex; result = .edge
         case .loopCut, .split, .knife, .slide: input = .edge; result = .edge
+        case .dissolveVertices:
+            guard selection.domain == .vertex else { throw PolyCoreError.invalidOperation("Select vertices in Vertex mode.") }
+            input = .vertex
+            result = nil
         case .merge, .weld: input = .vertex; result = .vertex
         }
         let includeAll: Bool
@@ -259,6 +264,8 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.bridgeLoops(loopAEdges: pair.0, loopBEdges: pair.1, twist: twist).get()
             case .split:
                 output = try mesh.splitEdges(edgeIDs: ids).get()
+            case .dissolveVertices:
+                output = try mesh.dissolveVertices(vertexIDs: ids, documentID: snapshot.documentID)
             case .dissolve:
                 output = try mesh.dissolveEdges(edgeIDs: ids).get()
             case .merge(let toActive):

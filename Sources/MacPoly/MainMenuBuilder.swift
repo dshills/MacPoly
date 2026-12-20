@@ -275,6 +275,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Weld Vertices by Distance", action: #selector(StudioWindowController.meshWeldByDistance(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Delete Loose Selected", action: #selector(StudioWindowController.meshDeleteLoose(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Split Selected Edges", action: #selector(StudioWindowController.meshSplitEdges(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Dissolve Vertices", action: #selector(StudioWindowController.meshDissolveVertices(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Dissolve Edges", action: #selector(StudioWindowController.meshDissolveEdges(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Separate Selected Faces", action: #selector(StudioWindowController.meshSeparateFaces(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Join Selected Meshes", action: #selector(StudioWindowController.objectJoinAction(_:)), keyEquivalent: "")

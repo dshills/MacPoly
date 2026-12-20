@@ -728,6 +728,16 @@ PGStatus pg_mesh_delete_elements(
     PGDiagnosticList* outDiagnostics
 );
 
+// Remove only the supplied vertices. Refuse protected boundaries and ambiguous regions.
+PGStatus pg_mesh_dissolve_vertices(
+    PGMeshRef mesh,
+    const uint64_t* vertexIDs,
+    size_t vertexCount,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+);
+
 PGStatus pg_mesh_dissolve_edges(
     PGMeshRef mesh,
     const uint64_t* edgeIDs,
