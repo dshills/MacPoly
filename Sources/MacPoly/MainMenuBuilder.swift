@@ -110,6 +110,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Exchange Profiles…", action: #selector(StudioWindowController.exchangeProfilesAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")
@@ -164,6 +165,8 @@ public enum MainMenuBuilder {
         let palette = NSMenuItem(title: "Command Palette…", action: #selector(StudioWindowController.openCommandPaletteAction(_:)), keyEquivalent: "P")
         palette.keyEquivalentModifierMask = [.command, .shift]
         menu.addItem(palette)
+        menu.addItem(withTitle: "Extensions…", action: #selector(StudioWindowController.extensionManagerAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Automation Console…", action: #selector(StudioWindowController.automationConsoleAction(_:)), keyEquivalent: "")
 
         item.submenu = menu
         return item

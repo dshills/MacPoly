@@ -543,3 +543,33 @@ Two Debug Windmill runs exhausted the cooperative worker stack, first entering t
 Run `bash Scripts/Parity/exchange_regression.sh "$d/regression"` for the earlier character, texture and placement cases. The placement position error across three frames stayed below 0.00000048 m. All 200 independent texel samples matched. The 120-joint export had 112 moving joints, eight shape keys and a maximum surface discrepancy of 0.001216 mm across 9,344 samples.
 
 Summit rendered at 1600 × 1000 with 192 samples, six bounces and 54 Metal tiles with no retries. The 1280 × 800 raster movie had 96 distinct decoded frames at 24 fps. This example and the exchange probes exercise the named subsets. Clean-account recovery, every externally authored field and the broader application inventory remain open under Q29 and Q30.
+
+## P15 · Automation and Blender migration
+
+[Matinee](milestones/P15-Matinee.png) · [four-second film](milestones/P15-Matinee.mp4) · [native edit](milestones/P15-Matinee.macpoly) · [original source](milestones/P15-Projector.blend)
+
+* [Automation](PARITY_AUTOMATION.md) uses one transaction registry for the desktop console, CLI, MCP and Python. Preview, saved result and MCP redo agreed on the semantic hash. One undo restored the source. The Blender adapter verified reflected geometry and winding. The separate graphical automation walk remains open.
+* [Extensions](PARITY_EXTENSIONS.md) includes three reviewed examples. The panel, batch operation and three-object import passed. Tests also cover interrupted edits, denied requests, stale previews, grant revocation, bounded restarts and reopening in safe mode. A previous test build added an XCTest exception permitting filesystem reads across the volume. The host refused the helper and the identity gate failed. Debug now signs the embedded helper separately using only its App Sandbox entitlement. Every app build verifies the embedded worker. Run `bash Scripts/Parity/worker_smoke.sh Release` to test its signature, resource limits, file and network denials and the three samples. These are local ad-hoc signatures.
+* [Blender migration](PARITY_BLEND.md) was exercised with the installed Blender 5.3.0 and an independently verified Apple silicon build of [Blender 5.3.1](https://download.blender.org/release/Blender5.3/). Both exposed the same schema for the 33-resource reference. MacPoly changed eight bytes in the uncompressed copy, preserved the original, and read the second edit made by Blender. Two scenes, an action, a material group, an editable eight-vertex cage and a linked joint were checked. The maximum sampled action discrepancy was below 0.00000015 m. The Zstandard copy edit passed on both versions. The auto-execution canary stayed absent. The native command ran with isolated home and empty executable search path. An offline computer without Blender and a real third-party production migration remain unverified.
+
+### Matinee workflow
+
+Blender generated a 104-part film projector with eight finishes. MacPoly imported the scene and exported it back to GLB for an independent Blender comparison. All 104 names matched. Two-way nearest-vertex comparison against 21,656 original vertices gave a maximum discrepancy of 0.000000246 m. Direct Principled base color, metallic and roughness values agreed exactly. These checks precede the creative changes.
+
+The Python client then changed film winding and the advance pointer, verifying preview against the committed package. Native authoring added the stage, calibrated lights, orbiting camera, spool pivots and animation. The reopened 112-object document matched its pre-save hash. During overlapping exports the 1600 × 1100 still recovered one Metal tile and the raster movie stopped at frame 87 following GPU recovery. The separate movie run passed with 96 distinct frames at 1280 × 880 and 24 fps in 7.01 seconds. Parallel rendering stays unverified.
+
+```sh
+bin=.build/DerivedData/Build/Products/Release/macpoly
+blender=/Applications/Blender.app/Contents/MacOS/Blender
+s=$(mktemp -d)/Matinee
+"$blender" -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/reel_blender.py -- "$s"
+"$bin" blend inspect "$s/Projector.blend" > "$s/inspect.json"
+"$bin" blend convert "$s/Projector.blend" "$s/Camera.macpoly" --accept-losses
+"$bin" exchange export "$s/Camera.macpoly" --format glb --output "$s/Converted.glb" --allow-loss lighting
+"$blender" -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/reel_verify.py -- "$s"
+python3 Scripts/Parity/reel_edit.py "$bin" "$s"
+bash Scripts/Parity/reel.sh "$s" Release 96
+"$bin" render-tiles "$s/Matinee.macpoly" --width 1600 --height 1100 --spp 192 --bounces 6 --tile-size 192 --output "$s/Print.png"
+```
+
+The final P15 run passed 500 distinct native tests, 41 Python checks, both embedded worker probes and the Release benchmark. The CLI identity gate passed again after removing the injected test permissions from the embedded worker. This integrates P15 with the scope limits above. Q31 and Q32 remain unqualified.

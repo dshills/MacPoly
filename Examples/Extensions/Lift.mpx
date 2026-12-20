@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "org.macpoly.lift",
+  "title": "Lift selection",
+  "kind": "panel",
+  "permissions": ["document.read", "document.edit"],
+  "controls": [{"id":"height","title":"Height (m)","minimum":-5,"maximum":5,"initial":0.5}],
+  "timeoutMS": 2000,
+  "script": "const commands = input.objects.filter(o => o.selected).map(o => { const [x,y,z] = o.translation; return {op:'object.transform',id:o.id,translation:[x,y+input.controls.height,z]}; }); return {version:1,label:'Lift selection',commands};"
+}

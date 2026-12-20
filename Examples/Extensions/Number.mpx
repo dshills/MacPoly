@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "org.macpoly.number",
+  "title": "Number selected objects",
+  "kind": "operation",
+  "permissions": ["document.read", "document.edit"],
+  "controls": [],
+  "timeoutMS": 2000,
+  "script": "const commands = input.objects.filter(o => o.selected).map((o,i) => ({op:'object.rename',id:o.id,name:'Piece '+String(i+1).padStart(3,'0')})); return {version:1,label:'Number objects',commands};"
+}

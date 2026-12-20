@@ -26,6 +26,7 @@
       "enum": [
         "validate",
         "inspect",
+        "automate",
         "exchange",
         "export",
         "render"
@@ -78,6 +79,7 @@
       "oneOf": [
         { "$ref": "#/$defs/validateResult" },
         { "$ref": "#/$defs/inspectResult" },
+        { "$ref": "#/$defs/automationResult" },
         { "$ref": "#/$defs/exchangeResult" },
         { "$ref": "#/$defs/exportResult" },
         { "$ref": "#/$defs/renderResult" },
@@ -410,6 +412,25 @@
         "semanticHash": { "$ref": "#/$defs/sha256Hex" }
       },
       "additionalProperties": true
+    },
+    "automationResult": {
+      "type": "object",
+      "required": ["kind", "reply", "preview"],
+      "properties": {
+        "kind": { "const": "automate" },
+        "preview": { "type": "boolean" },
+        "reply": {
+          "type": "object",
+          "required": ["version", "label", "documentID", "revision", "events", "results", "selection", "undoSteps"],
+          "properties": {
+            "version": { "const": 1 }, "revision": { "type": "integer", "minimum": 0 },
+            "events": { "type": "array" }, "results": { "type": "array" },
+            "selection": { "type": "array", "items": { "type": "string" } },
+            "undoSteps": { "enum": [0, 1] }
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "exchangeResult": {
       "type": "object",

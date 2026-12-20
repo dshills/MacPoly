@@ -26,6 +26,7 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - Tool Schemas (`tools/list`)
 
     static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + [
+        automationSchema,
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
@@ -4216,6 +4217,7 @@ internal struct MCPToolRegistry: Sendable {
         do {
             switch name {
             // Document & History
+            case "automation_run": return try await runAutomation(arguments)
             case "scene_new": return try await handleSceneNew(arguments)
             case "scene_open": return try await handleSceneOpen(arguments)
             case "scene_save": return try await handleSceneSave(arguments)

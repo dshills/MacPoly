@@ -149,6 +149,7 @@ check_required_path() {
 
 check_required_path "Contents/MacOS/MacPoly"
 check_required_path "Contents/Helpers/macpoly"
+check_required_path "Contents/Helpers/macpoly-extension-worker"
 check_required_path "Contents/Resources/Examples"
 check_required_path "Contents/Resources/Docs"
 check_required_path "Contents/Resources/Shaders"
@@ -159,8 +160,8 @@ if [ ! -f "$STAGED_APP/Contents/Resources/NOTICES.md" ] && [ ! -f "$STAGED_APP/C
 fi
 echo "  [OK] NOTICES.md present"
 
-# Verify arm64 architecture and macOS 15.0+ deployment target on both binaries
-for bin_rel in "Contents/MacOS/MacPoly" "Contents/Helpers/macpoly"; do
+# Verify arm64 architecture and macOS 15.0+ deployment target on all three binaries
+for bin_rel in "Contents/MacOS/MacPoly" "Contents/Helpers/macpoly" "Contents/Helpers/macpoly-extension-worker"; do
     bin_path="$STAGED_APP/$bin_rel"
     archs="$(lipo -archs "$bin_path" 2>/dev/null || true)"
     if [[ "$archs" != *"arm64"* ]]; then
@@ -178,7 +179,10 @@ sign_binary() {
     if [ "$IS_DEVELOPER_SIGNED" -eq 1 ]; then
         args+=(--options runtime --timestamp)
     fi
-    if [ "$use_entitlements" -eq 1 ] && [ -f "$ENTITLEMENTS" ]; then
+    if [ "$use_entitlements" -eq 2 ]; then
+        args+=(--identifier com.macpoly.ExtensionWorker --entitlements "$ROOT_DIR/Config/ExtensionWorker.entitlements")
+        if [ "$IS_DEVELOPER_SIGNED" -eq 0 ]; then args+=(--options runtime); fi
+    elif [ "$use_entitlements" -eq 1 ] && [ -f "$ENTITLEMENTS" ]; then
         args+=(--entitlements "$ENTITLEMENTS")
     fi
     codesign "${args[@]}" "$target"
@@ -195,6 +199,16 @@ fi
 # 2. Sign bundled macpoly CLI executable
 echo "  -> Signing Contents/Helpers/macpoly (identity=$SIGN_IDENTITY)"
 sign_binary "$STAGED_APP/Contents/Helpers/macpoly" 0
+
+# The isolated worker must retain its own App Sandbox after distribution signing.
+WORKER="$STAGED_APP/Contents/Helpers/macpoly-extension-worker"
+sign_binary "$WORKER" 2
+python3 - "$WORKER" <<'PYTHON'
+from pathlib import Path
+from Scripts.build_identity import check_worker
+import sys
+check_worker(Path(sys.argv[1]))
+PYTHON
 
 # 3. Sign main MacPoly.app bundle with entitlements
 echo "  -> Signing MacPoly.app (identity=$SIGN_IDENTITY)"
@@ -269,17 +283,20 @@ DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 APP_BIN_SHA256="$(shasum -a 256 "$STAGED_APP/Contents/MacOS/MacPoly" | awk '{print $1}')"
 CLI_BIN_SHA256="$(shasum -a 256 "$STAGED_APP/Contents/Helpers/macpoly" | awk '{print $1}')"
 
+WORKER_BIN_SHA256="$(shasum -a 256 "$WORKER" | awk '{print $1}')"
+
 cat > "$DIST_DIR/checksums.sha256" <<EOF
 ${DMG_SHA256}  ${DMG_NAME}
 ${APP_BIN_SHA256}  MacPoly.app/Contents/MacOS/MacPoly
 ${CLI_BIN_SHA256}  MacPoly.app/Contents/Helpers/macpoly
+${WORKER_BIN_SHA256}  MacPoly.app/Contents/Helpers/macpoly-extension-worker
 EOF
 
 python3 - "$ROOT_DIR" "$DIST_DIR/package-manifest.json" "$VERSION" "$BUILD_NUM" \
     "$DMG_NAME" "$DMG_PATH" "$DMG_SHA256" "$APP_BIN_SHA256" "$CLI_BIN_SHA256" \
-    "$IS_DEVELOPER_SIGNED" "$NOTARIZED" "$GATEKEEPER_VERIFIED" <<'PY'
+    "$IS_DEVELOPER_SIGNED" "$NOTARIZED" "$GATEKEEPER_VERIFIED" "$WORKER_BIN_SHA256" <<'PY'
 import datetime, json, os, subprocess, sys
-root, out_path, version, build_num, dmg_name, dmg_path, dmg_sha, app_sha, cli_sha, signed_s, notarized_s, gk_s = sys.argv[1:13]
+root, out_path, version, build_num, dmg_name, dmg_path, dmg_sha, app_sha, cli_sha, signed_s, notarized_s, gk_s, worker_sha = sys.argv[1:14]
 commit = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 payload = {
     "schemaVersion": "1.0",
@@ -301,6 +318,7 @@ payload = {
         },
         "appExecutableSHA256": app_sha,
         "cliExecutableSHA256": cli_sha,
+        "extensionWorkerSHA256": worker_sha,
     },
 }
 with open(out_path, "w", encoding="utf-8") as f:

@@ -1080,6 +1080,11 @@ PGStatus pg_mesh_auto_repair(
     PGDiagnosticList* outDiagnostics
 );
 
+// Bounded Zstandard decoder. Sizing returns zero for unreadable, unknown,
+// empty or excessive expansions. Decode requires exactly that many bytes.
+size_t pg_zstd_decoded_size(const uint8_t* input, size_t length);
+bool pg_decode_zstd(uint8_t* output, size_t capacity, const uint8_t* input, size_t length);
+
 // Bounded EXT/KHR_meshopt_compression decode. Modes: attributes, triangles,
 // indices. Filters: none, octahedral, quaternion, exponential, color.
 bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, size_t length,

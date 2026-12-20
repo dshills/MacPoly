@@ -1,0 +1,334 @@
+import Foundation
+import simd
+
+public struct AutomationPlan: Sendable {
+    public let documentID: DocumentID
+    public let revision: UInt64
+    public let command: DocumentCommand?
+    public let selection: SelectionState
+    public let reply: Data
+}
+
+public struct AutomationError: LocalizedError, Sendable {
+    public let message: String
+    public init(_ message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
+/// A bounded document-only vocabulary. No operation reads an ambient resource,
+/// resolves paths or evaluates source code. Preparation never mutates the host.
+public enum AutomationRegistry {
+    public static let version = 1
+    public static let maxBytes = 24 << 20
+    public static let maxCommands = 512
+    public static let maxVertices = 500_000
+    public static let operations = fields.keys.sorted()
+
+    private static let fields: [String:Set<String>] = [
+        "capabilities": [], "objects.list": ["offset","count"], "selection.get": [], "selection.set": ["ids"],
+        "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
+        "object.transform": ["id","translation","rotation","scale"], "object.remove": ["ids"],
+        "object.parent": ["id","parentID","preserveWorld"], "object.visibility": ["ids","visible"],
+        "property.get": ["id","property"], "property.set": ["id","property","value"],
+        "mesh.read": ["id"], "mesh.add": ["id","meshID","name","positions","counts","indices"],
+        "mesh.positions": ["id","positions"], "graph.get": ["id"], "graph.mute": ["id","nodeID","muted"],
+        "graph.clear": ["id"]
+    ]
+
+    private struct Request: Decodable {
+        let version: Int
+        let label: String?
+        let documentID: DocumentID?
+        let revision: UInt64?
+        let commands: [Action]
+    }
+
+    private struct Action: Decodable {
+        let op: String
+        let id, parentID: ObjectID?
+        let meshID: MeshID?
+        let nodeID: NodeID?
+        let ids: [ObjectID]?
+        let property, name, primitive: String?
+        let value: Double?
+        let translation, rotation, scale: [Double]?
+        let visible, preserveWorld, muted: Bool?
+        let offset, count: Int?
+        let positions, counts, indices: Data?
+    }
+
+    private static func bound(_ data: Data) throws {
+        guard !data.isEmpty, data.count <= maxBytes else { throw AutomationError("Expected at most 24 MiB of JSON.") }
+        var quoted = false, escaped = false, depth = 0, separators = 0
+        for byte in data {
+            if escaped { escaped = false; continue }
+            if quoted, byte == 92 { escaped = true; continue }
+            if byte == 34 { quoted.toggle(); continue }
+            guard !quoted else { continue }
+            if byte == 91 || byte == 123 { depth += 1 }
+            if byte == 93 || byte == 125 { depth -= 1 }
+            if byte == 44 { separators += 1 }
+            guard (0...8).contains(depth), separators < 100_000 else { throw AutomationError("Command complexity limit exceeded.") }
+        }
+    }
+
+    private static func decode(_ data: Data) throws -> Request {
+        try bound(data)
+        let request = try JSONDecoder().decode(Request.self, from: data)
+        guard request.version == version else { throw AutomationError("Expected automation version 1. Query capabilities for supported operations.") }
+        guard (1...maxCommands).contains(request.commands.count),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String:Any],
+              Set(root.keys).isSubset(of: ["version","label","documentID","revision","commands"]),
+              let commands = root["commands"] as? [[String:Any]], commands.count == request.commands.count else {
+            throw AutomationError("Expected 1...512 commands and known request fields.")
+        }
+        for (index, cmd) in commands.enumerated() {
+            let action = request.commands[index]
+            guard let allowed = fields[action.op] else {
+                throw AutomationError("Unsupported operation '\(action.op.prefix(96))'. Query capabilities for available operations.")
+            }
+            guard Set(cmd.keys).subtracting(["op"]).isSubset(of: allowed),
+                  !cmd.values.contains(where: { $0 is NSNull }) else {
+                throw AutomationError("Unexpected or null field in \(action.op) at command \(index).")
+            }
+        }
+        return request
+    }
+
+    private static func name(_ value: String?) throws -> String {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              value.utf8.count <= 256, !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+            throw AutomationError("Supply a nonempty name of at most 256 UTF-8 bytes without control characters.")
+        }
+        return value
+    }
+
+    private static func positions(_ bytes: Data?, cancelled: () -> Bool) throws -> [SIMD3<Double>] {
+        guard let bytes, bytes.count > 0, bytes.count <= maxVertices * 24, bytes.count % 24 == 0 else {
+            throw AutomationError("Positions require 1...500000 little-endian float64 triples.")
+        }
+        return try bytes.withUnsafeBytes { raw in
+            var out = [SIMD3<Double>]()
+            out.reserveCapacity(bytes.count / 24)
+            for i in stride(from: 0, to: bytes.count, by: 24) {
+                if i % 98304 == 0, cancelled() { throw CancellationError() }
+                func read(_ offset: Int) -> Double {
+                    Double(bitPattern: UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: i+offset, as: UInt64.self)))
+                }
+                let p = SIMD3(read(0),read(8),read(16))
+                guard p.isFinite, simd_length_squared(p) < 1e20 else { throw AutomationError("Invalid or unbounded position.") }
+                out.append(p)
+            }
+            return out
+        }
+    }
+
+    private static func integers(_ bytes: Data?, maximum: Int) throws -> [UInt32] {
+        guard let bytes, !bytes.isEmpty, bytes.count % 4 == 0, bytes.count <= maximum * 4 else {
+            throw AutomationError("Invalid little-endian UInt32 geometry array.")
+        }
+        return bytes.withUnsafeBytes { raw in
+            stride(from: 0, to: bytes.count, by: 4).map { UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: $0, as: UInt32.self)) }
+        }
+    }
+
+    private static func encode(_ mesh: MeshHandle) throws -> [String:Any] {
+        guard mesh.vertices.count <= maxVertices, mesh.corners.count <= 2_000_000,
+              mesh.vertices.count * 24 + mesh.corners.count * 4 + mesh.faces.count * 4 <= 16 << 20 else {
+            throw AutomationError("Mesh exceeds the v1 bulk read budget.")
+        }
+        var positions = Data(), counts = Data(), indices = Data()
+        var map = [UInt64:UInt32]()
+        for (i, vertex) in mesh.vertices.enumerated() {
+            map[vertex.id] = UInt32(i)
+            for d in [vertex.position.x, vertex.position.y, vertex.position.z] {
+                withUnsafeBytes(of: d.bitPattern.littleEndian) { positions.append(contentsOf: $0) }
+            }
+        }
+        for face in mesh.faces {
+            withUnsafeBytes(of: face.cornerCount.littleEndian) { counts.append(contentsOf: $0) }
+            for i in Int(face.cornerStart)..<(Int(face.cornerStart)+Int(face.cornerCount)) {
+                guard let index = map[mesh.corners[i].vertexID] else { throw AutomationError("Mesh has a missing vertex.") }
+                withUnsafeBytes(of: index.littleEndian) { indices.append(contentsOf: $0) }
+            }
+        }
+        return ["positions":positions.base64EncodedString(), "counts":counts.base64EncodedString(),
+                "indices":indices.base64EncodedString(), "meshID":mesh.meshID.uuidString]
+    }
+
+    public static func prepare(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState = .init(),
+                               cancelled: () -> Bool = { false }) throws -> AutomationPlan {
+        if cancelled() { throw CancellationError() }
+        let request = try decode(data)
+        if let id = request.documentID, id != snapshot.documentID { throw AutomationError("Document has changed.") }
+        if let rev = request.revision, rev != snapshot.revision { throw AutomationError("Document revision has changed.") }
+        let label = try name(request.label ?? "Automation")
+        var scene = snapshot, current = selection, edits = [DocumentCommand]()
+        var replies = [[String:Any]](), events = [[String:Any]](), remaining = maxBytes
+        var verticesRemaining = maxVertices
+        var editBytes = 0
+        for (index, a) in request.commands.enumerated() {
+            if cancelled() { throw CancellationError() }
+            let invalid = AutomationError("Missing or invalid field for \(a.op) at command \(index).")
+            var output: [String:Any] = ["op":a.op]
+            var command: DocumentCommand?
+            func object() throws -> SceneObject {
+                guard let id = a.id, let obj = scene.objects[id] else { throw invalid }
+                return obj
+            }
+            func mesh() throws -> MeshHandle {
+                guard let id = try object().kind.meshData?.meshID, let m = scene.meshes[id] else { throw invalid }
+                return m
+            }
+            func selectionIDs() throws -> [ObjectID] {
+                guard let ids = a.ids, ids.count <= 65536, Set(ids).count == ids.count,
+                      ids.allSatisfy({ scene.objects[$0] != nil }) else { throw invalid }
+                return ids
+            }
+            func vector(_ values: [Double]) throws -> SIMD3<Double> {
+                guard values.count == 3 else { throw invalid }
+                return SIMD3(values[0], values[1], values[2])
+            }
+            switch a.op {
+            case "capabilities":
+                output["operations"] = operations
+                output["properties"] = ["translation.x","translation.y","translation.z","scale.x","scale.y","scale.z"]
+                output["limits"] = ["commands":maxCommands, "requestBytes":maxBytes, "vertices":maxVertices]
+                output["events"] = ["object","mesh","graph","selection","property"]
+                output["geometry"] = ["positions":"float64x3-le","counts":"uint32-le","indices":"uint32-le"]
+            case "objects.list":
+                let offset = a.offset ?? 0, count = a.count ?? 256
+                guard (0...scene.objectOrder.count).contains(offset), (1...4096).contains(count) else { throw invalid }
+                output["total"] = scene.objectOrder.count
+                output["objects"] = scene.objectOrder.dropFirst(offset).prefix(count).compactMap { id -> [String:Any]? in
+                    guard let obj = scene.objects[id] else { return nil }
+                    var item: [String:Any] = ["id":id.uuidString,"name":obj.name]
+                    if let mesh = obj.kind.meshData { item["meshID"] = mesh.meshID.uuidString }
+                    if let parent = obj.parentID { item["parentID"] = parent.uuidString }
+                    return item
+                }
+            case "selection.get":
+                output["ids"] = current.selectedObjectIDs.map(\.uuidString)
+            case "selection.set":
+                let ids = try selectionIDs()
+                current = SelectionState(selectedObjectIDs: ids, activeObjectID: ids.last)
+                output["count"] = ids.count
+                events.append(["kind":"selection","index":index])
+            case "object.add", "mesh.add":
+                guard let id = a.id, let mid = a.meshID, scene.objects[id] == nil, scene.meshes[mid] == nil else { throw invalid }
+                let title = try name(a.name)
+                if a.op == "object.add" {
+                    let kind: PrimitiveKind
+                    switch a.primitive {
+                    case "cube": kind = .cube()
+                    case "plane": kind = .plane()
+                    case "sphere": kind = .uvSphere()
+                    case "cylinder": kind = .cylinder()
+                    case "cone": kind = .cone()
+                    case "torus": kind = .torus()
+                    default: throw invalid
+                    }
+                    command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)
+                } else {
+                    let points = try positions(a.positions, cancelled: cancelled)
+                    let counts = try integers(a.counts, maximum: 500_000)
+                    let indices = try integers(a.indices, maximum: 2_000_000)
+                    guard counts.allSatisfy({ (3...4096).contains($0) }),
+                          counts.reduce(0, { $0 + Int($1) }) == indices.count,
+                          indices.allSatisfy({ $0 < points.count }) else { throw invalid }
+                    let built = try MeshHandle.buildFromRaw(id: mid, positions: points, faceCornerCounts: counts,
+                                                           faceVertexIndices: indices).get()
+                    let obj = SceneObject(id: id, name: title, collectionID: scene.rootCollectionID,
+                                          kind: .mesh(.init(meshID: mid, materialSlots: [nil])))
+                    command = .addObject(object: obj, mesh: built.mesh, meshName: title)
+                }
+                output["id"] = id.uuidString
+                output["meshID"] = mid.uuidString
+            case "object.rename": command = .renameObject(objectID: try object().id, newName: try name(a.name))
+            case "object.remove": command = .deleteObjects(objectIDs: try selectionIDs(), keepChildren: true)
+            case "object.visibility":
+                guard let visible = a.visible else { throw invalid }
+                command = .setVisibility(objectIDs: try selectionIDs(), viewportVisible: visible)
+            case "object.parent":
+                command = .reparentObject(objectID: try object().id, newParentID: a.parentID, preserveWorld: a.preserveWorld ?? true)
+            case "object.transform":
+                let obj = try object()
+                var transform = obj.transform
+                guard a.translation != nil || a.scale != nil || a.rotation != nil else { throw invalid }
+                if let v = a.translation { transform.translation = try vector(v) }
+                if let v = a.scale { transform.scale = try vector(v) }
+                if let q = a.rotation {
+                    guard q.count == 4, let rotation = Quatd(x:q[0],y:q[1],z:q[2],w:q[3]).normalized() else { throw invalid }
+                    transform.rotation = rotation
+                }
+                command = .setTransform(objectID: obj.id, transform: try transform.normalized())
+            case "property.get","property.set":
+                let obj = try object()
+                var t = obj.transform
+                guard let token = a.property else { throw invalid }
+                let parts = token.components(separatedBy: ".")
+                guard parts.count == 2, let axis = ["x","y","z"].firstIndex(of: parts[1]),
+                      ["translation","scale"].contains(parts[0]) else { throw invalid }
+                let scale = parts[0] == "scale"
+                if a.op == "property.set" {
+                    guard let value = a.value else { throw invalid }
+                    if scale { t.scale[axis] = value } else { t.translation[axis] = value }
+                    command = .setTransform(objectID: obj.id, transform: try t.normalized())
+                }
+                output["value"] = scale ? t.scale[axis] : t.translation[axis]
+            case "mesh.read":
+                let value = try mesh()
+                verticesRemaining -= value.vertexCount
+                guard verticesRemaining >= 0 else { throw invalid }
+                output.merge(try encode(value)) { _,new in new }
+            case "mesh.positions":
+                let value = try mesh()
+                let points = try positions(a.positions, cancelled: cancelled)
+                guard points.count == value.vertexCount else { throw invalid }
+                let rebuilt = try value.rebuildingWithPositions(points).get()
+                command = .replaceMesh(meshID: value.meshID, newMesh: rebuilt, label: label)
+            case "graph.get", "graph.mute", "graph.clear":
+                let obj = try object()
+                guard var graph = obj.kind.meshData?.geometryGraph else { throw invalid }
+                if a.op == "graph.get" {
+                    output["nodes"] = graph.nodes.map { ["id":$0.id.uuidString,"name":$0.name,"muted":$0.muted] as [String:Any] }
+                } else if a.op == "graph.clear" { command = .setGeometryGraph(objectID: obj.id, graph: nil) }
+                else {
+                    guard let n = graph.nodes.firstIndex(where: { $0.id == a.nodeID }), let value = a.muted else { throw invalid }
+                    graph.nodes[n].muted = value
+                    command = .setGeometryGraph(objectID: obj.id, graph: graph)
+                }
+            default: throw invalid
+            }
+            if let command {
+                let outcome = try DocumentReducer.apply(command: command, to: scene, selection: current, nextRevision: scene.revision).get()
+                editBytes += max(outcome.estimatedDeltaBytes, 0)
+                guard editBytes <= TransactionHistory.defaultBudgetBytes else {
+                    throw AutomationError("Edits exceed the v1 undo memory budget. Split the operation into smaller groups.")
+                }
+                scene = outcome.snapshot
+                current = outcome.selection
+                edits.append(command)
+                events.append(["kind":String(a.op.prefix { $0 != "." }),"index":index,
+                               "objects":outcome.inversePatch.affectedObjectIDs.map(\.uuidString)])
+            }
+            remaining -= try JSONSerialization.data(withJSONObject: output).count
+            guard remaining >= 0 else { throw AutomationError("Reply exceeds the maximum size. Use a smaller page.") }
+            replies.append(output)
+        }
+        if cancelled() { throw CancellationError() }
+        if !edits.isEmpty, request.commands.contains(where: { $0.op == "selection.set" }) {
+            edits.append(.selectObjects(ids: current.selectedObjectIDs))
+        }
+        let result: [String:Any] = ["version":version,"label":label,"documentID":snapshot.documentID.uuidString,
+            "revision":snapshot.revision,"results":replies,"events":events,"undoSteps":edits.isEmpty ? 0 : 1,
+            "selection":current.selectedObjectIDs.map(\.uuidString)]
+        let reply = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys,.withoutEscapingSlashes])
+        guard reply.count <= maxBytes else { throw AutomationError("Reply exceeds 24 MiB.") }
+        if !edits.isEmpty {
+            edits.insert(.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), at: 0)
+        }
+        return AutomationPlan(documentID: snapshot.documentID, revision: snapshot.revision,
+            command: edits.isEmpty ? nil : .batch(commands: edits, label: label), selection: current, reply: reply)
+    }
+}

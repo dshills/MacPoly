@@ -1,3 +1,4 @@
+import PolyCore
 import Foundation
 import Darwin
 
@@ -8,6 +9,9 @@ import Darwin
 // and PolyJobs services as the MacPoly desktop app.
 
 private func runCLI() -> CLIExitCode {
+    if CommandLine.arguments.dropFirst().first == "blend" {
+        return BlendCommand.run(Array(CommandLine.arguments.dropFirst(2)))
+    }
     let parsed: ParsedCLICommand
     do {
         parsed = try CLIArgumentParser.parse(CommandLine.arguments)
@@ -60,6 +64,9 @@ private func runCLI() -> CLIExitCode {
 
     case .inspect(let options):
         return InspectCommand.run(options)
+
+    case .automate(let options):
+        return AutomationCommand.run(options)
 
     case .exchange(let options):
         return ExchangeCommand.run(options)

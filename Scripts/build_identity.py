@@ -57,6 +57,23 @@ def check_cli(cli, version):
         require("Package writer version", manifest["appVersion"], version)
 
 
+def check_worker(worker):
+    """Verify the signed helper without executing any extension or starting its sandbox."""
+    if worker.is_symlink() or not worker.is_file():
+        raise ValueError("Missing or linked extension worker")
+    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-R",
+                    '=identifier "com.macpoly.ExtensionWorker"', worker], check=True, timeout=15)
+    flags = subprocess.check_output(["/usr/bin/codesign", "-dvv", worker], stderr=subprocess.STDOUT,
+                                    text=True, timeout=15)
+    if not re.search(r"flags=0x[0-9a-f]+\([^)]*\bruntime\b", flags):
+        raise ValueError("Extension worker needs hardened runtime")
+    signature = subprocess.check_output(["/usr/bin/codesign", "--display", "--entitlements", "-",
+                                         "--xml", worker], stderr=subprocess.PIPE, timeout=15)
+    entitlements = plistlib.loads(signature)
+    if set(entitlements) != {"com.apple.security.app-sandbox"} or entitlements["com.apple.security.app-sandbox"] is not True:
+        raise ValueError("Extension worker requires only the App Sandbox entitlement")
+
+
 def product_identity(products_dir):
     products = Path(products_dir)
     config = configured_version()
@@ -68,6 +85,9 @@ def product_identity(products_dir):
     paths = dict(app=app / "MacOS/MacPoly", cli=products / "macpoly", helper=app / "Helpers/macpoly")
     hashes = {name: digest(path) for name, path in paths.items()}
     require("Embedded CLI digest", hashes["helper"], hashes["cli"])
+    worker = app / "Helpers/macpoly-extension-worker"
+    check_worker(worker)
+    hashes["worker"] = digest(worker)
     check_cli(paths["cli"], config["productVersion"])
     return dict(config, executableDigestsSHA256=hashes)
 

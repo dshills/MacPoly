@@ -1,3 +1,4 @@
+import PolyCore
 import AppKit
 
 @main

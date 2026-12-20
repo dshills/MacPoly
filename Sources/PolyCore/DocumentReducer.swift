@@ -199,6 +199,10 @@ public enum DocumentCommand: Sendable {
     case setShaderGraph(materialID: MaterialID, graph: ShaderNodeGraph?)
 
     // Atomic multi-command transaction (V2.2)
+    /// Preserve an explicit final selection in the same undo step as its edits.
+    case selectObjects(ids: [ObjectID])
+    /// Recheck the prepared revision inside the reducer on the document owner.
+    case requireRevision(documentID: DocumentID, revision: UInt64)
     case batch(commands: [DocumentCommand], label: String)
 
     public var undoLabel: String {
@@ -287,6 +291,8 @@ public enum DocumentCommand: Sendable {
         case .removeShapeKey: return "Remove Shape Key"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
+        case .selectObjects: return "Select Objects"
+        case .requireRevision: return "Verify Document Revision"
         case .batch(_, let label): return label
         }
     }
@@ -2028,6 +2034,16 @@ public enum DocumentReducer {
                 mat.shaderGraph = graph
                 try validateMaterial(mat, in: next)
                 next.materials[materialID] = mat
+
+            case .requireRevision(let document, let revision):
+                guard next.documentID == document, next.revision == revision else {
+                    throw PolyCoreError.invalidOperation("The document changed. Review this request against the current revision.")
+                }
+            case .selectObjects(let ids):
+                guard Set(ids).count == ids.count, ids.allSatisfy({ next.objects[$0] != nil }) else {
+                    throw PolyCoreError.invalidOperation("Selection contains a missing or repeated object.")
+                }
+                nextSelection = SelectionState(selectedObjectIDs: ids, activeObjectID: ids.last)
 
             case .batch:
                 throw PolyCoreError.invalidOperation("Expected an individual document command.")

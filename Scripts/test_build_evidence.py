@@ -38,6 +38,30 @@ class EvidenceTests(unittest.TestCase):
                 product_identity(self.base)
             launch.assert_not_called()
 
+    def test_worker_required_and_hashed_in_product_identity(self):
+        version = configured_version()
+        contents = self.base / "MacPoly.app/Contents"
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "Helpers").mkdir()
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleShortVersionString": version["productVersion"],
+            "CFBundleVersion": version["productBuild"],
+        }))
+        (contents / "MacOS/MacPoly").write_bytes(b"app")
+        (self.base / "macpoly").write_bytes(b"cli")
+        (contents / "Helpers/macpoly").write_bytes(b"cli")
+        worker = contents / "Helpers/macpoly-extension-worker"
+        with patch("Scripts.build_identity.check_cli") as launch:
+            with self.assertRaisesRegex(ValueError, "Missing or linked extension worker"):
+                product_identity(self.base)
+            launch.assert_not_called()
+            worker.write_bytes(b"worker")
+            with patch("Scripts.build_identity.check_worker") as verify:
+                hashes = product_identity(self.base)["executableDigestsSHA256"]
+                verify.assert_called_once_with(worker)
+            self.assertEqual(set(hashes), {"app", "cli", "helper", "worker"})
+            self.assertEqual(hashes["worker"], digest(worker))
+
     def test_skipped_or_missing_test_never_inherits_bundle_pass(self):
         suite = {"gate": "unit", "bundles": [{"bundle": "PolyGeometryTests", "status": "pass"}]}
         log = self.base / "logs/unit-PolyGeometryTests.log"

@@ -164,6 +164,33 @@ targets:
         PRODUCT_NAME: PolyMCP
         DEFINES_MODULE: YES
 
+  MacPolyExtensionWorker:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/MacPolyExtensionWorker
+      - path: Sources/PolyCore/ExtensionRequest.swift
+    dependencies:
+      - sdk: JavaScriptCore.framework
+      - sdk: Security.framework
+    settings:
+      base:
+        PRODUCT_NAME: macpoly-extension-worker
+        PRODUCT_MODULE_NAME: MacPolyExtensionWorker
+        PRODUCT_BUNDLE_IDENTIFIER: com.macpoly.ExtensionWorker
+        MARKETING_VERSION: "$(MACPOLY_VERSION)"
+        CURRENT_PROJECT_VERSION: "$(MACPOLY_BUILD)"
+        INFOPLIST_FILE: Config/ExtensionWorker-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        CODE_SIGN_ENTITLEMENTS: Config/ExtensionWorker.entitlements
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        OTHER_CODE_SIGN_FLAGS: "$(inherited) -i $(PRODUCT_BUNDLE_IDENTIFIER)"
+      configs:
+        Debug:
+          # Xcode omits the runtime flag for Debug tools, even when enabled project-wide.
+          OTHER_CODE_SIGN_FLAGS: "$(inherited) -i $(PRODUCT_BUNDLE_IDENTIFIER) --options runtime"
+
   MacPolyCLI:
     type: tool
     platform: macOS
@@ -244,6 +271,9 @@ targets:
       - target: MacPolyCLI
         embed: false
         link: false
+      - target: MacPolyExtensionWorker
+        embed: false
+        link: false
       - sdk: AppKit.framework
       - sdk: SwiftUI.framework
       - sdk: Metal.framework
@@ -260,6 +290,18 @@ targets:
         script: |
           set -euo pipefail
           mkdir -p "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers"
+          worker="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-extension-worker"
+          cp -f "${BUILT_PRODUCTS_DIR}/macpoly-extension-worker" "$worker"
+          # build-for-testing injects exceptions including read access to /.
+          # The worker never hosts XCTest. Keep its exact shipping permissions
+          # even inside a test host, before Xcode signs the outer app.
+          if [ "${CONFIGURATION}" = Debug ]; then
+            /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none \
+              --identifier com.macpoly.ExtensionWorker --options runtime \
+              --entitlements "${SRCROOT}/Config/ExtensionWorker.entitlements" "$worker"
+          fi
+          cd "${SRCROOT}"
+          python3 -c 'from Scripts.build_identity import check_worker; from pathlib import Path; import sys; check_worker(Path(sys.argv[1]))' "$worker"
           if [ -f "${BUILT_PRODUCTS_DIR}/macpoly" ]; then
             cp -f "${BUILT_PRODUCTS_DIR}/macpoly" "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
             chmod +x "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"

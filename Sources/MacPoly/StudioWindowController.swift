@@ -135,6 +135,28 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         window.beginSheet(sheet)
     }
 
+    @objc public func extensionManagerAction(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow()
+        sheet.title = "Extensions"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: ExtensionManagerView(editor: state) { [weak sheet,weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
+    @objc public func automationConsoleAction(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow()
+        sheet.title = "Automation Console"
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: AutomationConsoleView(editor: state) { [weak sheet,weak window] in
+            if let sheet { window?.endSheet(sheet) }
+        })
+        window.beginSheet(sheet)
+    }
+
     @objc public func importGLBAction(_ sender: Any?) {
         state.activeExchangeSheet = .importGLB
     }

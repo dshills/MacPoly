@@ -1,0 +1,214 @@
+import Foundation
+
+public struct BlendInventory: Codable, Sendable {
+    public struct Resource: Codable, Sendable {
+        public let id: String
+        public let type: String
+        public let linked: Bool
+        public let overrides: Bool
+    }
+    public struct Control: Codable, Sendable {
+        public let path: String
+        public let value: Double
+        public let minimum: Double
+        public let maximum: Double
+    }
+    public let format: String
+    public let compression: String
+    public let sourceSHA256: String
+    public let schemaSHA256: String
+    public let resources: [Resource]
+    public let structures: [String:Int]
+    public let controls: [Control]
+    public let conversionLosses: [String]
+}
+
+public struct BlendChanges: Codable, Sendable {
+    public let sourceSHA256: String
+    public let values: [String:Double]
+    public init(sourceSHA256: String, values: [String:Double]) {
+        self.sourceSHA256 = sourceSHA256
+        self.values = values
+    }
+}
+
+/// One validated archive and a whitelist of typed, fixed-size control edits.
+/// No embedded scripts, drivers, library files or asset paths are opened.
+public struct BlendProject {
+    private struct Binding {
+        enum Kind { case short, int, float, scale, key }
+        let kind: Kind
+        let offset: Int
+        let control: BlendInventory.Control
+    }
+    public let inventory: BlendInventory
+    let archive: BlendArchive
+    let source: URL
+    private let bindings: [String:Binding]
+
+    public init(from url: URL) throws {
+        try self.init(source:url,data:ExchangeFiles.read(url,limit:BlendLimits.packed))
+    }
+
+    private init(source: URL, data: Data) throws {
+        self.source = source
+        let a = try BlendArchive(data)
+        archive = a
+        var resources = [BlendInventory.Resource](), tables = [String:Int]()
+        var paths = [String:Binding](), losses = Set<String>()
+        var owners = [Int:String]()
+        var totalPathBytes = 0
+        func add(_ path:String, _ offset:Int, _ kind:Binding.Kind = .float, min:Double = -1e7, max:Double = 1e7) throws {
+            totalPathBytes += path.utf8.count
+            try BlendLimits.check(paths.count < 250_000 && totalPathBytes <= 32 << 20,
+                                  "Project exceeds the control inventory budget.")
+            let value: Double
+            switch kind {
+            case .short: value = Double(try a.value(offset,Int16.self))
+            case .int: value = Double(try a.value(offset,Int32.self))
+            default: value = try a.float(offset)
+            }
+            let unique = paths[path] == nil ? path : path+"#"+String(paths.count)
+            try BlendLimits.check(paths[unique] == nil)
+            let control = BlendInventory.Control(path:unique,value:value,minimum:min,maximum:max)
+            paths[unique] = Binding(kind:kind,offset:offset,control:control)
+        }
+        for block in a.blocks where block.schema > 0 && block.count > 0 {
+            let record = try a.record(block), type = record.layout.name
+            tables[type,default:0] += block.count
+            if block.code != "DATA" && (type == "ID" || record.layout.fields["id"]?.type == "ID") {
+                let id = type == "ID" ? record : try record.nested("id")
+                let name = try id.string("name")
+                let linked = try id.pointer("lib") != 0 || type == "ID"
+                let overrides = try id.pointer("override_library") != 0
+                resources.append(.init(id:name,type:type,linked:linked,overrides:overrides))
+                if !linked && !overrides { owners[block.scope] = name }
+                if linked || type == "Library" { losses.insert("Links remain external. An authorized root can copy direct armature rest data.") }
+                if overrides { losses.insert("Library overrides are excluded from conversion.") }
+                switch type {
+                case "bAction": losses.insert("Only single-layer, single-slot root location and scale actions at integer fps convert. NLA, drivers and other channels stay in the Blender copy.")
+                case "bArmature": losses.insert("Rig conversion retains rest joints and up to four weights per vertex. Constraints and poses stay in the Blender copy.")
+                case "bNodeTree": losses.insert("Only direct scalar value groups on Principled inputs are converted.")
+                case "Text": losses.insert("Text blocks remain inert and are excluded from conversion.")
+                case "Material": losses.insert("Only viewport factors or a direct Principled surface are converted.")
+                case "Camera","Light","Lamp": losses.insert("Optics and lighting data become empty transforms.")
+                case "Collection": losses.insert("Collection membership is flattened.")
+                case "Image": losses.insert("Images are not resolved.")
+                default: break
+                }
+            }
+            guard let owner = owners[block.scope] else { continue }
+            switch type {
+            case "Scene":
+                let render = try record.nested("r")
+                try add(owner+"/frameEnd",render.field("efra",size:4),.int,
+                        min:Double(try render.int("sfra")),max:1_048_574)
+            case "Object", "bPoseChannel":
+                let prefix = type == "Object" ? owner : try owner+"/pose/"+record.string("name")
+                for (index,axis) in ["X","Y","Z"].enumerated() {
+                    try add(prefix+"/location."+axis,record.field("loc",size:12)+4*index)
+                    try add(prefix+"/scale."+axis,record.field("size",size:12)+4*index,.scale)
+                }
+                if type == "Object" {
+                    if try record.nested("constraints").pointer("first") != 0 {
+                        losses.insert("Object constraints stay in the Blender copy.")
+                    }
+                    if ![0,1,25].contains(try record.short("type")) {
+                        losses.insert("Non-mesh objects become empty transforms.")
+                    }
+                }
+            case "SubsurfModifierData":
+                let name = try record.nested("modifier").string("name")
+                try add(owner+"/modifier/"+name+"/levels",record.field("levels",size:2),.short,min:0,max:6)
+                try add(owner+"/modifier/"+name+"/renderLevels",record.field("renderLevels",size:2),.short,min:0,max:6)
+                if try record.short("subdivType") != 0 { losses.insert("Simple subdivision stays in the Blender copy.") }
+            case "bNode":
+                if try record.string("idname") == "ShaderNodeValue" {
+                    let list = try record.nested("outputs")
+                    let socket = try a.record(list.target("first"))
+                    try BlendLimits.check(socket.layout.name == "bNodeSocket")
+                    let value = try a.record(socket.target("default_value"))
+                    try BlendLimits.check(value.layout.name == "bNodeSocketValueFloat")
+                    try add(owner+"/node/"+record.string("name")+"/value",value.field("value",size:4))
+                }
+            case "FCurve" where owner.hasPrefix("AC"):
+                guard try record.pointer("bezt") != 0 else { break }
+                let keys = try record.target("bezt"), label = try record.target("rna_path")
+                try BlendLimits.check(keys.count == record.int("totvert") && a.layouts[keys.schema].name == "BezTriple")
+                let channel = try a.string(label.start,label.length)
+                let axis = try record.int("array_index")
+                for index in 0..<keys.count {
+                    let key = try a.record(keys,index)
+                    let vec = try key.field("vec",size:36)
+                    let frame = try a.float(vec+12)
+                    try add("\(owner)/\(channel)[\(axis)]@\(frame)",vec+16,.key)
+                }
+            default:
+                if type == "ArmatureModifierData" {
+                    losses.insert("Only basic armature bindings with deform weights convert. Masks and envelope deformation stay in the Blender copy.")
+                } else if type.hasSuffix("ModifierData") { losses.insert("\(type) stays in the Blender copy.") }
+            }
+        }
+        if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
+        self.bindings = paths
+        inventory = .init(format:"Blender 5.3 64-bit LE 01",compression:a.compression,sourceSHA256:a.digest,
+                          schemaSHA256:a.layoutDigest,resources:resources,structures:tables,
+                          controls:paths.values.map(\.control).sorted { $0.path < $1.path },
+                          conversionLosses:losses.sorted())
+    }
+
+    /// Copy-only writes stay next to the original so relative references do
+    /// not change their base. Re-open and verify correspondence before publish.
+    @discardableResult
+    public func writeCopy(_ changes: BlendChanges, to url: URL) throws -> BlendInventory {
+        try BlendLimits.check(changes.sourceSHA256 == archive.digest && !changes.values.isEmpty,
+                              "Supply edits against this exact source SHA-256.")
+        try BlendLimits.check(url.pathExtension.lowercased() == "blend" && url.isFileURL &&
+            source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path ==
+            url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path,
+            "Choose a new sibling .blend file to preserve relative links.")
+        try BlendLimits.check(archive.data.count <= BlendLimits.packed, "Uncompressed copy exceeds the reread budget.")
+        var updated = archive.data
+        var touched = Set<Int>()
+        func write<T:FixedWidthInteger>(_ value:T, at offset:Int) throws {
+            let end = offset+MemoryLayout<T>.size
+            try BlendLimits.check(offset >= 0 && end <= updated.count)
+            for byte in offset..<end { try BlendLimits.check(touched.insert(byte).inserted,"Overlapping control edits.") }
+            withUnsafeBytes(of:value.littleEndian) { updated.replaceSubrange(offset..<end,with:$0) }
+        }
+        for (path,value) in changes.values {
+            guard let edit = bindings[path], value.isFinite && value >= edit.control.minimum && value <= edit.control.maximum else {
+                throw ExchangeError.invalidInput("Unknown or out-of-range Blender control \(path).")
+            }
+            switch edit.kind {
+            case .short:
+                guard let n = Int16(exactly:value) else { throw ExchangeError.invalidInput("Expected an integer level.") }
+                try write(n,at:edit.offset)
+            case .int:
+                guard let n = Int32(exactly:value) else { throw ExchangeError.invalidInput("Expected an integer frame.") }
+                try write(n,at:edit.offset)
+            case .key,.float,.scale:
+                try BlendLimits.check(edit.kind != .scale || abs(value) >= 1e-6,"Degenerate object scale.")
+                try write(Float(value).bitPattern,at:edit.offset)
+                if edit.kind == .key {
+                    for offset in [edit.offset-12,edit.offset+12] {
+                        let handle = Float(try archive.float(offset) + value - edit.control.value)
+                        try BlendLimits.check(handle.isFinite)
+                        try write(handle.bitPattern,at:offset)
+                    }
+                }
+            }
+        }
+        let copy = try BlendProject(source:url,data:updated)
+        try BlendLimits.check(copy.archive.blocks.count == archive.blocks.count && copy.bindings.count == bindings.count &&
+                              copy.inventory.resources.map(\.id) == inventory.resources.map(\.id))
+        for (path,binding) in bindings {
+            let expected = changes.values[path].map { Double(Float($0)) } ?? binding.control.value
+            try BlendLimits.check(copy.bindings[path]?.control.value == expected,"Blender copy verification failed for \(path).")
+        }
+        try BlendLimits.check(BlendLimits.hash(ExchangeFiles.read(source,limit:BlendLimits.packed)) == archive.digest,
+                              "The source changed since inspection. Reopen before editing.")
+        try ExchangeFiles(url).publish(updated,overwrite:false)
+        return copy.inventory
+    }
+}

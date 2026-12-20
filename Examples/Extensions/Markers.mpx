@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "org.macpoly.markers",
+  "title": "Import cube markers",
+  "kind": "importer",
+  "permissions": ["document.edit", "file.read"],
+  "controls": [],
+  "timeoutMS": 2000,
+  "script": "const rows = JSON.parse(api.readFile()); if (!Array.isArray(rows) || rows.length > 128) throw Error(); const commands = [], ids = []; for (const [i,row] of rows.entries()) { const id = input.ids[i*2]; ids.push(id); commands.push({op:'object.add',id,meshID:input.ids[i*2+1],primitive:'cube',name:row.name},{op:'object.transform',id,translation:row.position}); } commands.push({op:'selection.set',ids}); return {version:1,label:'Import markers',commands};"
+}
