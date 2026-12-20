@@ -566,6 +566,12 @@ internal enum RenderCommand {
             cleanupTemporaryRenderFiles(in: outputTarget.outputDirectory)
         }
 
+        // RenderSettings samples are raster MSAA. Report path tracing samples
+        // separately from the last successfully completed frame, even on error.
+        let engineLabel: String? = options.engine == .pathTracer ? "pathtracer" : nil
+        let requestedSamples = options.engine == .pathTracer ? options.pathTracerSPP : effectiveSettings.samplesPerPixel
+        let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
+
         // 11. Handle movie encoding if requested
         if let movieFormat, let movieOutputURL {
             var warnings: [CLIDiagnostic] = []
@@ -593,13 +599,16 @@ internal enum RenderCommand {
                     ))
                     let payload = RenderResultPayload(
                         mode: "movie",
+                        engine: engineLabel,
                         cameraID: preflight.resolvedCameraID?.uuidString,
                         cameraName: preflight.resolvedCameraName,
                         clipID: preflight.resolvedClipID?.uuidString,
                         clipName: preflight.resolvedClipName,
                         width: effectiveSettings.width,
                         height: effectiveSettings.height,
-                        samples: effectiveSettings.samplesPerPixel,
+                        samples: requestedSamples,
+                        samplesRendered: lastPTOutput?.samplesRendered,
+                        usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                         transparentBackground: effectiveSettings.transparentBackground,
                         framesRendered: framesRendered,
                         framesReused: 0,
@@ -632,13 +641,16 @@ internal enum RenderCommand {
                 } catch {
                     let payload = RenderResultPayload(
                         mode: "movie",
+                        engine: engineLabel,
                         cameraID: preflight.resolvedCameraID?.uuidString,
                         cameraName: preflight.resolvedCameraName,
                         clipID: preflight.resolvedClipID?.uuidString,
                         clipName: preflight.resolvedClipName,
                         width: effectiveSettings.width,
                         height: effectiveSettings.height,
-                        samples: effectiveSettings.samplesPerPixel,
+                        samples: requestedSamples,
+                        samplesRendered: lastPTOutput?.samplesRendered,
+                        usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                         transparentBackground: effectiveSettings.transparentBackground,
                         framesRendered: framesRendered,
                         framesReused: 0,
@@ -692,13 +704,16 @@ internal enum RenderCommand {
                     )
                     let payload = RenderResultPayload(
                         mode: "movie",
+                        engine: engineLabel,
                         cameraID: preflight.resolvedCameraID?.uuidString,
                         cameraName: preflight.resolvedCameraName,
                         clipID: preflight.resolvedClipID?.uuidString,
                         clipName: preflight.resolvedClipName,
                         width: effectiveSettings.width,
                         height: effectiveSettings.height,
-                        samples: effectiveSettings.samplesPerPixel,
+                        samples: requestedSamples,
+                        samplesRendered: lastPTOutput?.samplesRendered,
+                        usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                         transparentBackground: effectiveSettings.transparentBackground,
                         framesRendered: movieResult.frameCount,
                         framesReused: 0,
@@ -724,13 +739,16 @@ internal enum RenderCommand {
                     let mapped = mapRenderJobError(jobErr)
                     let payload = RenderResultPayload(
                         mode: "movie",
+                        engine: engineLabel,
                         cameraID: preflight.resolvedCameraID?.uuidString,
                         cameraName: preflight.resolvedCameraName,
                         clipID: preflight.resolvedClipID?.uuidString,
                         clipName: preflight.resolvedClipName,
                         width: effectiveSettings.width,
                         height: effectiveSettings.height,
-                        samples: effectiveSettings.samplesPerPixel,
+                        samples: requestedSamples,
+                        samplesRendered: lastPTOutput?.samplesRendered,
+                        usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                         transparentBackground: effectiveSettings.transparentBackground,
                         framesRendered: framesRendered,
                         framesReused: 0,
@@ -753,13 +771,16 @@ internal enum RenderCommand {
                 } catch {
                     let payload = RenderResultPayload(
                         mode: "movie",
+                        engine: engineLabel,
                         cameraID: preflight.resolvedCameraID?.uuidString,
                         cameraName: preflight.resolvedCameraName,
                         clipID: preflight.resolvedClipID?.uuidString,
                         clipName: preflight.resolvedClipName,
                         width: effectiveSettings.width,
                         height: effectiveSettings.height,
-                        samples: effectiveSettings.samplesPerPixel,
+                        samples: requestedSamples,
+                        samplesRendered: lastPTOutput?.samplesRendered,
+                        usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                         transparentBackground: effectiveSettings.transparentBackground,
                         framesRendered: framesRendered,
                         framesReused: 0,
@@ -797,13 +818,16 @@ internal enum RenderCommand {
                 ))
                 let payload = RenderResultPayload(
                     mode: "movie",
+                    engine: engineLabel,
                     cameraID: preflight.resolvedCameraID?.uuidString,
                     cameraName: preflight.resolvedCameraName,
                     clipID: preflight.resolvedClipID?.uuidString,
                     clipName: preflight.resolvedClipName,
                     width: effectiveSettings.width,
                     height: effectiveSettings.height,
-                    samples: effectiveSettings.samplesPerPixel,
+                    samples: requestedSamples,
+                    samplesRendered: lastPTOutput?.samplesRendered,
+                    usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                     transparentBackground: effectiveSettings.transparentBackground,
                     framesRendered: framesRendered,
                     framesReused: 0,
@@ -837,13 +861,16 @@ internal enum RenderCommand {
                 }
                 let payload = RenderResultPayload(
                     mode: "movie",
+                    engine: engineLabel,
                     cameraID: preflight.resolvedCameraID?.uuidString,
                     cameraName: preflight.resolvedCameraName,
                     clipID: preflight.resolvedClipID?.uuidString,
                     clipName: preflight.resolvedClipName,
                     width: effectiveSettings.width,
                     height: effectiveSettings.height,
-                    samples: effectiveSettings.samplesPerPixel,
+                    samples: requestedSamples,
+                    samplesRendered: lastPTOutput?.samplesRendered,
+                    usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                     transparentBackground: effectiveSettings.transparentBackground,
                     framesRendered: framesRendered,
                     framesReused: 0,
@@ -867,13 +894,16 @@ internal enum RenderCommand {
             case .queued, .preflighting, .running, .cancelling:
                 let payload = RenderResultPayload(
                     mode: "movie",
+                    engine: engineLabel,
                     cameraID: preflight.resolvedCameraID?.uuidString,
                     cameraName: preflight.resolvedCameraName,
                     clipID: preflight.resolvedClipID?.uuidString,
                     clipName: preflight.resolvedClipName,
                     width: effectiveSettings.width,
                     height: effectiveSettings.height,
-                    samples: effectiveSettings.samplesPerPixel,
+                    samples: requestedSamples,
+                    samplesRendered: lastPTOutput?.samplesRendered,
+                    usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
                     transparentBackground: effectiveSettings.transparentBackground,
                     framesRendered: framesRendered,
                     framesReused: 0,
@@ -903,7 +933,6 @@ internal enum RenderCommand {
             userOutputPath: options.outputPath
         )
 
-        let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
         var writtenAOVPaths: [String: String]? = nil
         if progress.state == .completed,
            options.engine == .pathTracer,
@@ -977,7 +1006,6 @@ internal enum RenderCommand {
             manifestDisplayPath = nil
         }
 
-        let engineLabel: String? = (options.engine == .pathTracer) ? "pathtracer" : nil
         let resultPayload = RenderResultPayload(
             mode: outputTarget.isSequence ? "sequence" : "single",
             engine: engineLabel,
@@ -987,7 +1015,7 @@ internal enum RenderCommand {
             clipName: preflight.resolvedClipName,
             width: effectiveSettings.width,
             height: effectiveSettings.height,
-            samples: effectiveSettings.samplesPerPixel,
+            samples: requestedSamples,
             samplesRendered: lastPTOutput?.samplesRendered,
             usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing,
             aovPaths: writtenAOVPaths,

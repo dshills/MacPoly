@@ -21,6 +21,33 @@ struct TraceBatchFailure: LocalizedError {
                cause.code == MTLCommandBufferError.internal.rawValue
     }
 
+    // Preserve the Metal domain and code through the acceleration build.
+    // A discarded command previously lost both in a generic error string.
+    static func checkBuild(completed: Bool, error: Error?, stage: String) throws {
+        guard !completed else { return }
+        let detail = error?.localizedDescription ?? "Command did not complete"
+        throw TraceBatchFailure(cause: error as NSError?, message: "\(stage) build failed: \(detail)")
+    }
+
+    // The full frame is unpublished. Failed commands have drained before
+    // unwinding here. Invalidate dependent uploads even on the last attempt.
+    static func replayFrame<T>(budget: Int, cancelled: () -> Bool, invalidate: () -> Void,
+                               trace: (Int) throws -> T) throws -> T {
+        try replay(budget: budget, cancelled: cancelled, retry: {
+            Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded path-traced frame once")
+        }) { limit in
+            guard !cancelled() else { throw CancellationError() }
+            do {
+                let output = try autoreleasepool { try trace(limit) }
+                guard !cancelled() else { throw CancellationError() }
+                return output
+            } catch let failure as TraceBatchFailure where failure.isTransient {
+                invalidate()
+                throw failure
+            }
+        }
+    }
+
     static func replay<T>(budget: Int, cancelled: () -> Bool, retry: () -> Void,
                           trace: (Int) throws -> T) throws -> T {
         do { return try trace(budget) }
@@ -613,8 +640,10 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
         }
 
-        let output = try TraceBatchFailure.replay(budget: pixelBudget, cancelled: isCancelled, retry: {
-            Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded path-traced frame once")
+        let output = try TraceBatchFailure.replayFrame(budget: pixelBudget, cancelled: isCancelled, invalidate: {
+            blasLock.withLock { $0.entries.removeAll() }
+            packedGeometry.withLock { $0 = nil }
+            resourceCache.clearAll()
         }) { budget in
             try traceRegion(packet: packet, width: width, height: height, settings: settings,
                 transparentBackground: transparentBackground, forRender: forRender,
@@ -1108,9 +1137,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         cmdBuf.commit()
         cmdBuf.waitUntilCompleted()
-        if cmdBuf.status != .completed {
-            throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "BLAS build failed")
-        }
+        try TraceBatchFailure.checkBuild(completed: cmdBuf.status == .completed, error: cmdBuf.error, stage: "BLAS")
 
         // Pack compact 32-byte PTVertex & UInt32 indices once per unique mesh hash
         let dm = evalMesh.displayMesh
@@ -1371,9 +1398,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             accelEncoder.endEncoding()
             cmdBuf.commit()
             cmdBuf.waitUntilCompleted()
-            if cmdBuf.status != .completed {
-                throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "TLAS build failed")
-            }
+            try TraceBatchFailure.checkBuild(completed: cmdBuf.status == .completed, error: cmdBuf.error, stage: "TLAS")
 
             tlas = builtTLAS
             boundBLASes = referencedBLASes

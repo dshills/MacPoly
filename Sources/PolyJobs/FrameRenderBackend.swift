@@ -108,6 +108,17 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
+    /// Sequence manifests already compare rendererBuild. Include the calibrated
+    /// Metal GGX revision and every path setting. Raster settings alone cannot
+    /// distinguish two Monte Carlo renders of the same scene and camera.
+    static func sequenceBuild(_ base: String, settings: PathTracerSettings) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode(settings)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return "\(base)-metal-visibility-v3-\(digest)"
+    }
+
     public let rendererBuild: String
     public let pathTracerSettings: PathTracerSettings
     private let tracerLock: OSAllocatedUnfairLock<MetalPathTracer>
@@ -119,7 +130,7 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         rendererBuild: String = PathTracedFrameRenderBackend.defaultRendererBuild,
         onOutput: (@Sendable (PathTraceOutput) -> Void)? = nil
     ) throws {
-        self.rendererBuild = rendererBuild
+        self.rendererBuild = try Self.sequenceBuild(rendererBuild, settings: settings)
         self.pathTracerSettings = settings
         self.onOutput = onOutput
         if let pathTracer {
