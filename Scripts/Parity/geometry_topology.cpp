@@ -86,7 +86,36 @@ static void checkMaterialization(uint32_t x, uint32_t y, uint32_t count, double 
     for (auto mesh : {seed, warm, cold, decoded, grid, fresh}) pg_mesh_release(mesh);
 }
 
+static void checkReplicaTolerance() {
+    uint8_t uuid[16]{};
+    PGMeshRef src = pg_mesh_create_plane(uuid, 1, 1, 8, 8);
+    assert(src && pg_mesh_validate(src, nullptr) == PG_OK);
+    PGMeshRef nearby = nullptr;
+    assert(pg_modifier_array(src, 2, {2,0,0}, {}, {1,1,1}, 5000000, &nearby, nullptr) == PG_OK);
+    assert(nearby && nearby->tolerance == src->tolerance);
+    check(*nearby);
+    pg_mesh_release(nearby);
+
+    // The step makes the output tolerance roughly 0.2. The enlarged second
+    // copy has edges of length 1 but copy zero still has edges of length 0.125.
+    // Reusing validation without checking tolerance would accept this mesh.
+    PGMeshRef wide = nullptr;
+    assert(pg_modifier_array(src, 2, {2e9,0,0}, {}, {8,8,8}, 5000000, &wide, nullptr) ==
+           PG_ERR_DEGENERATE_GEOMETRY);
+    assert(!wide);
+
+    // Shrinking the second copy at unchanged tolerance must still be checked.
+    PGMeshRef tiny = pg_mesh_create_plane(uuid, 1e-3, 1e-3, 8, 8);
+    assert(tiny && pg_mesh_validate(tiny, nullptr) == PG_OK);
+    assert(pg_modifier_array(tiny, 2, {1,0,0}, {}, {2e-6,1,1}, 5000000, &wide, nullptr) ==
+           PG_ERR_DEGENERATE_GEOMETRY);
+    assert(!wide);
+    pg_mesh_release(tiny);
+    pg_mesh_release(src);
+}
+
 int main() {
+    checkReplicaTolerance();
     checkMaterialization(9, 7, 67, -1);
     checkMaterialization(33, 25, 8, 1);
     checkMaterialization(71, 63, 17, 1);

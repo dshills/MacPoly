@@ -97,6 +97,23 @@ final class ReplicaModifierTests: XCTestCase {
         }
     }
 
+    func testQ08ArrayRechecksOriginalWhenOnlyItsEdgesFallBelowNewTolerance() throws {
+        let mesh = try XCTUnwrap(pg_mesh_create_plane(nil, 1, 1, 8, 8))
+        defer { pg_mesh_release(mesh) }
+        var output: PGMeshRef?
+        // Warm the topology plan with a nearby copy. The wider array raises
+        // the tolerance to 0.2. Only the original 0.125 m edges become invalid.
+        let scale = PGVec3d(x: 8, y: 8, z: 8)
+        XCTAssertEqual(pg_modifier_array(mesh, 2, .init(x: 2, y: 0, z: 0), .init(), scale,
+                                         0, &output, nil), PG_OK)
+        pg_mesh_release(try XCTUnwrap(output))
+        output = nil
+        XCTAssertEqual(pg_modifier_array(mesh, 2, .init(x: 2e9, y: 0, z: 0), .init(), scale,
+                                         0, &output, nil), PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(output)
+        XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+    }
+
     func testQ08ReplicaBudgetsAndToleranceProtectInput() throws {
         let mesh = try twoSeamedQuads()
         defer { pg_mesh_release(mesh) }

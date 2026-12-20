@@ -145,16 +145,24 @@ using ReplicaEndpoints = PGReplicaPlan::Endpoints;
 // does not automatically follow: each transformed copy can change the tolerance.
 PGStatus validateReplicasAndPublish(std::unique_ptr<PGMeshOpaque> candidate,
                                     const std::vector<ReplicaEndpoints>& endpoints,
-                                    uint32_t count, PGMeshRef* outMesh, PGDiagnosticList* diagnostics) {
+                                    uint32_t count, double sourceTolerance, PGMeshRef* outMesh,
+                                    PGDiagnosticList* diagnostics) {
     PGTraceSpan trace("Replicate.validate");
     const auto& dst = *candidate;
     const auto nv = dst.vertices.size() / count;
     const auto ne = endpoints.size();
-    const size_t tasks = std::clamp<size_t>((dst.corners.size() + 8191) / 8192, 1, 16);
+    // Copy zero is byte-for-byte identical to the validated source. Its
+    // incidence and element IDs are disjoint from the transformed copies.
+    // A wider combined bounding box can raise tolerance and invalidate a
+    // formerly valid edge or face, so only reuse the proof at equal tolerance.
+    const bool same = dst.tolerance == sourceTolerance;
+    const auto start = [=](size_t n) { return same ? n / count : 0; };
+    const size_t work = dst.corners.size() - start(dst.corners.size());
+    const size_t tasks = std::clamp<size_t>((work + 8191) / 8192, 1, 16);
     std::atomic<bool> regular{true};
-    parallelReplicaRanges(tasks, dst.corners.size(), [&](size_t task) noexcept {
-        auto lo = [&](size_t n) { return n * task / tasks; };
-        auto hi = [&](size_t n) { return n * (task + 1) / tasks; };
+    parallelReplicaRanges(tasks, work, [&](size_t task) noexcept {
+        auto lo = [&](size_t n) { return start(n) + (n - start(n)) * task / tasks; };
+        auto hi = [&](size_t n) { return start(n) + (n - start(n)) * (task + 1) / tasks; };
         for (size_t i = lo(dst.vertices.size()); i < hi(dst.vertices.size()); ++i) {
             if (!isFinite(dst.vertices[i].position)) { regular.store(false); return; }
         }
@@ -375,7 +383,7 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         }
         transferMapLayers(src, dst, indices);
     }
-    const auto status = validateReplicasAndPublish(std::move(candidate), endpoints, count, outMesh, diagnostics);
+    const auto status = validateReplicasAndPublish(std::move(candidate), endpoints, count, src.tolerance, outMesh, diagnostics);
     if (status == PG_OK && fresh && fresh->admit())
         std::atomic_store(&src.replicaPlan, std::shared_ptr<const PGReplicaPlan>(std::move(fresh)));
     return status;

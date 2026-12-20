@@ -658,3 +658,9 @@ python3 Scripts/Parity/qualification.py .build/parity/p16-rc1 \
 ```
 
 Exit 3 records the unverified decision. See [remaining release requirements](PARITY_QUALIFICATION.md).
+
+## Follow-up · Modifier validation
+
+The kernel reuses validation of the unchanged original in a disjoint replica array only at the original geometric tolerance. When the combined bounds increase the tolerance, the original is checked again. Every transformed copy still undergoes geometric checks. Regression tests isolate a distant array in which only the original edges are too short, and a nearby array in which only the second copy collapses. AddressSanitizer and UndefinedBehaviorSanitizer exercised the topology and map checks plus 100,000 seeded operations.
+
+The [new paired captures](milestones/Replica-Replay.json) repeat the same six isolated cases, 20 blocks per Blender version. Replay checked raw CSV rows, coordinates and per-process build identities. All six passed the timing threshold against 5.3.0. Against 5.3.1, 128² Mirror improved to 0.2020 ms versus 0.2484 ms and an upper ratio bound of 0.8659. Both subdivision cases and 32² Mirror also passed. Array remains inconclusive against 5.3.1 at both sizes. Its 32² upper bound was 1.0135 and its 128² upper bound was 1.0030. Both point estimates were below 1.00. The previous captures are retained. W01 remains unqualified.
