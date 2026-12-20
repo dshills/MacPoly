@@ -644,3 +644,17 @@ python3 Scripts/Parity/presentation.py --output "$run/present"
 The full Debug run passed 520 distinct native tests. A second unit run included the new reader-floor resave test and passed 353 unit tests, bringing distinct native coverage to 521. Python passed 85 parity tests in the system interpreter and five build checks. Discovery there skips the film module because NumPy and OpenEXR are absent. All four of its tests passed under Blender's bundled Python. The Release benchmark, the embedded worker checks and schema checks on all five P16 native projects passed. The original gate report remains 14 pass, nine unverified.
 
 All 94 source trees survived the final reader matrix unchanged, including 72 examples, 20 milestones and two generated packages. All 22 recovery cases reopened. Four archived readers made 386 successful validations and 62 expected reader-floor refusals. Sixteen historical calls misclassified joint targets in Articulated Robot, Medusa or Copper Hill. The current reader accepted all three. The disk image passed SHA-256 and disk-image verification. The read-only mounted app passed recursive strict verification of its local ad hoc signature. No independent release or distribution approval is implied.
+
+### Frozen local build 15790e8
+
+A fresh arm64 Release build of 9.6.0 (960) recorded a clean checkout, the full baseline benchmark, 4,965 hashed files and two factory captures apiece of Blender 5.3.0 and 5.3.1. The [offline decision](milestones/P16-Freeze.json) was byte-identical on replay. The build identity check passed. The other 71 gate groups remain unverified because this archive has no preregistered, independently reviewed evidence set. **Do not publish a replacement or general speed claim.** The development results above cannot be retroactively registered as release evidence.
+
+The archive is local under `.build/parity/p16-rc1`. Its index SHA-256 is `e314bc7bee90a3f89bd86b77844a15055f69ecc415d39da7d33861738431128d`. It includes the source snapshot, MacPoly app and CLI, comparison executables, inventories and build logs. Replaying Blender also requires the matching app resources. A rebuild creates a separate identity. The CLI matched the embedded helper exactly. The frozen app passed a strict local code-signature check. The archived CLI reproduced the prior explicit-profile motion pass and both default Godot import failures.
+
+```sh
+python3 Scripts/Parity/qualification.py .build/parity/p16-rc1 \
+  --candidate-sha256 e314bc7bee90a3f89bd86b77844a15055f69ecc415d39da7d33861738431128d \
+  --stable-build 6dba84d904e6
+```
+
+Exit 3 records the unverified decision. See [remaining release requirements](PARITY_QUALIFICATION.md).

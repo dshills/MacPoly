@@ -1,0 +1,1381 @@
+{
+  "candidate": {
+    "baselineSHA256": "64a7e0ec854415f463a2fffdf06b5a34f903c333a3262e2e37698ec5136b0774",
+    "commit": "15790e8978f8e2e86574411e69d670b0d8a0256b",
+    "created": "2026-12-20T18:29:05.001078+00:00",
+    "products": {
+      "app": "e498e1951922d198a3d0bc4e82c0fbd65ab294fee46e1eb9d70dc2333a0d791d",
+      "cli": "ff59ee6c356ef2623f1b2a0b5d50bf8f9cd2c3791f647a026a91f1820618046a"
+    },
+    "references": {
+      "pinned": {
+        "build": "02f0899d78e3",
+        "inventory": "91bc59f0c184d35cd931c57c512d154e7f42e7da1c397fb7cc6768e0f1314754",
+        "sha256": "53c8e8266f4e3f619a7c3e87c3a8d34a846339d50f55ebe193cf9ad3528153da",
+        "version": "5.3.0"
+      },
+      "stable": {
+        "build": "6dba84d904e6",
+        "inventory": "5168e68de362bd39a031ca45fde35321747d4e715b9fb30a00cab24120411b42",
+        "sha256": "47a95ae9ad5373e1726a5e78f95e59ce4d6f0b7dcdca5e22f3944fb596ea7b32",
+        "version": "5.3.1"
+      }
+    },
+    "sha256": "e314bc7bee90a3f89bd86b77844a15055f69ecc415d39da7d33861738431128d",
+    "version": "9.6.0",
+    "workerSHA256": "d1942a5672b1b026d874383d3f5af8859dc5cd0e3bf24b04483c65b689fed9ba"
+  },
+  "gates": {
+    "Q01": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q02": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q03": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q04": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q05": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q06": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q07": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q08": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q09": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q10": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q11": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q12": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q13": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q14": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q15": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q16": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q17": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q18": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q19": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q20": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q21": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q22": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q23": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q24": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q25": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q26": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q27": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q28": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q29": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q30": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q31": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q32": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q33": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "Q34": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/negative/*",
+        "floor/pinned/positive/*",
+        "floor/pinned/roundtrip/*",
+        "floor/pinned/timing/*",
+        "floor/stable/negative/*",
+        "floor/stable/positive/*",
+        "floor/stable/roundtrip/*",
+        "floor/stable/timing/*",
+        "pro/pinned/negative/*",
+        "pro/pinned/positive/*",
+        "pro/pinned/roundtrip/*",
+        "pro/pinned/timing/*",
+        "pro/stable/negative/*",
+        "pro/stable/positive/*",
+        "pro/stable/roundtrip/*",
+        "pro/stable/timing/*"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T00": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T00",
+        "pro/native/native/T00"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T01": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T01",
+        "pro/native/native/T01"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T02": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T02",
+        "pro/native/native/T02"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T03": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T03",
+        "pro/native/native/T03"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T04": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T04",
+        "pro/native/native/T04"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T05": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T05",
+        "pro/native/native/T05"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T06": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T06",
+        "pro/native/native/T06"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T07": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T07",
+        "pro/native/native/T07"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T08": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T08",
+        "pro/native/native/T08"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T09": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T09",
+        "pro/native/native/T09"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T10": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T10",
+        "pro/native/native/T10"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T11": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T11",
+        "pro/native/native/T11"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T12": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T12",
+        "pro/native/native/T12"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T13": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T13",
+        "pro/native/native/T13"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T14": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T14",
+        "pro/native/native/T14"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T15": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T15",
+        "pro/native/native/T15"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T16": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T16",
+        "pro/native/native/T16"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T17": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T17",
+        "pro/native/native/T17"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T18": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T18",
+        "pro/native/native/T18"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T19": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T19",
+        "pro/native/native/T19"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T20": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T20",
+        "pro/native/native/T20"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T21": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T21",
+        "pro/native/native/T21"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "T22": {
+      "failures": [],
+      "missing": [
+        "floor/native/native/T22",
+        "pro/native/native/T22"
+      ],
+      "missingCount": 2,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W01": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/128.array.commit",
+        "floor/pinned/timing/128.array.preview",
+        "floor/pinned/timing/128.mirror.commit",
+        "floor/pinned/timing/128.mirror.preview",
+        "floor/pinned/timing/128.subdivision.commit",
+        "floor/pinned/timing/128.subdivision.preview",
+        "floor/pinned/timing/32.array.commit",
+        "floor/pinned/timing/32.array.preview",
+        "floor/pinned/timing/32.mirror.commit",
+        "floor/pinned/timing/32.mirror.preview",
+        "floor/pinned/timing/32.subdivision.commit",
+        "floor/pinned/timing/32.subdivision.preview",
+        "floor/pinned/timing/curved.array.commit",
+        "floor/pinned/timing/curved.array.preview",
+        "floor/pinned/timing/curved.mirror.commit",
+        "floor/pinned/timing/curved.mirror.preview"
+      ],
+      "missingCount": 96,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W02": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/latency",
+        "floor/pinned/timing/solid",
+        "floor/pinned/timing/textured",
+        "floor/pinned/timing/uncapped",
+        "floor/stable/timing/latency",
+        "floor/stable/timing/solid",
+        "floor/stable/timing/textured",
+        "floor/stable/timing/uncapped",
+        "pro/pinned/timing/latency",
+        "pro/pinned/timing/solid",
+        "pro/pinned/timing/textured",
+        "pro/pinned/timing/uncapped",
+        "pro/stable/timing/latency",
+        "pro/stable/timing/solid",
+        "pro/stable/timing/textured",
+        "pro/stable/timing/uncapped"
+      ],
+      "missingCount": 16,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W03": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/brush",
+        "floor/pinned/timing/graph",
+        "floor/pinned/timing/move",
+        "floor/pinned/timing/pick",
+        "floor/pinned/timing/timeline",
+        "floor/pinned/timing/uv",
+        "floor/stable/timing/brush",
+        "floor/stable/timing/graph",
+        "floor/stable/timing/move",
+        "floor/stable/timing/pick",
+        "floor/stable/timing/timeline",
+        "floor/stable/timing/uv",
+        "pro/pinned/timing/brush",
+        "pro/pinned/timing/graph",
+        "pro/pinned/timing/move",
+        "pro/pinned/timing/pick"
+      ],
+      "missingCount": 24,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W04": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/close",
+        "floor/pinned/timing/fault",
+        "floor/pinned/timing/footprint",
+        "floor/pinned/timing/launch",
+        "floor/pinned/timing/open",
+        "floor/pinned/timing/read",
+        "floor/pinned/timing/save",
+        "floor/pinned/timing/undo-redo",
+        "floor/pinned/timing/write",
+        "floor/stable/timing/close",
+        "floor/stable/timing/fault",
+        "floor/stable/timing/footprint",
+        "floor/stable/timing/launch",
+        "floor/stable/timing/open",
+        "floor/stable/timing/read",
+        "floor/stable/timing/save"
+      ],
+      "missingCount": 36,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W05": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/100k.density",
+        "floor/pinned/timing/100k.display",
+        "floor/pinned/timing/100k.evaluation",
+        "floor/pinned/timing/100k.export",
+        "floor/pinned/timing/100k.material",
+        "floor/pinned/timing/100k.pick",
+        "floor/pinned/timing/100k.prototype",
+        "floor/pinned/timing/100k.realization",
+        "floor/pinned/timing/1m.density",
+        "floor/pinned/timing/1m.display",
+        "floor/pinned/timing/1m.evaluation",
+        "floor/pinned/timing/1m.export",
+        "floor/pinned/timing/1m.material",
+        "floor/pinned/timing/1m.pick",
+        "floor/pinned/timing/1m.prototype",
+        "floor/pinned/timing/1m.realization"
+      ],
+      "missingCount": 64,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W06": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/deform",
+        "floor/pinned/timing/export",
+        "floor/pinned/timing/key",
+        "floor/pinned/timing/play",
+        "floor/pinned/timing/scrub",
+        "floor/pinned/timing/solve",
+        "floor/stable/timing/deform",
+        "floor/stable/timing/export",
+        "floor/stable/timing/key",
+        "floor/stable/timing/play",
+        "floor/stable/timing/scrub",
+        "floor/stable/timing/solve",
+        "pro/pinned/timing/deform",
+        "pro/pinned/timing/export",
+        "pro/pinned/timing/key",
+        "pro/pinned/timing/play"
+      ],
+      "missingCount": 24,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W07": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/daylight.fallback.4k",
+        "floor/pinned/timing/daylight.fallback.8k-tiled",
+        "floor/pinned/timing/daylight.fallback.animation",
+        "floor/pinned/timing/daylight.fallback.cold",
+        "floor/pinned/timing/daylight.fallback.passes",
+        "floor/pinned/timing/daylight.fallback.quality",
+        "floor/pinned/timing/daylight.fallback.warm",
+        "floor/pinned/timing/daylight.realtime.4k",
+        "floor/pinned/timing/daylight.realtime.8k-tiled",
+        "floor/pinned/timing/daylight.realtime.animation",
+        "floor/pinned/timing/daylight.realtime.cold",
+        "floor/pinned/timing/daylight.realtime.passes",
+        "floor/pinned/timing/daylight.realtime.quality",
+        "floor/pinned/timing/daylight.realtime.warm",
+        "floor/pinned/timing/daylight.trace.4k",
+        "floor/pinned/timing/daylight.trace.8k-tiled"
+      ],
+      "missingCount": 420,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W08": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/bake",
+        "floor/pinned/timing/cancel",
+        "floor/pinned/timing/cleanup",
+        "floor/pinned/timing/composite",
+        "floor/pinned/timing/export",
+        "floor/pinned/timing/invalidate",
+        "floor/pinned/timing/preview",
+        "floor/pinned/timing/proxy",
+        "floor/pinned/timing/read",
+        "floor/stable/timing/bake",
+        "floor/stable/timing/cancel",
+        "floor/stable/timing/cleanup",
+        "floor/stable/timing/composite",
+        "floor/stable/timing/export",
+        "floor/stable/timing/invalidate",
+        "floor/stable/timing/preview"
+      ],
+      "missingCount": 36,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "W09": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/timing/prop.experienced",
+        "floor/pinned/timing/prop.new",
+        "floor/pinned/timing/rig.experienced",
+        "floor/pinned/timing/rig.new",
+        "floor/pinned/timing/scatter.experienced",
+        "floor/pinned/timing/scatter.new",
+        "floor/pinned/timing/shot.experienced",
+        "floor/pinned/timing/shot.new",
+        "floor/pinned/timing/track.experienced",
+        "floor/pinned/timing/track.new",
+        "floor/stable/timing/prop.experienced",
+        "floor/stable/timing/prop.new",
+        "floor/stable/timing/rig.experienced",
+        "floor/stable/timing/rig.new",
+        "floor/stable/timing/scatter.experienced",
+        "floor/stable/timing/scatter.new"
+      ],
+      "missingCount": 40,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "candidate": {
+      "failures": [],
+      "missing": [],
+      "missingCount": 0,
+      "records": 1,
+      "verdict": "qualified"
+    },
+    "demos": {
+      "failures": [],
+      "missing": [
+        "floor/pinned/delivery/asset",
+        "floor/pinned/delivery/character",
+        "floor/pinned/delivery/mechanical",
+        "floor/pinned/delivery/migration",
+        "floor/pinned/delivery/shot",
+        "floor/stable/delivery/asset",
+        "floor/stable/delivery/character",
+        "floor/stable/delivery/mechanical",
+        "floor/stable/delivery/migration",
+        "floor/stable/delivery/shot",
+        "pro/pinned/delivery/asset",
+        "pro/pinned/delivery/character",
+        "pro/pinned/delivery/mechanical",
+        "pro/pinned/delivery/migration",
+        "pro/pinned/delivery/shot",
+        "pro/stable/delivery/asset"
+      ],
+      "missingCount": 20,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "inventory": {
+      "failures": [],
+      "missing": [
+        "no validated results"
+      ],
+      "missingCount": 1,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "release": {
+      "failures": [],
+      "missing": [
+        "no evidence.json provided"
+      ],
+      "missingCount": 1,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "review": {
+      "failures": [],
+      "missing": [
+        "no validated results"
+      ],
+      "missingCount": 1,
+      "records": 0,
+      "verdict": "unverified"
+    },
+    "walks": {
+      "failures": [],
+      "missing": [
+        "floor/native/observed/high-contrast",
+        "floor/native/observed/keyboard",
+        "floor/native/observed/mixed-display",
+        "floor/native/observed/mouse",
+        "floor/native/observed/reduced-motion",
+        "floor/native/observed/tablet",
+        "floor/native/observed/trackpad",
+        "floor/native/observed/two-window",
+        "floor/native/observed/voiceover",
+        "pro/native/observed/high-contrast",
+        "pro/native/observed/keyboard",
+        "pro/native/observed/mixed-display",
+        "pro/native/observed/mouse",
+        "pro/native/observed/reduced-motion",
+        "pro/native/observed/tablet",
+        "pro/native/observed/trackpad"
+      ],
+      "missingCount": 18,
+      "records": 0,
+      "verdict": "unverified"
+    }
+  },
+  "schema": 1,
+  "summary": {
+    "qualified": 1,
+    "unverified": 71
+  },
+  "timing": {},
+  "verdict": "unverified"
+}
