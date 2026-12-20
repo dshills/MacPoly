@@ -267,8 +267,10 @@
 		7008B4CBDEFC75983E132C5F /* MeshLayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76665821D6F259DE04D3DEEB /* MeshLayerTests.swift */; };
 		70D36899AB4870A8BA5FBC45 /* libPolyJobs.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 729E9B672CE2964A60276886 /* libPolyJobs.a */; };
 		70E62D7BD8D0568FB0406ED8 /* FieldEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06074B824CDEDBBDBCC50FDC /* FieldEditorView.swift */; };
+		716B2E4B32A81CD3EB0F39B7 /* OTIOExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D903E4FED7822D503FD6722 /* OTIOExchangeTests.swift */; };
 		71A1EA17D3A88981DD7F21EA /* libPolyMetal.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7F1D7816552B8D8208298DC0 /* libPolyMetal.a */; };
 		71B5F550C82C19D281A23EFB /* ChildOfControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32664FA80BAEBD1E770DEF92 /* ChildOfControls.swift */; };
+		727BC1AE7950A5456496CC2F /* OTIOExchange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7051346E904F430B6089D95A /* OTIOExchange.swift */; };
 		728B6A113D64E6C4098C47F8 /* MeshLayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812B078B9A28A0558FB5C234 /* MeshLayerControls.swift */; };
 		7349BC830E84139AD2C08001 /* Isolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71BE6479D1777E733C75BF2 /* Isolation.swift */; };
 		738C89C689E886A4FDAB7566 /* ChildOfMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F8C81264BD9A3759EB1C82 /* ChildOfMotion.swift */; };
@@ -1282,6 +1284,7 @@
 		0B5B2CA31073789DDF2EE244 /* ExtensionManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionManagerView.swift; sourceTree = "<group>"; };
 		0BEE547A1645A7069F7F1EFF /* Selection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Selection.swift; sourceTree = "<group>"; };
 		0C7EA88334132F523FADCCB1 /* CompositeGraphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeGraphTests.swift; sourceTree = "<group>"; };
+		0D903E4FED7822D503FD6722 /* OTIOExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OTIOExchangeTests.swift; sourceTree = "<group>"; };
 		0E1FD05F0C89C42C064B9570 /* SequenceRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceRenderer.swift; sourceTree = "<group>"; };
 		0F02388EF5F6609F3EDCD3E6 /* GeometrySourceInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometrySourceInspector.swift; sourceTree = "<group>"; };
 		103152DB8FCCD68E3032D65C /* TessellationNoteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TessellationNoteTests.swift; sourceTree = "<group>"; };
@@ -1482,6 +1485,7 @@
 		6FE960E1E25D8F100D6F4845 /* libPolyCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libPolyCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		6FF97D00239B23F97C934F70 /* AndeanSanctuaryGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndeanSanctuaryGenerators.swift; sourceTree = "<group>"; };
 		70239FD5B19C65BC5FEBE392 /* ExtensionRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionRequest.swift; sourceTree = "<group>"; };
+		7051346E904F430B6089D95A /* OTIOExchange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OTIOExchange.swift; sourceTree = "<group>"; };
 		706A52FF2C7DA0ABA895DE1B /* RigidMotionPivot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigidMotionPivot.swift; sourceTree = "<group>"; };
 		715E33603566FDC6333983E7 /* EditableLoft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditableLoft.swift; sourceTree = "<group>"; };
 		71A5DB26A87AB7DB7BE7BE6F /* AutomationConsoleUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationConsoleUITests.swift; sourceTree = "<group>"; };
@@ -2182,6 +2186,7 @@
 				D61051AF4DDE3BE0BB02D42C /* ExchangeProfileTests.swift */,
 				F6FEA576B9EF6AFBF2BD9556 /* GLBLayerTests.swift */,
 				51B937339C08480BEE12B505 /* LayeredActionsUSDTests.swift */,
+				0D903E4FED7822D503FD6722 /* OTIOExchangeTests.swift */,
 				95A38B4CA433EDBFCBEE3463 /* PlacementExportTests.swift */,
 				44243EACDAC6C3C20A77F341 /* PolyExchangeTests.swift */,
 				4E6BB5C5BEBD994A07502C4C /* RiggingExchangeTests.swift */,
@@ -2222,6 +2227,7 @@
 				8AF09B7A21CCF6914250697E /* GLTFExchange.swift */,
 				18E37AC7745C37C2D31EA840 /* OBJExchange.swift */,
 				A66A492DFCF0999253168A89 /* OBJMaterials.swift */,
+				7051346E904F430B6089D95A /* OTIOExchange.swift */,
 				29F4A0458F44581E5BDDBFB5 /* PlacementExport.swift */,
 				4D7FA02590A721B586CB714E /* PolyExchangeBootstrap.swift */,
 				77EE5E70EFA041BAC7560D81 /* PolygonFormats.swift */,
@@ -3831,6 +3837,7 @@
 				D03789A25E37CE40D32454FF /* GLTFExchange.swift in Sources */,
 				EE285870BD775645FAEA1701 /* OBJExchange.swift in Sources */,
 				AB1D1AAE3DDF8BE533A93B87 /* OBJMaterials.swift in Sources */,
+				727BC1AE7950A5456496CC2F /* OTIOExchange.swift in Sources */,
 				3C69B40483F0B055401EFF6C /* PlacementExport.swift in Sources */,
 				4B1D2B1D8A29690B79B6C8DA /* PolyExchangeBootstrap.swift in Sources */,
 				4631B1680B286958072CC550 /* PolygonFormats.swift in Sources */,
@@ -3869,6 +3876,7 @@
 				0732CB8EB0F0F7301DC17F27 /* ExchangeProfileTests.swift in Sources */,
 				39FAB40E6882DC947446BA7D /* GLBLayerTests.swift in Sources */,
 				25C6D7CB2C4CD8E77B57D6AB /* LayeredActionsUSDTests.swift in Sources */,
+				716B2E4B32A81CD3EB0F39B7 /* OTIOExchangeTests.swift in Sources */,
 				E219665FC25F999CB1C61D59 /* PlacementExportTests.swift in Sources */,
 				36389841215904A3801DDE19 /* PolyExchangeTests.swift in Sources */,
 				FDF4BA697EAEFBF08B7F5EF8 /* RigHandoffExchangeTests.swift in Sources */,

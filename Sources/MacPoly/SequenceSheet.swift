@@ -2,6 +2,8 @@ import AppKit
 import AVFoundation
 import SwiftUI
 import PolyCore
+import PolyExchange
+import UniformTypeIdentifiers
 import PolyJobs
 import PolyMetal
 
@@ -41,6 +43,7 @@ public struct SequenceSheet: View {
     @State private var frame = 0
     @State private var selected: UUID?
     @State private var preview: NSImage?
+    @State private var interchangeNote = ""
     @State private var waveform: [Float] = []
     @State private var useProxy = false
     @State private var hearAudio = false
@@ -71,6 +74,14 @@ public struct SequenceSheet: View {
     public var body: some View {
         VStack(spacing: 12) {
             toolbar
+            if !interchangeNote.isEmpty {
+                HStack {
+                    Text(interchangeNote).font(.callout).textSelection(.enabled)
+                    Spacer()
+                    Button("Dismiss") { interchangeNote = "" }
+                        .accessibilityLabel("Dismiss timeline interchange report")
+                }
+            }
             HSplitView {
                 VStack {
                     ZStack {
@@ -172,6 +183,16 @@ public struct SequenceSheet: View {
             Label("Sequence",systemImage:"film.stack").font(.headline)
             Button("Open…") { open() }
             Button("Save…") { save() }
+            Menu("OTIO") {
+                Button("Import timeline…") { openOTIO() }
+                Button("Import with media folder…") { openOTIO(chooseFolder: true) }
+                Button("Import and relink by filename…") { openOTIO(chooseFolder: true, relink: true) }
+                Divider()
+                Button("Export with relative paths…") { saveOTIO(.relative) }
+                Button("Export with absolute paths…") { saveOTIO(.absolute) }
+            }
+            .accessibilityLabel("OpenTimelineIO interchange")
+            .disabled(delivery != nil)
             Menu("Add media") {
                 ForEach(SequenceMediaKind.allCases,id:\.self) { kind in Button(kind.rawValue) { add(kind) } }
                 Divider()
@@ -405,8 +426,10 @@ public struct SequenceSheet: View {
     private func open() {
         let panel = NSOpenPanel()
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        if url.pathExtension.lowercased() == "otio" { importOTIO(url); return }
         perform {
             var loaded = try SequenceTimeline.load(url)
+            interchangeNote = ""
             for i in loaded.assets.indices where !loaded.assets[i].path.hasPrefix("/") {
                 loaded.assets[i].path = url.deletingLastPathComponent().appendingPathComponent(loaded.assets[i].path).path
             }
@@ -415,6 +438,55 @@ public struct SequenceSheet: View {
             selected = loaded.root.strips.first?.id
             waveform = []
         }
+    }
+
+    private func openOTIO(chooseFolder: Bool = false, relink: Bool = false) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "otio") ?? .data]
+        panel.message = "Choose a flat timeline of local movie, still and audio cuts."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard chooseFolder else { importOTIO(url); return }
+        let folder = NSOpenPanel()
+        folder.canChooseDirectories = true
+        folder.canChooseFiles = false
+        folder.directoryURL = url.deletingLastPathComponent()
+        folder.message = relink
+            ? "Replace every source by its matching filename in one folder. Check each take before applying."
+            : "Choose a common parent containing the timeline and its referenced media."
+        guard folder.runModal() == .OK, let directory = folder.url else { return }
+        importOTIO(url, mediaRoot: directory, relink: relink)
+    }
+
+    private func importOTIO(_ url: URL, mediaRoot: URL? = nil, relink: Bool = false) {
+        do {
+            let result = try OTIOExchange.load(from: url, mediaRoot: mediaRoot, relinkByName: relink,
+                                               width: edit.width, height: edit.height)
+            let next = try result.timeline.rebased(from: url.deletingLastPathComponent(), to: root)
+            scope?.cancel()
+            audition.stop()
+            waveform = []
+            preview = nil
+            edit = next
+            selected = next.root.strips.first?.id
+            frame = 0
+            interchangeNote = (["Imported \(next.root.strips.count) OTIO strips. Apply to keep this edit."]
+                               + result.warnings).joined(separator: " ")
+            refresh()
+        } catch { interchangeNote = error.localizedDescription }
+    }
+
+    private func saveOTIO(_ paths: OTIOExchange.Paths) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "otio") ?? .data]
+        panel.nameFieldStringValue = "Edit.otio"
+        panel.message = paths == .relative
+            ? "Media stays external. Move the timeline and its media together."
+            : "Absolute file URLs reveal local folders. Use for Blender on this Mac."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try OTIOExchange.write(edit, mediaRoot: root, to: url, paths: paths, replace: true)
+            interchangeNote = "Exported \(url.lastPathComponent). Keep your native edit for unused assets and undo history."
+        } catch { interchangeNote = error.localizedDescription }
     }
 
     private func save() {
