@@ -233,3 +233,11 @@ The reader preserves Blender’s per-face smooth state and linked sharp edges. A
 Run `bash Scripts/Parity/blend_shading.sh .build/parity/shading-new` after building Release. Blender 5.3.0 and 5.3.1 each authored flat, smooth and mixed meshes. Both verified all 18 faces and 36 edges after native conversion and export.
 
 The [second Iris replay](milestones/Iris-Shading.json) reused the same compressed Blender file, original EXR and sample settings. Debug and Release both reduced the relative RGB error from 1.71% to 0.39%. Display SSIM rose to 0.99997 and 99.98% of pixels were within two display levels in every channel. Alpha and silhouette disagreement stayed zero.
+
+### Clockwork planetary gears
+
+[Watch the movie](milestones/Clockwork.mp4), [inspect a full frame](milestones/Clockwork.png) or edit the [native document](milestones/Clockwork.macpoly) and [Blender actions](milestones/Clockwork.blend). Run `bash Scripts/Parity/clockwork.sh .build/parity/new-clockwork` to author the project, validate the motion in Blender and render it on MacPoly.
+
+The assembly has a stationary internal ring with 60 teeth, a central gear with 24 teeth and three 18-tooth planets. Each planet sits 2.1 scene units from the drive axis. The carrier rotates at 2/7 of the drive speed. Every planet turns at −2/3 of drive speed in the world, with its local rotation relative to the carrier. The profiles sample a 20° involute and include clearance. The animation prescribes these rotations. It does not simulate transmitted torque, friction or a loaded gear contact.
+
+The [Blender check](../Scripts/Parity/clockwork_blender.py) uses the saved geometry and animated parent transforms at every frame and half-frame. Both reference builds measured a maximum residual below 0.000001 across origin positions and unit directions. Their 1,722 polygon-pair checks per build found zero intersections between the planets and either the sun or ring at the sampled times. The native author checked all 144 integer frames after package reopen. The 24 fps H.264 file contained 144 distinct decoded frames. MacPoly used 32 samples per pixel for the motion and 144 for the still.

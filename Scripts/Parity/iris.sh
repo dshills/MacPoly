@@ -11,7 +11,7 @@ if [[ "${2:-}" != --render-only ]]; then
     xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.0 -O \
         -I "$products" -L "$products" -I Sources/PolyGeometry/include \
         -lz -lPolyStorage -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ \
-        Scripts/Parity/iris.swift -o "$out/iris"
+        Scripts/Parity/studio_mesh.swift Scripts/Parity/iris.swift -o "$out/iris"
     "$out/iris" "$out"
     "$cli" blend save "$out/Iris.macpoly" "$out/Iris.blend" --accept-losses >"$out/save.json"
     mkdir "$out/profile"
