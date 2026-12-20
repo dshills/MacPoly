@@ -176,6 +176,9 @@ public struct StudioRootView: View {
         .sheet(isPresented: $editorState.isCommandPalettePresented) {
             CommandPaletteView(editorState: editorState)
         }
+        .sheet(item: $editorState.vertexPathRequest) { request in
+            VertexPathSheet(editor: editorState, request: request)
+        }
         .sheet(item: $editorState.faceMergeRequest) { mode in
             FaceMergeSheet(editor: editorState, mode: mode)
         }

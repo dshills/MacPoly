@@ -645,6 +645,14 @@ PGStatus pg_mesh_refine_faces(
 
 // Connect two non-adjacent vertices, or cut a face between two points on
 // separate edges. For edge inputs each fraction runs from edge.v0 to edge.v1.
+// Interior edges must be face-disjoint. The new diagonals carry the edge flags.
+PGStatus pg_mesh_rotate_edges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count,
+    bool counterClockwise, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+
+// The input order defines the path. Crossed edges split on both incident faces.
+PGStatus pg_mesh_connect_path(PGMeshRef mesh, const uint64_t* vertexIDs, size_t count,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics);
+
 PGStatus pg_mesh_cut_face(
     PGMeshRef mesh, PGDomain domain, uint64_t firstID, uint64_t secondID,
     double firstFraction, double secondFraction, PGMeshRef* outMesh,

@@ -1174,6 +1174,35 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
     }
 
+    public func rotateEdges(edgeIDs: [UInt64], counterClockwise: Bool) -> Result<MeshEditResult, PolyCoreError> {
+        edgeRoute(ids: edgeIDs, rotation: counterClockwise)
+    }
+
+    public func connectPath(vertexIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
+        edgeRoute(ids: vertexIDs, rotation: nil)
+    }
+
+    private func edgeRoute(ids: [UInt64], rotation: Bool?) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var diagnostics = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&diagnostics)
+        }
+        let status = ids.withUnsafeBufferPointer { buffer in
+            if let rotation {
+                return pg_mesh_rotate_edges(rawRef, buffer.baseAddress, buffer.count, rotation, &outMesh, &remap, &diagnostics)
+            }
+            return pg_mesh_connect_path(rawRef, buffer.baseAddress, buffer.count, &outMesh, &remap, &diagnostics)
+        }
+        let issues = extractDiagnostics(diagnostics)
+        guard status == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(status, diagnostics: issues, fallback: "Edge edit failed"))
+        }
+        return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: issues))
+    }
+
     /// Vertex inputs connect a diagonal. Edge inputs split both sides of each
     /// endpoint edge, with fractions measured from the stored edge's v0.
     public func cutFace(domain: MeshDomain, firstID: UInt64, secondID: UInt64,

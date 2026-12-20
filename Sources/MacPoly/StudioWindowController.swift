@@ -79,6 +79,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.canRedo
         }
 
+        if menuItem.action == #selector(meshEdgeRoute(_:)) {
+            guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
+            return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
+        }
         if menuItem.action == #selector(meshMergeFaces(_:)) {
             guard let id = menuItem.representedObject as? String, FaceMergeMode(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -684,6 +688,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func meshSubdivideFaces(_ sender: Any?) { state.subdivideSelectedFaces(cuts: 1) }
     @objc public func meshSymmetrize(_ sender: Any?) { state.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) }
     @objc public func meshSpinFaces(_ sender: Any?) { state.spinSelectedFaces(axis: .y, angleDegrees: 360.0, steps: 8) }
+
+    @objc public func meshEdgeRoute(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return }
+        state.executeCommand(id: id)
+    }
 
     @objc public func meshConnect(_ sender: Any?) {
         state.applyMeshOperation(.connect, label: "Connect Vertices")

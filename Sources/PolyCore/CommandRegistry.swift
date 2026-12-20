@@ -538,6 +538,20 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for route in MeshEdgeRoute.allCases {
+            reg.register(CommandDescriptor(id: route.rawValue, title: route.title, category: "Modeling",
+                tooltip: route.prompt, scope: .editMode)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard ctx.mode == .edit, ctx.domain == route.domain, ctx.selection.componentCount(in: route.domain) > 0 else {
+                    return .disabled(reason: route.prompt)
+                }
+                if route == .connectPath, ctx.selection.selectedObjectIDs.contains(where: {
+                    ctx.selection.components(for: $0).vertices.count == 1
+                }) { return .disabled(reason: route.prompt) }
+                return .enabled
+            }
+        }
+
         let edits: [(String, String, ComponentDomain)] = [
             ("model.loopCut", "Loop Cut", .edge),
             ("model.knife", "Knife Between Edges", .edge),

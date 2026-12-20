@@ -265,6 +265,10 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Symmetrize (+X → −X)", action: #selector(StudioWindowController.meshSymmetrize(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Spin Faces 360°", action: #selector(StudioWindowController.meshSpinFaces(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        for route in MeshEdgeRoute.allCases {
+            let entry = menu.addItem(withTitle: route.title, action: #selector(StudioWindowController.meshEdgeRoute(_:)), keyEquivalent: "")
+            entry.representedObject = route.rawValue
+        }
         menu.addItem(withTitle: "Connect Vertices", action: #selector(StudioWindowController.meshConnect(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Knife Between Edges", action: #selector(StudioWindowController.meshKnife(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Edge Slide", action: #selector(StudioWindowController.meshSlide(_:)), keyEquivalent: "")

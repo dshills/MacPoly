@@ -142,6 +142,7 @@ public final class DocumentEditorState {
     public let history: TransactionHistory
     public let sessionReports: SessionReportLog
     public var showInfoReports = false
+    public var vertexPathRequest: VertexPathRequest?
     public var faceMergeRequest: FaceMergeMode?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
@@ -3974,6 +3975,20 @@ public final class DocumentEditorState {
         let availability = preferences.commandRegistry.evaluateAvailability(commandID: id, context: currentCommandContext)
         if case .disabled(let reason) = availability {
             reportTransientError(reason)
+            return
+        }
+        if let route = MeshEdgeRoute(rawValue: id) {
+            if route == .connectPath, selection.selectedObjectIDs.contains(where: {
+                selection.components(for: $0).vertices.count > 2
+            }) {
+                let request = VertexPathRequest(stamp: history.request, selection: selection)
+                Task { @MainActor [weak self] in
+                    await Task.yield()
+                    self?.vertexPathRequest = request
+                }
+            } else {
+                applyMeshOperation(.edgeRoute(route), label: route.title)
+            }
             return
         }
         if let mode = FaceMergeMode(rawValue: id) {

@@ -125,6 +125,7 @@ public enum MeshEditOperation: Sendable {
     case inset(thickness: Double, depth: Double)
     case bevel(width: Double, segments: UInt32)
     case loopCut(count: UInt32, slide: Double)
+    case edgeRoute(MeshEdgeRoute, paths: [ObjectID: [UInt64]] = [:])
     case connect
     case knife(firstFraction: Double, secondFraction: Double)
     case slide(factor: Double)
@@ -182,6 +183,10 @@ public enum MeshEditOperation: Sendable {
             guard selection.domain == .edge else { throw PolyCoreError.invalidOperation("Select a boundary in Edge mode.") }
             input = .edge; result = .face
         case .bevel, .fill, .bridge, .dissolve: input = .edge; result = .face
+        case .edgeRoute(let route, _):
+            guard selection.domain == route.domain else { throw PolyCoreError.invalidOperation(route.prompt) }
+            input = route.domain
+            result = .edge
         case .connect: input = .vertex; result = .edge
         case .loopCut, .split, .knife, .slide: input = .edge; result = .edge
         case .dissolveVertices:
@@ -245,6 +250,16 @@ public enum MeshEditOperation: Sendable {
             case .loopCut(let count, let slide):
                 let start = components.active.flatMap { components.edges.contains($0) ? $0 : nil } ?? ids[0]
                 output = try mesh.loopCut(startEdgeID: start, cutCount: count, slide: slide).get()
+            case .edgeRoute(let route, let paths):
+                if route == .connectPath {
+                    guard let order = paths[id] ?? (ids.count == 2 ? ids : nil),
+                          order.count == ids.count, Set(order) == components.vertices else {
+                        throw PolyCoreError.invalidOperation("Order the selected vertices on each edited mesh.")
+                    }
+                    output = try mesh.connectPath(vertexIDs: order).get()
+                } else {
+                    output = try mesh.rotateEdges(edgeIDs: ids, counterClockwise: route == .rotateCounterClockwise).get()
+                }
             case .connect, .knife:
                 guard ids.count == 2 else {
                     throw PolyCoreError.invalidOperation("Choose exactly two endpoints on each edited mesh.")
