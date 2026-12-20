@@ -75,5 +75,9 @@ The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revi
 | Q23 | [Guided denoise](PARITY_COMPOSITOR.md#denoise-a-render) | Spatial CPU and Metal filters on linear passes |
 | Q30 | [Motion capture](PARITY_MOTION_CAPTURE.md) | BVH read and write |
 | Q30 | [Editorial interchange](PARITY_OTIO.md) | Flat timeline read and write |
+| Q26 | [Gas detail](PARITY_GAS_DETAIL.md) | Bake a separate advected field from cached base data |
+| Q30 | [Vector drawing exchange](PARITY_DRAWING_VECTORS.md) | SVG read and write, multi-page PDF export |
+| Q30 | [Collection export](PARITY_COLLECTION_EXPORT.md) | Atomic export batches for five profiles |
+| Q30 | [SVG curves](PARITY_SVG_CURVES.md) | Editable path handles and restricted paint |
 
-This overlay changes 11 of the 31 gaps into candidates. It leaves 20 recorded gaps, 198 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
+This overlay changes 17 of the 31 gaps into candidates. It leaves 14 recorded gaps, 204 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
