@@ -13,6 +13,11 @@ public final class ViewportMTKView: MTKView {
     public let renderer: MetalViewportRenderer
     public var editorState: DocumentEditorState {
         didSet {
+            guard oldValue !== editorState else { return }
+            navigationPending = false
+            dragMode = .none
+            boxContext = nil
+            onSelectionBoxChanged?(nil)
             bindState()
             syncRendererFromState()
         }
@@ -32,6 +37,8 @@ public final class ViewportMTKView: MTKView {
     }
 
     private var dragMode: DragMode = .none
+    private var boxContext: PickContextToken?
+    private var navigationPending = false
     private var lastMousePoint: NSPoint = .zero
     private var lastHoverPoint: NSPoint? = nil
     private var trackingAreaRef: NSTrackingArea?
@@ -53,6 +60,7 @@ public final class ViewportMTKView: MTKView {
         self.renderer = MetalViewportRenderer(device: device)
         super.init(frame: CGRect(x: 0, y: 0, width: 800, height: 600), device: device)
         self.renderer.attach(to: self)
+        installLaunchMeasurement()
         self.wantsLayer = true
         self.allowedTouchTypes = [.indirect]
         self.setAccessibilityElement(true)
@@ -186,8 +194,14 @@ public final class ViewportMTKView: MTKView {
         pathTraceTimerTask = nil
     }
 
+    public override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        renderer.backingPropertiesChanged()
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        renderer.backingPropertiesChanged()
         if window == nil {
             stopProgressivePathTraceTimer()
         } else {
@@ -242,6 +256,29 @@ public final class ViewportMTKView: MTKView {
 
     // MARK: - Mouse & Trackpad Input (UI-02 / UI-03 / GEO-04)
 
+    // Apply every relative delta, including clamped orbits. Only the expensive scene
+    // publication is coalesced. A final mouse-up must flush before syncing the camera.
+    private func scheduleNavigation() {
+        guard !navigationPending else { return }
+        navigationPending = true
+        DispatchQueue.main.async { [weak self] in self?.flushNavigation() }
+    }
+
+    private func flushNavigation() {
+        guard navigationPending else { return }
+        navigationPending = false
+        editorState.persistEditorCamera()
+        editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
+    }
+
+    private func selectionContext() -> PickContextToken? {
+        guard let context = renderer.selectableContext(),
+              context.packetIdentity == editorState.currentPacket?.packetIdentity,
+              context.documentID == editorState.snapshot.documentID,
+              context.revision == editorState.snapshot.revision else { return nil }
+        return context
+    }
+
     public override func mouseExited(with event: NSEvent) {
         lastHoverPoint = nil
         if editorState.activeGizmoDrag == nil {
@@ -255,6 +292,7 @@ public final class ViewportMTKView: MTKView {
         if editorState.selection.mode == .sculpt {
             updateSculptHoverCursor(at: pt)
         } else if editorState.modalSession != nil {
+            renderer.recordInput()
             handleModalPointerMove(to: pt)
         } else if editorState.activeGizmoDrag == nil && !editorState.isPieMenuOpen {
             updateGizmoHover(at: pt)
@@ -262,6 +300,8 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseDown(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         window?.makeFirstResponder(self)
         let pt = convert(event.locationInWindow, from: nil)
         lastMousePoint = pt
@@ -283,6 +323,12 @@ public final class ViewportMTKView: MTKView {
         if mods.contains(.option) {
             editorState.stopTurntable()
             dragMode = mods.contains(.shift) ? .pan : .orbit
+            return
+        }
+
+        guard let token = selectionContext() else {
+            dragMode = .none
+            renderer.requestRedraw()
             return
         }
 
@@ -318,7 +364,8 @@ public final class ViewportMTKView: MTKView {
                 let outcome = renderer.pickComponent(
                     at: SIMD2<Double>(Double(pt.x), Double(pt.y)),
                     activeObjectID: activeID,
-                    domain: .edge
+                    domain: .edge,
+                    expectedContext: token
                 )
                 if case .hit(let hit) = outcome {
                     editorState.selectEdgeLoop(startEdgeID: hit.elementID, additive: mods.contains(.shift))
@@ -328,8 +375,9 @@ public final class ViewportMTKView: MTKView {
         }
 
         // Check whether click hit something or empty space (drag on empty space starts box select per UI-02)
-        let hitSomething = performClickPick(at: pt, toggle: mods.contains(.shift))
+        let hitSomething = performClickPick(at: pt, toggle: mods.contains(.shift), token: token)
         if !hitSomething {
+            boxContext = token
             dragMode = .boxSelect(start: pt, current: pt)
         } else {
             dragMode = .none
@@ -337,6 +385,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseDragged(with event: NSEvent) {
+        renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
         let dx = Double(pt.x - lastMousePoint.x)
         let dy = Double(pt.y - lastMousePoint.y)
@@ -346,13 +395,11 @@ public final class ViewportMTKView: MTKView {
         switch dragMode {
         case .orbit:
             editorState.editorCamera.orbit(deltaX: dx, deltaY: dy)
-            editorState.persistEditorCamera()
-            editorState.reevaluateScene()
+            scheduleNavigation()
 
         case .pan:
             editorState.editorCamera.pan(deltaX: dx, deltaY: dy, viewportSize: bounds.size)
-            editorState.persistEditorCamera()
-            editorState.reevaluateScene()
+            scheduleNavigation()
 
         case .boxSelect(let start, _):
             dragMode = .boxSelect(start: start, current: pt)
@@ -388,10 +435,14 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func mouseUp(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
         switch dragMode {
         case .boxSelect(let start, _):
             onSelectionBoxChanged?(nil)
+            defer { boxContext = nil }
+            guard let token = boxContext, token == selectionContext() else { break }
             let rect = CGRect(
                 x: min(start.x, pt.x),
                 y: min(start.y, pt.y),
@@ -399,7 +450,7 @@ public final class ViewportMTKView: MTKView {
                 height: abs(pt.y - start.y)
             )
             if rect.width >= 4.0 || rect.height >= 4.0 {
-                performBoxSelect(rect: rect, additive: event.modifierFlags.contains(.shift))
+                performBoxSelect(rect: rect, additive: event.modifierFlags.contains(.shift), token: token)
             } else if !event.modifierFlags.contains(.shift) {
                 // Empty click clears selection (UI-03)
                 editorState.clearSelection()
@@ -426,6 +477,8 @@ public final class ViewportMTKView: MTKView {
 
     // Middle-button drag orbits; Shift+middle-drag pans (optional 3-button mouse, UI-02)
     public override func otherMouseDown(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         window?.makeFirstResponder(self)
         editorState.stopTurntable()
         lastMousePoint = convert(event.locationInWindow, from: nil)
@@ -433,6 +486,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     public override func otherMouseDragged(with event: NSEvent) {
+        renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
         let dx = Double(pt.x - lastMousePoint.x)
         let dy = Double(pt.y - lastMousePoint.y)
@@ -442,17 +496,20 @@ public final class ViewportMTKView: MTKView {
         } else {
             editorState.editorCamera.orbit(deltaX: dx, deltaY: dy)
         }
-        editorState.persistEditorCamera()
-        editorState.reevaluateScene()
+        scheduleNavigation()
     }
 
     public override func otherMouseUp(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         editorState.syncLockedCameraIfNeeded()
         dragMode = .none
     }
 
     // Two-finger trackpad scroll pans in view plane; mouse scroll wheel zooms about cursor (UI-02)
     public override func scrollWheel(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
         if event.hasPreciseScrollingDeltas && !event.modifierFlags.contains(.option) {
             // Trackpad two-finger pan
@@ -472,11 +529,13 @@ public final class ViewportMTKView: MTKView {
             )
         }
         editorState.persistEditorCamera()
-        editorState.reevaluateScene()
+        editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
     }
 
     // Trackpad pinch zooms about cursor (UI-02)
     public override func magnify(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
         let factor = max(0.5, 1.0 + Double(event.magnification))
         editorState.editorCamera.zoom(
@@ -485,12 +544,14 @@ public final class ViewportMTKView: MTKView {
             viewportSize: bounds.size
         )
         editorState.persistEditorCamera()
-        editorState.reevaluateScene()
+        editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
     }
 
     // MARK: - Keyboard Handling (Yields to Text Fields & Sheets per UI-02)
 
     public override func keyDown(with event: NSEvent) {
+        renderer.recordInput()
+        flushNavigation()
         // Never intercept if a text field or modal sheet is focused
         if editorState.isTextFieldFocused || window?.attachedSheet != nil {
             super.keyDown(with: event)
@@ -700,33 +761,34 @@ public final class ViewportMTKView: MTKView {
 
     // MARK: - Picking & Modal Drag Helpers
 
-    private func performClickPick(at pt: NSPoint, toggle: Bool) -> Bool {
+    private func performClickPick(at pt: NSPoint, toggle: Bool, token: PickContextToken) -> Bool {
         let viewPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
-        let token = renderer.currentPickContextToken()
 
         switch editorState.selection.mode {
         case .object:
-            let outcome = renderer.pickObject(at: viewPt, expectedContext: token)
+            let outcome = renderer.pickObjectID(at: viewPt, expectedContext: token)
             switch outcome {
-            case .hit(let hit):
+            case .hit(let pickedID):
                 editorState.updateSelection { sel in
                     if toggle {
-                        if let idx = sel.selectedObjectIDs.firstIndex(of: hit.objectID) {
+                        if let idx = sel.selectedObjectIDs.firstIndex(of: pickedID) {
                             sel.selectedObjectIDs.remove(at: idx)
-                            if sel.activeObjectID == hit.objectID {
+                            if sel.activeObjectID == pickedID {
                                 sel.activeObjectID = sel.selectedObjectIDs.last
                             }
                         } else {
-                            sel.selectedObjectIDs.append(hit.objectID)
-                            sel.activeObjectID = hit.objectID
+                            sel.selectedObjectIDs.append(pickedID)
+                            sel.activeObjectID = pickedID
                         }
                     } else {
-                        sel.selectSingleObject(hit.objectID)
+                        sel.selectSingleObject(pickedID)
                     }
                 }
                 return true
-            case .empty, .stale:
+            case .empty:
                 return false
+            case .stale:
+                return true // Consume without clearing or starting an empty-space selection.
             }
 
         case .edit:
@@ -759,8 +821,10 @@ public final class ViewportMTKView: MTKView {
                     sel.activeElementID = hit.elementID
                 }
                 return true
-            case .empty, .stale:
+            case .empty:
                 return false
+            case .stale:
+                return true // Consume without clearing or starting an empty-space selection.
             }
 
         case .sculpt:
@@ -768,11 +832,11 @@ public final class ViewportMTKView: MTKView {
         }
     }
 
-    private func performBoxSelect(rect: CGRect, additive: Bool) {
-        let token = renderer.currentPickContextToken()
+    private func performBoxSelect(rect: CGRect, additive: Bool, token: PickContextToken) {
         switch editorState.selection.mode {
         case .object:
-            if case .hit(let ids) = renderer.boxSelectObjects(rect: rect, expectedContext: token) {
+            switch renderer.boxSelectObjects(rect: rect, expectedContext: token) {
+            case .hit(let ids):
                 editorState.updateSelection { sel in
                     if additive {
                         for id in ids where !sel.selectedObjectIDs.contains(id) {
@@ -783,17 +847,20 @@ public final class ViewportMTKView: MTKView {
                     }
                     sel.activeObjectID = sel.selectedObjectIDs.last
                 }
-            } else if !additive {
-                editorState.clearSelection()
+            case .empty:
+                if !additive { editorState.clearSelection() }
+            case .stale:
+                break
             }
         case .edit:
             guard let activeID = editorState.selection.activeObjectID else { return }
-            if case .hit(let ids) = renderer.boxSelectComponents(
+            switch renderer.boxSelectComponents(
                 rect: rect,
                 activeObjectID: activeID,
                 domain: editorState.selection.domain,
                 expectedContext: token
             ) {
+            case .hit(let ids):
                 editorState.updateSelection { sel in
                     let idSet = Set(ids)
                     switch sel.domain {
@@ -803,8 +870,10 @@ public final class ViewportMTKView: MTKView {
                     }
                     sel.activeElementID = ids.first
                 }
-            } else if !additive {
-                editorState.clearSelection()
+            case .empty:
+                if !additive { editorState.clearSelection() }
+            case .stale:
+                break
             }
         case .sculpt:
             break

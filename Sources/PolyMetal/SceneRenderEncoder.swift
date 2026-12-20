@@ -1,9 +1,120 @@
 import Foundation
 import Metal
 import simd
+import os
 import PolyCore
 import PolyEvaluation
 import PolyGeometry
+
+/// Immutable per-frame tables. A command buffer may retain an older page while the
+/// next frame uploads a replacement. Pick IDs are view-local, never document IDs.
+public struct ViewportDrawTable: @unchecked Sendable {
+    let packetIdentity: UUID
+    let documentID: DocumentID
+    let visible: [RenderInstance]
+    let pickIDs: [ObjectID: UInt32]
+    let packetIDs: [UInt32: UInt32]
+    let meshHashes: [ObjectID: String]
+    let previousHashes: [ObjectID: String]
+    let xRay: Bool
+    private let pages: [(any MTLBuffer)?]
+    private let nextID: UInt32
+    fileprivate var pending: [String: GPUMeshBuffers] = [:]
+    private static let pageSize = 128
+
+    static func prepare(packet: RenderPacket, xRay: Bool, previous: Self?, cache: GPUResourceCache) -> Self {
+        if let previous, previous.packetIdentity == packet.packetIdentity, previous.xRay == xRay {
+            return previous
+        }
+        let prior = previous?.documentID == packet.documentID ? previous : nil
+        let visible = packet.frustumCulledInstances(forRender: false)
+        var pickIDs: [ObjectID: UInt32] = [:]
+        var packetIDs: [UInt32: UInt32] = [:]
+        var hashes: [ObjectID: String] = [:]
+        var next = prior?.nextID ?? 1
+        // Retire removed IDs without retaining tombstones. A wrap starts a fresh table.
+        let reset = packet.instances.count >= Int(UInt32.max - next)
+        if reset { next = 1 }
+        for instance in packet.instances {
+            let id = instance.objectID
+            let pick: UInt32
+            if !reset, let stable = prior?.pickIDs[id] {
+                pick = stable
+            } else {
+                pick = next
+                next += 1
+            }
+            pickIDs[id] = pick
+            packetIDs[pick] = instance.pickID
+            hashes[id] = packet.meshes[instance.contentKey]?.evaluatedMeshHash
+        }
+
+        // Camera-only passes retain byte-identical transform pages. If optional residency
+        // is denied we use the same inline uniforms used by the offscreen renderer.
+        var pages: [(any MTLBuffer)?] = []
+        for start in stride(from: 0, to: visible.count, by: pageSize) {
+            let end = min(start + pageSize, visible.count)
+            let uniforms = visible[start..<end].map {
+                var uniform = SceneRenderEncoder.makeInstanceUniforms(instance: $0, includeSelectionTint: true,
+                                                                      xRay: xRay, pickMode: 0)
+                uniform.pickID = pickIDs[$0.objectID] ?? $0.pickID
+                return uniform
+            }
+            let page = uniforms.withUnsafeBytes { raw -> (any MTLBuffer)? in
+                if let prior, pages.count < prior.pages.count, let old = prior.pages[pages.count],
+                   old.length == raw.count, let source = raw.baseAddress,
+                   memcmp(source, old.contents(), raw.count) == 0 { return old }
+                return cache.makeInstancePage(raw)
+            }
+            pages.append(page)
+        }
+        return Self(packetIdentity: packet.packetIdentity, documentID: packet.documentID,
+                    visible: visible, pickIDs: pickIDs, packetIDs: packetIDs, meshHashes: hashes,
+                    previousHashes: prior?.meshHashes ?? [:], xRay: xRay, pages: pages, nextID: next)
+    }
+
+    /// Keep speculative buffers local to this draw. Other views and pick passes
+    /// can only see completed buffers in the shared cache.
+    mutating func encodeSparseUpdates(packet: RenderPacket, cache: GPUResourceCache,
+                                      commandBuffer: any MTLCommandBuffer) {
+        guard packet.packetIdentity == packetIdentity, !previousHashes.isEmpty else { return }
+        var visited = Set<String>()
+        for instance in visible {
+            let id = instance.objectID
+            guard let previous = previousHashes[id], let hash = meshHashes[id], previous != hash,
+                  visited.insert(hash).inserted, let mesh = packet.meshes[instance.contentKey],
+                  let update = cache.encodeSparseUpdate(mesh, previousHash: previous, commandBuffer: commandBuffer)
+            else { continue }
+            pending[hash] = update
+        }
+    }
+
+    /// Only combine adjacent draws with identical geometry and fixed-function state.
+    /// Preserve the order of overlapping surfaces, especially for multi-material meshes.
+    fileprivate func runLength(from start: Int, mesh: GPUMeshBuffers,
+                               wire: Bool = false, skipLocked: Bool = false) -> Int {
+        guard pages[start / Self.pageSize] != nil, wire || mesh.submeshes.count == 1 else { return 1 }
+        let end = min(visible.count, start + Self.pageSize - start % Self.pageSize)
+        let first = visible[start]
+        var next = start + 1
+        while next < end {
+            let candidate = visible[next]
+            if candidate.contentKey != first.contentKey || (skipLocked && candidate.locked) { break }
+            if !wire && (candidate.hasNegativeScale != first.hasNegativeScale ||
+                         candidate.materialSlots != first.materialSlots) { break }
+            next += 1
+        }
+        return next - start
+    }
+
+    fileprivate func bind(_ index: Int, encoder: any MTLRenderCommandEncoder, fragment: Bool) -> Bool {
+        guard let page = pages[index / Self.pageSize] else { return false }
+        let offset = (index % Self.pageSize) * MemoryLayout<InstanceUniforms>.stride
+        encoder.setVertexBuffer(page, offset: offset, index: ShaderBufferIndex.instanceUniforms)
+        if fragment { encoder.setFragmentBuffer(page, offset: offset, index: ShaderBufferIndex.instanceUniforms) }
+        return true
+    }
+}
 
 /// Unified Metal scene rendering encoder shared identically by `MetalViewportRenderer`
 /// and `OffscreenRenderer` (`REND-01` / `REND-02`).
@@ -12,6 +123,21 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     public let pipelines: PipelineCatalog
     public let cache: GPUResourceCache
     private let fallbackShadowTexture: any MTLTexture
+    private enum OverlayBatch { case depthLines, editTriangles, editLines, editPoints, topTriangles, topLines, topPoints }
+    private struct OverlayBuffers: @unchecked Sendable {
+        var batches: [OverlayBatch: any MTLBuffer] = [:]
+    }
+    private let overlayBuffers = OSAllocatedUnfairLock(initialState: OverlayBuffers())
+
+    func discardOverlays() {
+        overlayBuffers.withLock { $0 = OverlayBuffers() }
+    }
+
+    private func buffers(for mesh: EvaluatedRenderMesh, object: ObjectID,
+                         table: ViewportDrawTable?) -> GPUMeshBuffers? {
+        table?.pending[mesh.evaluatedMeshHash] ??
+            cache.meshBuffers(for: mesh, previousMeshHash: table?.previousHashes[object])
+    }
 
     public struct PassMetrics: Sendable, Equatable {
         public var drawCalls: Int = 0
@@ -374,8 +500,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         packet: RenderPacket,
         frameUniforms: FrameUniforms,
         shadowMap: any MTLTexture,
-        forRender: Bool
+        forRender: Bool,
+        viewportTable: ViewportDrawTable? = nil
     ) {
+        let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let passDesc = MTLRenderPassDescriptor()
         passDesc.depthAttachment.texture = shadowMap
         passDesc.depthAttachment.loadAction = .clear
@@ -395,12 +523,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             let visible = forRender ? instance.renderVisible : instance.viewportVisible
             guard visible else { continue }
             guard let evalMesh = packet.meshes[instance.contentKey],
-                  let gpuMesh = cache.meshBuffers(for: evalMesh),
+                  let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
                   let indexBuffer = gpuMesh.indexBuffer else {
                 continue
             }
 
-            var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
+            var inst = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
             encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
             encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
             encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
@@ -445,8 +573,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         shadingMode: ShadingMode,
         xRay: Bool,
         forRender: Bool,
-        includeSelectionTint: Bool
+        includeSelectionTint: Bool,
+        viewportTable: ViewportDrawTable? = nil
     ) -> PassMetrics {
+        let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         var metrics = PassMetrics()
 
         let passDesc = MTLRenderPassDescriptor()
@@ -475,7 +605,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         encoder.label = "MacPoly.MainSceneHDR"
 
-        let visibleInstances = packet.frustumCulledInstances(forRender: forRender)
+        let prepared = !forRender && includeSelectionTint && table?.xRay == xRay ? table : nil
+        let visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
         var frame = frameUniforms
         let boundShadow = shadowMap ?? fallbackShadowTexture
         let hdriTex = cache.hdriTexture(for: packet.environment, images: packet.images)
@@ -499,30 +630,39 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
 
-            for instance in visibleInstances {
+            var cursor = 0
+            while cursor < visibleInstances.count {
+                let index = cursor
+                let instance = visibleInstances[index]
+                cursor += 1
                 guard let evalMesh = packet.meshes[instance.contentKey],
-                      let gpuMesh = cache.meshBuffers(for: evalMesh),
+                      let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
                       let wireBuf = gpuMesh.wireIndexBuffer,
                       gpuMesh.wireIndexCount > 0 else {
                     continue
                 }
-                var inst = makeInstanceUniforms(
-                    instance: instance,
-                    includeSelectionTint: includeSelectionTint,
-                    xRay: xRay,
-                    pickMode: 0
-                )
                 encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-                encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                let count = prepared?.runLength(from: index, mesh: gpuMesh, wire: true) ?? 1
+                cursor += count - 1
+                if prepared?.bind(index, encoder: encoder, fragment: false) != true {
+                    var inst = Self.makeInstanceUniforms(
+                        instance: instance,
+                        includeSelectionTint: includeSelectionTint,
+                        xRay: xRay,
+                        pickMode: 0
+                    )
+                    encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                }
                 encoder.drawIndexedPrimitives(
                     type: .line,
                     indexCount: gpuMesh.wireIndexCount,
                     indexType: .uint32,
                     indexBuffer: wireBuf,
-                    indexBufferOffset: 0
+                    indexBufferOffset: 0,
+                    instanceCount: count
                 )
                 metrics.drawCalls += 1
-                metrics.triangleCount += evalMesh.triangleCount
+                metrics.triangleCount += evalMesh.triangleCount * count
             }
 
             encoder.endEncoding()
@@ -542,22 +682,30 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
-        for instance in visibleInstances {
+        var cursor = 0
+        while cursor < visibleInstances.count {
+            let index = cursor
+            let instance = visibleInstances[index]
+            cursor += 1
             guard let evalMesh = packet.meshes[instance.contentKey],
-                  let gpuMesh = cache.meshBuffers(for: evalMesh),
+                  let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
                   let indexBuffer = gpuMesh.indexBuffer else {
                 continue
             }
 
-            var inst = makeInstanceUniforms(
-                instance: instance,
-                includeSelectionTint: includeSelectionTint,
-                xRay: xRay,
-                pickMode: 0
-            )
             encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-            encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
-            encoder.setFragmentBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            let count = prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
+            cursor += count - 1
+            if prepared?.bind(index, encoder: encoder, fragment: true) != true {
+                var inst = Self.makeInstanceUniforms(
+                    instance: instance,
+                    includeSelectionTint: includeSelectionTint,
+                    xRay: xRay,
+                    pickMode: 0
+                )
+                encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                encoder.setFragmentBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            }
             encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
 
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
@@ -577,10 +725,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     indexCount: submesh.indexCount,
                     indexType: .uint32,
                     indexBuffer: indexBuffer,
-                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride
+                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride,
+                    instanceCount: count
                 )
                 metrics.drawCalls += 1
-                metrics.triangleCount += submesh.indexCount / 3
+                metrics.triangleCount += (submesh.indexCount / 3) * count
             }
         }
 
@@ -671,13 +820,22 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         colorTarget: any MTLTexture,
         depthTarget: any MTLTexture,
         overlayContext: ViewportOverlayContext,
-        xRay: Bool
+        xRay: Bool,
+        viewportTable: ViewportDrawTable? = nil
     ) {
+        let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let opts = overlayContext.options
         let hasAnyOverlay = opts.showGrid || opts.showAxes || opts.showNormals ||
             opts.showOutlines || opts.showWireframeOverlay || opts.showOrigin || opts.showGizmos ||
             opts.showIcons || opts.showEditCage || opts.showSafeFrame ||
             overlayContext.brushCursor != nil || overlayContext.snapMarker != nil
+        // Only one previous frame is resident. Encoded commands hold their own references.
+        var current = OverlayBuffers()
+        let prior = overlayBuffers.withLock { $0 }
+        defer {
+            let completed = current
+            overlayBuffers.withLock { $0 = completed }
+        }
         guard hasAnyOverlay else { return }
 
         let passDesc = MTLRenderPassDescriptor()
@@ -725,7 +883,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: depthLines, primitive: .line)
+            drawOverlayBuffer(encoder, .depthLines, prior, &current, depthLines, .line)
         }
 
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
@@ -734,7 +892,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
 
-            for instance in packet.instances where instance.viewportVisible {
+            for instance in table?.visible ?? packet.instances where instance.viewportVisible {
                 let isActiveEditCage = opts.showEditCage &&
                     overlayContext.selection.mode == .edit &&
                     instance.isActive
@@ -745,10 +903,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let drawTopologyWire = opts.showWireframeOverlay
                 if (drawSelectionOutline || drawTopologyWire),
                    let evalMesh = packet.meshes[instance.contentKey],
-                   let gpuMesh = cache.meshBuffers(for: evalMesh),
+                   let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
                    let wireBuf = gpuMesh.wireIndexBuffer,
                    gpuMesh.wireIndexCount > 0 {
-                    var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: drawSelectionOutline, xRay: xRay, pickMode: 0)
+                    var inst = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: drawSelectionOutline, xRay: xRay, pickMode: 0)
                     if !drawSelectionOutline && drawTopologyWire {
                         inst.selectionTint = SIMD4<Float>(0.12, 0.14, 0.18, 0.45)
                     }
@@ -788,19 +946,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
                     encoder.setCullMode(.none)
                     encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-                    Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: editTriangles, primitive: .triangle)
+                    drawOverlayBuffer(encoder, .editTriangles, prior, &current, editTriangles, .triangle)
                 }
                 if !editLines.isEmpty {
                     encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
                     encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
                     encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-                    Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: editLines, primitive: .line)
+                    drawOverlayBuffer(encoder, .editLines, prior, &current, editLines, .line)
                 }
                 if !editPoints.isEmpty {
                     encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
                     encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
                     encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-                    Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: editPoints, primitive: .point)
+                    drawOverlayBuffer(encoder, .editPoints, prior, &current, editPoints, .point)
                 }
             }
         }
@@ -853,19 +1011,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
             encoder.setCullMode(.none)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topTriangles, primitive: .triangle)
+            drawOverlayBuffer(encoder, .topTriangles, prior, &current, topTriangles, .triangle)
         }
         if !topLines.isEmpty {
             encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
             encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topLines, primitive: .line)
+            drawOverlayBuffer(encoder, .topLines, prior, &current, topLines, .line)
         }
         if !topPoints.isEmpty {
             encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
             encoder.setDepthStencilState(pipelines.depthAlwaysNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-            Self.drawOverlayBuffer(encoder: encoder, device: device, vertices: topPoints, primitive: .point)
+            drawOverlayBuffer(encoder, .topPoints, prior, &current, topPoints, .point)
         }
 
         encoder.endEncoding()
@@ -873,6 +1031,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     // MARK: - Pass 5: Offscreen ID Pick Pass (R32Uint)
 
+    @discardableResult
     public func encodePickPass(
         commandBuffer: any MTLCommandBuffer,
         packet: RenderPacket,
@@ -880,8 +1039,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         depthTexture: any MTLTexture,
         pickMode: UInt32 = 0,
         activeObjectOnly: ObjectID? = nil,
-        skipLocked: Bool = true
-    ) {
+        skipLocked: Bool = true,
+        viewportTable: ViewportDrawTable? = nil
+    ) -> Bool {
+        let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = pickTexture
         passDesc.colorAttachments[0].loadAction = .clear
@@ -893,7 +1054,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         passDesc.depthAttachment.storeAction = .store
         passDesc.depthAttachment.clearDepth = 1.0
 
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return false }
         encoder.label = "MacPoly.PickPass"
         encoder.setRenderPipelineState(pipelines.pickPipeline)
         encoder.setDepthStencilState(pipelines.depthLessWrite)
@@ -905,8 +1066,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         )
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
 
-        let instances = packet.frustumCulledInstances(forRender: false)
-        for instance in instances {
+        let instances = table?.visible ?? packet.frustumCulledInstances(forRender: false)
+        let prepared = activeObjectOnly == nil && pickMode == 0 ? table : nil
+        var cursor = 0
+        while cursor < instances.count {
+            let index = cursor
+            let instance = instances[index]
+            cursor += 1
             guard instance.viewportVisible else { continue }
             if skipLocked && instance.locked { continue }
             if let only = activeObjectOnly, instance.objectID != only { continue }
@@ -915,14 +1081,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 ? (instance.editCageContentKey ?? instance.contentKey)
                 : instance.contentKey
             guard let evalMesh = packet.meshes[meshKey],
-                  let gpuMesh = cache.meshBuffers(for: evalMesh),
+                  let gpuMesh = buffers(for: evalMesh, object: instance.objectID, table: table),
                   let indexBuffer = gpuMesh.indexBuffer else {
                 continue
             }
 
-            var inst = makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: pickMode)
+            let count = prepared?.runLength(from: index, mesh: gpuMesh, skipLocked: skipLocked) ?? 1
+            cursor += count - 1
             encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-            encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            if prepared?.bind(index, encoder: encoder, fragment: false) != true {
+                var inst = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: pickMode)
+                if pickMode == 0, let id = table?.pickIDs[instance.objectID] { inst.pickID = id }
+                encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            }
             encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
 
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
@@ -942,17 +1113,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     indexCount: submesh.indexCount,
                     indexType: .uint32,
                     indexBuffer: indexBuffer,
-                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride
+                    indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride,
+                    instanceCount: count
                 )
             }
         }
 
         encoder.endEncoding()
+        return true
     }
 
     // MARK: - Helpers
 
-    private func makeInstanceUniforms(
+    fileprivate static func makeInstanceUniforms(
         instance: RenderInstance,
         includeSelectionTint: Bool,
         xRay: Bool,
@@ -1125,26 +1298,27 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     // MARK: - Overlay Geometry Builders
 
-    private static func drawOverlayBuffer(
-        encoder: any MTLRenderCommandEncoder,
-        device: any MTLDevice,
-        vertices: [OverlayVertex],
-        primitive: MTLPrimitiveType
+    private func drawOverlayBuffer(
+        _ encoder: any MTLRenderCommandEncoder, _ batch: OverlayBatch,
+        _ prior: OverlayBuffers, _ current: inout OverlayBuffers,
+        _ vertices: [OverlayVertex], _ primitive: MTLPrimitiveType
     ) {
-        guard !vertices.isEmpty else { return }
-        let byteCount = vertices.count * MemoryLayout<OverlayVertex>.stride
-        if byteCount <= 4096 {
-            vertices.withUnsafeBytes { raw in
-                if let base = raw.baseAddress {
-                    encoder.setVertexBytes(base, length: byteCount, index: ShaderBufferIndex.vertices)
-                    encoder.drawPrimitives(type: primitive, vertexStart: 0, vertexCount: vertices.count)
+        vertices.withUnsafeBytes { raw in
+            guard let source = raw.baseAddress, raw.count > 0 else { return }
+            if raw.count <= 4096 {
+                encoder.setVertexBytes(source, length: raw.count, index: ShaderBufferIndex.vertices)
+            } else {
+                let buffer: any MTLBuffer
+                if let old = prior.batches[batch], old.length == raw.count,
+                   memcmp(source, old.contents(), raw.count) == 0 {
+                    buffer = old
+                } else {
+                    guard let uploaded = cache.makeOverlayBuffer(raw) else { return }
+                    buffer = uploaded
                 }
+                current.batches[batch] = buffer
+                encoder.setVertexBuffer(buffer, offset: 0, index: ShaderBufferIndex.vertices)
             }
-        } else if let buf = vertices.withUnsafeBytes({ raw -> (any MTLBuffer)? in
-            guard let base = raw.baseAddress else { return nil }
-            return device.makeBuffer(bytes: base, length: byteCount, options: .storageModeShared)
-        }) {
-            encoder.setVertexBuffer(buf, offset: 0, index: ShaderBufferIndex.vertices)
             encoder.drawPrimitives(type: primitive, vertexStart: 0, vertexCount: vertices.count)
         }
     }

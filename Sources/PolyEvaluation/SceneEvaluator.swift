@@ -43,7 +43,7 @@ public final class ScenePreviewSession {
         snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int,
         selection: SelectionState = SelectionState(), cameraOverride: CameraOverride? = nil,
         cameraObjectID: ObjectID? = nil, aspectRatio: Double? = nil,
-        history: TransactionHistory? = nil,
+        history: TransactionHistory? = nil, quality: EvaluationQuality = .viewport,
         publish: @escaping @MainActor (RenderPacket) -> Void
     ) -> Task<Void, Never>? {
         guard !closed else { return nil }
@@ -62,7 +62,7 @@ public final class ScenePreviewSession {
         return Task { [weak self, weak history, evaluator] in
             guard !token.isCancelled, !Task.isCancelled else { return }
             let packet = await Task.detached(priority: .userInitiated) {
-                evaluator.solve(snapshot: snapshot, clipID: clip, tick: tick, quality: .viewport,
+                evaluator.solve(snapshot: snapshot, clipID: clip, tick: tick, quality: quality,
                     selection: selection, cameraOverride: cameraOverride, cameraObjectID: cameraObjectID,
                     aspectRatio: aspectRatio, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles,
                     cancellation: token)
@@ -124,7 +124,7 @@ private final class MeshBranchScheduler: Sendable {
         // Synchronous callers may themselves occupy every Swift cooperative worker.
         // Participate in the work directly instead of waiting for an enqueued operation.
         let lane: @Sendable (Int) -> Void = { [self] offset in
-            enter(interactive: quality == .viewport)
+            enter(interactive: quality != .full)
             defer { leave() }
             let delay = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
             var values: [ObjectID: Output] = [:]
@@ -563,7 +563,7 @@ public final class SceneEvaluator: Sendable {
             // 4c. Optional base edit cage in viewport mode when modifiers are active or failing
             let hasEnabledModifiers = meshData.modifiers.contains(where: \.enabled)
             var editCageKey: String? = nil
-            if quality == .viewport && hasEnabledModifiers && ((isActive && selection.mode == .edit) || !stackResult.isValid) {
+            if quality != .full && hasEnabledModifiers && ((isActive && selection.mode == .edit) || !stackResult.isValid) {
                 let rawBaseMeshHash = baseMesh.contentHashHex
                 let cageKey = ModifierStackEvaluator.contentKey(
                     baseMeshHash: rawBaseMeshHash,

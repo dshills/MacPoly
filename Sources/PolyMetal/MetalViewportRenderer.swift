@@ -50,27 +50,54 @@ public struct ViewportDiagnosticsSnapshot: Sendable, Equatable {
     }
 }
 
-/// Thread-safe timing box updated from Metal completion/presentation handlers.
-private final class PresentationTimingBox: @unchecked Sendable {
-    private let lock = OSAllocatedUnfairLock(initialState: (lastPresentedTime: Double(0.0), lastIntervalMs: Double(0.0)))
-
-    func recordPresentation(timestamp: Double) -> Double {
-        lock.withLock { state in
-            let intervalMs: Double
-            if state.lastPresentedTime > 0.0 && timestamp > state.lastPresentedTime {
-                intervalMs = (timestamp - state.lastPresentedTime) * 1000.0
-            } else {
-                intervalMs = 0.0
-            }
-            state.lastPresentedTime = timestamp
-            state.lastIntervalMs = intervalMs
-            return intervalMs
-        }
+/// Only issued for an actual drawable presentation. All times use the Core Animation
+/// monotonic clock. A superseded frame still counts towards displayed frame cadence.
+public struct ViewportPresentation: Sendable {
+    public let documentID: DocumentID
+    public let revision: UInt64
+    public let packetIdentity: UUID
+    public let packetSerial: UInt64
+    public let inputSerial: UInt64
+    public let frameSerial: UInt64
+    public let quality: EvaluationQuality
+    public let evaluatedTick: Int64
+    public let cameraSignature: UInt64
+    public let drawableWidth: Int
+    public let drawableHeight: Int
+    public let inputTime: Double?
+    public let drawTime: Double
+    public let presentedTime: Double
+    public let intervalMilliseconds: Double?
+    public var inputLatencyMilliseconds: Double? {
+        guard let inputTime, isCurrent, presentedTime >= inputTime else { return nil }
+        return (presentedTime - inputTime) * 1000
     }
+    public let meshUploadBytes: UInt64
+    public let meshBlitBytes: UInt64
+    public let textureUploadBytes: UInt64
+    public let instanceUploadBytes: UInt64
+    public let overlayUploadBytes: UInt64
+    public let isCurrent: Bool
+}
 
-    var lastIntervalMs: Double {
-        lock.withLock { $0.lastIntervalMs }
-    }
+/// No packet, buffers, drawable or view retained by the presentation callback.
+struct SubmittedFrame: Sendable {
+    let documentID: DocumentID
+    let revision: UInt64
+    let packetIdentity: UUID
+    let quality: EvaluationQuality
+    let tick: Int64
+    let token: PickContextToken
+    let serial: UInt64
+    let inputSerial: UInt64
+    let inputTime: Double?
+    let drawTime: Double
+    let renderGeneration: UInt64
+    let meshUploadBytes: UInt64
+    let meshBlitBytes: UInt64
+    let textureUploadBytes: UInt64
+    let instanceUploadBytes: UInt64
+    let overlayUploadBytes: UInt64
 }
 
 /// Live Metal viewport renderer driving an `MTKView` with draw-on-invalidation when idle,
@@ -99,9 +126,48 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// Target progressive sample count before idle viewport path tracing pauses refinement.
     public var maxViewportPathTraceSamples: Int = 64
 
+    private let resourceBroker: ResourceBroker
     private weak var attachedView: MTKView?
     private let inFlightSemaphore = DispatchSemaphore(value: maxInFlightFrames)
-    private let presentationTiming = PresentationTimingBox()
+    private var deferredDraw = false
+    private(set) var renderGeneration: UInt64 = 0
+    private var displayNumber: NSNumber?
+    private var displayedToken: PickContextToken?
+    private var viewportTable: ViewportDrawTable?
+    private var inputTime: Double?
+    public private(set) var inputSerial: UInt64 = 0
+    public private(set) var lastPresentation: ViewportPresentation?
+    public var onPresentation: (@MainActor (ViewportPresentation) -> Void)?
+
+    /// Stamp event receipt before evaluation, including programmatic viewport input.
+    @discardableResult
+    public func recordInput() -> UInt64 {
+        inputTime = CACurrentMediaTime()
+        inputSerial &+= 1
+        Self.signposter.emitEvent("ViewportInput", "serial \(self.inputSerial)")
+        return inputSerial
+    }
+
+    func presented(_ frame: SubmittedFrame, at time: Double) {
+        guard time.isFinite, time >= frame.drawTime, time > (lastPresentation?.presentedTime ?? 0) else { return }
+        let interval = lastPresentation.map { (time - $0.presentedTime) * 1000 }
+        let current = frame.token == currentPickContextToken() && frame.renderGeneration == renderGeneration
+        displayedToken = current ? frame.token : nil
+        let sample = ViewportPresentation(
+            documentID: frame.documentID, revision: frame.revision, packetIdentity: frame.packetIdentity,
+            packetSerial: frame.token.packetSerial, inputSerial: frame.inputSerial, frameSerial: frame.serial,
+            quality: frame.quality, evaluatedTick: frame.tick, cameraSignature: frame.token.cameraSignature,
+            drawableWidth: frame.token.drawableWidth, drawableHeight: frame.token.drawableHeight,
+            inputTime: frame.inputTime, drawTime: frame.drawTime, presentedTime: time,
+            intervalMilliseconds: interval, meshUploadBytes: frame.meshUploadBytes,
+            meshBlitBytes: frame.meshBlitBytes,
+            textureUploadBytes: frame.textureUploadBytes, instanceUploadBytes: frame.instanceUploadBytes,
+            overlayUploadBytes: frame.overlayUploadBytes, isCurrent: current && frame.inputSerial == inputSerial
+        )
+        lastPresentation = sample
+        Self.signposter.emitEvent("ViewportPresented", "frame \(frame.serial) input \(frame.inputSerial) revision \(frame.revision)")
+        onPresentation?(sample)
+    }
 
     // Cached offscreen intermediate textures resized lazily on drawable size change
     private var hdrColorTexture: (any MTLTexture)?
@@ -119,11 +185,23 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     // Latest GPU pick buffer snapshot (automatically invalidated on camera/packet/size change)
     private var cachedPickSnapshot: GPUPickBufferSnapshot?
+    private var pickTextureToken: PickContextToken?
 
     // MARK: - Viewport Configuration & Scene State
 
     public var currentPacket: RenderPacket? {
         didSet {
+            guard oldValue?.packetIdentity != currentPacket?.packetIdentity else { return }
+            if let oldValue, oldValue.documentID != currentPacket?.documentID {
+                viewportTable = nil
+                invalidateRenderMode()
+                releaseRenderTargets()
+                sceneEncoder?.discardOverlays()
+                resourceCache?.clearAll()
+            }
+            // A fresh evaluator can reuse a serial and camera with different geometry.
+            pathTraceViewportState.invalidateScene()
+            pathTraceSampleCount = 0
             invalidatePickCache()
             requestRedraw()
         }
@@ -132,6 +210,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public var shadingMode: ShadingMode = .solid {
         didSet {
             if shadingMode != oldValue {
+                invalidateRenderMode()
                 pathTraceViewportState.resetAccumulation()
                 pathTraceSampleCount = 0
                 requestRedraw()
@@ -141,7 +220,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public var xRayEnabled: Bool = false {
         didSet {
-            if xRayEnabled != oldValue { requestRedraw() }
+            if xRayEnabled != oldValue { invalidateRenderMode(); requestRedraw() }
         }
     }
 
@@ -151,7 +230,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public var diagnosticMode: DiagnosticRenderMode = .none {
         didSet {
-            if diagnosticMode != oldValue { requestRedraw() }
+            if diagnosticMode != oldValue { invalidateRenderMode(); requestRedraw() }
         }
     }
 
@@ -175,7 +254,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     // MARK: - Initialization & Device Lifecycle (PLAT-01)
 
-    public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), bundle: Bundle = .main) {
+    public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), bundle: Bundle = .main,
+                resourceBroker: ResourceBroker = .shared) {
+        self.resourceBroker = resourceBroker
         super.init()
         configureWithDevice(device, bundle: bundle)
     }
@@ -184,7 +265,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     @discardableResult
     public func configureWithDevice(_ newDevice: (any MTLDevice)?, bundle: Bundle = .main) -> Bool {
         releaseRenderTargets()
-        cachedPickSnapshot = nil
+        invalidateRenderMode()
+        viewportTable = nil
         pathTraceViewportState.invalidateScene()
         pathTraceViewportState.releaseTextures()
         pathTraceSampleCount = 0
@@ -207,7 +289,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 throw PolyMetalError.commandQueueCreationFailed
             }
             let catalog = try PipelineCatalog(device: dev, bundle: bundle)
-            let cache = try GPUResourceCache(device: dev)
+            let cache = try GPUResourceCache(device: dev, resourceBroker: resourceBroker)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
             let tracer: MetalPathTracer? = MetalPathTracer.isSupported(device: dev)
                 ? (try? MetalPathTracer(device: dev, resourceCache: cache))
@@ -244,7 +326,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// Handles runtime device loss or display GPU removal cleanly without resetting selection (`PLAT-01` / `T00`).
     public func handleDeviceLoss(reason: String = "Metal GPU device became unavailable.") {
         releaseRenderTargets()
-        cachedPickSnapshot = nil
+        invalidateRenderMode()
+        viewportTable = nil
         pathTraceViewportState.invalidateScene()
         pathTraceViewportState.releaseTextures()
         pathTraceSampleCount = 0
@@ -261,7 +344,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// Attaches this renderer to an `MTKView`, enabling draw-on-invalidation when idle (`REND-01`).
     public func attach(to view: MTKView) {
+        if attachedView !== view { attachedView?.delegate = nil }
         attachedView = view
+        viewportMetrics.surfaceID = UUID()
+        invalidateRenderMode()
         view.device = device
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .invalid // Managed via our own Depth32Float texture
@@ -283,9 +369,30 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public func invalidatePickCache() {
         cachedPickSnapshot = nil
+        pickTextureToken = nil
+    }
+
+    private func invalidateRenderMode() {
+        renderGeneration &+= 1
+        displayedToken = nil
+        invalidatePickCache()
+    }
+
+    public func backingPropertiesChanged() {
+        viewportMetrics.surfaceID = UUID()
+        invalidateRenderMode()
+        requestRedraw()
+    }
+
+    /// Reject input against a pending frame. Headless/offscreen users may pick a packet directly.
+    public func selectableContext() -> PickContextToken? {
+        guard let token = currentPickContextToken() else { return nil }
+        if attachedView?.window != nil && displayedToken != token { return nil }
+        return token
     }
 
     public func currentPickContextToken() -> PickContextToken? {
+        if let view = attachedView { updateViewportMetrics(from: view) }
         guard let packet = currentPacket else { return nil }
         return PickContextToken(packet: packet, viewport: viewportMetrics)
     }
@@ -301,7 +408,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             renderedFrameCount: renderedFrameCount,
             skippedNilDrawableCount: skippedNilDrawableCount,
             lastFrameDurationMs: lastFrameDurationMs,
-            lastPresentedIntervalMs: presentationTiming.lastIntervalMs,
+            lastPresentedIntervalMs: lastPresentation?.intervalMilliseconds ?? 0,
             lastPickDurationMs: lastPickDurationMs,
             cacheStats: resourceCache?.stats() ?? GPUCacheStats()
         )
@@ -318,6 +425,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     public func draw(in view: MTKView) {
+        guard let packet = currentPacket else { return }
+        GPUResourceCache.withViewport(packet.documentID) { drawViewport(in: view) }
+    }
+
+    private func drawViewport(in view: MTKView) {
+        let drawTime = CACurrentMediaTime()
         updateViewportMetrics(from: view)
         guard isDeviceAvailable,
               let dev = device,
@@ -327,7 +440,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             return
         }
 
-        let uploadsBeforeFrame = encoder.cache.uploadFailureCount
+        let before = encoder.cache.uploadCounters
         let drawableW = Int(view.drawableSize.width)
         let drawableH = Int(view.drawableSize.height)
         guard drawableW >= 1, drawableH >= 1 else {
@@ -335,6 +448,15 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             return
         }
 
+        // Coalesce when the GPU is behind. Completion schedules one draw of the newest
+        // state, preserving the final event without blocking AppKit on a semaphore.
+        guard inFlightSemaphore.wait(timeout: .now()) == .success else {
+            deferredDraw = true
+            return
+        }
+        deferredDraw = false
+        var committed = false
+        defer { if !committed { inFlightSemaphore.signal() } }
         guard let drawable = view.currentDrawable else {
             skippedNilDrawableCount += 1
             return
@@ -344,32 +466,30 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let state = Self.signposter.beginInterval("ViewportFrame", id: signpostID)
         let frameStart = CFAbsoluteTimeGetCurrent()
 
-        guard ensureRenderTargets(device: dev, width: drawableW, height: drawableH) else {
+        guard ensureRenderTargets(width: drawableW, height: drawableH) else {
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
 
-        inFlightSemaphore.wait()
-
         guard let cmdBuf = queue.makeCommandBuffer(),
               let hdrTex = hdrColorTexture,
               let depthTex = depthTexture else {
-            inFlightSemaphore.signal()
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
         cmdBuf.label = "MacPoly.ViewportFrame"
 
         let sem = inFlightSemaphore
-        cmdBuf.addCompletedHandler { _ in
+        cmdBuf.addCompletedHandler { [weak self] _ in
             sem.signal()
+            Task { @MainActor [weak self] in
+                if let self, self.deferredDraw { self.requestRedraw() }
+            }
         }
 
-        let timingBox = presentationTiming
-        drawable.addPresentedHandler { presentedDrawable in
-            _ = timingBox.recordPresentation(timestamp: presentedDrawable.presentedTime)
-        }
-
+        var drawing = ViewportDrawTable.prepare(packet: packet, xRay: xRayEnabled,
+                                                previous: viewportTable, cache: encoder.cache)
+        viewportTable = drawing
         let usePathTracing = (shadingMode == .pathTraced) &&
             (diagnosticMode == .none) &&
             MetalPathTracer.isSupported(device: dev) &&
@@ -409,14 +529,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if shadingMode != .pathTraced {
                 pathTraceSampleCount = 0
             }
+            drawing.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
-            if setup.hasShadowLight, let shadowTex = ensureShadowMap(device: dev) {
+            if setup.hasShadowLight, let shadowTex = ensureShadowMap() {
                 encoder.encodeShadowPass(
                     commandBuffer: cmdBuf,
                     packet: packet,
                     frameUniforms: setup.frame,
                     shadowMap: shadowTex,
-                    forRender: false
+                    forRender: false,
+                    viewportTable: drawing
                 )
             }
 
@@ -432,14 +554,15 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 shadingMode: effectiveRasterMode,
                 xRay: xRayEnabled,
                 forRender: false,
-                includeSelectionTint: true
+                includeSelectionTint: true,
+                viewportTable: drawing
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = packet.environment.postProcess
             if diagnosticMode == .none &&
                (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
                (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4),
-               ensurePostProcessTargets(device: dev, width: drawableW, height: drawableH),
+               ensurePostProcessTargets(width: drawableW, height: drawableH),
                let pA = postHDRTextureA, let pB = postHDRTextureB,
                let bA = postBloomHalfA, let bB = postBloomHalfB {
                 resolvedLinearSource = encoder.encodeHDRPostProcess(
@@ -461,7 +584,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
             packet.environment.postProcess.fxaaEnabled &&
             drawable.texture.usage.contains(.shaderWrite) &&
-            ensurePostProcessTargets(device: dev, width: drawableW, height: drawableH)
+            ensurePostProcessTargets(width: drawableW, height: drawableH)
         if useFXAA, let preFXAA = postPreFXAATexture {
             encoder.encodeResolvePass(
                 commandBuffer: cmdBuf,
@@ -507,14 +630,31 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             colorTarget: drawable.texture,
             depthTarget: depthTex,
             overlayContext: overlayContext,
-            xRay: xRayEnabled
+            xRay: xRayEnabled,
+            viewportTable: drawing
         )
 
-        guard encoder.cache.uploadFailureCount == uploadsBeforeFrame else {
-            inFlightSemaphore.signal()
+        let after = encoder.cache.uploadCounters
+        guard after.uploadFailures == before.uploadFailures else {
             Self.signposter.endInterval("ViewportFrame", state)
             return
         }
+        let submission = SubmittedFrame(
+            documentID: packet.documentID, revision: packet.documentRevision, packetIdentity: packet.packetIdentity,
+            quality: packet.quality, tick: packet.evaluatedTick,
+            token: PickContextToken(packet: packet, viewport: viewportMetrics), serial: renderedFrameCount &+ 1,
+            inputSerial: inputSerial, inputTime: inputTime, drawTime: drawTime, renderGeneration: renderGeneration,
+            meshUploadBytes: after.meshUploadBytes &- before.meshUploadBytes,
+            meshBlitBytes: after.meshBlitBytes &- before.meshBlitBytes,
+            textureUploadBytes: after.textureUploadBytes &- before.textureUploadBytes,
+            instanceUploadBytes: after.instanceUploadBytes &- before.instanceUploadBytes,
+            overlayUploadBytes: after.overlayUploadBytes &- before.overlayUploadBytes
+        )
+        drawable.addPresentedHandler { [weak self] presentedDrawable in
+            let timestamp = presentedDrawable.presentedTime
+            Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
+        }
+        committed = true
         cmdBuf.present(drawable)
         cmdBuf.commit()
 
@@ -541,6 +681,30 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)
 
+    public func pickObjectID(at point: SIMD2<Double>, expectedContext: PickContextToken?) -> PickOutcome<ObjectID> {
+        guard isDeviceAvailable else {
+            switch pickObject(at: point, expectedContext: expectedContext, useGPUIDPass: false) {
+            case .hit(let hit): return .hit(hit.objectID)
+            case .empty: return .empty
+            case .stale: return .stale
+            }
+        }
+        let state = Self.signposter.beginInterval("PickObjectID", id: Self.signposter.makeSignpostID())
+        let start = CACurrentMediaTime()
+        defer {
+            lastPickDurationMs = (CACurrentMediaTime() - start) * 1000
+            Self.signposter.endInterval("PickObjectID", state)
+        }
+        guard let packet = currentPacket, let token = selectableContext(),
+              expectedContext == nil || expectedContext == token else { return .stale }
+        guard viewportMetrics.toDrawablePixel(point) != nil else { return .empty }
+        let snapshot = GPUResourceCache.withViewport(packet.documentID) {
+            ensureGPUPickSnapshot(packet: packet, token: token, point: point)
+        }
+        guard let snapshot else { return .stale }
+        return PickService.visibleObjectID(at: point, viewport: viewportMetrics, packet: packet, buffer: snapshot)
+    }
+
     public func pickObject(
         at viewPoint: SIMD2<Double>,
         expectedContext: PickContextToken? = nil,
@@ -554,15 +718,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Self.signposter.endInterval("PickObject", state)
         }
 
-        guard let packet = currentPacket else { return .empty }
-        let currentToken = PickContextToken(packet: packet, viewport: viewportMetrics)
+        guard let packet = currentPacket, let currentToken = selectableContext() else { return .stale }
         if let expected = expectedContext, expected != currentToken {
             return .stale
         }
 
         var gpuSnapshot: GPUPickBufferSnapshot? = nil
         if useGPUIDPass && isDeviceAvailable {
-            gpuSnapshot = ensureGPUPickSnapshot(packet: packet, token: currentToken)
+            gpuSnapshot = GPUResourceCache.withViewport(packet.documentID) {
+                ensureGPUPickSnapshot(packet: packet, token: currentToken, point: viewPoint)
+            }
+            // A failed pass cannot distinguish a discarded pixel or occluded object.
+            // Explicit CPU queries and no-device picking remain available independently.
+            guard gpuSnapshot != nil else { return .stale }
         }
 
         return PickService.pickObject(
@@ -590,7 +758,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Self.signposter.endInterval("PickComponent", state)
         }
 
-        guard let packet = currentPacket else { return .empty }
+        guard let packet = currentPacket, selectableContext() != nil else { return .stale }
         return PickService.pickComponent(
             at: viewPoint,
             viewport: viewportMetrics,
@@ -608,14 +776,16 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         expectedContext: PickContextToken? = nil,
         useGPUIDPass: Bool = true
     ) -> PickOutcome<[ObjectID]> {
-        guard let packet = currentPacket else { return .empty }
-        let currentToken = PickContextToken(packet: packet, viewport: viewportMetrics)
+        guard let packet = currentPacket, let currentToken = selectableContext() else { return .stale }
         if let expected = expectedContext, expected != currentToken {
             return .stale
         }
         var gpuSnapshot: GPUPickBufferSnapshot? = nil
         if useGPUIDPass && isDeviceAvailable {
-            gpuSnapshot = ensureGPUPickSnapshot(packet: packet, token: currentToken)
+            gpuSnapshot = GPUResourceCache.withViewport(packet.documentID) {
+                ensureGPUPickSnapshot(packet: packet, token: currentToken)
+            }
+            guard gpuSnapshot != nil else { return .stale }
         }
         return PickService.boxSelectObjects(
             rect: rect,
@@ -633,7 +803,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         xRay: Bool? = nil,
         expectedContext: PickContextToken? = nil
     ) -> PickOutcome<[UInt64]> {
-        guard let packet = currentPacket else { return .empty }
+        guard let packet = currentPacket, selectableContext() != nil else { return .stale }
         return PickService.boxSelectComponents(
             rect: rect,
             viewport: viewportMetrics,
@@ -656,7 +826,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         transparentBackground: Bool = false
     ) throws -> [UInt8] {
         guard isDeviceAvailable,
-              let dev = device,
               let queue = commandQueue,
               let encoder = sceneEncoder else {
             throw PolyMetalError.noMetalDevice
@@ -677,9 +846,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         bgraDesc.usage = [.renderTarget, .shaderRead]
         bgraDesc.storageMode = .shared
 
-        guard let hdrTex = dev.makeTexture(descriptor: hdrDesc),
-              let dTex = dev.makeTexture(descriptor: depthDesc),
-              let bgraTex = dev.makeTexture(descriptor: bgraDesc),
+        guard let hdrTex = resourceCache?.makeResidentTexture(hdrDesc),
+              let dTex = resourceCache?.makeResidentTexture(depthDesc),
+              let bgraTex = resourceCache?.makeResidentTexture(bgraDesc),
               let cmdBuf = queue.makeCommandBuffer() else {
             throw PolyMetalError.textureAllocationFailed(width: width, height: height)
         }
@@ -696,7 +865,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             forRender: true
         )
 
-        if setup.hasShadowLight, let shadowTex = ensureShadowMap(device: dev) {
+        if setup.hasShadowLight, let shadowTex = ensureShadowMap() {
             encoder.encodeShadowPass(commandBuffer: cmdBuf, packet: packet, frameUniforms: setup.frame, shadowMap: shadowTex, forRender: true)
         }
         encoder.encodeScenePass(
@@ -763,20 +932,31 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let dw = max(Int(dSize.width.rounded()), 1)
         let dh = max(Int(dSize.height.rounded()), 1)
         let origin: ViewportOriginConvention = view.isFlipped ? .topLeft : .bottomLeft
-        viewportMetrics = ViewportMetrics(
+        let number = view.window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        var metrics = ViewportMetrics(
             boundsWidth: bw,
             boundsHeight: bh,
             drawableWidth: dw,
             drawableHeight: dh,
-            origin: origin
+            origin: origin,
+            surfaceID: viewportMetrics.surfaceID
         )
+        if metrics != viewportMetrics || number != displayNumber {
+            metrics.surfaceID = UUID()
+            displayNumber = number
+            viewportMetrics = metrics
+            invalidateRenderMode()
+        }
     }
 
-    private func ensureRenderTargets(device: any MTLDevice, width: Int, height: Int) -> Bool {
+    private func ensureRenderTargets(width: Int, height: Int) -> Bool {
         if cachedTargetWidth == width && cachedTargetHeight == height &&
            hdrColorTexture != nil && depthTexture != nil {
             return true
         }
+        // Drop obsolete attachments before charging replacements. Commands already
+        // in flight retain their own textures and therefore keep their leases.
+        releaseRenderTargets()
         let hdrDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
         hdrDesc.usage = [.renderTarget, .shaderRead]
         hdrDesc.storageMode = .private
@@ -785,8 +965,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         depthDesc.usage = [.renderTarget, .shaderRead]
         depthDesc.storageMode = .private
 
-        guard let hdr = device.makeTexture(descriptor: hdrDesc),
-              let depth = device.makeTexture(descriptor: depthDesc) else {
+        guard let hdr = resourceCache?.makeResidentTexture(hdrDesc),
+              let depth = resourceCache?.makeResidentTexture(depthDesc) else {
             return false
         }
         hdr.label = "MacPoly.Viewport.HDR"
@@ -794,19 +974,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         hdrColorTexture = hdr
         depthTexture = depth
-        pickIDTexture = nil
-        pickDepthTexture = nil
-        postHDRTextureA = nil
-        postHDRTextureB = nil
-        postBloomHalfA = nil
-        postBloomHalfB = nil
-        postPreFXAATexture = nil
         cachedTargetWidth = width
         cachedTargetHeight = height
         return true
     }
 
-    private func ensurePostProcessTargets(device: any MTLDevice, width: Int, height: Int) -> Bool {
+    private func ensurePostProcessTargets(width: Int, height: Int) -> Bool {
         if let a = postHDRTextureA, a.width == width, a.height == height,
            postHDRTextureB != nil, postBloomHalfA != nil, postBloomHalfB != nil, postPreFXAATexture != nil {
             return true
@@ -825,11 +998,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         preFXAADesc.usage = [.renderTarget, .shaderRead]
         preFXAADesc.storageMode = .private
 
-        guard let pA = device.makeTexture(descriptor: fullDesc),
-              let pB = device.makeTexture(descriptor: fullDesc),
-              let bA = device.makeTexture(descriptor: halfDesc),
-              let bB = device.makeTexture(descriptor: halfDesc),
-              let fx = device.makeTexture(descriptor: preFXAADesc) else {
+        guard let pA = resourceCache?.makeResidentTexture(fullDesc),
+              let pB = resourceCache?.makeResidentTexture(fullDesc),
+              let bA = resourceCache?.makeResidentTexture(halfDesc),
+              let bB = resourceCache?.makeResidentTexture(halfDesc),
+              let fx = resourceCache?.makeResidentTexture(preFXAADesc) else {
             return false
         }
         pA.label = "MacPoly.Viewport.PostA"
@@ -845,7 +1018,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         return true
     }
 
-    private func ensureShadowMap(device: any MTLDevice) -> (any MTLTexture)? {
+    private func ensureShadowMap() -> (any MTLTexture)? {
         if let existing = shadowMapTexture { return existing }
         let desc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .depth32Float,
@@ -855,60 +1028,83 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         )
         desc.usage = [.renderTarget, .shaderRead]
         desc.storageMode = .private
-        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
+        guard let tex = resourceCache?.makeResidentTexture(desc) else { return nil }
         tex.label = "MacPoly.Viewport.ShadowMap"
         shadowMapTexture = tex
         return tex
     }
 
-    private func ensureGPUPickSnapshot(packet: RenderPacket, token: PickContextToken) -> GPUPickBufferSnapshot? {
+    private func ensureGPUPickSnapshot(packet: RenderPacket, token: PickContextToken,
+                                       point: SIMD2<Double>? = nil) -> GPUPickBufferSnapshot? {
         if let cached = cachedPickSnapshot, cached.context == token {
             return cached
         }
-        guard let dev = device, let queue = commandQueue, let encoder = sceneEncoder else {
+        guard let queue = commandQueue, let encoder = sceneEncoder else {
             return nil
         }
         let w = viewportMetrics.drawableWidth
         let h = viewportMetrics.drawableHeight
         guard w >= 1, h >= 1, w <= 8192, h <= 8192 else { return nil }
 
-        if pickIDTexture == nil || pickIDTexture?.width != w || pickIDTexture?.height != h {
+        if pickIDTexture == nil || pickDepthTexture == nil || pickIDTexture?.width != w || pickIDTexture?.height != h {
+            pickTextureToken = nil
+            pickIDTexture = nil
+            pickDepthTexture = nil
             let pDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Uint, width: w, height: h, mipmapped: false)
             pDesc.usage = [.renderTarget, .shaderRead]
             pDesc.storageMode = .shared
             let dDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
             dDesc.usage = [.renderTarget]
             dDesc.storageMode = .private
-            pickIDTexture = dev.makeTexture(descriptor: pDesc)
-            pickDepthTexture = dev.makeTexture(descriptor: dDesc)
+            guard let ids = resourceCache?.makeResidentTexture(pDesc),
+                  let depth = resourceCache?.makeResidentTexture(dDesc) else { return nil }
+            pickIDTexture = ids
+            pickDepthTexture = depth
         }
-        guard let pTex = pickIDTexture, let dTex = pickDepthTexture,
-              let cmdBuf = queue.makeCommandBuffer() else {
-            return nil
+        guard let pTex = pickIDTexture, let dTex = pickDepthTexture else { return nil }
+        if pickTextureToken != token {
+            guard let cmdBuf = queue.makeCommandBuffer() else { return nil }
+            let uploadsBeforePick = encoder.cache.uploadFailureCount
+            viewportTable = ViewportDrawTable.prepare(packet: packet, xRay: xRayEnabled,
+                                                      previous: viewportTable, cache: encoder.cache)
+            pickTextureToken = nil
+            guard encoder.encodePickPass(
+                commandBuffer: cmdBuf,
+                packet: packet,
+                pickTexture: pTex,
+                depthTexture: dTex,
+                pickMode: 0,
+                activeObjectOnly: nil,
+                skipLocked: true,
+                viewportTable: viewportTable
+            ), encoder.cache.uploadFailureCount == uploadsBeforePick else { return nil }
+            cmdBuf.commit()
+            cmdBuf.waitUntilCompleted()
+            guard cmdBuf.status == .completed else { return nil }
+            pickTextureToken = token
         }
 
-        let uploadsBeforePick = encoder.cache.uploadFailureCount
-        encoder.encodePickPass(
-            commandBuffer: cmdBuf,
-            packet: packet,
-            pickTexture: pTex,
-            depthTexture: dTex,
-            pickMode: 0,
-            activeObjectOnly: nil,
-            skipLocked: true
-        )
-        guard encoder.cache.uploadFailureCount == uploadsBeforePick else { return nil }
-        cmdBuf.commit()
-        cmdBuf.waitUntilCompleted()
-        guard cmdBuf.status == .completed else { return nil }
-
+        // Point queries need only one R32Uint value. A subsequent box query can
+        // read the same immutable texture without repeating the scene pass.
+        if let point {
+            guard let pixel = viewportMetrics.toDrawablePixel(point) else { return nil }
+            var rawID: UInt32 = 0
+            pTex.getBytes(&rawID, bytesPerRow: MemoryLayout<UInt32>.stride,
+                          from: MTLRegionMake2D(pixel.x, pixel.y, 1, 1), mipmapLevel: 0)
+            return GPUPickBufferSnapshot(sample: SIMD2(pixel.x, pixel.y), context: token,
+                                         id: viewportTable?.packetIDs[rawID] ?? 0)
+        }
+        guard let lease = try? encoder.cache.resourceBroker.acquire(
+            .init(cacheBytes: w * h * MemoryLayout<UInt32>.stride), documentID: packet.documentID
+        ) else { return nil }
         var ids = [UInt32](repeating: 0, count: w * h)
         ids.withUnsafeMutableBytes { raw in
             if let base = raw.baseAddress {
                 pTex.getBytes(base, bytesPerRow: w * MemoryLayout<UInt32>.stride, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
             }
         }
-        let snapshot = GPUPickBufferSnapshot(width: w, height: h, context: token, ids: ids)
+        let snapshot = GPUPickBufferSnapshot(width: w, height: h, context: token, ids: ids,
+                                             packetIDs: viewportTable?.packetIDs, storageLease: lease)
         cachedPickSnapshot = snapshot
         return snapshot
     }
@@ -917,8 +1113,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         hdrColorTexture = nil
         depthTexture = nil
         shadowMapTexture = nil
+        invalidatePickCache()
         pickIDTexture = nil
         pickDepthTexture = nil
+        postHDRTextureA = nil
+        postHDRTextureB = nil
+        postBloomHalfA = nil
+        postBloomHalfB = nil
+        postPreFXAATexture = nil
         pathTraceViewportState.releaseTextures()
         cachedTargetWidth = 0
         cachedTargetHeight = 0

@@ -22,6 +22,13 @@ public struct PackageReader: Sendable {
         at packageURL: URL,
         recoveryAvailable: Bool = false
     ) throws -> PackageLoadResult {
+        try StoragePipeline.measure("PackageRead") {
+            try load(at: packageURL, recoveryAvailable: recoveryAvailable)
+        }
+    }
+
+    private func load(at packageURL: URL, recoveryAvailable: Bool) throws -> PackageLoadResult {
+        try Task.checkCancellation()
         // 1. Validate package root exists, is a directory, and is not a symlink
         guard fileSystem.itemExists(at: packageURL) else {
             throw StorageError.fileNotFound(path: packageURL.path)
@@ -39,7 +46,9 @@ public struct PackageReader: Sendable {
         }
 
         // 2. Scan package directory tree: reject ANY symlinks and verify case-folded uniqueness of on-disk entries
-        try validateDirectoryTreeNoSymlinksOrCollisions(rootURL: packageURL)
+        try StoragePipeline.measure("ScanPackage") {
+            try validateDirectoryTreeNoSymlinksOrCollisions(rootURL: packageURL)
+        }
 
         // 3. Read and strictly parse manifest.json (checking size limit before allocation)
         let manifestURL = packageURL.appendingPathComponent("manifest.json", isDirectory: false)
@@ -63,6 +72,10 @@ public struct PackageReader: Sendable {
             )
         }
 
+        guard manifestAttrs.size <= limits.maxWorkingMemoryBytes else {
+            throw StorageError.limitExceeded(kind: "workingMemoryBytes", measured: manifestAttrs.size,
+                                             limit: limits.maxWorkingMemoryBytes, member: "manifest.json")
+        }
         let manifestIdentity = try fileSystem.fileIdentity(at: manifestURL)
         let manifestRawData = try fileSystem.readData(at: manifestURL)
         let rawManifestDict: [String: CanonicalJSONValue]
@@ -105,248 +118,71 @@ public struct PackageReader: Sendable {
             throw StorageError.unsupportedMajorVersion(found: rawMajor, maxSupported: PolyStorageModule.currentSchemaMajor)
         }
 
+        // 5. Validate the complete manifest before reading or decoding any
+        // heavy resources. The provisional migration upgrades metadata without
+        // needing the resource bytes. Its inventory must remain unchanged.
         let needsMigration = PackageMigration.requiresMigration(major: rawMajor, minor: rawMinor)
-        if !needsMigration {
-            // Check minimumReaderVersion & requiredFeatures immediately for 1.x packages
-            if let minReaderStr = rawManifestDict["minimumReaderVersion"]?.stringValue,
-               let reqVer = SemanticVersion(parsing: minReaderStr) {
-                let currentVer = SemanticVersion(parsing: PolyStorageModule.currentReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
-                if reqVer > currentVer {
-                    throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentReaderVersion)
-                }
-            }
-            if let featArr = rawManifestDict["requiredFeatures"]?.arrayValue {
-                var unsupported: [String] = []
-                for fVal in featArr {
-                    if let f = fVal.stringValue, !PolyStorageModule.supportedRequiredFeatures.contains(f) {
-                        unsupported.append(f)
-                    }
-                }
-                if !unsupported.isEmpty {
-                    throw StorageError.unsupportedRequiredFeatures(unsupported.sorted())
-                }
-            }
+        let metadata = try needsMigration
+            ? PackageMigration.migrateToCurrent(manifestDict: rawManifestDict, jsonMembers: [:]).manifest
+            : rawManifestDict
+        var unknownOptionalJSON: [String: Data] = [:]
+        let (manifest, manifestLossless) = try StoragePipeline.measure("ManifestDecode") {
+            try PackageCodec.decodeManifest(from: metadata, unknownOptionalJSON: &unknownOptionalJSON, limits: limits)
+        }
+        let rawInventory = manifest.inventory
+        for required in ["scene.json", "render.json"] where !rawInventory.contains(where: { $0.path == required }) {
+            throw StorageError.missingRequiredMember(member: required)
         }
 
-        // 5. Extract and validate raw inventory before loading members
-        let rawInventory = try parseRawInventory(from: rawManifestDict, recoveryAvailable: recoveryAvailable)
-        let inventoryByPath = Dictionary(uniqueKeysWithValues: rawInventory.map { ($0.path, $0) })
-
-        guard inventoryByPath["scene.json"] != nil else {
-            throw StorageError.missingRequiredMember(member: "scene.json")
-        }
-        guard inventoryByPath["render.json"] != nil else {
-            throw StorageError.missingRequiredMember(member: "render.json")
-        }
-
-        // 6. Read & verify every inventory member against byte count and SHA-256
-        // V9.6 Optimization: parallelize disk reads + SHA-256 verification across inventory entries (preserving deterministic error order!)
-        struct PrefetchedMember: @unchecked Sendable {
-            let entry: InventoryEntry
-            let data: Data?
-            let actualSHA: String?
-            let damagedReason: String?
-            let fatalError: Error?
-        }
-
-        let allowParallelIO = !(fileSystem is FaultInjectingFileSystem) && rawInventory.count >= 4
-        let prefetched: [PrefetchedMember]
-        if allowParallelIO {
-            let fs = fileSystem
-            let lim = limits
-            let rootURL = packageURL
-            final class FetchBox: @unchecked Sendable {
-                var items: [PrefetchedMember?]
-                init(count: Int) { self.items = Array(repeating: nil, count: count) }
-            }
-            let box = FetchBox(count: rawInventory.count)
-            DispatchQueue.concurrentPerform(iterations: rawInventory.count) { idx in
-                let entry = rawInventory[idx]
-                let memberURL = rootURL.appendingPathComponent(entry.path, isDirectory: false)
-                let isImageMember = entry.path.hasPrefix("images/")
-                do {
-                    if !fs.itemExists(at: memberURL) {
-                        if isImageMember {
-                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image file '\(entry.path)' is missing from the package.", fatalError: nil)
-                            return
-                        }
-                        throw StorageError.missingRequiredMember(member: entry.path)
-                    }
-                    let attrs = try fs.attributes(at: memberURL)
-                    if attrs.isSymlink { throw StorageError.symlinkRejected(path: entry.path) }
-                    if attrs.isDirectory { throw StorageError.invalidPath(path: entry.path, reason: "Expected regular file, found directory.") }
-                    if attrs.size != entry.bytes {
-                        if isImageMember {
-                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image '\(entry.path)' size mismatch (on disk \(attrs.size) bytes, manifest expected \(entry.bytes) bytes).", fatalError: nil)
-                            return
-                        }
-                        throw StorageError.inventoryMismatch(member: entry.path, detail: "On-disk size \(attrs.size) does not match inventory bytes \(entry.bytes).")
-                    }
-                    if entry.path.hasSuffix(".json") && attrs.size > UInt64(lim.maxJSONMemberBytes) {
-                        throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: attrs.size, limit: UInt64(lim.maxJSONMemberBytes), member: entry.path)
-                    }
-                    let data = try fs.readData(at: memberURL)
-                    if UInt64(data.count) != entry.bytes {
-                        if isImageMember {
-                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image '\(entry.path)' read \(data.count) bytes, expected \(entry.bytes) bytes.", fatalError: nil)
-                            return
-                        }
-                        throw StorageError.inventoryMismatch(member: entry.path, detail: "Read \(data.count) bytes, expected \(entry.bytes).")
-                    }
-                    let actualSHA = PackageCodec.sha256Hex(data)
-                    if actualSHA != entry.sha256 {
-                        if isImageMember {
-                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image '\(entry.path)' failed SHA-256 verification (file is corrupt).", fatalError: nil)
-                            return
-                        }
-                        throw StorageError.inventoryMismatch(member: entry.path, detail: "SHA-256 mismatch (expected \(entry.sha256), got \(actualSHA)).")
-                    }
-                    box.items[idx] = PrefetchedMember(entry: entry, data: data, actualSHA: actualSHA, damagedReason: nil, fatalError: nil)
-                } catch {
-                    box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: nil, fatalError: error)
-                }
-            }
-            prefetched = box.items.compactMap { $0 }
-        } else {
-            prefetched = []
-        }
-
+        // 6. Reserve the mesh working-set estimate before scheduling any binary
+        // decode. Textures add their decoded cost after independent header checks.
         var verifiedJSONMembers: [String: [String: CanonicalJSONValue]] = [:]
-        var verifiedMeshData: [MeshID: (path: String, data: Data)] = [:]
+        var meshes: [MeshID: MeshHandle] = [:]
         var verifiedImageData: [String: (data: Data, header: ImageHeaderInfo)] = [:]
         var damagedImageReasons: [String: String] = [:]
         var cumulativeDecodedTextureBytes: UInt64 = 0
-        var estimatedWorkingMemoryBytes: UInt64 = 0
+        var workingBytes: UInt64 = 0
 
-        for idx in 0..<rawInventory.count {
-            let entry = rawInventory[idx]
-            let isImageMember = entry.path.hasPrefix("images/")
-            let data: Data
-            let actualSHA: String
-
-            if allowParallelIO {
-                let item = prefetched[idx]
-                if let err = item.fatalError { throw err }
-                if let reason = item.damagedReason {
-                    damagedImageReasons[entry.path] = reason
-                    continue
-                }
-                guard let d = item.data, let sha = item.actualSHA else { continue }
-                data = d
-                actualSHA = sha
-            } else {
-                let memberURL = packageURL.appendingPathComponent(entry.path, isDirectory: false)
-                if !fileSystem.itemExists(at: memberURL) {
-                    if isImageMember {
-                        damagedImageReasons[entry.path] = "Image file '\(entry.path)' is missing from the package."
-                        continue
-                    }
-                    throw StorageError.missingRequiredMember(member: entry.path)
-                }
-                let attrs = try fileSystem.attributes(at: memberURL)
-                if attrs.isSymlink { throw StorageError.symlinkRejected(path: entry.path) }
-                if attrs.isDirectory { throw StorageError.invalidPath(path: entry.path, reason: "Expected regular file, found directory.") }
-                if attrs.size != entry.bytes {
-                    if isImageMember {
-                        damagedImageReasons[entry.path] = "Image '\(entry.path)' size mismatch (on disk \(attrs.size) bytes, manifest expected \(entry.bytes) bytes)."
-                        continue
-                    }
-                    throw StorageError.inventoryMismatch(member: entry.path, detail: "On-disk size \(attrs.size) does not match inventory bytes \(entry.bytes).")
-                }
-                if entry.path.hasSuffix(".json") && attrs.size > UInt64(limits.maxJSONMemberBytes) {
-                    throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: attrs.size, limit: UInt64(limits.maxJSONMemberBytes), member: entry.path)
-                }
-                let readData = try fileSystem.readData(at: memberURL)
-                if UInt64(readData.count) != entry.bytes {
-                    if isImageMember {
-                        damagedImageReasons[entry.path] = "Image '\(entry.path)' read \(readData.count) bytes, expected \(entry.bytes) bytes."
-                        continue
-                    }
-                    throw StorageError.inventoryMismatch(member: entry.path, detail: "Read \(readData.count) bytes, expected \(entry.bytes).")
-                }
-                let sha = PackageCodec.sha256Hex(readData)
-                if sha != entry.sha256 {
-                    if isImageMember {
-                        damagedImageReasons[entry.path] = "Image '\(entry.path)' failed SHA-256 verification (file is corrupt)."
-                        continue
-                    }
-                    throw StorageError.inventoryMismatch(member: entry.path, detail: "SHA-256 mismatch (expected \(entry.sha256), got \(sha)).")
-                }
-                data = readData
-                actualSHA = sha
+        func reserve(_ bytes: UInt64, member: String) throws {
+            let (sum, overflow) = workingBytes.addingReportingOverflow(bytes)
+            guard !overflow, sum <= limits.maxWorkingMemoryBytes else {
+                throw StorageError.limitExceeded(kind: "workingMemoryBytes", measured: overflow ? .max : sum,
+                                                limit: limits.maxWorkingMemoryBytes, member: member)
             }
-
-            if isImageMember {
-                // Verify filename digest matches content digest
-                guard let (fileSHA, fileFormat) = parseImageMemberPath(entry.path) else {
-                    damagedImageReasons[entry.path] = "Invalid image member filename '\(entry.path)'."
-                    continue
-                }
-                if fileSHA != actualSHA {
-                    damagedImageReasons[entry.path] = "Image '\(entry.path)' content digest does not match filename digest."
-                    continue
-                }
-
-                // Pre-allocation header inspection (DOC-02, ARCH-04)
-                do {
-                    let header = try ImageHeaderInspector.inspect(
-                        data: data,
-                        expectedFormat: fileFormat,
-                        memberName: entry.path,
-                        limits: limits
-                    )
+            workingBytes = sum
+        }
+        for entry in rawInventory where entry.path.hasPrefix("meshes/") && entry.path.hasSuffix(".mpmesh") {
+            try reserve(entry.bytes, member: entry.path)
+            try reserve(entry.bytes, member: entry.path)
+        }
+        try reserve(manifestAttrs.size, member: "manifest.json")
+        for entry in rawInventory where entry.path.hasSuffix(".json") {
+            try reserve(entry.bytes, member: entry.path)
+        }
+        try StoragePipeline.measure("InventoryDecode") {
+            try StoragePipeline.process(rawInventory, parallel: !(fileSystem is FaultInjectingFileSystem),
+                                        memoryBudget: limits.maxWorkingMemoryBytes, bytes: { $0.bytes },
+                                        work: { try verify($0, in: packageURL) }) { entry, result in
+                switch result {
+                case .mesh(let id, let mesh):
+                    meshes[id] = mesh
+                case .json(let values):
+                    verifiedJSONMembers[entry.path] = values
+                case .damagedImage(let reason):
+                    damagedImageReasons[entry.path] = reason
+                case .image(let data, let header):
                     let (nextDecoded, overflow) = cumulativeDecodedTextureBytes.addingReportingOverflow(header.decodedRGBA8Bytes)
-                    if overflow || nextDecoded > limits.maxDecodedTextureBytes {
-                        throw StorageError.limitExceeded(
-                            kind: "decodedTextureBytes",
-                            measured: overflow ? UInt64.max : nextDecoded,
-                            limit: limits.maxDecodedTextureBytes,
-                            member: entry.path
-                        )
+                    guard !overflow, nextDecoded <= limits.maxDecodedTextureBytes else {
+                        throw StorageError.limitExceeded(kind: "decodedTextureBytes", measured: overflow ? .max : nextDecoded,
+                            limit: limits.maxDecodedTextureBytes, member: entry.path)
                     }
                     cumulativeDecodedTextureBytes = nextDecoded
-
-                    let (nextWorkMem, memOverflow) = estimatedWorkingMemoryBytes.addingReportingOverflow(header.decodedRGBA8Bytes &+ UInt64(data.count))
-                    if memOverflow || nextWorkMem > limits.maxWorkingMemoryBytes {
-                        throw StorageError.limitExceeded(
-                            kind: "workingMemoryBytes",
-                            measured: memOverflow ? UInt64.max : nextWorkMem,
-                            limit: limits.maxWorkingMemoryBytes,
-                            member: entry.path
-                        )
-                    }
-                    estimatedWorkingMemoryBytes = nextWorkMem
+                    try reserve(UInt64(data.count), member: entry.path)
+                    try reserve(header.decodedRGBA8Bytes, member: entry.path)
                     verifiedImageData[entry.path] = (data, header)
-                } catch let err as StorageError {
-                    switch err {
-                    case .limitExceeded:
-                        // Oversized texture axis or decoded memory budget MUST fail early (DOC-02)
-                        throw err
-                    case .invalidImageHeader(_, let detail):
-                        // Corrupt image bytes open in explicit repair mode (DOC-02)
-                        damagedImageReasons[entry.path] = "Corrupt image header in '\(entry.path)': \(detail)"
-                    default:
-                        throw err
-                    }
+                case .other:
+                    break
                 }
-            } else if entry.path.hasPrefix("meshes/") && entry.path.hasSuffix(".mpmesh") {
-                guard let meshID = parseUUIDFromMemberPath(entry.path, prefix: "meshes/", suffix: ".mpmesh").flatMap({ MeshID(uuidString: $0) }) else {
-                    throw StorageError.invalidPath(path: entry.path, reason: "Invalid mesh UUID filename.")
-                }
-                let (nextWorkMem, memOverflow) = estimatedWorkingMemoryBytes.addingReportingOverflow(UInt64(data.count) &* 2)
-                if memOverflow || nextWorkMem > limits.maxWorkingMemoryBytes {
-                    throw StorageError.limitExceeded(
-                        kind: "workingMemoryBytes",
-                        measured: memOverflow ? UInt64.max : nextWorkMem,
-                        limit: limits.maxWorkingMemoryBytes,
-                        member: entry.path
-                    )
-                }
-                estimatedWorkingMemoryBytes = nextWorkMem
-                verifiedMeshData[meshID] = (entry.path, data)
-            } else if entry.path.hasSuffix(".json") {
-                let parsed = try CanonicalJSONParser.parseObject(data: data, memberName: entry.path, limits: limits)
-                verifiedJSONMembers[entry.path] = parsed
             }
         }
 
@@ -356,17 +192,12 @@ public struct PackageReader: Sendable {
             jsonMembers: verifiedJSONMembers
         )
 
-        var unknownOptionalJSON: [String: Data] = [:]
-        var allUnknownsLossless = true
+        guard !needsMigration || migrationResult.manifest == metadata else {
+            throw StorageError.migrationFailed(fromVersion: "\(rawMajor).\(rawMinor)",
+                detail: "Migration changed the validated package manifest.")
+        }
+        var allUnknownsLossless = manifestLossless
         var diagnostics = migrationResult.diagnostics
-
-        // 8. Decode migrated/native 1.0 manifest
-        let (manifest, manifestLossless) = try PackageCodec.decodeManifest(
-            from: migrationResult.manifest,
-            unknownOptionalJSON: &unknownOptionalJSON,
-            limits: limits
-        )
-        allUnknownsLossless = allUnknownsLossless && manifestLossless
 
         // 9. Decode scene.json & render.json
         guard let sceneDict = migrationResult.jsonMembers["scene.json"] else {
@@ -394,58 +225,6 @@ public struct PackageReader: Sendable {
         }
         if renderSettings.activeClipID == nil {
             renderSettings.activeClipID = decodedScene.activeClipID
-        }
-
-        // 10. Decode meshes/*.mpmesh in parallel (structural corruption blocks editable open; deterministic error order)
-        var meshes: [MeshID: MeshHandle] = [:]
-        meshes.reserveCapacity(verifiedMeshData.count)
-        let sortedMeshIDs = verifiedMeshData.keys.sorted()
-        if sortedMeshIDs.count >= 2 {
-            let meshInputs = sortedMeshIDs.map { ($0, verifiedMeshData[$0]!) }
-            final class DecodeBox: @unchecked Sendable {
-                var results: [Result<MeshHandle, StorageError>?]
-                init(count: Int) { self.results = Array(repeating: nil, count: count) }
-            }
-            let box = DecodeBox(count: meshInputs.count)
-            DispatchQueue.concurrentPerform(iterations: meshInputs.count) { idx in
-                let (mid, (path, data)) = meshInputs[idx]
-                switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
-                case .success(let decoded):
-                    if decoded.mesh.meshID != mid {
-                        box.results[idx] = .failure(.corruptMesh(
-                            meshID: mid,
-                            member: path,
-                            detail: "Binary mesh UUID \(decoded.mesh.meshID.uuidString) does not match filename \(mid.uuidString)."
-                        ))
-                    } else {
-                        box.results[idx] = .success(decoded.mesh)
-                    }
-                case .failure(let err):
-                    box.results[idx] = .failure(.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription))
-                }
-            }
-            for (idx, mid) in sortedMeshIDs.enumerated() {
-                if let res = box.results[idx] {
-                    meshes[mid] = try res.get()
-                }
-            }
-        } else {
-            for mid in sortedMeshIDs {
-                let (path, data) = verifiedMeshData[mid]!
-                switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
-                case .success(let decoded):
-                    guard decoded.mesh.meshID == mid else {
-                        throw StorageError.corruptMesh(
-                            meshID: mid,
-                            member: path,
-                            detail: "Binary mesh UUID \(decoded.mesh.meshID.uuidString) does not match filename \(mid.uuidString)."
-                        )
-                    }
-                    meshes[mid] = decoded.mesh
-                case .failure(let err):
-                    throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
-                }
-            }
         }
 
         // Verify all mesh references from objects exist
@@ -629,6 +408,7 @@ public struct PackageReader: Sendable {
         )
 
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
+        try Task.checkCancellation()
         return PackageLoadResult(
             snapshot: snapshot,
             manifest: manifest,
@@ -642,12 +422,93 @@ public struct PackageReader: Sendable {
 
     // MARK: - Helpers
 
+    private enum VerifiedMember: Sendable {
+        case mesh(MeshID, MeshHandle)
+        case json([String: CanonicalJSONValue])
+        case image(Data, ImageHeaderInfo)
+        case damagedImage(String)
+        case other
+    }
+
+    /// Each independent member is checked before decode. The raw data for a
+    /// mesh or JSON document leaves scope as soon as its decoded value is ready.
+    private func verify(_ entry: InventoryEntry, in packageURL: URL) throws -> VerifiedMember {
+        let path = entry.path
+        let url = packageURL.appendingPathComponent(path, isDirectory: false)
+        let isImage = path.hasPrefix("images/")
+        guard fileSystem.itemExists(at: url) else {
+            if isImage { return .damagedImage("Image file '\(path)' is missing from the package.") }
+            throw StorageError.missingRequiredMember(member: path)
+        }
+        let attrs = try fileSystem.attributes(at: url)
+        guard !attrs.isSymlink else { throw StorageError.symlinkRejected(path: path) }
+        guard !attrs.isDirectory else { throw StorageError.invalidPath(path: path, reason: "Expected regular file, found directory.") }
+        guard attrs.size == entry.bytes else {
+            if isImage { return .damagedImage("Image '\(path)' size mismatch (on disk \(attrs.size) bytes, manifest expected \(entry.bytes) bytes).") }
+            throw StorageError.inventoryMismatch(member: path, detail: "On-disk size \(attrs.size) does not match inventory bytes \(entry.bytes).")
+        }
+        if path.hasSuffix(".json") && attrs.size > UInt64(limits.maxJSONMemberBytes) {
+            throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: attrs.size, limit: UInt64(limits.maxJSONMemberBytes), member: path)
+        }
+        if attrs.size > limits.maxWorkingMemoryBytes {
+            throw StorageError.limitExceeded(kind: "workingMemoryBytes", measured: attrs.size, limit: limits.maxWorkingMemoryBytes, member: path)
+        }
+        let data = try StoragePipeline.measure("MemberRead") { try fileSystem.readData(at: url) }
+        guard UInt64(data.count) == entry.bytes else {
+            if isImage { return .damagedImage("Image '\(path)' read \(data.count) bytes, expected \(entry.bytes) bytes.") }
+            throw StorageError.inventoryMismatch(member: path, detail: "Read \(data.count) bytes, expected \(entry.bytes).")
+        }
+        let sha = StoragePipeline.measure("MemberHash") { PackageCodec.sha256Hex(data) }
+        guard sha == entry.sha256 else {
+            if isImage { return .damagedImage("Image '\(path)' failed SHA-256 verification (file is corrupt).") }
+            throw StorageError.inventoryMismatch(member: path, detail: "SHA-256 mismatch (expected \(entry.sha256), got \(sha)).")
+        }
+        if isImage {
+            guard let (digest, format) = parseImageMemberPath(path) else {
+                return .damagedImage("Invalid image member filename '\(path)'.")
+            }
+            guard sha == digest else {
+                return .damagedImage("Image '\(path)' content digest does not match filename digest.")
+            }
+            do {
+                let header = try ImageHeaderInspector.inspect(data: data, expectedFormat: format, memberName: path, limits: limits)
+                return .image(data, header)
+            } catch StorageError.invalidImageHeader(_, let detail) {
+                return .damagedImage("Corrupt image header in '\(path)': \(detail)")
+            }
+        }
+        if path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh") {
+            guard let mid = parseUUIDFromMemberPath(path, prefix: "meshes/", suffix: ".mpmesh").flatMap(MeshID.init(uuidString:)) else {
+                throw StorageError.invalidPath(path: path, reason: "Invalid mesh UUID filename.")
+            }
+            let result = StoragePipeline.measure("MeshDecode") {
+                MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false)
+            }
+            switch result {
+            case .success(let decoded):
+                guard decoded.mesh.meshID == mid else {
+                    throw StorageError.corruptMesh(meshID: mid, member: path,
+                        detail: "Binary mesh UUID \(decoded.mesh.meshID.uuidString) does not match filename \(mid.uuidString).")
+                }
+                return .mesh(mid, decoded.mesh)
+            case .failure(let err):
+                throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
+            }
+        }
+        if path.hasSuffix(".json") {
+            return try StoragePipeline.measure("JSONDecode") {
+                .json(try CanonicalJSONParser.parseObject(data: data, memberName: path, limits: limits))
+            }
+        }
+        return .other
+    }
+
     private func validateDirectoryTreeNoSymlinksOrCollisions(rootURL: URL) throws {
         var queue: [(url: URL, relPrefix: String, depth: Int)] = [(rootURL, "", 0)]
-        var allRelativePaths: [String] = []
+        var fileCount = 0
 
-        while !queue.isEmpty {
-            let current = queue.removeFirst()
+        while let current = queue.popLast() {
+            try Task.checkCancellation()
             if current.depth > 16 {
                 throw StorageError.limitExceeded(
                     kind: "packageDirectoryDepth",
@@ -677,11 +538,11 @@ public struct PackageReader: Sendable {
                 if attrs.isDirectory {
                     queue.append((childURL, relPath, current.depth + 1))
                 } else {
-                    allRelativePaths.append(relPath)
-                    if allRelativePaths.count > limits.maxInventoryEntries + 8 {
+                    fileCount += 1
+                    if fileCount > limits.maxInventoryEntries + 8 {
                         throw StorageError.limitExceeded(
                             kind: "packageFileCount",
-                            measured: UInt64(allRelativePaths.count),
+                            measured: UInt64(fileCount),
                             limit: UInt64(limits.maxInventoryEntries),
                             member: relPath
                         )
@@ -689,69 +550,6 @@ public struct PackageReader: Sendable {
                 }
             }
         }
-    }
-
-    private func parseRawInventory(
-        from manifestDict: [String: CanonicalJSONValue],
-        recoveryAvailable: Bool
-    ) throws -> [InventoryEntry] {
-        guard let invArr = manifestDict["inventory"]?.arrayValue else {
-            throw StorageError.structuralCorruption(
-                member: "manifest.json",
-                detail: "Missing 'inventory' array.",
-                recoveryAvailable: recoveryAvailable
-            )
-        }
-        if invArr.count > limits.maxInventoryEntries {
-            throw StorageError.limitExceeded(
-                kind: "inventoryEntries",
-                measured: UInt64(invArr.count),
-                limit: UInt64(limits.maxInventoryEntries),
-                member: "manifest.json"
-            )
-        }
-
-        var entries: [InventoryEntry] = []
-        entries.reserveCapacity(invArr.count)
-        var paths: [String] = []
-        paths.reserveCapacity(invArr.count)
-        var totalPayloadBytes: UInt64 = 0
-
-        for (idx, item) in invArr.enumerated() {
-            guard let obj = item.objectValue,
-                  let path = obj["path"]?.stringValue,
-                  let bytes = obj["bytes"]?.uint64Value,
-                  let sha = obj["sha256"]?.stringValue,
-                  PackageCodec.isValidSHA256Hex(sha) else {
-                throw StorageError.structuralCorruption(
-                    member: "manifest.json",
-                    detail: "Malformed inventory entry at index \(idx).",
-                    recoveryAvailable: recoveryAvailable
-                )
-            }
-            try PackagePathValidator.validateRelativeMemberPath(path)
-            if path == "manifest.json" || path == "preview.png" {
-                throw StorageError.schemaValidationFailed(
-                    member: "manifest.json",
-                    detail: "Inventory must exclude '\(path)'."
-                )
-            }
-            let (nextTotal, overflow) = totalPayloadBytes.addingReportingOverflow(bytes)
-            if overflow || nextTotal > limits.maxTotalPayloadBytes {
-                throw StorageError.limitExceeded(
-                    kind: "totalPayloadBytes",
-                    measured: overflow ? UInt64.max : nextTotal,
-                    limit: limits.maxTotalPayloadBytes,
-                    member: path
-                )
-            }
-            totalPayloadBytes = nextTotal
-            paths.append(path)
-            entries.append(InventoryEntry(path: path, bytes: bytes, sha256: sha))
-        }
-
-        try PackagePathValidator.validateCaseFoldedUniqueness(paths)
-        return entries
     }
 
     private func parseUUIDFromMemberPath(_ path: String, prefix: String, suffix: String) -> String? {

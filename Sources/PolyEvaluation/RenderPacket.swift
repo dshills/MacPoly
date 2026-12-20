@@ -441,6 +441,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
 
 /// Immutable, thread-safe scene evaluation snapshot consumed identically by `PolyMetal` and `PolyExchange`.
 public struct RenderPacket: Sendable {
+    /// In-process identity. Serials can repeat across evaluators and undo branches.
+    public let packetIdentity = UUID()
     public let documentID: DocumentID
     public let documentRevision: UInt64
     public let packetSerial: UInt64

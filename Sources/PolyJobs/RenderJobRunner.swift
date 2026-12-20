@@ -631,7 +631,8 @@ public enum RenderJobRunner {
                     width: settings.width,
                     height: settings.height,
                     samplesPerPixel: settings.samplesPerPixel,
-                    transparentBackground: settings.transparentBackground
+                    transparentBackground: settings.transparentBackground,
+                    cancellationToken: cancellationToken
                 )
             } catch {
                 let jobError: RenderJobError

@@ -6,11 +6,20 @@ import PolyGeometry
 
 // MARK: - Evaluation Quality (GEO-03)
 
-/// Controls subdivision viewport preview reduction.
-/// Full display, offline rendering, and file export MUST all use `.full`.
+/// Viewport modes preserve the edit cage. Offline rendering and file export use `.full`.
 public enum EvaluationQuality: String, CaseIterable, Codable, Sendable, Hashable {
     case viewport
+    case interactive
+    case viewportFull
     case full
+
+    var usesViewportLimits: Bool { self == .viewport || self == .interactive }
+
+    func subdivisionLevel(_ levels: Int, viewport: Int?) -> Int {
+        guard usesViewportLimits else { return levels }
+        let authored = min(levels, viewport ?? levels)
+        return self == .interactive && authored > 0 ? authored - 1 : authored
+    }
 }
 
 // MARK: - Evaluated Stack Result
@@ -31,7 +40,7 @@ public struct EvaluatedStackResult: Sendable {
     public let stageDiagnostics: [ModifierID: DiagnosticItem]
     /// Ordered diagnostics emitted across all evaluated stages.
     public let allDiagnostics: [DiagnosticItem]
-    /// True when `.viewport` quality reduced a subdivision modifier below its full `levels` setting.
+    /// True when preview quality reduced a subdivision modifier below its full `levels` setting.
     public let usedViewportReducedLevel: Bool
     /// Derived triangle count of `mesh`.
     public let triangleCount: Int
@@ -248,12 +257,7 @@ public struct ModifierStackEvaluator: Sendable {
 
             case .subdivide(let levels, let viewportLevels, let preserveBoundaries, let pin):
                 feedTag("subdivide")
-                let effectiveLevels: Int
-                if quality == .viewport, let vp = viewportLevels {
-                    effectiveLevels = min(vp, levels)
-                } else {
-                    effectiveLevels = levels
-                }
+                let effectiveLevels = quality.subdivisionLevel(levels, viewport: viewportLevels)
                 feedInt64(Int64(levels))
                 feedInt64(Int64(effectiveLevels))
                 feedBool(preserveBoundaries)
@@ -546,7 +550,7 @@ public struct ModifierStackEvaluator: Sendable {
             guard let id, let target = scene?.targets[id] else { return nil }
             extra = product(4, max(base, target.mesh.estimatedMemoryBytes))
         case .remesh(_, let resolution):
-            let side = max(16, min(quality == .viewport ? 96 : 160, resolution))
+            let side = max(16, min(quality.usesViewportLimits ? 96 : 160, resolution))
             extra = product(side, side, side, 128)
         case .wireframe: extra = product(mesh.edgeCount, 24, 512)
         case .screw(_, let steps, _, _): extra = product(mesh.edgeCount, max(3, min(128, steps)), 2, 512)
@@ -799,13 +803,8 @@ public struct ModifierStackEvaluator: Sendable {
                 ))
             }
 
-            let effectiveLevels: Int
-            if quality == .viewport, let vp = viewportLevels, vp < levels {
-                effectiveLevels = vp
-                usedViewportReducedLevel = true
-            } else {
-                effectiveLevels = levels
-            }
+            let effectiveLevels = quality.subdivisionLevel(levels, viewport: viewportLevels)
+            if effectiveLevels < levels { usedViewportReducedLevel = true }
 
             let preflight = mesh.preflightSubdivide(levels: UInt32(effectiveLevels), maxTriangles: maxTriangles)
             guard preflight.isAcceptable else {
@@ -881,7 +880,7 @@ public struct ModifierStackEvaluator: Sendable {
             }
 
         case .remesh(let voxelSize, let maxResolution):
-            let effRes = (quality == .viewport) ? min(maxResolution, 96) : maxResolution
+            let effRes = quality.usesViewportLimits ? min(maxResolution, 96) : maxResolution
             switch mesh.voxelRemesh(voxelSize: voxelSize, maxResolution: UInt32(max(16, effRes))) {
             case .success(let outMesh):
                 return .success(mesh: outMesh, diagnostics: [])

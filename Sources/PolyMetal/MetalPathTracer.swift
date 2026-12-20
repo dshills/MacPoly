@@ -255,7 +255,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var height: Int = 0
         var sampleCount: Int = 0
 
-        var lastPacketSerial: UInt64 = .max
+        var lastPacketIdentity: UUID?
         var lastCameraSignature: UInt64 = 0
         var preparedScene: PreparedScene?
 
@@ -265,7 +265,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         func invalidateScene() {
             preparedScene = nil
-            lastPacketSerial = .max
+            lastPacketIdentity = nil
             sampleCount = 0
         }
 
@@ -401,8 +401,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         settings: PathTracerSettings = PathTracerSettings(),
         transparentBackground: Bool = false,
         forRender: Bool = true,
-        nextCameraViewProjMatrix: simd_float4x4? = nil
+        nextCameraViewProjMatrix: simd_float4x4? = nil,
+        isCancelled: @Sendable () -> Bool = { false }
     ) throws -> PathTraceOutput {
+        guard !isCancelled() else { throw CancellationError() }
         guard device.supportsRaytracing else {
             throw PolyMetalError.unsupportedFeature("Metal ray tracing not supported on this GPU")
         }
@@ -474,8 +476,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             nextCameraViewProjMatrix: nextCameraViewProjMatrix
         )
 
-        // Pipelined double-buffered SPP batching: keeps Apple Silicon GPU saturated with zero bubbles
-        // while keeping each individual command buffer strictly well below macOS's 2s GPU watchdog.
+        // Keep at most two batches in flight. When cancelled, drain the
+        // outstanding write before releasing the buffers and their leases.
         let pixelCount = max(width * height, 1)
         let hasVolumetricFog = frameUniforms.fogColorAndDensity.w > 1e-5
         let maxBatch = hasVolumetricFog ? 1 : 4
@@ -483,6 +485,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         var sampleIdx = 0
         var inFlightCmdBuf: (any MTLCommandBuffer)?
         while sampleIdx < spp {
+            if isCancelled() {
+                inFlightCmdBuf?.waitUntilCompleted()
+                throw CancellationError()
+            }
             let batchEnd = min(sampleIdx + batchSize, spp)
             guard let cmdBuf = commandQueue.makeCommandBuffer() else {
                 throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
@@ -506,8 +512,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             if let prev = inFlightCmdBuf {
                 prev.waitUntilCompleted()
                 if prev.status != .completed {
+                    cmdBuf.waitUntilCompleted()
                     let detail = prev.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
-                    throw PolyMetalError.commandExecutionFailed(detail)
+                    throw PolyMetalError.commandExecutionFailed("\(prev.label ?? "Trace") at \(width)×\(height): \(detail)")
                 }
             }
             inFlightCmdBuf = cmdBuf
@@ -517,9 +524,10 @@ public final class MetalPathTracer: @unchecked Sendable {
             last.waitUntilCompleted()
             if last.status != .completed {
                 let detail = last.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
-                throw PolyMetalError.commandExecutionFailed(detail)
+                throw PolyMetalError.commandExecutionFailed("\(last.label ?? "Trace") at \(width)×\(height): \(detail)")
             }
         }
+        guard !isCancelled() else { throw CancellationError() }
 
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
         let finalLinearBeauty: any MTLTexture
@@ -640,7 +648,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     ) throws -> (linearTexture: any MTLTexture, sampleCount: Int) {
         let camSig = Self.cameraSignature(packet.activeCamera)
         let sizeChanged = (state.width != width || state.height != height || state.accumBeauty == nil)
-        let sceneChanged = (state.lastPacketSerial != packet.packetSerial || state.preparedScene == nil)
+        let sceneChanged = (state.lastPacketIdentity != packet.packetIdentity || state.preparedScene == nil)
         let cameraChanged = (state.lastCameraSignature != camSig)
 
         if sizeChanged {
@@ -658,7 +666,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         if sceneChanged || cameraChanged {
             // Camera-relative TLAS depends on cameraPositionWorld as well as scene packet
             state.preparedScene = try prepareScene(packet: packet, forRender: false)
-            state.lastPacketSerial = packet.packetSerial
+            state.lastPacketIdentity = packet.packetIdentity
             state.lastCameraSignature = camSig
             state.sampleCount = 0
         }

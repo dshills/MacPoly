@@ -19,19 +19,23 @@ public struct ViewportMetrics: Sendable, Equatable, Hashable {
     public var drawableWidth: Int
     public var drawableHeight: Int
     public var origin: ViewportOriginConvention
+    /// Changes on attachment, display migration, drawable resize or backing scale change.
+    public var surfaceID: UUID?
 
     public init(
         boundsWidth: Double,
         boundsHeight: Double,
         drawableWidth: Int,
         drawableHeight: Int,
-        origin: ViewportOriginConvention = .topLeft
+        origin: ViewportOriginConvention = .topLeft,
+        surfaceID: UUID? = nil
     ) {
         self.boundsWidth = max(boundsWidth, 1.0)
         self.boundsHeight = max(boundsHeight, 1.0)
         self.drawableWidth = max(drawableWidth, 1)
         self.drawableHeight = max(drawableHeight, 1)
         self.origin = origin
+        self.surfaceID = surfaceID
     }
 
     public var backingScaleX: Double { Double(drawableWidth) / boundsWidth }
@@ -79,12 +83,20 @@ public struct ViewportMetrics: Sendable, Equatable, Hashable {
 /// Snapshot identity of the viewport state when a pick query was initiated.
 /// If the packet, camera, or viewport dimensions changed before resolution, the pick is rejected as stale.
 public struct PickContextToken: Sendable, Equatable, Hashable {
+    public let packetIdentity: UUID?
+    public let documentID: DocumentID?
+    public let revision: UInt64?
+    public let viewport: ViewportMetrics?
     public let packetSerial: UInt64
     public let cameraSignature: UInt64
     public let drawableWidth: Int
     public let drawableHeight: Int
 
     public init(packet: RenderPacket, viewport: ViewportMetrics) {
+        self.packetIdentity = packet.packetIdentity
+        self.documentID = packet.documentID
+        self.revision = packet.documentRevision
+        self.viewport = viewport
         self.packetSerial = packet.packetSerial
         self.cameraSignature = Self.hashCamera(packet.activeCamera)
         self.drawableWidth = viewport.drawableWidth
@@ -92,6 +104,10 @@ public struct PickContextToken: Sendable, Equatable, Hashable {
     }
 
     public init(packetSerial: UInt64, cameraSignature: UInt64, drawableWidth: Int, drawableHeight: Int) {
+        self.packetIdentity = nil
+        self.documentID = nil
+        self.revision = nil
+        self.viewport = nil
         self.packetSerial = packetSerial
         self.cameraSignature = cameraSignature
         self.drawableWidth = drawableWidth
@@ -109,9 +125,14 @@ public struct PickContextToken: Sendable, Equatable, Hashable {
             camera.position.x, camera.position.y, camera.position.z
         ]
         for v in values {
-            let bits = v.bitPattern
-            h ^= bits
-            h &*= 1099511628211
+            // A single multiply per Double cancels pairs of sign changes
+            // in reflected camera poses. Mix the bytes in a fixed order.
+            var bits = v.bitPattern
+            for _ in 0..<8 {
+                h ^= bits & 0xff
+                h &*= 1099511628211
+                bits >>= 8
+            }
         }
         return h
     }
@@ -124,18 +145,51 @@ public struct GPUPickBufferSnapshot: Sendable {
     public let context: PickContextToken
     public let ids: [UInt32]
 
-    public init(width: Int, height: Int, context: PickContextToken, ids: [UInt32]) {
+    private let packetIDs: [UInt32: UInt32]?
+    private let storageLease: ResourceLease?
+    private let sample: SIMD2<Int>?
+
+    init(sample: SIMD2<Int>, context: PickContextToken, id: UInt32) {
+        self.width = context.drawableWidth
+        self.height = context.drawableHeight
+        self.context = context
+        self.ids = [id]
+        self.sample = sample
+        self.packetIDs = nil
+        self.storageLease = nil
+    }
+
+    fileprivate func covers(_ pixel: (x: Int, y: Int)) -> Bool {
+        sample == SIMD2(pixel.x, pixel.y) || isComplete
+    }
+
+    public init(width: Int, height: Int, context: PickContextToken, ids: [UInt32],
+                packetIDs: [UInt32: UInt32]? = nil, storageLease: ResourceLease? = nil) {
+        self.sample = nil
+        self.packetIDs = packetIDs
+        self.storageLease = storageLease
         self.width = width
         self.height = height
         self.context = context
         self.ids = ids
     }
 
+    fileprivate var isComplete: Bool {
+        sample == nil && width > 0 && height > 0 && width == context.drawableWidth && height == context.drawableHeight &&
+        width <= Int.max / height && ids.count == width * height
+    }
+
+    fileprivate func packetID(_ rawID: UInt32) -> UInt32 {
+        guard let packetIDs else { return rawID }
+        return packetIDs[rawID] ?? 0
+    }
+
     public func readID(pixelX: Int, pixelY: Int) -> UInt32 {
-        guard pixelX >= 0, pixelX < width, pixelY >= 0, pixelY < height else { return 0 }
+        if let sample { return sample == SIMD2(pixelX, pixelY) ? ids[0] : 0 }
+        guard isComplete, pixelX >= 0, pixelX < width, pixelY >= 0, pixelY < height else { return 0 }
         let idx = pixelY * width + pixelX
         guard idx >= 0 && idx < ids.count else { return 0 }
-        return ids[idx]
+        return packetID(ids[idx])
     }
 }
 
@@ -205,6 +259,21 @@ public enum PickService {
 
     // MARK: - Object Picking
 
+    /// Object selection needs only the visible ID. Preserve the separate
+    /// geometry query for callers that consume a surface point or normal.
+    static func visibleObjectID(at point: SIMD2<Double>, viewport: ViewportMetrics,
+                                packet: RenderPacket, buffer: GPUPickBufferSnapshot) -> PickOutcome<ObjectID> {
+        guard buffer.context == PickContextToken(packet: packet, viewport: viewport) else { return .stale }
+        guard let pixel = viewport.toDrawablePixel(point) else { return .empty }
+        guard buffer.covers(pixel) else { return .stale }
+        let id = buffer.readID(pixelX: pixel.x, pixelY: pixel.y)
+        guard id != 0 else { return .empty }
+        guard let object = packet.objectID(forPickID: id),
+              packet.instances.contains(where: { $0.pickID == id && $0.objectID == object && $0.viewportVisible && !$0.locked })
+        else { return .stale }
+        return .hit(object)
+    }
+
     public static func pickObject(
         at viewPoint: SIMD2<Double>,
         viewport: ViewportMetrics,
@@ -233,10 +302,13 @@ public enum PickService {
 
         // 1. Fast GPU ID pass lookup if buffer matches the current context token
         if let gpuBuf = gpuPickBuffer,
-           gpuBuf.context == currentContext,
-           let px = viewport.toDrawablePixel(viewPoint) {
+           gpuBuf.context == currentContext, !includeLocked,
+           let px = viewport.toDrawablePixel(viewPoint), gpuBuf.covers(px) {
             let pid = gpuBuf.readID(pixelX: px.x, pixelY: px.y)
-            if pid != 0, let oid = packet.objectID(forPickID: pid),
+            // Background and alpha-discarded pixels are authoritative in a valid
+            // GPU readback. A geometric hit here could select an invisible object.
+            guard pid != 0 else { return .empty }
+            if let oid = packet.objectID(forPickID: pid),
                let inst = packet.instances.first(where: { $0.objectID == oid }),
                inst.viewportVisible,
                (includeLocked || !inst.locked) {
@@ -464,7 +536,7 @@ public enum PickService {
         guard maxX >= minX, maxY >= minY else { return .empty }
 
         // Fast exact visible-silhouette path using GPU ID buffer when valid
-        if let gpuBuf = gpuPickBuffer, gpuBuf.context == currentContext {
+        if let gpuBuf = gpuPickBuffer, gpuBuf.context == currentContext, !includeLocked, gpuBuf.isComplete {
             let px0 = max(0, min(viewport.drawableWidth - 1, Int(floor(minX * viewport.backingScaleX))))
             let py0 = max(0, min(viewport.drawableHeight - 1, Int(floor(minY * viewport.backingScaleY))))
             let px1 = max(0, min(viewport.drawableWidth - 1, Int(ceil(maxX * viewport.backingScaleX))))
@@ -481,9 +553,10 @@ public enum PickService {
                 }
             }
 
+            let packetIDs = Set(hitPickIDs.map(gpuBuf.packetID))
             let ordered = packet.instances.compactMap { inst -> ObjectID? in
                 guard inst.viewportVisible, (includeLocked || !inst.locked) else { return nil }
-                return hitPickIDs.contains(inst.pickID) ? inst.objectID : nil
+                return packetIDs.contains(inst.pickID) ? inst.objectID : nil
             }
             return ordered.isEmpty ? .empty : .hit(ordered)
         }

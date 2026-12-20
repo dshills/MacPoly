@@ -1402,3 +1402,36 @@ extension PolyJobsTests {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
     }
 }
+
+extension PolyJobsTests {
+    func testQ10CancelBetweenPathTraceBatchesAndReuseDevice() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else {
+            throw XCTSkip("Hardware path tracing unavailable")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full)
+        let checks = OSAllocatedUnfairLock(initialState: 0)
+        XCTAssertThrowsError(try tracer.renderFrame(packet: packet, width: 256, height: 144,
+            settings: .init(samplesPerPixel: 128), isCancelled: {
+                checks.withLock { count in count += 1; return count == 3 }
+            })) { error in
+            XCTAssertTrue(error is CancellationError)
+        }
+        XCTAssertEqual(checks.withLock { $0 }, 3)
+        let callbacks = OSAllocatedUnfairLock(initialState: 0)
+        let backend: any FrameRenderBackend = try PathTracedFrameRenderBackend(
+            pathTracer: tracer, settings: .init(samplesPerPixel: 4),
+            onOutput: { _ in callbacks.withLock { $0 += 1 } })
+        let stopped = RenderCancellationToken()
+        stopped.cancel()
+        XCTAssertThrowsError(try backend.renderFrame(packet: packet, width: 256, height: 144, samplesPerPixel: 4,
+            transparentBackground: false, cancellationToken: stopped)) { error in
+            guard case RenderJobError.cancelled = error else { return XCTFail("Unexpected error \(error)") }
+        }
+        XCTAssertEqual(callbacks.withLock { $0 }, 0)
+        let png = try backend.renderFrame(packet: packet, width: 256, height: 144, samplesPerPixel: 4,
+            transparentBackground: false, cancellationToken: RenderCancellationToken())
+        XCTAssertEqual(Array(png.prefix(4)), [137, 80, 78, 71])
+        XCTAssertEqual(callbacks.withLock { $0 }, 1)
+    }
+}

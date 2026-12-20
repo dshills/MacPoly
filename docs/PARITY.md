@@ -169,3 +169,50 @@ The final candidate avoids clearing the corner storage before the parallel repli
 | 128² Subdivision | 2.8294 | 19.3127 | 0.1414 | 0.1389–0.1443 | pass |
 
 The final geometry, topology, sanitizer and app suites passed again. Offscreen p95 measured 14.66 ms for solid and 28.43 ms for material. These probes establish local kernel costs and regression coverage only. The scene-level and hardware qualification gaps above still apply.
+
+## P04 · Presented response and document costs
+
+The editor tags presented drawables with input serial, view, scene revision, packet identity, camera signature, quality and upload counts. Object clicks read one GPU ID pixel. Surface tools can request detailed world position, normal and face data. A 60-pose orbit caught repeated signatures for reflected cameras and now has a regression test. Metal tests compare 130 linked instances against a reference encoder in solid and wireframe modes. They produced identical pixels with two draws in place of 130. A local 50k edit staged 102,400 mesh bytes and copied 10.8 MB on the GPU to keep the previous buffer immutable.
+
+Use fresh directories after the Release build. The presentation probes create a temporary visible 1920 × 1080 pixel window. Keep it on the same display and allow it to finish.
+
+```sh
+out="$(mktemp -d "$PWD/.build/p04.XXXXXX")"
+export MACPOLY_REPORTS_DIR="$out" MACPOLY_BENCH_DIR="$out/bench"
+bash Scripts/bootstrap.sh
+bash Scripts/benchmark.sh
+python3 Scripts/Parity/launch.py --output "$out/start"
+python3 Scripts/Parity/presentation.py --output "$out/viewport"
+python3 Scripts/Parity/presentation.py --output "$out/overlap" --contended
+bash Scripts/check.sh all
+```
+
+The M4 Pro with 64 GiB ran five fresh processes per presentation campaign on a 1× display. Each workload has three warm-up states and 60 measured states per process. The harness keeps two distinct full-quality poses in flight during orbit. It serializes interactions, rejects superseded interaction results and includes evaluation, dispatch to Metal, and display delay from the scripted input timestamp. Each run checks the order, packet identity, revision and camera of each presented drawable. An initial drawable retry retains the original input time. Full traces include rejected callback counts and retries. Early harness revisions missed the first material drawable and once failed to establish a running background job. The probe now waits for the initial upload to present before streaming and rejects runs without a live job at cancellation.
+
+| Workload | Worst p95, ms | Local budget, ms |
+|---|---:|---:|
+| 250k solid orbit | 16.67 | 20 |
+| 1M material orbit, eight 2048² textures | 33.34 | 40 |
+| Select or deselect the visible center object | 32.80 | 50 |
+| 50k proportional move, 2% falloff | 32.80 | 75 |
+| 50k animated twist stack | 116.09 | Separate diagnostic |
+
+Before using the visible ID directly, clicks rebuilt the triangle BVH and the on-screen pick diagnostic took about 66 ms. The GPU pass alone took 2.17 ms p95 on the final run. The final offscreen solid and material p95s measured 8.78 and 20.62 ms. The unpaired on-screen run peaked at 2.61 GiB. Development builds and tests ran concurrently, so the numbers describe this session. Stack edits remain slow.
+
+The 104,862,437-byte package took a median 354.41 ms for verified decode, 600.01 ms from opening through the first correct drawable in the editable probe, and 102.51 ms for replacement with validation and flush. The separate 50-cycle read and release loop retained zero decoded meshes. CLI cancellation exited with 130 in all five runs and cleanup took at most 53.17 ms. The path tracer checks cancellation between GPU batches and drains submitted work before returning.
+
+Five Release launches from process creation through a presented, keyboard-ready empty editor took a median 616.25 ms (446–844 ms). Filesystem caches were warm and the orrery export was running. The earlier build measured a median 702.04 ms, with a maximum 2,858.24 ms. Cold startup after separate restarts remains unverified.
+
+Two full-length overlap processes completed with a running job in another document. Cancellation reached the terminal state in 0.483 and 0.508 ms and neither published output. The third run lost material presentation callbacks. A repeat also timed out. The probe now records an explicit failure on occlusion, seen during material orbit in subsequent attempts, including a short run. The earlier timeouts have no recorded occlusion state. Keep the five-run overlap gate open. The harness cancels after switching documents at the first measured solid pose, so later workloads measure recovery from contention.
+
+All 251 unit, Metal and integration tests passed along with recovery, exchange, CLI smoke and 40 Python tests. The original acceptance report remains at 14 passed and nine unverified. Q09 and Q10 still require an unobscured overlap campaign, input-device and external display calibration, Blender comparisons, the second physical tier, fault and memory pressure testing, a 100-edit timed undo loop, and more interaction coverage including brushes, UVs and scrubbing.
+
+### Native renders
+
+[Kyoto at sunset](milestones/P04-Kyoto.png) uses the bundled teahouse scene at 1600 × 1000, 192 samples and six bounces. [Orrery](milestones/P04-orrery.mp4) reruns the earlier failed animation with the tracked studio camera at 1280 × 720, 48 samples and five bounces. The 96 frames rendered in 41.72 seconds before encoding. FFmpeg decoded 96 unique frames at 24 fps. One successful rerun leaves the earlier GPU hang unexplained.
+
+```sh
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$cli" render Examples/KyotoSakuraTeahouseKoiBridge.macpoly --width 1600 --height 1000 --frame 0 --engine pathtracer --spp 192 --bounces 6 --output "$out/Kyoto.png"
+"$cli" render Examples/KineticOrreryTrackedCameraStudio.macpoly --clip OrreryMotion --range 0:95 --width 1280 --height 720 --format mp4 --engine pathtracer --spp 48 --bounces 5 --output "$out/orrery.mp4"
+```

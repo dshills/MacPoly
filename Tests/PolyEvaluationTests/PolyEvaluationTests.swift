@@ -727,6 +727,28 @@ final class PolyEvaluationTests: XCTestCase {
         XCTAssertEqual(fullPacket.meshes[fullPacket.instances[0].contentKey]?.triangleCount, 192)
     }
 
+    func testQ09ViewportDetailKeepsAuthoredLevelsAndEditCages() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        data.modifiers = [ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true))]
+        scene.objects[id]?.kind = .mesh(data)
+        let evaluator = SceneEvaluator()
+        var selection = SelectionState(selectedObjectIDs: [id], activeObjectID: id)
+        selection.mode = .edit
+        let expected: [(EvaluationQuality, Int)] = [
+            (.viewport, 48), (.interactive, 12), (.viewportFull, 192), (.viewport, 48), (.full, 192)
+        ]
+        for (quality, count) in expected {
+            let packet = evaluator.evaluate(snapshot: scene, quality: quality, selection: selection)
+            let instance = try XCTUnwrap(packet.instances.first)
+            XCTAssertEqual(packet.meshes[instance.contentKey]?.triangleCount, count)
+            XCTAssertEqual(instance.usedReducedViewportLevel, count < 192)
+            if quality != .full { XCTAssertNotNil(instance.editCageContentKey) }
+            XCTAssertEqual(scene.objects[id]?.kind.meshData, data)
+        }
+    }
+
     func testT10ApplyThroughPrefixReturnsUniqueMeshAndSuffix() throws {
         let baseMesh = MeshHandle.cube(size: SIMD3<Double>(2, 2, 2))
         let mod1 = ModifierSpec(name: "Sub1", kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))

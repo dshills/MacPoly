@@ -20,6 +20,11 @@ public struct GPUCacheStats: Sendable, Equatable {
     public var textureCacheHits: Int
     public var textureCacheMisses: Int
     public var meshUploadBytes: UInt64 = 0
+    /// Device-side copies, including staging-to-destination writes. Separate from CPU uploads.
+    public var meshBlitBytes: UInt64 = 0
+    public var reusedMeshBytes: UInt64 = 0
+    public var instanceUploadBytes: UInt64 = 0
+    public var overlayUploadBytes: UInt64 = 0
     public var textureUploadBytes: UInt64 = 0
     public var uploadFailures: UInt64 = 0
     public var lastUploadError: String?
@@ -168,6 +173,8 @@ public final class GPUResourceCache: @unchecked Sendable {
         var textureHits: Int = 0
         var textureMisses: Int = 0
         var meshUploadBytes: UInt64 = 0
+        var meshBlitBytes: UInt64 = 0
+        var epoch: UInt64 = 0
         var textureUploadBytes: UInt64 = 0
         var uploadFailures: UInt64 = 0
         var lastUploadError: String?
@@ -175,8 +182,22 @@ public final class GPUResourceCache: @unchecked Sendable {
         var lastFrameTriangleCount: Int = 0
         var lastFrameMilliseconds: Double = 0.0
 
-        var residentMeshBytes: Int {
-            meshCache.values.reduce(0) { $0 + $1.buffers.byteSize }
+        var reusedMeshBytes: UInt64 = 0
+        var instanceUploadBytes: UInt64 = 0
+        var overlayUploadBytes: UInt64 = 0
+        var residentMeshBytes = 0
+        var references: [ObjectIdentifier: Int] = [:]
+
+        // Unchanged vertex, triangle and wire buffers can outlive their first cache entry.
+        mutating func account(_ mesh: GPUMeshBuffers, delta: Int) {
+            for case let buffer? in [mesh.vertexBuffer, mesh.indexBuffer, mesh.wireIndexBuffer] {
+                let key = ObjectIdentifier(buffer)
+                let old = references[key] ?? 0
+                let new = old + delta
+                if old == 0 { residentMeshBytes += buffer.length }
+                if new == 0 { residentMeshBytes -= buffer.length }
+                references[key] = new == 0 ? nil : new
+            }
         }
         var residentTextureBytes: Int {
             textureCache.values.reduce(0) { $0 + $1.byteSize } +
@@ -196,6 +217,10 @@ public final class GPUResourceCache: @unchecked Sendable {
             self.documentID = documentID
             self.priority = priority
         }
+    }
+
+    static func withViewport<T>(_ documentID: DocumentID, _ encode: () -> T) -> T {
+        uploadContext.withValue(UploadContext(documentID: documentID, priority: .foreground), operation: encode)
     }
 
     private static let uploadContext = TaskLocal<UploadContext?>(wrappedValue: nil)
@@ -245,7 +270,38 @@ public final class GPUResourceCache: @unchecked Sendable {
         objc_setAssociatedObject(resource, key, lease, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
-    private func makeResidentTexture(_ descriptor: MTLTextureDescriptor) -> (any MTLTexture)? {
+    func makeInstancePage(_ data: UnsafeRawBufferPointer) -> (any MTLBuffer)? {
+        guard let source = data.baseAddress, data.count > 0 else { return nil }
+        let size = device.heapBufferSizeAndAlign(length: data.count, options: .storageModeShared).size
+        // Optional acceleration. On refusal the caller uses inline instance uniforms.
+        guard let lease = try? resourceBroker.acquire(.init(gpuResidencyBytes: max(data.count, size)),
+                                                       documentID: Self.uploadContext.get()?.documentID),
+              let page = device.makeBuffer(bytes: source, length: data.count, options: .storageModeShared) else {
+            return nil
+        }
+        page.label = "MacPoly.ViewportInstances"
+        retainLease(lease, on: page)
+        let bytes = UInt64(data.count)
+        lock.withLock { $0.instanceUploadBytes &+= bytes }
+        return page
+    }
+
+    func makeOverlayBuffer(_ data: UnsafeRawBufferPointer) -> (any MTLBuffer)? {
+        guard let source = data.baseAddress, data.count > 0 else { return nil }
+        let allocated = device.heapBufferSizeAndAlign(length: data.count, options: .storageModeShared).size
+        guard let lease = reserve(max(data.count, allocated)) else { return nil }
+        guard let buffer = device.makeBuffer(bytes: source, length: data.count, options: .storageModeShared) else {
+            recordFailure("Metal failed to allocate a viewport overlay.")
+            return nil
+        }
+        buffer.label = "MacPoly.ViewportOverlay"
+        retainLease(lease, on: buffer)
+        let bytes = UInt64(data.count)
+        lock.withLock { $0.overlayUploadBytes &+= bytes }
+        return buffer
+    }
+
+    func makeResidentTexture(_ descriptor: MTLTextureDescriptor) -> (any MTLTexture)? {
         let bytes = device.heapTextureSizeAndAlign(descriptor: descriptor).size
         guard let lease = reserve(bytes) else { return nil }
         guard let texture = device.makeTexture(descriptor: descriptor) else {
@@ -318,6 +374,24 @@ public final class GPUResourceCache: @unchecked Sendable {
         }
     }
 
+    struct UploadCounters {
+        let uploadFailures: UInt64
+        let meshUploadBytes: UInt64
+        let meshBlitBytes: UInt64
+        let textureUploadBytes: UInt64
+        let instanceUploadBytes: UInt64
+        let overlayUploadBytes: UInt64
+    }
+
+    var uploadCounters: UploadCounters {
+        lock.withLock {
+            UploadCounters(uploadFailures: $0.uploadFailures, meshUploadBytes: $0.meshUploadBytes,
+                           meshBlitBytes: $0.meshBlitBytes,
+                           textureUploadBytes: $0.textureUploadBytes, instanceUploadBytes: $0.instanceUploadBytes,
+                           overlayUploadBytes: $0.overlayUploadBytes)
+        }
+    }
+
     var uploadFailureCount: UInt64 { lock.withLock { $0.uploadFailures } }
 
     public func stats() -> GPUCacheStats {
@@ -336,6 +410,10 @@ public final class GPUResourceCache: @unchecked Sendable {
                 lastFrameMilliseconds: s.lastFrameMilliseconds
             )
             stats.meshUploadBytes = s.meshUploadBytes
+            stats.meshBlitBytes = s.meshBlitBytes
+            stats.instanceUploadBytes = s.instanceUploadBytes
+            stats.overlayUploadBytes = s.overlayUploadBytes
+            stats.reusedMeshBytes = s.reusedMeshBytes
             stats.textureUploadBytes = s.textureUploadBytes
             stats.uploadFailures = s.uploadFailures
             stats.lastUploadError = s.lastUploadError
@@ -353,7 +431,10 @@ public final class GPUResourceCache: @unchecked Sendable {
 
     public func clearAll() {
         lock.withLock { s in
+            s.epoch &+= 1
             s.meshCache.removeAll()
+            s.references.removeAll()
+            s.residentMeshBytes = 0
             s.textureCache.removeAll()
             s.hdriCache.removeAll()
         }
@@ -361,7 +442,124 @@ public final class GPUResourceCache: @unchecked Sendable {
 
     // MARK: - Mesh Buffers (Shared Across Linked Instances by Content Hash)
 
-    public func meshBuffers(for evaluatedMesh: EvaluatedRenderMesh) -> GPUMeshBuffers? {
+    private static func ranges(_ dm: DisplayMeshHandle) -> [GPUSubmeshRange] {
+        var submeshes: [GPUSubmeshRange] = []
+        let smBuf = dm.submeshes
+        submeshes.reserveCapacity(smBuf.count)
+        for sm in smBuf {
+            submeshes.append(GPUSubmeshRange(
+                materialSlot: sm.materialSlot,
+                indexOffset: Int(sm.indexOffset),
+                indexCount: Int(sm.indexCount)
+            ))
+        }
+        if submeshes.isEmpty && dm.indexCount > 0 {
+            submeshes.append(GPUSubmeshRange(materialSlot: 0, indexOffset: 0, indexCount: dm.indexCount))
+        }
+
+        return submeshes
+    }
+
+    /// Optional sparse vertex update. Copy-on-write is required even on unified memory:
+    /// a prior frame, a pick or an offscreen job may still read the original buffers.
+    /// The provisional result is usable only by later encoders on this command buffer.
+    func encodeSparseUpdate(_ mesh: EvaluatedRenderMesh, previousHash: String,
+                            commandBuffer: any MTLCommandBuffer) -> GPUMeshBuffers? {
+        let key = mesh.evaluatedMeshHash
+        guard key != previousHash else { return nil }
+        let (prior, epoch) = lock.withLock { state in
+            (state.meshCache[key] == nil ? state.meshCache[previousHash]?.buffers : nil, state.epoch)
+        }
+        let dm = mesh.displayMesh
+        guard let prior, prior.vertexCount == dm.vertexCount, prior.indexCount == dm.indexCount,
+              prior.wireIndexCount == dm.wireIndexCount, prior.vertexBuffer.length >= 256 * 1024,
+              let address = dm.vertices.baseAddress else { return nil }
+
+        func matches(_ old: (any MTLBuffer)?, _ indices: UnsafeBufferPointer<UInt32>) -> Bool {
+            if indices.isEmpty { return old == nil }
+            guard let old, let start = indices.baseAddress else { return false }
+            return memcmp(old.contents(), start, old.length) == 0
+        }
+        guard matches(prior.indexBuffer, dm.indices), matches(prior.wireIndexBuffer, dm.wireIndices) else { return nil }
+        let bytes = prior.vertexBuffer.length
+        let previous = prior.vertexBuffer.contents()
+        let source = UnsafeRawPointer(address)
+        let pageSize = 4096
+        var changes: [Range<Int>] = []
+        var upload = 0
+        for start in stride(from: 0, to: bytes, by: pageSize) {
+            let end = min(start + pageSize, bytes)
+            if memcmp(previous + start, source + start, end - start) == 0 { continue }
+            upload += end - start
+            if let last = changes.last, last.upperBound == start {
+                changes[changes.count - 1] = last.lowerBound..<end
+            } else {
+                changes.append(start..<end)
+            }
+            // Dense deformation and highly fragmented edits use the direct upload.
+            if upload > bytes / 2 || changes.count > 512 { return nil }
+        }
+        guard upload > 0 else { return nil }
+
+        func allocate(_ length: Int, _ label: String) -> (any MTLBuffer)? {
+            let size = device.heapBufferSizeAndAlign(length: length, options: .storageModeShared).size
+            guard let lease = try? resourceBroker.acquire(.init(gpuResidencyBytes: max(size, length)),
+                                                          documentID: Self.uploadContext.get()?.documentID),
+                  let buffer = device.makeBuffer(length: length, options: .storageModeShared) else { return nil }
+            buffer.label = label
+            retainLease(lease, on: buffer)
+            return buffer
+        }
+        guard let destination = allocate(bytes, "MacPoly.SparseVertex"),
+              let staging = allocate(upload, "MacPoly.VertexChanges"),
+              let blit = commandBuffer.makeBlitCommandEncoder() else { return nil }
+
+        blit.label = "MacPoly.SparseMeshUpdate"
+        var cursor = 0
+        var offset = 0
+        for range in changes {
+            if cursor < range.lowerBound {
+                blit.copy(from: prior.vertexBuffer, sourceOffset: cursor, to: destination,
+                          destinationOffset: cursor, size: range.lowerBound - cursor)
+            }
+            memcpy(staging.contents() + offset, source + range.lowerBound, range.count)
+            blit.copy(from: staging, sourceOffset: offset, to: destination,
+                      destinationOffset: range.lowerBound, size: range.count)
+            cursor = range.upperBound
+            offset += range.count
+        }
+        if cursor < bytes {
+            blit.copy(from: prior.vertexBuffer, sourceOffset: cursor, to: destination,
+                      destinationOffset: cursor, size: bytes - cursor)
+        }
+        blit.endEncoding()
+        let updated = GPUMeshBuffers(
+            meshHash: key, vertexBuffer: destination, indexBuffer: prior.indexBuffer,
+            wireIndexBuffer: prior.wireIndexBuffer, submeshes: Self.ranges(dm),
+            vertexCount: dm.vertexCount, indexCount: dm.indexCount, wireIndexCount: dm.wireIndexCount,
+            byteSize: prior.byteSize
+        )
+        let transferred = UInt64(upload)
+        lock.withLock { state in
+            state.meshMisses += 1
+            state.meshUploadBytes &+= transferred
+            state.meshBlitBytes &+= UInt64(bytes)
+            state.reusedMeshBytes &+= UInt64(prior.byteSize - bytes)
+        }
+        commandBuffer.addCompletedHandler { [weak self] completed in
+            guard completed.status == .completed, let self else { return }
+            self.lock.withLock { state in
+                guard epoch == state.epoch, state.meshCache[key] == nil else { return }
+                state.accessClock &+= 1
+                state.account(updated, delta: 1)
+                state.meshCache[key] = MeshEntry(buffers: updated, lastAccess: state.accessClock)
+                Self.evictMeshesLRU(state: &state, protectedKeys: [key])
+            }
+        }
+        return updated
+    }
+
+    public func meshBuffers(for evaluatedMesh: EvaluatedRenderMesh, previousMeshHash: String? = nil) -> GPUMeshBuffers? {
         let key = evaluatedMesh.evaluatedMeshHash
         let cached: GPUMeshBuffers? = lock.withLock { s in
             if var entry = s.meshCache[key] {
@@ -395,61 +593,57 @@ public final class GPUResourceCache: @unchecked Sendable {
         let iBytes = iCount * MemoryLayout<UInt32>.stride
         let wBytes = wCount * MemoryLayout<UInt32>.stride
         let totalBytes = vBytes + iBytes + wBytes
-        var required = 0
-        for bytes in [vBytes, iBytes, wBytes] where bytes > 0 {
-            let aligned = device.heapBufferSizeAndAlign(length: bytes, options: .storageModeShared).size
-            guard aligned >= 0, aligned <= Int.max - required else {
-                recordFailure("GPU mesh allocation exceeds addressable storage.")
+        let prior = previousMeshHash.flatMap { hash in lock.withLock { $0.meshCache[hash]?.buffers } }
+        var uploadedBytes = 0
+
+        // Never mutate a buffer in flight. Even equal counts and stable topology IDs do not
+        // imply equal display indices (a deformed n-gon may triangulate differently).
+        func upload(_ address: UnsafeRawPointer?, _ bytes: Int, _ label: String,
+                    reusing previous: (any MTLBuffer)?) -> (any MTLBuffer)? {
+            guard bytes > 0 else { return nil }
+            guard let address else {
+                recordFailure("Missing Metal upload source for \(label).")
                 return nil
             }
-            required += aligned
-        }
-        guard let lease = reserve(max(totalBytes, required)) else { return nil }
-        func upload(_ address: UnsafeRawPointer?, _ bytes: Int, _ label: String) -> (any MTLBuffer)? {
-            guard bytes > 0 else { return nil }
-            guard let address,
-                  let buffer = device.makeBuffer(bytes: address, length: bytes, options: .storageModeShared) else {
+            if let previous, previous.length == bytes,
+               memcmp(address, previous.contents(), bytes) == 0 {
+                return previous
+            }
+            let aligned = device.heapBufferSizeAndAlign(length: bytes, options: .storageModeShared).size
+            guard let lease = reserve(max(bytes, aligned)) else { return nil }
+            guard let buffer = device.makeBuffer(bytes: address, length: bytes, options: .storageModeShared) else {
                 recordFailure("Metal failed to allocate \(bytes) bytes for \(label).")
                 return nil
             }
             buffer.label = "MacPoly.\(label).\(key.prefix(8))"
             retainLease(lease, on: buffer)
+            uploadedBytes += bytes
             return buffer
         }
-        guard let vertexBuffer = upload(dm.vertices.baseAddress, vBytes, "VB") else { return nil }
-        let indexBuffer = upload(dm.indices.baseAddress, iBytes, "IB")
-        let wireIndexBuffer = upload(dm.wireIndices.baseAddress, wBytes, "WireIB")
+        guard let vertexBuffer = upload(dm.vertices.baseAddress, vBytes, "VB", reusing: prior?.vertexBuffer) else { return nil }
+        let indexBuffer = upload(dm.indices.baseAddress, iBytes, "IB", reusing: prior?.indexBuffer)
+        let wireIndexBuffer = upload(dm.wireIndices.baseAddress, wBytes, "WireIB", reusing: prior?.wireIndexBuffer)
         guard iCount == 0 || indexBuffer != nil, wCount == 0 || wireIndexBuffer != nil else { return nil }
-
-        var submeshes: [GPUSubmeshRange] = []
-        let smBuf = dm.submeshes
-        submeshes.reserveCapacity(smBuf.count)
-        for sm in smBuf {
-            submeshes.append(GPUSubmeshRange(
-                materialSlot: sm.materialSlot,
-                indexOffset: Int(sm.indexOffset),
-                indexCount: Int(sm.indexCount)
-            ))
-        }
-        if submeshes.isEmpty && iCount > 0 {
-            submeshes.append(GPUSubmeshRange(materialSlot: 0, indexOffset: 0, indexCount: iCount))
-        }
 
         let buffers = GPUMeshBuffers(
             meshHash: key,
             vertexBuffer: vertexBuffer,
             indexBuffer: indexBuffer,
             wireIndexBuffer: wireIndexBuffer,
-            submeshes: submeshes,
+            submeshes: Self.ranges(dm),
             vertexCount: vCount,
             indexCount: iCount,
             wireIndexCount: wCount,
             byteSize: totalBytes
         )
 
+        let transferred = uploadedBytes
         lock.withLock { s in
             s.accessClock &+= 1
-            s.meshUploadBytes &+= UInt64(totalBytes)
+            s.meshUploadBytes &+= UInt64(transferred)
+            s.reusedMeshBytes &+= UInt64(totalBytes - transferred)
+            if let old = s.meshCache[key] { s.account(old.buffers, delta: -1) }
+            s.account(buffers, delta: 1)
             s.meshCache[key] = MeshEntry(buffers: buffers, lastAccess: s.accessClock)
             Self.evictMeshesLRU(state: &s, protectedKeys: [key])
         }
@@ -840,15 +1034,14 @@ public final class GPUResourceCache: @unchecked Sendable {
     // MARK: - LRU Eviction
 
     private static func evictMeshesLRU(state: inout State, protectedKeys: Set<String>) {
-        var total = state.residentMeshBytes
-        guard total > state.maxMeshCacheBytes else { return }
+        guard state.residentMeshBytes > state.maxMeshCacheBytes else { return }
         let candidates = state.meshCache
             .filter { !protectedKeys.contains($0.key) }
             .sorted { $0.value.lastAccess < $1.value.lastAccess }
         for (key, entry) in candidates {
-            guard total > state.maxMeshCacheBytes else { break }
+            guard state.residentMeshBytes > state.maxMeshCacheBytes else { break }
             state.meshCache.removeValue(forKey: key)
-            total -= entry.buffers.byteSize
+            state.account(entry.buffers, delta: -1)
         }
     }
 

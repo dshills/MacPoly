@@ -84,7 +84,8 @@ public struct ViewportContainerView: View {
                         }
 
                         if editorState.usedReducedSubdivision {
-                            Label("Reduced Viewport Subdivision", systemImage: "exclamationmark.triangle.fill")
+                            Label(editorState.isNavigatingAtReducedDetail ? "Adaptive Subdivision" : "Reduced Viewport Subdivision",
+                                  systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.orange)
                                 .padding(.horizontal, 8)
@@ -289,6 +290,25 @@ public struct ViewportContainerView: View {
             }
             .padding(.horizontal, 3)
             .studioGlassCapsule()
+
+            Menu {
+                Picker("Viewport Detail", selection: $editorState.viewportDetailMode) {
+                    ForEach(ViewportDetailMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+            } label: {
+                Label(editorState.viewportDetailMode.rawValue,
+                      systemImage: editorState.viewportDetailMode == .lockedFull ? "lock.fill" : "square.3.layers.3d")
+                    .font(.caption.weight(.medium))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .studioGlassCapsule()
+            .help("Adaptive lowers subdivision during slow navigation. Full Quality locks the viewport to render detail.")
+            .accessibilityIdentifier("macpoly.viewport.detail")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.viewport.orientationWidget")

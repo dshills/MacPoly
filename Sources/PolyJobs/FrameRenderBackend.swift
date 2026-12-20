@@ -20,6 +20,20 @@ public protocol FrameRenderBackend: Sendable {
         samplesPerPixel: Int,
         transparentBackground: Bool
     ) throws -> Data
+
+    func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
+                     transparentBackground: Bool, cancellationToken: RenderCancellationToken) throws -> Data
+}
+
+extension FrameRenderBackend {
+    /// Existing backends can finish their atomic operation. Multi-pass backends
+    /// also check the same token between passes, before publishing a frame.
+    public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
+                            transparentBackground: Bool, cancellationToken: RenderCancellationToken) throws -> Data {
+        guard !cancellationToken.isCancelled && !Task.isCancelled else { throw RenderJobError.cancelled }
+        return try renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                               transparentBackground: transparentBackground)
+    }
 }
 
 // MARK: - Production Metal Offscreen Backend
@@ -135,7 +149,12 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         samplesPerPixel: Int,
         transparentBackground: Bool
     ) throws -> Data {
-        _ = samplesPerPixel
+        try renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                        transparentBackground: transparentBackground, cancellationToken: RenderCancellationToken())
+    }
+
+    public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
+                            transparentBackground: Bool, cancellationToken: RenderCancellationToken) throws -> Data {
         let output = try tracerLock.withLock { tracer -> PathTraceOutput in
             do {
                 return try tracer.renderFrame(
@@ -144,8 +163,11 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
                     height: height,
                     settings: pathTracerSettings,
                     transparentBackground: transparentBackground,
-                    forRender: true
+                    forRender: true,
+                    isCancelled: { cancellationToken.isCancelled || Task.isCancelled }
                 )
+            } catch is CancellationError {
+                throw RenderJobError.cancelled
             } catch PolyMetalError.noMetalDevice {
                 throw RenderJobError.noMetalDevice
             } catch let jobErr as RenderJobError {
@@ -155,6 +177,7 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
                 throw RenderJobError.gpuRenderFailure(frame: frameIndex, message: error.localizedDescription)
             }
         }
+        guard !cancellationToken.isCancelled && !Task.isCancelled else { throw RenderJobError.cancelled }
         onOutput?(output)
         return output.pngData
     }

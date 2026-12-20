@@ -236,7 +236,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        documentController.newDefaultDocumentAction(nil)
+        if ProcessInfo.processInfo.arguments.contains("--empty") {
+            documentController.newEmptyDocumentAction(nil)
+        } else {
+            documentController.newDefaultDocumentAction(nil)
+        }
         return true
     }
 

@@ -51,7 +51,7 @@ public enum ShaderLibraryLoader {
         do {
             let lib = try device.makeLibrary(source: ShaderSources.macPolyShadersMSL, options: compileOptions)
             guard hasRequiredFunctions(lib) else {
-                throw PolyMetalError.shaderFunctionNotFound("pbr_fragment")
+                throw PolyMetalError.shaderFunctionNotFound("pbr_fragment_instanced")
             }
             return (lib, .embeddedMSLSource)
         } catch let err as PolyMetalError {
@@ -65,14 +65,14 @@ public enum ShaderLibraryLoader {
         let required = [
             "shadow_vertex",
             "shadow_fragment",
-            "mesh_vertex",
-            "pbr_fragment",
-            "wireframe_vertex",
+            "mesh_vertex_instanced",
+            "pbr_fragment_instanced",
+            "wireframe_vertex_instanced",
             "wireframe_fragment",
             "overlay_vertex",
             "overlay_fragment",
             "overlay_point_fragment",
-            "pick_vertex",
+            "pick_vertex_instanced",
             "pick_fragment",
             "fullscreen_vertex",
             "skybox_vertex",
@@ -156,14 +156,14 @@ public final class PipelineCatalog: @unchecked Sendable {
 
         let shadowV = try requireFunction("shadow_vertex")
         let shadowF = try requireFunction("shadow_fragment")
-        let meshV = try requireFunction("mesh_vertex")
-        let pbrF = try requireFunction("pbr_fragment")
-        let wireV = try requireFunction("wireframe_vertex")
+        let meshV = try requireFunction("mesh_vertex_instanced")
+        let pbrF = try requireFunction("pbr_fragment_instanced")
+        let wireV = try requireFunction("wireframe_vertex_instanced")
         let wireF = try requireFunction("wireframe_fragment")
         let overlayV = try requireFunction("overlay_vertex")
         let overlayF = try requireFunction("overlay_fragment")
         let overlayPtF = try requireFunction("overlay_point_fragment")
-        let pickV = try requireFunction("pick_vertex")
+        let pickV = try requireFunction("pick_vertex_instanced")
         let pickF = try requireFunction("pick_fragment")
         let fsV = try requireFunction("fullscreen_vertex")
         let skyV = try requireFunction("skybox_vertex")

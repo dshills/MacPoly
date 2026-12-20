@@ -365,7 +365,7 @@ pkg_100m_bytes = sum(p.stat().st_size for p in pkg_100m.rglob("*") if p.is_file(
 workloads = {}
 
 # 3. 100 MiB local SSD open/save benchmark (5 distinct local copies)
-print("  -> Measuring 100 MiB package copy/save & read latency (5 distinct local copies)...")
+print("  -> Measuring synthetic file copy and hash latency (5 distinct local copies)...")
 copy_trials = 3 if quick else 5
 save_ms = []
 open_ms = []
@@ -390,19 +390,33 @@ for i in range(copy_trials):
     open_ms.append((time.perf_counter() - t1) * 1000.0)
     shutil.rmtree(dst)
 
-workloads["package100MiBStorage"] = {
-    "targetMedianMs": 5000.0,
+workloads["syntheticFileIO"] = {
+    "measurementKind": "synthetic_file_copy_and_hash",
     "payloadBytes": pkg_100m_bytes,
     "payloadMiB": round(pkg_100m_bytes / (1024 * 1024), 2),
     "openReadVerifyMs": summarize_samples(open_ms, "ms"),
     "saveCopyFsyncMs": summarize_samples(save_ms, "ms"),
-    "status": (
-        "pass"
-        if (statistics.median(open_ms) <= 5000.0 and statistics.median(save_ms) <= 5000.0)
-        else "fail"
-    ),
-    "notes": "Measured across distinct local SSD copies with SHA-256 verification and fsync; full .macpoly open/save additionally includes binary mesh parsing.",
+    "status": "unverified",
+    "notes": "Diagnostic only. Synthetic PNG and filler bytes exercise filesystem copying and hashing.",
 }
+
+# Only the native reader and writer exercise real editable document packages.
+# A successful kernel sample does not establish when an interactive view appeared.
+native_storage = (cli_bench_result or {}).get("package100MiBStorage", {})
+storage = {**native_storage, "storageKernelStatus": native_storage.get("status", "unverified")}
+if storage["storageKernelStatus"] == "fail":
+    storage.update(status="fail", reason="Native package verification or timing failed.")
+elif quick:
+    storage.update(status="unverified", reason="Quick run uses a smaller native package and two samples.")
+elif not native_storage or "encodedPackageBytes" not in storage:
+    storage.update(status="unverified", reason="No native result with measured encoded package size.")
+elif abs(storage["encodedPackageBytes"] - 100 * 1024 * 1024) > 1024 * 1024:
+    storage.update(status="fail", reason="Encoded package outside the 100 ± 1 MiB range.")
+elif any(storage.get(key, {}).get("count") != 5 for key in ("latencyMs", "secondaryLatencyMs")):
+    storage.update(status="unverified", reason="Missing five open and replacement samples.")
+else:
+    storage.update(status="unverified", reason="Native decode and save measured. Open to an editable view still needs presentation evidence.")
+workloads["package100MiBStorage"] = storage
 
 # 4. Windmill CLI inspect/validate + render cancellation benchmark (5 trials)
 windmill_pkg = root / "Examples" / "Windmill.macpoly"

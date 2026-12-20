@@ -2437,14 +2437,17 @@ struct MeshVaryings {
     float mask;
     uint vertexIDLo [[flat]];
     uint faceIDLo [[flat]];
+    uint instanceIndex [[flat]];
 };
 
-vertex MeshVaryings mesh_vertex(
+vertex MeshVaryings mesh_vertex_instanced(
     uint vid [[vertex_id]],
+    uint iid [[instance_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms& inst [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]]
 ) {
+    constant InstanceUniforms& inst = instances[iid];
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos4 = inst.modelMatrix * float4(float3(v.position), 1.0f);
     float4 clipPos = frame.viewProjMatrix * worldPos4;
@@ -2464,6 +2467,7 @@ vertex MeshVaryings mesh_vertex(
         length(inst.modelMatrix[2].xyz)
     );
     MeshVaryings out;
+    out.instanceIndex = iid;
     out.position = clipPos;
     out.worldPos = worldPos4.xyz;
     out.localPos = float3(v.position) * objScale;
@@ -2477,11 +2481,11 @@ vertex MeshVaryings mesh_vertex(
     return out;
 }
 
-fragment float4 pbr_fragment(
+fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms& inst [[buffer(2)]],
+    constant InstanceUniforms* instances [[buffer(2)]],
     constant MaterialUniforms& mat [[buffer(3)]],
     constant LightUniform* lights [[buffer(4)]],
     texture2d<float> baseColorTex [[texture(0)]],
@@ -2499,6 +2503,7 @@ fragment float4 pbr_fragment(
     sampler shadowSampler [[sampler(5)]],
     sampler hdriSampler [[sampler(6)]]
 ) {
+    constant InstanceUniforms& inst = instances[in.instanceIndex];
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
@@ -2854,12 +2859,14 @@ struct WireVaryings {
     float4 color;
 };
 
-vertex WireVaryings wireframe_vertex(
+vertex WireVaryings wireframe_vertex_instanced(
     uint vid [[vertex_id]],
+    uint iid [[instance_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms& inst [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]]
 ) {
+    constant InstanceUniforms& inst = instances[iid];
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos4 = inst.modelMatrix * float4(float3(v.position), 1.0f);
     float4 clipPos = frame.viewProjMatrix * worldPos4;
@@ -2937,12 +2944,14 @@ struct PickVaryings {
     uint outID [[flat]];
 };
 
-vertex PickVaryings pick_vertex(
+vertex PickVaryings pick_vertex_instanced(
     uint vid [[vertex_id]],
+    uint iid [[instance_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms& inst [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]]
 ) {
+    constant InstanceUniforms& inst = instances[iid];
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos4 = inst.modelMatrix * float4(float3(v.position), 1.0f);
     PickVaryings out;

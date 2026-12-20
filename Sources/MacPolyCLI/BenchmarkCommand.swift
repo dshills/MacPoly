@@ -53,6 +53,15 @@ internal struct BenchmarkSampleSummary: Sendable, Codable {
     }
 }
 
+/// Storage-only reopen observations. MeshHandle is the reference type owned
+/// by the value-typed snapshot. App window and document lifetimes are separate.
+internal struct StorageReopenReport: Sendable, Codable {
+    let repeatedDecodeMs: BenchmarkSampleSummary
+    let footprintBeforeBytes: UInt64
+    let footprintAfterEachCloseBytes: [UInt64]
+    let retainedDecodedMeshCount: Int
+}
+
 internal struct BenchmarkWorkloadReport: Sendable, Codable {
     let description: String
     let measurementKind: String
@@ -67,6 +76,8 @@ internal struct BenchmarkWorkloadReport: Sendable, Codable {
     let secondaryLatencyMs: BenchmarkSampleSummary?
     let peakFootprintBytes: UInt64?
     let notes: String?
+    var encodedPackageBytes: Int64? = nil
+    var reopen: StorageReopenReport? = nil
 }
 
 internal struct BenchmarkReport: Sendable, Codable {
@@ -135,7 +146,7 @@ internal enum BenchmarkCommand {
 
         // 3. Benchmark: 1,000,000 visible triangles (4 tiled grids) in material preview @ 1920x1080 + 8x 2048^2 textures
         CLIIO.writeStderr("  [3/6] Benchmarking 1M-triangle material preview @ 1920x1080 (8x 2048^2 textures)...\n")
-        let textures8x2048 = generateDeterministicTextures(count: 8, width: 2048, height: 2048, seed: seed)
+        let textures8x2048 = BenchmarkFixtures.generateDeterministicTextures(count: 8, width: 2048, height: 2048, seed: seed)
         let material1MReport = runMaterial1MBenchmark(
             seed: seed,
             textures: textures8x2048,
@@ -172,7 +183,7 @@ internal enum BenchmarkCommand {
             quick: quick
         )
 
-        let peakFootprint = currentPeakFootprintBytes()
+        let peakFootprint = BenchmarkFixtures.currentPeakFootprintBytes()
         let report = BenchmarkReport(
             productVersion: PolyCoreModule.version,
             productBuild: PolyCoreModule.build,
@@ -241,7 +252,7 @@ internal enum BenchmarkCommand {
             )
         }
 
-        let snapshot = buildGridSnapshot(
+        let snapshot = BenchmarkFixtures.buildGridSnapshot(
             meshes: [(grid250k, Transform.identity, nil)],
             materials: [:],
             images: [:]
@@ -303,7 +314,7 @@ internal enum BenchmarkCommand {
                 payloadBytes: nil,
                 latencyMs: BenchmarkSampleSummary(samples: samples),
                 secondaryLatencyMs: nil,
-                peakFootprintBytes: currentPeakFootprintBytes(),
+                peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
                 notes: "Metal render failed: \(error.localizedDescription)"
             )
         }
@@ -322,7 +333,7 @@ internal enum BenchmarkCommand {
             payloadBytes: nil,
             latencyMs: summary,
             secondaryLatencyMs: nil,
-            peakFootprintBytes: currentPeakFootprintBytes(),
+            peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
             notes: "Measured via headless OffscreenRenderer at 1920x1080 (includes GPU readback)."
         )
     }
@@ -352,51 +363,7 @@ internal enum BenchmarkCommand {
             )
         }
 
-        var imagesDict: [ImageID: ImageResource] = [:]
-        for img in textures { imagesDict[img.id] = img }
-
-        var materialsDict: [MaterialID: MaterialResource] = [:]
-        var materialIDs: [MaterialID] = []
-        for idx in 0..<4 {
-            let baseTex = textures.count > idx * 2 ? TextureBinding(imageID: textures[idx * 2].id) : nil
-            let mrTex = textures.count > idx * 2 + 1 ? TextureBinding(imageID: textures[idx * 2 + 1].id) : nil
-            let mat = MaterialResource(
-                name: "BenchMaterial_\(idx)",
-                baseColorFactor: SIMD4<Double>(0.85, 0.85, 0.85, 1.0),
-                metallicFactor: 0.2,
-                roughnessFactor: 0.45,
-                baseColorTexture: baseTex,
-                metallicRoughnessTexture: mrTex
-            )
-            materialsDict[mat.id] = mat
-            materialIDs.append(mat.id)
-        }
-
-        // Four independently seeded 250k-triangle grids tiled in XZ (total 1,000,000 triangles)
-        let offsets: [SIMD3<Double>] = [
-            SIMD3<Double>(-10.5, 0.0, -5.5),
-            SIMD3<Double>( 10.5, 0.0, -5.5),
-            SIMD3<Double>(-10.5, 0.0,  5.5),
-            SIMD3<Double>( 10.5, 0.0,  5.5)
-        ]
-        var meshEntries: [(MeshHandle, Transform, MaterialID?)] = []
-        for idx in 0..<4 {
-            let m = MeshHandle.sinusoidGrid(
-                quadsX: 500,
-                quadsZ: 250,
-                sizeX: 20.0,
-                sizeZ: 10.0,
-                amplitude: 0.15,
-                seed: seed &+ UInt32(idx * 31)
-            )
-            meshEntries.append((m, Transform(translation: offsets[idx]), materialIDs[idx]))
-        }
-
-        let snapshot = buildGridSnapshot(
-            meshes: meshEntries,
-            materials: materialsDict,
-            images: imagesDict
-        )
+        let snapshot = BenchmarkFixtures.buildMaterialSnapshot(seed: seed, textures: textures)
         let evaluator = SceneEvaluator()
         let packet = evaluator.evaluate(snapshot: snapshot, clipID: nil, frame: 0, quality: .full)
 
@@ -454,13 +421,13 @@ internal enum BenchmarkCommand {
                 payloadBytes: nil,
                 latencyMs: BenchmarkSampleSummary(samples: samples),
                 secondaryLatencyMs: nil,
-                peakFootprintBytes: currentPeakFootprintBytes(),
+                peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
                 notes: "Metal render failed: \(error.localizedDescription)"
             )
         }
 
         let summary = BenchmarkSampleSummary(samples: samples)
-        let peakBytes = currentPeakFootprintBytes()
+        let peakBytes = BenchmarkFixtures.currentPeakFootprintBytes()
         let fourGiB: UInt64 = 4 * 1024 * 1024 * 1024
         let passed = (summary.p95 ?? Double.infinity) <= 40.0 && peakBytes <= fourGiB
         return BenchmarkWorkloadReport(
@@ -504,7 +471,7 @@ internal enum BenchmarkCommand {
             )
         }
 
-        let snapshot = buildGridSnapshot(
+        let snapshot = BenchmarkFixtures.buildGridSnapshot(
             meshes: [(grid250k, Transform.identity, nil)],
             materials: [:],
             images: [:]
@@ -538,7 +505,7 @@ internal enum BenchmarkCommand {
                 payloadBytes: nil,
                 latencyMs: BenchmarkSampleSummary(samples: samples),
                 secondaryLatencyMs: nil,
-                peakFootprintBytes: currentPeakFootprintBytes(),
+                peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
                 notes: "Pick pass failed: \(error.localizedDescription)"
             )
         }
@@ -557,7 +524,7 @@ internal enum BenchmarkCommand {
             payloadBytes: nil,
             latencyMs: summary,
             secondaryLatencyMs: nil,
-            peakFootprintBytes: currentPeakFootprintBytes(),
+            peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
             notes: "Headless R32Uint pick buffer render & readback on 250k-triangle scene."
         )
     }
@@ -590,7 +557,7 @@ internal enum BenchmarkCommand {
         let centerID = centerRec.id
         let centerPos = SIMD3<Double>(pgVec3d: centerRec.position)
         let falloffRadius = max(0.05, grid50k.bounds.diagonal * 0.02)
-        let baseSnapshot = buildGridSnapshot(meshes: [(grid50k, Transform.identity, nil)], materials: [:], images: [:])
+        let baseSnapshot = BenchmarkFixtures.buildGridSnapshot(meshes: [(grid50k, Transform.identity, nil)], materials: [:], images: [:])
         guard let meshID = baseSnapshot.meshes.keys.first else {
             return BenchmarkWorkloadReport(
                 description: desc,
@@ -649,7 +616,7 @@ internal enum BenchmarkCommand {
             payloadBytes: nil,
             latencyMs: summary,
             secondaryLatencyMs: nil,
-            peakFootprintBytes: currentPeakFootprintBytes(),
+            peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
             notes: "Measures proportional vertex transform + display triangulation on 50k-triangle grid."
         )
     }
@@ -660,7 +627,8 @@ internal enum BenchmarkCommand {
         seed: UInt32,
         quick: Bool
     ) -> BenchmarkWorkloadReport {
-        let desc = "100 MiB .macpoly package save & open latency (PackageWriter + PackageReader)"
+        let targetMiB = quick ? 32 : 100
+        let desc = "\(targetMiB) MiB package decode and verified atomic replacement (storage only)"
         let tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("macpoly-bench-storage-\(UUID().uuidString.lowercased())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempRoot) }
@@ -685,34 +653,10 @@ internal enum BenchmarkCommand {
             )
         }
 
-        // Build a ~100 MiB valid .macpoly package using real meshes and embedded PNGs
-        var imagesDict: [ImageID: ImageResource] = [:]
-        var materialsDict: [MaterialID: MaterialResource] = [:]
-        for (idx, img) in textures.enumerated() {
-            imagesDict[img.id] = img
-            let mat = MaterialResource(
-                name: "StorageMat_\(idx)",
-                baseColorTexture: TextureBinding(imageID: img.id)
-            )
-            materialsDict[mat.id] = mat
-        }
-
-        let targetBytes: Int64 = quick ? (32 * 1024 * 1024) : (100 * 1024 * 1024)
-        var currentBytes: Int64 = textures.reduce(0) { $0 + Int64($1.encodedBytes.count) }
-        var meshEntries: [(MeshHandle, Transform, MaterialID?)] = [(grid250k, .identity, materialsDict.keys.sorted().first)]
-        if case .success(let encodedGrid) = grid250k.encodeMPMesh() {
-            currentBytes += Int64(encodedGrid.count)
-            // Clone distinct-ID mesh copies as needed to reach the target package payload size
-            var copyIndex = 1
-            while currentBytes < targetBytes && copyIndex < 24 {
-                let clone = grid250k.clone(withNewID: MeshID())
-                meshEntries.append((clone, Transform(translation: SIMD3<Double>(Double(copyIndex) * 2.0, 0, 0)), nil))
-                currentBytes += Int64(encodedGrid.count)
-                copyIndex += 1
-            }
-        }
-
-        let snapshot = buildGridSnapshot(meshes: meshEntries, materials: materialsDict, images: imagesDict)
+        let mib: Int64 = 1_024 * 1_024
+        let targetBytes = Int64(targetMiB) * mib
+        var snapshot = BenchmarkFixtures.buildStorageSnapshot(grid250k: grid250k, textures: textures,
+                                                              seed: seed, targetMiB: targetMiB)
         let fs = BenchmarkLocalFileSystem()
         let writer = PackageWriter(fileSystem: fs)
         let reader = PackageReader(fileSystem: fs)
@@ -720,42 +664,63 @@ internal enum BenchmarkCommand {
         var saveMs: [Double] = []
         var openMs: [Double] = []
         var measuredPayloadBytes: Int64 = 0
-
-        for idx in 0..<trials {
-            let pkgURL = tempRoot.appendingPathComponent("bench_\(idx).macpoly", isDirectory: true)
-            do {
-                let tSave = CFAbsoluteTimeGetCurrent()
-                let writeRes = try writer.write(snapshot: snapshot, to: pkgURL, options: PackageWriteOptions(isSaveCopy: true))
-                saveMs.append((CFAbsoluteTimeGetCurrent() - tSave) * 1000.0)
+        var encodedPackageBytes: Int64 = 0
+        var reopen: StorageReopenReport?
+        do {
+            let seedURL = tempRoot.appendingPathComponent("fixture.macpoly", isDirectory: true)
+            let initial = try writer.write(snapshot: snapshot, to: seedURL)
+            snapshot.generation = initial.generation
+            let expected = snapshot.semanticHash()
+            for idx in 0..<trials {
+                let pkgURL = tempRoot.appendingPathComponent("bench_\(idx).macpoly", isDirectory: true)
+                try FileManager.default.copyItem(at: seedURL, to: pkgURL)
+                defer { try? FileManager.default.removeItem(at: pkgURL) }
+                let manifestURL = pkgURL.appendingPathComponent("manifest.json")
+                let options = PackageWriteOptions(expectedGeneration: initial.generation,
+                                                  expectedFileIdentity: try fs.fileIdentity(at: manifestURL))
+                let start = DispatchTime.now().uptimeNanoseconds
+                let writeRes = try writer.write(snapshot: snapshot, to: pkgURL, options: options)
+                let saved = DispatchTime.now().uptimeNanoseconds
+                let loaded = try reader.read(at: pkgURL)
+                let opened = DispatchTime.now().uptimeNanoseconds
+                saveMs.append(Double(saved - start) / 1_000_000)
+                openMs.append(Double(opened - saved) / 1_000_000)
                 measuredPayloadBytes = writeRes.manifest.inventory.reduce(0) { $0 + Int64($1.bytes) }
-
-                let tOpen = CFAbsoluteTimeGetCurrent()
-                _ = try reader.read(at: pkgURL)
-                openMs.append((CFAbsoluteTimeGetCurrent() - tOpen) * 1000.0)
-
-                try? FileManager.default.removeItem(at: pkgURL)
-            } catch {
-                return BenchmarkWorkloadReport(
-                    description: desc,
-                    measurementKind: "local_ssd_package_io",
-                    status: "fail",
-                    targetP95Ms: nil,
-                    targetMedianMs: 5000.0,
-                    targetPeakFootprintGiB: nil,
-                    targetCleanupMaxMs: nil,
-                    triangleCount: nil,
-                    payloadBytes: measuredPayloadBytes,
-                    latencyMs: BenchmarkSampleSummary(samples: openMs),
-                    secondaryLatencyMs: BenchmarkSampleSummary(samples: saveMs),
-                    peakFootprintBytes: currentPeakFootprintBytes(),
-                    notes: "Package I/O failed: \(error.localizedDescription)"
-                )
+                encodedPackageBytes = measuredPayloadBytes + Int64(try fs.attributes(at: manifestURL).size)
+                guard abs(encodedPackageBytes - targetBytes) <= mib, textures.count == 8, !snapshot.meshes.isEmpty,
+                      loaded.manifest.generation == initial.generation + 1,
+                      loaded.fileIdentity == writeRes.fileIdentity,
+                      loaded.snapshot.documentID == snapshot.documentID, !loaded.requiresRepair,
+                      !loaded.snapshot.isReadOnly, loaded.snapshot.semanticHash() == expected else {
+                    throw StorageError.inventoryMismatch(member: "benchmark",
+                        detail: "Unexpected encoded size (\(encodedPackageBytes) bytes), fixture, generation or reopened contents.")
+                }
             }
+            if !quick {
+                reopen = try repeatedStorageReads(url: seedURL, reader: reader, expected: snapshot)
+            }
+        } catch {
+            return BenchmarkWorkloadReport(
+                description: desc,
+                measurementKind: "local_ssd_package_io",
+                status: "fail",
+                targetP95Ms: nil,
+                targetMedianMs: 5000.0,
+                targetPeakFootprintGiB: nil,
+                targetCleanupMaxMs: nil,
+                triangleCount: nil,
+                payloadBytes: measuredPayloadBytes,
+                latencyMs: BenchmarkSampleSummary(samples: openMs),
+                secondaryLatencyMs: BenchmarkSampleSummary(samples: saveMs),
+                peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
+                notes: "Package I/O failed: \(error.localizedDescription)"
+            )
         }
 
         let openSummary = BenchmarkSampleSummary(samples: openMs)
         let saveSummary = BenchmarkSampleSummary(samples: saveMs)
-        let passed = (openSummary.median ?? Double.infinity) <= 5000.0 && (saveSummary.median ?? Double.infinity) <= 5000.0
+        let passed = (openSummary.median ?? .infinity) <= 5000 && (saveSummary.median ?? .infinity) <= 5000
+            && (quick || reopen?.retainedDecodedMeshCount == 0)
         return BenchmarkWorkloadReport(
             description: desc,
             measurementKind: "local_ssd_package_io",
@@ -768,9 +733,40 @@ internal enum BenchmarkCommand {
             payloadBytes: measuredPayloadBytes,
             latencyMs: openSummary,
             secondaryLatencyMs: saveSummary,
-            peakFootprintBytes: currentPeakFootprintBytes(),
-            notes: "latencyMs = verified PackageReader.read (open); secondaryLatencyMs = durable PackageWriter.write (save). seed=\(seed)."
+            peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
+            notes: "latencyMs measures verified decode through snapshot creation. secondaryLatencyMs measures existing package replacement with staged readback and flushes. Reopen validation is outside both clocks. No usable viewport or cold-launch measurement. seed=\(seed).",
+            encodedPackageBytes: encodedPackageBytes,
+            reopen: reopen
         )
+    }
+
+    private static func repeatedStorageReads(url: URL, reader: PackageReader, expected: DocumentSnapshot) throws -> StorageReopenReport {
+        final class MeshReference {
+            weak var value: MeshHandle?
+            init(_ mesh: MeshHandle) { value = mesh }
+        }
+        var decodeMs: [Double] = []
+        var footprints: [UInt64] = []
+        var retained = 0
+        let baseline = BenchmarkFixtures.footprintBytes().current
+        let expectedHash = expected.semanticHash()
+        for _ in 0..<50 {
+            let handles = try autoreleasepool {
+                let start = DispatchTime.now().uptimeNanoseconds
+                let loaded = try reader.read(at: url)
+                decodeMs.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+                guard loaded.snapshot.documentID == expected.documentID, !loaded.requiresRepair,
+                      loaded.snapshot.generation == expected.generation,
+                      loaded.snapshot.semanticHash() == expectedHash else {
+                    throw StorageError.inventoryMismatch(member: "benchmark", detail: "Repeated open changed the document.")
+                }
+                return loaded.snapshot.meshes.values.map(MeshReference.init)
+            }
+            retained += handles.filter { $0.value != nil }.count
+            footprints.append(BenchmarkFixtures.footprintBytes().current)
+        }
+        return StorageReopenReport(repeatedDecodeMs: BenchmarkSampleSummary(samples: decodeMs),
+            footprintBeforeBytes: baseline, footprintAfterEachCloseBytes: footprints, retainedDecodedMeshCount: retained)
     }
 
     private static func runRenderCancellationBenchmark(
@@ -783,7 +779,7 @@ internal enum BenchmarkCommand {
             .appendingPathComponent("macpoly-bench-cancel-\(UUID().uuidString.lowercased())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tempRoot) }
 
-        let snapshot = buildGridSnapshot(meshes: [(grid50k, .identity, nil)], materials: [:], images: [:])
+        let snapshot = BenchmarkFixtures.buildGridSnapshot(meshes: [(grid50k, .identity, nil)], materials: [:], images: [:])
         let backend: any FrameRenderBackend
         if let renderer, let metalBackend = try? MetalFrameRenderBackend(renderer: renderer) {
             backend = metalBackend
@@ -864,159 +860,9 @@ internal enum BenchmarkCommand {
             payloadBytes: nil,
             latencyMs: summary,
             secondaryLatencyMs: nil,
-            peakFootprintBytes: currentPeakFootprintBytes(),
+            peakFootprintBytes: BenchmarkFixtures.currentPeakFootprintBytes(),
             notes: "Measures time from RenderCancellationToken.cancel() to clean termination and temp-file cleanup."
         )
-    }
-
-    // MARK: - Deterministic Fixture Helpers
-
-    private static func generateDeterministicTextures(
-        count: Int,
-        width: Int,
-        height: Int,
-        seed: UInt32
-    ) -> [ImageResource] {
-        var result: [ImageResource] = []
-        result.reserveCapacity(count)
-
-        for idx in 0..<count {
-            var rgba = [UInt8](repeating: 255, count: width * height * 4)
-            var state = UInt64(seed) ^ (UInt64(idx + 1) &* 0x9E3779B97F4A7C15)
-            // Generate deterministic tiled high-frequency strip repeated across rows for fast PNG encoding
-            var rowPattern = [UInt8](repeating: 255, count: width * 4)
-            for x in 0..<width {
-                state = state &* 6364136223846793005 &+ 1442695040888963407
-                let r = UInt8((state >> 56) & 0xFF)
-                let g = UInt8((state >> 48) & 0xFF)
-                let b = UInt8((state >> 40) & 0xFF)
-                let base = x * 4
-                rowPattern[base] = r
-                rowPattern[base + 1] = g
-                rowPattern[base + 2] = b
-                rowPattern[base + 3] = 255
-            }
-            let rowBytes = width * 4
-            rgba.withUnsafeMutableBytes { dstRaw in
-                rowPattern.withUnsafeBytes { srcRaw in
-                    guard let dstBase = dstRaw.baseAddress, let srcBase = srcRaw.baseAddress else { return }
-                    for y in 0..<height {
-                        let shift = ((y * 7 + idx * 13) % width) * 4
-                        let firstPart = rowBytes - shift
-                        memcpy(dstBase.advanced(by: y * rowBytes), srcBase.advanced(by: shift), firstPart)
-                        if shift > 0 {
-                            memcpy(dstBase.advanced(by: y * rowBytes + firstPart), srcBase, shift)
-                        }
-                    }
-                }
-            }
-            if let png = try? OffscreenRenderer.encodeSRGBPNG(
-                rgba8Bytes: rgba,
-                width: width,
-                height: height,
-                transparentBackground: false
-            ) {
-                let img = ImageResource(
-                    name: String(format: "bench_tex_%02d.png", idx),
-                    format: .png,
-                    width: width,
-                    height: height,
-                    encodedBytes: png
-                )
-                result.append(img)
-            }
-        }
-        return result
-    }
-
-    private static func buildGridSnapshot(
-        meshes: [(mesh: MeshHandle, transform: Transform, materialID: MaterialID?)],
-        materials: [MaterialID: MaterialResource],
-        images: [ImageID: ImageResource]
-    ) -> DocumentSnapshot {
-        let rootColID = CollectionID()
-        var objects: [ObjectID: SceneObject] = [:]
-        var objectOrder: [ObjectID] = []
-        var meshDict: [MeshID: MeshHandle] = [:]
-        var meshNames: [MeshID: String] = [:]
-
-        for (idx, entry) in meshes.enumerated() {
-            let mid = entry.mesh.meshID
-            meshDict[mid] = entry.mesh
-            meshNames[mid] = "Grid_\(idx)"
-            let oid = ObjectID()
-            objects[oid] = SceneObject(
-                id: oid,
-                name: "Grid_\(idx)",
-                collectionID: rootColID,
-                parentID: nil,
-                childOrder: idx,
-                transform: entry.transform,
-                kind: .mesh(MeshObjectData(meshID: mid, materialSlots: [entry.materialID], modifiers: []))
-            )
-            objectOrder.append(oid)
-        }
-
-        let camID = ObjectID()
-        objects[camID] = SceneObject(
-            id: camID,
-            name: "BenchCamera",
-            collectionID: rootColID,
-            parentID: nil,
-            childOrder: meshes.count,
-            transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(0, 14, 20), target: .zero),
-            kind: .camera(CameraData(projection: .perspective(focalLengthMM: 35.0), nearClip: 0.1, farClip: 500.0))
-        )
-        objectOrder.append(camID)
-
-        let lightID = ObjectID()
-        objects[lightID] = SceneObject(
-            id: lightID,
-            name: "BenchSun",
-            collectionID: rootColID,
-            parentID: nil,
-            childOrder: meshes.count + 1,
-            transform: Transform(
-                translation: SIMD3<Double>(10, 20, 10),
-                rotation: Quatd.fromEulerXYZDegrees(SIMD3<Double>(-45, 30, 0)),
-                scale: SIMD3<Double>(1, 1, 1)
-            ),
-            kind: .light(LightData(kind: .directional, color: SIMD3<Double>(1, 0.98, 0.95), intensity: 4.0, castsShadows: true))
-        )
-        objectOrder.append(lightID)
-
-        let rootCol = CollectionNode(id: rootColID, name: "Scene", objectIDs: objectOrder)
-        var renderSettings = RenderSettings(width: 1920, height: 1080, samplesPerPixel: 1)
-        renderSettings.activeCameraID = camID
-
-        return DocumentSnapshot(
-            name: "BenchmarkScene",
-            rootCollectionID: rootColID,
-            collections: [rootColID: rootCol],
-            objects: objects,
-            objectOrder: objectOrder,
-            meshes: meshDict,
-            meshNames: meshNames,
-            materials: materials,
-            images: images,
-            clips: [:],
-            environment: EnvironmentSettings(),
-            renderSettings: renderSettings
-        )
-    }
-
-    private static func currentPeakFootprintBytes() -> UInt64 {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<natural_t>.stride)
-        let kr: kern_return_t = withUnsafeMutablePointer(to: &info) { ptr in
-            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), intPtr, &count)
-            }
-        }
-        guard kr == KERN_SUCCESS else { return 0 }
-        let currentBytes = UInt64(info.phys_footprint)
-        let peakBytes: UInt64 = info.ledger_phys_footprint_peak > 0 ? UInt64(info.ledger_phys_footprint_peak) : 0
-        return max(currentBytes, peakBytes)
     }
 }
 

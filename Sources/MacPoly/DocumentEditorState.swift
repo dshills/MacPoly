@@ -122,6 +122,13 @@ public enum NodeEditorMode: String, CaseIterable, Sendable, Identifiable {
     public var id: String { rawValue }
 }
 
+/// A transient control. Changing viewport detail never edits a modifier or history.
+public enum ViewportDetailMode: String, CaseIterable, Sendable {
+    case adaptive = "Adaptive"
+    case authored = "As Authored"
+    case lockedFull = "Full Quality"
+}
+
 // MARK: - Main-Actor Document Editor Authority (ARCH-02 / EDIT-01 / UI-01)
 
 @MainActor
@@ -165,6 +172,13 @@ public final class DocumentEditorState {
     public var viewportAspectRatio: Double = 16.0 / 9.0
     public var viewportSizePoints: CGSize = CGSize(width: 800, height: 600)
     public var viewportOnly: Bool = false
+    @ObservationIgnored private var detailRecovery: Task<Void, Never>?
+    public var viewportDetailMode: ViewportDetailMode = .adaptive {
+        didSet {
+            if oldValue != viewportDetailMode { reevaluateScene() }
+        }
+    }
+    public var isNavigatingAtReducedDetail: Bool { currentPacket?.quality == .interactive }
     public var showLeftSidebar: Bool
     public var showInspector: Bool
     public var showTimeline: Bool
@@ -435,7 +449,44 @@ public final class DocumentEditorState {
         refreshScene(deferred: false)
     }
 
+    /// Lower subdivision by one level only during expensive camera motion. Once
+    /// reduced, hold that level until navigation stops to avoid oscillating per frame.
+    public func reevaluateNavigation(lastPresentation: ViewportPresentation?) {
+        let target = 1000.0 / 60
+        let prior = lastPresentation.flatMap { sample -> Double? in
+            guard sample.documentID == snapshot.documentID, sample.revision == snapshot.revision else { return nil }
+            return (sample.presentedTime - sample.drawTime) * 1000
+        } ?? 0
+        let overBudget = prior > target || lastEvaluationStats.lastEvaluationMilliseconds > target ||
+            viewportDiagnostics.lastFrameDurationMs > target || lastEvaluationStats.visibleTriangleCount >= 250_000
+        guard viewportDetailMode == .adaptive, !isPlaying, !hasActivePreview,
+              selection.mode == .object,
+              isNavigatingAtReducedDetail || (overBudget && canReduceSubdivision) else {
+            reevaluateScene()
+            return
+        }
+        refreshScene(deferred: false, navigating: true)
+        detailRecovery = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            guard !Task.isCancelled, let self, self.isNavigatingAtReducedDetail else { return }
+            self.reevaluateScene()
+        }
+    }
+
+    private var canReduceSubdivision: Bool {
+        currentPacket?.instances.contains { instance in
+            guard instance.viewportVisible,
+                  let data = snapshot.objects[instance.objectID]?.kind.meshData else { return false }
+            return data.modifiers.contains { modifier in
+                guard modifier.enabled, case .subdivide(let levels, let viewport, _, _) = modifier.kind else { return false }
+                return min(levels, viewport ?? levels) > 0
+            }
+        } ?? false
+    }
+
     public func closeEvaluation() {
+        detailRecovery?.cancel()
+        detailRecovery = nil
         playbackTask?.cancel()
         playbackTask = nil
         isPlaying = false
@@ -445,7 +496,11 @@ public final class DocumentEditorState {
         evaluator.clearCaches()
     }
 
-    private func refreshScene(deferred: Bool) {
+    private func refreshScene(deferred: Bool, navigating: Bool = false) {
+        detailRecovery?.cancel()
+        detailRecovery = nil
+        let quality: EvaluationQuality = viewportDetailMode == .lockedFull ? .viewportFull :
+            (navigating ? .interactive : .viewport)
         previews.cancel()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -499,7 +554,7 @@ public final class DocumentEditorState {
         if deferred {
             playbackEvaluation = previews.submit(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame,
                 selection: selection, cameraOverride: camOverride, cameraObjectID: camObjectID,
-                aspectRatio: viewportAspectRatio, history: history) { [weak self] packet in
+                aspectRatio: viewportAspectRatio, history: history, quality: quality) { [weak self] packet in
                 guard let self else { return }
                 self.playbackFrameCounter += 1
                 self.publishScene(packet, repairIssues: evalSnapshot.repairIssues)
@@ -516,7 +571,7 @@ public final class DocumentEditorState {
             snapshot: evalSnapshot,
             clipID: clipID,
             frame: currentFrame,
-            quality: .viewport,
+            quality: quality,
             selection: selection,
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
