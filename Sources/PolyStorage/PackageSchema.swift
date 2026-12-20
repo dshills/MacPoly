@@ -2086,6 +2086,9 @@ public enum PackageCodec {
                 for cVal in cArr {
                     guard let c = decodeConstraint(cVal), let raw = cVal.objectValue,
                           let known = encodeConstraint(c).objectValue else {
+                        if cVal.objectValue?["kind"]?.stringValue == "childOf" {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Malformed Child Of constraint on \(oName).")
+                        }
                         lossless = false
                         continue
                     }
@@ -3542,6 +3545,9 @@ public enum PackageCodec {
             "kind": .string(c.kind.schemaName)
         ]
         switch c.kind {
+        case .childOf(let target, let inverse):
+            dict["targetObjectID"] = .string(target.uuidString)
+            dict["inverse"] = .array(inverse.values.map { .double($0) })
         case .trackTo(let target, let trackAxis, let upAxis):
             dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
             dict["trackAxis"] = .string(trackAxis.rawValue)
@@ -3600,6 +3606,13 @@ public enum PackageCodec {
 
         let kind: ObjectConstraintKind
         switch kindStr {
+        case "childOf":
+            guard let targetID, d["id"]?.stringValue.flatMap(UUID.init(uuidString:)) != nil,
+                  name != nil, d["enabled"]?.boolValue != nil,
+                  d["influence"]?.doubleValue != nil, (0...1).contains(influence),
+                  let values = d["inverse"]?.arrayValue, values.count == 16,
+                  let inverse = try? ChildOfInverse(values: values.compactMap(\.doubleValue)) else { return nil }
+            kind = .childOf(targetObjectID: targetID, inverse: inverse)
         case "trackTo":
             let ta = d["trackAxis"]?.stringValue.flatMap(TrackAimAxis.init(rawValue:)) ?? .negZ
             let ua = d["upAxis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y

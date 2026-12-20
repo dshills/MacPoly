@@ -334,6 +334,15 @@ public struct InspectorView: View {
                         .foregroundStyle(.secondary)
                     Spacer()
                     Menu {
+                        Menu("Child Of") {
+                            ForEach(otherObjects, id: \.id) { target in
+                                Button(target.name) {
+                                    ChildOfControls.bind(editor: editorState, owner: obj.id, target: target.id)
+                                }
+                            }
+                        }
+                        .disabled(otherObjects.isEmpty)
+                        .help("Choose a target and preserve this pose with Set Inverse.")
                         Button("Track To (Aim At Target)") {
                             let c = ObjectConstraint(kind: .trackTo(targetObjectID: otherObjects.first?.id, trackAxis: .negZ, upAxis: .y))
                             _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
@@ -400,6 +409,7 @@ public struct InspectorView: View {
                                 ))
                                 .toggleStyle(.checkbox)
                                 .labelsHidden()
+                                .accessibilityLabel("Enable \(c.name)")
                                 Text(c.name)
                                     .font(.caption.weight(.semibold))
                                 Spacer()
@@ -415,6 +425,9 @@ public struct InspectorView: View {
 
                             // Target Object Picker for target-based constraints
                             switch c.kind {
+                            case .childOf(let target, let inverse):
+                                ChildOfControls(editor: editorState, owner: obj.id, constraint: c,
+                                                target: target, inverse: inverse, choices: otherObjects)
                             case .trackTo(let tid, let ta, let ua):
                                 Picker("Target", selection: Binding<ObjectID?>(
                                     get: { tid },
@@ -491,6 +504,7 @@ public struct InspectorView: View {
                                         _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
                                     }
                                 ), in: 0...1)
+                                .accessibilityLabel("\(c.name) influence")
                                 Text("\(Int((c.influence * 100).rounded()))%")
                                     .font(.caption2.monospacedDigit())
                                     .frame(width: 32, alignment: .trailing)

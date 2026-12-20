@@ -1,0 +1,343 @@
+{
+  "cases": [
+    {
+      "blender": {
+        "build": "02f0899d78e3",
+        "rows": [
+          {
+            "countVEFC": [
+              33282,
+              66048,
+              32768,
+              131072
+            ],
+            "name": "mirror",
+            "publishNS": 545500,
+            "readNS": 1499708,
+            "readSums": [
+              0.0,
+              -28.94725007127954,
+              0.0,
+              81920.0,
+              65536.0
+            ]
+          },
+          {
+            "countVEFC": [
+              66564,
+              132096,
+              65536,
+              262144
+            ],
+            "name": "array",
+            "publishNS": 750958,
+            "readNS": 2962959,
+            "readSums": [
+              432666.0,
+              -57.89450014255908,
+              0.0,
+              163840.0,
+              131072.0
+            ]
+          },
+          {
+            "countVEFC": [
+              66049,
+              131584,
+              65536,
+              262144
+            ],
+            "name": "subdivide",
+            "publishNS": 17043917,
+            "readNS": 3063625,
+            "readSums": [
+              132098.0,
+              -57.63191894686133,
+              0.0,
+              163840.0,
+              131072.0
+            ]
+          },
+          {
+            "countVEFC": [
+              528392,
+              1052672,
+              524288,
+              2097152
+            ],
+            "name": "stack",
+            "publishNS": 141215250,
+            "readNS": 23672458,
+            "readSums": [
+              2377764.0,
+              -461.0553498440786,
+              0.0,
+              1310720.0,
+              1048576.0
+            ]
+          },
+          {
+            "countVEFC": [
+              528392,
+              1052672,
+              524288,
+              2097152
+            ],
+            "name": "edited",
+            "publishNS": 37069625,
+            "readNS": 21665167,
+            "readSums": [
+              3434548.0,
+              -461.0553498440786,
+              0.0,
+              1310720.0,
+              1048576.0
+            ]
+          },
+          {
+            "countVEFC": [
+              528392,
+              1052672,
+              524288,
+              2097152
+            ],
+            "name": "applied",
+            "publishNS": 39487375,
+            "readNS": 22827750,
+            "readSums": [
+              3434548.0,
+              -461.0553498440786,
+              0.0,
+              1310720.0,
+              1048576.0
+            ]
+          }
+        ],
+        "version": "5.3.0"
+      },
+      "block": 0,
+      "n": 128,
+      "native": [
+        {
+          "countVEFC": [
+            33282,
+            66048,
+            32768,
+            131072
+          ],
+          "counters": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "name": "mirror",
+          "publishNS": 11378042,
+          "readNS": 137625,
+          "readSums": [
+            0,
+            -28.947249936115572,
+            0,
+            81920,
+            65536
+          ]
+        },
+        {
+          "countVEFC": [
+            66564,
+            132096,
+            65536,
+            262144
+          ],
+          "counters": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "name": "array",
+          "publishNS": 16526000,
+          "readNS": 256500,
+          "readSums": [
+            432666,
+            -57.89449987223014,
+            0,
+            163840,
+            131072
+          ]
+        },
+        {
+          "countVEFC": [
+            66049,
+            131584,
+            65536,
+            262144
+          ],
+          "counters": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "name": "subdivide",
+          "publishNS": 17047542,
+          "readNS": 252292,
+          "readSums": [
+            132098,
+            -57.63191880572982,
+            0,
+            163840,
+            131072
+          ]
+        },
+        {
+          "countVEFC": [
+            528392,
+            1052672,
+            524288,
+            2097152
+          ],
+          "counters": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "name": "stack",
+          "publishNS": 147637875,
+          "readNS": 2024584,
+          "readSums": [
+            2377764,
+            -461.05535044585446,
+            0,
+            1310720,
+            1048576
+          ]
+        },
+        {
+          "countVEFC": [
+            528392,
+            1052672,
+            524288,
+            2097152
+          ],
+          "counters": [
+            1,
+            0,
+            1,
+            0
+          ],
+          "name": "edited",
+          "publishNS": 158332083,
+          "readNS": 2347875,
+          "readSums": [
+            3434548,
+            -461.05535044585446,
+            0,
+            1310720,
+            1048576
+          ]
+        },
+        {
+          "countVEFC": [
+            528392,
+            1052672,
+            524288,
+            2097152
+          ],
+          "counters": [],
+          "name": "applied",
+          "publishNS": 900138542,
+          "readNS": 2484208,
+          "readSums": [
+            3434548,
+            -461.05535044585446,
+            0,
+            1310720,
+            1048576
+          ]
+        }
+      ],
+      "order": [
+        "native",
+        "blender"
+      ],
+      "verified": {
+        "applied": {
+          "components": 8,
+          "creases": 0,
+          "maxNormalDegrees": 0.00021837253467788735,
+          "maxPositionMeters": 2.414307362363921e-08,
+          "maxUV": 0.0,
+          "seams": 2048
+        },
+        "array": {
+          "components": 4,
+          "creases": 0,
+          "maxNormalDegrees": 4.306270419866739e-05,
+          "maxPositionMeters": 7.440557669990966e-09,
+          "maxUV": 0.0,
+          "seams": 512
+        },
+        "edited": {
+          "components": 8,
+          "creases": 0,
+          "maxNormalDegrees": 0.00021837253467788735,
+          "maxPositionMeters": 2.414307362363921e-08,
+          "maxUV": 0.0,
+          "seams": 2048
+        },
+        "mirror": {
+          "components": 2,
+          "creases": 0,
+          "maxNormalDegrees": 4.306270419866739e-05,
+          "maxPositionMeters": 7.440557669990966e-09,
+          "maxUV": 0.0,
+          "seams": 256
+        },
+        "stack": {
+          "components": 8,
+          "creases": 0,
+          "maxNormalDegrees": 0.00021837253467788735,
+          "maxPositionMeters": 2.414307362363921e-08,
+          "maxUV": 0.0,
+          "seams": 2048
+        },
+        "subdivide": {
+          "components": 1,
+          "creases": 0,
+          "maxNormalDegrees": 0.00021837253467788735,
+          "maxPositionMeters": 2.414307362363921e-08,
+          "maxUV": 0.0,
+          "seams": 256
+        }
+      }
+    }
+  ],
+  "crease": false,
+  "diagnosticOnly": true,
+  "recipe": {
+    "height": 0.15,
+    "quads": [
+      128,
+      128
+    ],
+    "seamU": 0.5,
+    "size": [
+      2,
+      2
+    ],
+    "test": "W01",
+    "translateX": 2
+  },
+  "seed": 421,
+  "sha256": {
+    "Blender": "53c8e8266f4e3f619a7c3e87c3a8d34a846339d50f55ebe193cf9ad3528153da",
+    "curved.py": "08d41d63551faf65859f457b68483ffe687d79eb3f93eec4ff93752bfbf37965",
+    "curved.swift": "9fc0385fbe1e4643c485f4a349dc65f45600cda898af5b5e34e4287a2265ca3a",
+    "libPolyCore.a": "08404adc90fed610860dc0598d4b705de9f6a07b2e6bae4eaf3cfa8653212ad8",
+    "libPolyEvaluation.a": "a2a2e665179a04c5568f4af553c04094cf05eb64994bf042500a8c865f8d4f2a",
+    "libPolyGeometry.a": "e72000a3cb96724f704a63a06e137d5fbfde240182e8e73486a53bd32fec52ec",
+    "v1.json": "4cfb20c236c588be573e8966874afd5b444278554e1711426ad97c7962ab04ed"
+  }
+}

@@ -8,11 +8,22 @@ import PolyEvaluation
 public enum ConstrainedMotion {
     public typealias Sample = (tick: Int64, transform: Transform)
 
+    // A zero authored influence can be keyed or driven above zero.
+    private static func needsSampling(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
+        guard constraint.enabled else { return false }
+        if constraint.influence > 0 { return true }
+        guard case .childOf = constraint.kind, let animation = snapshot.propertyAnimation else { return false }
+        func matches(_ path: AnimatedPath) -> Bool {
+            path.channel == .constraintInfluence && path.element == constraint.id
+        }
+        return animation.curves.contains { matches($0.target) } || animation.drivers.contains { matches($0.target) }
+    }
+
     /// A scene placement is inherited exactly once at the object hierarchy root.
     /// The file formats have no separate node for this transform.
     static func requiresEvaluatedLocal(_ id: ObjectID, in snapshot: DocumentSnapshot) -> Bool {
         guard let object = snapshot.objects[id] else { return false }
-        if object.constraints.contains(where: { $0.enabled && $0.influence > 0 }) { return true }
+        if object.constraints.contains(where: { needsSampling($0, in: snapshot) }) { return true }
         return object.parentID == nil && (snapshot.placementTransform(for: object.collectionID) ?? .identity) != .identity
     }
 
@@ -22,9 +33,10 @@ public enum ConstrainedMotion {
         var notes = [String]()
         for id in snapshot.objectOrder where ids.contains(id) {
             guard let object = snapshot.objects[id] else { continue }
-            for constraint in object.constraints where constraint.enabled && constraint.influence > 0 {
+            for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
                 let channels: String
                 switch constraint.kind {
+                case .childOf: channels = "translation, rotation and scale"
                 case .copyLocation, .limitLocation, .orbitAround: channels = "translation"
                 case .trackTo, .copyRotation, .limitRotation: channels = "rotation"
                 case .copyScale: channels = "scale"
@@ -57,17 +69,8 @@ public enum ConstrainedMotion {
             guard visited.insert(id).inserted, let object = snapshot.objects[id] else { continue }
             if timeDriven(object) { return object }
             if let parent = object.parentID { pending.append(parent) }
-            for constraint in object.constraints where constraint.enabled && constraint.influence > 0 {
-                switch constraint.kind {
-                case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _),
-                     .copyRotation(let target, _, _, _), .copyScale(let target, _, _, _),
-                     .orbitAround(let target, _, _, _, _):
-                    if let target { pending.append(target) }
-                case .followCurve(let target, _, _, _):
-                    pending.append(target)
-                case .followPath, .limitLocation, .limitRotation:
-                    break
-                }
+            for constraint in object.constraints where needsSampling(constraint, in: snapshot) {
+                if let target = constraint.kind.dependency { pending.append(target) }
             }
         }
         return nil
@@ -81,7 +84,7 @@ public enum ConstrainedMotion {
             var candidate: ObjectID? = id
             var visited = Set<ObjectID>()
             while let current = candidate, visited.insert(current).inserted, let obj = snapshot.objects[current] {
-                if animated.contains(current) || obj.constraints.contains(where: { $0.enabled && $0.influence > 0 }) { return true }
+                if animated.contains(current) || obj.constraints.contains(where: { needsSampling($0, in: snapshot) }) { return true }
                 candidate = obj.parentID
             }
             return false
@@ -166,8 +169,8 @@ public enum ConstrainedMotion {
         guard Double(last) - Double(clip.startFrame) < Double(capacity), last >= clip.startFrame else { throw exhausted }
         var ticks = Set((clip.startFrame...last).map { clip.tick(atFrame: $0) })
         var holds = Set<Int64>()
-        for track in clip.tracks where track.target.isTransformChannel {
-            let keys = track.keyframes.sorted { $0.tick < $1.tick }
+        func markKeys(_ source: [Keyframe]) throws {
+            let keys = source.sorted { $0.tick < $1.tick }
             for (index, key) in keys.enumerated() {
                 guard key.tick >= clip.startTick, key.tick <= (clip.terminalKeyTick ?? clip.endTick) else { continue }
                 guard ticks.count <= capacity, abs(Double(key.tick)) < 1e16 else { throw exhausted }
@@ -177,6 +180,13 @@ public enum ConstrainedMotion {
                     holds.insert(key.tick)
                 }
             }
+        }
+        for track in clip.tracks where track.target.isTransformChannel {
+            try markKeys(track.keyframes)
+        }
+        for curve in snapshot.propertyAnimation?.curves ?? []
+            where curve.clipID == clip.id && curve.target.channel == .constraintInfluence {
+            try markKeys(curve.keys)
         }
         // Keep adjacent strip starts, fades, repeated seams and source events
         // distinct. The nearest tick and both neighbours bracket any jump.

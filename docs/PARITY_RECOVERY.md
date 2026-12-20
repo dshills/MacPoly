@@ -22,6 +22,7 @@ The reader version in a package is independent of the application version. MacPo
 | 1.9.0 | Compositor graph |
 | 1.10.0 | Drawing, tracking, sequencer |
 | 1.11.0 | Asset libraries and version 2 sequences with per-strip framing |
+| 1.12.0 | Child Of constraints and compositor denoising |
 
 ## Interrupted edits or damaged packages
 

@@ -51,6 +51,45 @@ final class DeformationCacheTests: XCTestCase {
         XCTAssertEqual(try packet(mesh).renderCacheKey, second.renderCacheKey)
     }
 
+    func testReplicaStackDefersOnlyTheOutputDigestAndInvalidatesAtConstantRevision() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.plane(id: data.meshID, width: 2, depth: 2, segX: 6, segZ: 4)
+        let evaluator = SceneEvaluator(mode: .differential)
+        func packet(_ base: MeshHandle, _ axis: Axis3D, _ count: Int) throws -> EvaluatedRenderMesh {
+            scene.meshes[data.meshID] = base
+            data.modifiers = [
+                .init(kind: .mirror(axis: axis, weldCenter: false, weldTolerance: 0.001, bisect: false)),
+                .init(kind: .array(count: count, offset: SIMD3(3,0,0), rotationDegrees: .zero, scale: SIMD3(repeating: 1))),
+                .init(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: false))
+            ]
+            scene.objects[id]?.kind = .mesh(data)
+            let result = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+            XCTAssertFalse(result.hasBlockingErrors)
+            XCTAssertEqual(result.stats.replayDifferences, [])
+            let key = try XCTUnwrap(result.instances.first { $0.objectID == id }?.contentKey)
+            let output = try XCTUnwrap(result.meshes[key])
+            XCTAssertEqual(output.renderCacheKey, EvaluatedRenderMesh.stackNamespace + key)
+            XCTAssertEqual(output.canonicalContentKey, key)
+            XCTAssertEqual(output.evaluatedMeshHash, output.meshHandle.contentHashHex)
+            return output
+        }
+        let first = try packet(mesh, .x, 2)
+        let again = try packet(mesh, .x, 2)
+        XCTAssertTrue(first.displayMesh === again.displayMesh)
+        let edited = try packet(mesh, .z, 2)
+        XCTAssertNotEqual(first.renderCacheKey, edited.renderCacheKey)
+        XCTAssertNotEqual(first.evaluatedMeshHash, edited.evaluatedMeshHash)
+        let more = try packet(mesh, .z, 4)
+        XCTAssertEqual(edited.triangleCount * 2, more.triangleCount)
+        let layer = try mesh.addingUVLayer(name: "Shift", coordinates:
+            Array(repeating: SIMD2<Float>(0.7, 0.2), count: mesh.cornerCount)).settingRenderUVLayer(1)
+        let uv = try packet(layer, .z, 4)
+        XCTAssertNotEqual(more.renderCacheKey, uv.renderCacheKey)
+        XCTAssertEqual(uv.displayMesh.vertices[0].uv.x, 0.7, accuracy: 1e-6)
+    }
+
     func testJointChangesAndSkinWeightEditsUseFinalPositions() throws {
         var scene = DocumentSnapshot.makeDefault()
         let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)

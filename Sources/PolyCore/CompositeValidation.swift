@@ -43,6 +43,8 @@ private extension CompositeOperation {
             valid = finite(gain) && finite(offset)
         case .key(let color, let tolerance, let softness):
             valid = finite(color) && (0...32).contains(tolerance) && (0...32).contains(softness)
+        case .denoise(let radius, let strength, _):
+            valid = (1...8).contains(radius) && (0...1).contains(strength)
         case .blur(let radius, _):
             valid = (0...256).contains(radius)
         case .glare(let radius, let threshold, let intensity):

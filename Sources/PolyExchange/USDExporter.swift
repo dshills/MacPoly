@@ -105,7 +105,7 @@ public enum USDExporter {
         }
         if let properties = snapshot.propertyAnimation, !properties.isEmpty, frame == nil {
             let paths = properties.curves.map(\.target) + properties.drivers.map(\.target)
-            if paths.contains(where: { [.locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ].contains($0.channel) }) {
+            if paths.contains(where: { [.locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ, .constraintInfluence].contains($0.channel) }) {
                 subjects.formUnion(includedIDs)
             }
             losses.append(ExchangeLossItem(code: .animation,

@@ -28,6 +28,11 @@ private struct PropertyChoice: Identifiable {
         for id in [host] + doc.objectOrder.filter({ $0 != host }) {
             guard let object = doc.objects[id] else { continue }
             let owner = id.rawValue
+            for (index, constraint) in object.constraints.enumerated() {
+                if case .childOf = constraint.kind {
+                    add(owner, object.name + " · " + constraint.name + " #\(index + 1)", [.constraintInfluence], element: constraint.id)
+                }
+            }
             add(owner, object.name, [.locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ])
             switch object.kind {
             case .light: add(owner, object.name, [.lightIntensity, .lightRed, .lightGreen, .lightBlue])

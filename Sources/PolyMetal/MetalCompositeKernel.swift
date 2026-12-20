@@ -125,6 +125,12 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
                 let exponent = (bits >> 23) & 255
                 if exponent == 0 || exponent == 255 { bits ^= 1 << 23 }
                 mode = [24, bits, 0, 0]
+            case .denoise(let radius, let strength, let guidance):
+                try operation.validate()
+                // Zero disables a guide. Otherwise the lane addresses its input slot.
+                mode = [25, UInt32(radius), guidance.usesAlbedo ? 1 : 0,
+                        guidance.usesNormal ? (guidance.usesAlbedo ? 2 : 1) : 0]
+                a.x = strength
             case .input, .group, .toDisplay8, .fromDisplay8, .legacyGrade: return nil
             }
             guard (0..<4).allSatisfy({ a[$0].isFinite && b[$0].isFinite && c[$0].isFinite && d[$0].isFinite }) else {
@@ -149,7 +155,7 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
             width: min(canvas.width, region.x + region.width + halo) - max(0, region.x - halo),
             height: min(canvas.height, region.y + region.height + halo) - max(0, region.y - halo))
         for (index,input) in inputs.enumerated() {
-            let needed = index == 0 ? support : region
+            let needed = index == 0 || params.mode.x == 25 ? support : region
             let r = input.region
             guard r.fits(canvas.width,canvas.height), input.pixels.count == r.width * r.height,
                   r.x <= needed.x, r.y <= needed.y,

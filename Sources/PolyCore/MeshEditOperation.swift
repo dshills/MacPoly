@@ -462,14 +462,7 @@ public extension MeshEditOperation {
             throw PolyCoreError.invalidOperation("Choose distinct objects to join.")
         }
         for object in snapshot.objects.values where !deleting.contains(object.id) {
-            let targets = object.constraints.compactMap { constraint -> ObjectID? in
-                switch constraint.kind {
-                case .trackTo(let id, _, _), .copyLocation(let id, _, _, _, _), .copyRotation(let id, _, _, _),
-                     .copyScale(let id, _, _, _), .orbitAround(let id, _, _, _, _): return id
-                case .followCurve(let id, _, _, _): return id
-                default: return nil
-                }
-            }
+            let targets = object.constraints.compactMap { $0.kind.dependency }
             let modifiers = object.kind.meshData?.modifiers.compactMap { $0.kind.targetObjectID } ?? []
             guard deleting.isDisjoint(with: targets), deleting.isDisjoint(with: modifiers) else {
                 throw PolyCoreError.invalidOperation("Reassign the constraint or modifier targeting a joined object first.")

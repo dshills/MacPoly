@@ -30,3 +30,37 @@ final class CompositeGraphStorageTests: XCTestCase {
         XCTAssertEqual(try PackageReader().read(at: package).snapshot.compositeGraph, first.compositeGraph)
     }
 }
+
+extension CompositeGraphStorageTests {
+    func testDenoiseReaderIncludesIsolatedGuideReadersAndGroupMembers() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let canvas = CompositeCanvas(width: 64, height: 64)
+        let plain = CompositeNode(.solid(.one))
+        var graphs: [CompositeGraph] = [.denoising(canvas: canvas), .denoising(canvas: canvas, guidance: .both)]
+        for socket in [CompositeSocket.normal, .albedo] {
+            let isolated = CompositeNode(.input(.init("Render", pass: socket.rawValue, socket: socket)))
+            graphs.append(.init(canvas: canvas, nodes: [plain, isolated], links: [],
+                                outputs: [.init("Beauty", node: plain.id)]))
+        }
+        let group = CompositeNode(.group(name: "Filter", operations: [
+            .denoise(radius: 1, strength: 0.5, guidance: .image)
+        ]))
+        graphs.append(.init(canvas: canvas, nodes: [plain, group], links: [plain.link(to: group)],
+                            outputs: [.init("Beauty", node: group.id)]))
+        for (index, graph) in graphs.enumerated() {
+            let package = folder.appendingPathComponent("Graph-\(index).macpoly")
+            var doc = DocumentSnapshot.makeDefault()
+            doc.compositeGraph = graph
+            let manifest = try PackageWriter().write(snapshot: doc, to: package).manifest
+            XCTAssertEqual(manifest.minimumReaderVersion, "1.12.0")
+            XCTAssertTrue(manifest.requiredFeatures.contains("composite-denoise.v1"))
+            XCTAssertTrue(manifest.requiredFeatures.contains("composite-graph.v1"))
+            let loaded = try PackageReader().read(at: package).snapshot
+            XCTAssertEqual(loaded.compositeGraph, graph)
+            XCTAssertEqual(loaded.semanticHash(), doc.semanticHash())
+            XCTAssertFalse(loaded.isReadOnly)
+        }
+    }
+}

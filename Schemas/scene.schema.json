@@ -1321,6 +1321,27 @@
         "locked"
       ],
       "properties": {
+        "constraints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "if": { "required": ["kind"], "properties": { "kind": { "const": "childOf" } } },
+            "then": {
+              "required": ["id", "name", "enabled", "influence", "targetObjectID", "inverse"],
+              "properties": {
+                "id": { "$ref": "#/$defs/uuid" },
+                "name": { "type": "string" },
+                "enabled": { "type": "boolean" },
+                "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                "targetObjectID": { "$ref": "#/$defs/uuid" },
+                "inverse": {
+                  "description": "Affine inverse of the evaluated target at bind time, in column-major order.",
+                  "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" }
+                }
+              }
+            }
+          }
+        },
         "id": {
           "$ref": "#/$defs/uuid"
         },

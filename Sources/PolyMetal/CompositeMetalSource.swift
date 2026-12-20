@@ -46,6 +46,53 @@ inline float4 over_pixel(float4 front, float4 back) {
     return front + back * (1.0f - front.a);
 }
 
+inline float3 guide_direction(float3 v) {
+    float n = dot(v,v);
+    return n > 1e-8f ? v / sqrt(n) : float3(0);
+}
+
+inline float4 denoise_pixel(device const float4 *source, int2 point, constant CompositeParameters& p) {
+    float4 center = read_pixel(source,point,0,p);
+    if (p.a.x == 0) return center;
+    if (center.a <= 0) return float4(0);
+    if (center.a < 1e-8f) return center;
+    float3 c = center.rgb / center.a;
+    float peak = max(abs(c.r),max(abs(c.g),abs(c.b)));
+    float3 a = p.mode.z ? read_pixel(source,point,p.mode.z,p).rgb : float3(0);
+    float3 n = p.mode.w ? guide_direction(read_pixel(source,point,p.mode.w,p).rgb) : float3(0);
+    int radius = int(p.mode.y);
+    float spatial = 2.0f / float(radius*radius);
+    float4 sum = center;
+    int2 lower = max(int2(0),point-radius);
+    int2 upper = min(p.canvas.xy-1,point+radius);
+    for (int j = lower.y; j <= upper.y; ++j) {
+        for (int i = lower.x; i <= upper.x; ++i) {
+            int2 q = int2(i,j);
+            if (all(q == point)) continue;
+            float4 sample = read_pixel(source,q,0,p);
+            if (sample.a < 1e-8f) continue;
+            float3 color = sample.rgb / sample.a;
+            float otherPeak = max(abs(color.r),max(abs(color.g),abs(color.b)));
+            float3 delta = (color-c) / max(0.125f,min(peak,otherPeak));
+            float opacity = sample.a - center.a;
+            int2 d = point-q;
+            float metric = spatial * float(d.x*d.x + d.y*d.y);
+            metric += 3.0f * dot(delta,delta) + 8.0f * opacity * opacity;
+            if (p.mode.z) {
+                float3 da = read_pixel(source,q,p.mode.z,p).rgb - a;
+                metric += 24.0f * dot(da,da);
+            }
+            if (p.mode.w) {
+                float3 dn = guide_direction(read_pixel(source,q,p.mode.w,p).rgb) - n;
+                metric += 12.0f * dot(dn,dn);
+            }
+            sum += sample * exp(-metric);
+        }
+    }
+    float3 filtered = sum.rgb * (center.a/sum.a);
+    return float4(center.rgb + (filtered-center.rgb)*p.a.x, center.a);
+}
+
 kernel void composite_tile(constant CompositeParameters& p [[buffer(0)]],
                            device const float4 *source [[buffer(1)]],
                            device float4 *dest [[buffer(2)]],
@@ -65,6 +112,8 @@ kernel void composite_tile(constant CompositeParameters& p [[buffer(0)]],
     } else if (operation == 4) {
         uint code = as_type<uint4>(source[address_of(point, 0, p)]).x;
         result = float4(code == p.mode.y ? 1.0f : 0.0f);
+    } else if (operation == 25) {
+        result = denoise_pixel(source,point,p);
     } else if (operation == 24) {
         float4 pairs = source[address_of(point, 0, p)];
         uint4 ids = as_type<uint4>(pairs);

@@ -107,6 +107,8 @@ struct CompositePlanes {
             }
             required = ["R","G","B"]
             if film.channels[channel("A")] != nil { required.append("A") }
+        case .normal: required = ["X", "Y", "Z"]
+        case .albedo: required = ["R", "G", "B"]
         case .motion:
             required = ["X", "Y"]
             if film.channels[channel("Z")] != nil { required += ["Z", "W"] }

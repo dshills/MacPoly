@@ -17,7 +17,15 @@ public struct CompositeCanvas: Codable, Sendable, Hashable {
 }
 
 public enum CompositeSocket: String, Codable, Sendable, Hashable {
-    case color, straight, depth, mask, motion, id, crypto, display8
+    case color, straight, depth, mask, motion, id, crypto, display8, normal, albedo
+}
+
+/// Guide passes contain surface properties, independent of beauty alpha.
+public enum CompositeGuidance: String, Codable, CaseIterable, Sendable, Hashable {
+    case image, albedo, normal, both
+
+    public var usesAlbedo: Bool { self == .albedo || self == .both }
+    public var usesNormal: Bool { self == .normal || self == .both }
 }
 
 public enum CompositeEdge: String, Codable, Sendable, Hashable {
@@ -75,6 +83,7 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
     case toDisplay8
     case legacyGrade(CompositorPipeline)
     case fromDisplay8
+    case denoise(radius: Int, strength: Float, guidance: CompositeGuidance)
 
     public var ports: [(name: String, socket: CompositeSocket)] {
         switch self {
@@ -87,6 +96,13 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
         case .depthCombine: [("A", .color), ("DepthA", .depth), ("B", .color), ("DepthB", .depth)]
         case .mix: [("A", .color), ("B", .color)]
         case .defocus: [("Image", .color), ("Depth", .depth)]
+        case .denoise(_, _, let guidance):
+            switch guidance {
+            case .image: [("Image", .color)]
+            case .albedo: [("Image", .color), ("Albedo", .albedo)]
+            case .normal: [("Image", .color), ("Normal", .normal)]
+            case .both: [("Image", .color), ("Albedo", .albedo), ("Normal", .normal)]
+            }
         case .vectorBlur: [("Image", .color), ("Vector", .motion)]
         case .straightGrade, .premultiply: [("Image", .straight)]
         case .legacyGrade, .fromDisplay8: [("Image", .display8)]
@@ -106,8 +122,18 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
 
     public var halo: Int {
         switch self {
-        case .blur(let r, _), .glare(let r, _, _), .defocus(_, _, let r), .vectorBlur(_, _, let r): r
+        case .blur(let r, _), .glare(let r, _, _), .defocus(_, _, let r), .vectorBlur(_, _, let r),
+             .denoise(let r, _, _): r
         default: 0
+        }
+    }
+
+    public var requiresDenoiseReader: Bool {
+        switch self {
+        case .denoise: true
+        case .input(let reference): reference.socket == .normal || reference.socket == .albedo
+        case .group(_, let operations): operations.contains { $0.requiresDenoiseReader }
+        default: false
         }
     }
 
@@ -180,5 +206,48 @@ public struct CompositeGraph: Codable, Hashable, Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
+    }
+}
+
+public extension CompositeGraph {
+    static func denoising(canvas: CompositeCanvas, source: String = "Render",
+                          guidance: CompositeGuidance = .image) -> Self {
+        let image = CompositeNode(.input(.init(source)), name: "Combined")
+        let filter = CompositeNode(.denoise(radius: 2, strength: 1, guidance: guidance), name: "Denoise")
+        var result = Self(canvas: canvas, nodes: [image, filter], links: [image.link(to: filter)],
+                          outputs: [.init("Beauty", node: filter.id, format: .exr),
+                                    .init("Preview", node: filter.id, format: .png)])
+        result.attachGuides(to: filter, source: .init(source))
+        return result
+    }
+
+    /// Change the port set and its links atomically. Reuse compatible readers,
+    /// including frame offsets. A shared reader remains connected elsewhere.
+    mutating func setDenoiseGuidance(_ guidance: CompositeGuidance, on id: NodeID,
+                                     source: CompositeReference) throws {
+        guard let index = nodes.firstIndex(where: { $0.id == id }),
+              case .denoise(let radius, let strength, _) = nodes[index].operation else {
+            throw CompositeError("Select a Denoise operation.")
+        }
+        var draft = self
+        let previous = Set(links.filter { $0.toNodeID == id && $0.toSocket != "Image" }.map(\.fromNodeID))
+        draft.links.removeAll { $0.toNodeID == id && $0.toSocket != "Image" }
+        draft.nodes[index].operation = .denoise(radius: radius, strength: strength, guidance: guidance)
+        draft.attachGuides(to: draft.nodes[index], source: source)
+        let retained = Set(draft.links.map(\.fromNodeID))
+        draft.nodes.removeAll { previous.contains($0.id) && !retained.contains($0.id) }
+        try draft.validate()
+        self = draft
+    }
+
+    private mutating func attachGuides(to filter: CompositeNode, source: CompositeReference) {
+        for port in filter.operation.ports.dropFirst() {
+            let ref = CompositeReference(source.source, layer: source.layer, pass: port.name, socket: port.socket,
+                                         frameOffset: source.frameOffset)
+            let node = nodes.first(where: { $0.operation == .input(ref) })
+                ?? CompositeNode(.input(ref), name: "\(source.source) · \(port.name)")
+            if !nodes.contains(where: { $0.id == node.id }) { nodes.append(node) }
+            links.append(node.link(to: filter, port: port.name))
+        }
     }
 }

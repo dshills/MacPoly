@@ -790,6 +790,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedBool(c.enabled)
                     feedDouble(c.influence)
                     feedString(c.kind.schemaName)
+                    if case .childOf(let target, let inverse) = c.kind {
+                        feedString(target.uuidString)
+                        for value in inverse.values { feedDouble(value) }
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)

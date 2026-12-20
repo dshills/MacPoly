@@ -252,12 +252,16 @@ public struct EvaluatedLight: Sendable, Equatable {
 /// Linked instances sharing identical base geometry and enabled modifier settings reference one `EvaluatedRenderMesh`.
 public struct EvaluatedRenderMesh: Sendable {
     public let contentKey: String
-    /// Opaque, in-memory cache address. Never persist this value. A position-only
-    /// skin may use a source-and-positions identity instead of re-encoding topology.
+    /// Opaque, in-memory cache address. Never persist this value. Direct skins
+    /// and deterministic replica stacks can defer the full mesh digest.
     public let renderCacheKey: String
     static let positionNamespace = "positions-v1:"
+    static let stackNamespace = "replicas-v1:"
     public var evaluatedMeshHash: String {
-        renderCacheKey.hasPrefix(Self.positionNamespace) ? meshHandle.contentHashHex : renderCacheKey
+        if renderCacheKey.hasPrefix(Self.positionNamespace) || renderCacheKey.hasPrefix(Self.stackNamespace) {
+            return meshHandle.contentHashHex
+        }
+        return renderCacheKey
     }
 
     /// Preserve the established frame digest on disk, even when the live

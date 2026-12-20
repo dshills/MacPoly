@@ -6,11 +6,13 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case childOf = "child-of.v1"
     case assetLibraries = "asset-libraries.v1"
     case drawing = "drawing.v1"
     case tracking = "tracking.v1"
     case sequenceFraming = "sequence-timeline.v2"
     case sequenceTimeline = "sequence-timeline.v1"
+    case compositeDenoise = "composite-denoise.v1"
     case compositeGraph = "composite-graph.v1"
     case filmColor = "film-color.v1"
     case calibratedLighting = "calibrated-lighting.v1"
@@ -30,10 +32,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .childOf: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .drawing: return "1.10.0"
         case .tracking: return "1.10.0"
         case .sequenceTimeline: return "1.10.0"
+        case .compositeDenoise: return "1.12.0"
         case .compositeGraph: return "1.9.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
@@ -48,11 +52,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .drawing: return "Keep drawing layers, stroke timing and pressure."
         case .tracking: return "Keep calibrated markers, masks and camera tracking."
         case .sequenceFraming: return "Keep per-strip picture framing and time maps."
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
+        case .compositeDenoise: return "Read denoise operations and surface guidance passes."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
@@ -93,6 +99,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if try snapshot.validateChildOf() { features.append(.childOf) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)
@@ -112,6 +119,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if let graph = snapshot.compositeGraph {
             try graph.validate()
             features.append(.compositeGraph)
+            if graph.nodes.contains(where: { $0.operation.requiresDenoiseReader }) {
+                features.append(.compositeDenoise)
+            }
         }
         if let color = snapshot.filmColor {
             try color.validate()

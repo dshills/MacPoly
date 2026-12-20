@@ -1155,7 +1155,25 @@ public final class SceneEvaluator: Sendable {
                     documentID: snapshot.documentID, prefixes: prefixes
                 )
             }
-            let evalHash = positionKey ?? evaluated.mesh.contentHashHex
+            // The stack key already includes the complete immutable source,
+            // evaluator version, parameters, quality and triangle limit. On
+            // pure stacks reuse this identity for live display buffers only.
+            // Keep diagnostics, external dependencies and partial output on
+            // the canonical path. Disk and differential checks still request
+            // the actual output digest through EvaluatedRenderMesh.
+            let canDeferDigest = meshData.geometryGraph == nil && !hasActiveShapeKeys && !hasActiveSkinning &&
+                snapshot.grooms[oid] == nil && evaluated.isValid && evaluated.allDiagnostics.isEmpty &&
+                evaluated.mesh !== effectiveBaseMesh && meshData.modifiers.contains(where: { $0.enabled }) &&
+                meshData.modifiers.allSatisfy { stage in
+                    guard stage.enabled else { return true }
+                    switch stage.kind {
+                    case .mirror(_, false, _, false), .array, .subdivide: return true
+                    default: return false
+                    }
+                }
+            let evalHash = positionKey ?? (canDeferDigest
+                ? EvaluatedRenderMesh.stackNamespace + stackKey
+                : evaluated.mesh.contentHashHex)
             let bounds = evaluated.mesh.bounds
             if !reference && evaluated.isValid && evaluated.allDiagnostics.isEmpty {
                 storeStackCache(key: slot, documentID: snapshot.documentID, result: evaluated, evaluatedMeshHash: evalHash,

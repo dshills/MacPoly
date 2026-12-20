@@ -187,6 +187,7 @@ public enum TrackAimAxis: String, CaseIterable, Codable, Sendable, Hashable {
 }
 
 public enum ObjectConstraintKind: Sendable, Hashable, Codable {
+    case childOf(targetObjectID: ObjectID, inverse: ChildOfInverse = .identity)
     case trackTo(targetObjectID: ObjectID?, trackAxis: TrackAimAxis, upAxis: Axis3D)
     case copyLocation(targetObjectID: ObjectID?, useX: Bool, useY: Bool, useZ: Bool, offset: SIMD3<Double>)
     case copyRotation(targetObjectID: ObjectID?, useX: Bool, useY: Bool, useZ: Bool)
@@ -199,6 +200,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
 
     public var displayName: String {
         switch self {
+        case .childOf: return "Child Of"
         case .trackTo: return "Track To"
         case .copyLocation: return "Copy Location"
         case .copyRotation: return "Copy Rotation"
@@ -213,6 +215,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
 
     public var schemaName: String {
         switch self {
+        case .childOf: return "childOf"
         case .trackTo: return "trackTo"
         case .copyLocation: return "copyLocation"
         case .copyRotation: return "copyRotation"

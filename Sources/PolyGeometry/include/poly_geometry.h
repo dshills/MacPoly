@@ -382,7 +382,11 @@ bool pg_mesh_find_vertex(PGMeshRef mesh, uint64_t vertexID, PGVertexRecord* outR
 bool pg_mesh_find_edge(PGMeshRef mesh, uint64_t edgeID, PGEdgeRecord* outRec);
 bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec);
 
+// Always runs the complete diagnostic validator.
 PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics);
+// Only meaningful for a published immutable mesh. False means that the caller
+// must validate. Never serialize, copy to a mutable clone, or grant via input.
+bool pg_mesh_has_validation_certificate(PGMeshRef mesh);
 PGBounds3d pg_mesh_bounds(PGMeshRef mesh);
 double pg_mesh_signed_volume(PGMeshRef mesh);
 double pg_mesh_edge_length(PGMeshRef mesh, uint64_t edgeID);

@@ -59,12 +59,7 @@ public extension DocumentSnapshot {
                 current = node.parentID
             }
             for constraint in object.constraints {
-                let target: ObjectID? = switch constraint.kind {
-                case .copyLocation(let key,_,_,_,_), .copyScale(let key,_,_,_), .copyRotation(let key,_,_,_),
-                     .orbitAround(let key,_,_,_,_), .trackTo(let key,_,_): key
-                case .followCurve(let key,_,_,_): key
-                default: nil
-                }
+                let target = constraint.kind.dependency
                 if let target, objects[target] == nil { throw LibraryError("Missing constraint target for \(object.name).") }
             }
             guard let data = object.kind.meshData else { continue }

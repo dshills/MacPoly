@@ -3925,12 +3925,16 @@ internal struct MCPToolRegistry: Sendable {
         // V9.2 Blender Parity Animation Constraints & F-Curve Tools (268 Native MCP Tools!)
         MCPToolSchema(
             name: "constraint_add",
-            description: "Add a live Blender-parity Object Constraint (trackTo, copyLocation, copyRotation, copyScale, limitLocation, limitRotation, or orbitAround) to any camera, light, mesh, or empty.",
+            description: "Add an object constraint, or edit an existing Child Of by constraintID.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
-                    "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
-                    "targetObject": MCPSchemaBuilder.string("Optional target object name or UUID (for trackTo, copyLocation/Rotation/Scale, orbitAround)."),
+                    "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
+                    "targetObject": MCPSchemaBuilder.string("Target name or UUID, required for a new Child Of."),
+                    "constraintID": MCPSchemaBuilder.string("Edit the specified Child Of instead of adding one."),
+                    "inverse": MCPSchemaBuilder.string("Child Of inverse operation. Defaults to set on creation and keep on edit.", enumValues: ["set", "keep", "clear"]),
+                    "frame": MCPSchemaBuilder.integer("Set Inverse at this frame of the active clip (default 0)."),
+                    "enabled": MCPSchemaBuilder.boolean("Enable or mute Child Of."),
                     "influence": MCPSchemaBuilder.number("Constraint blend influence 0..1 (default 1.0)."),
                     "trackAxis": MCPSchemaBuilder.string("Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.", enumValues: ["-Z", "+Z", "+X", "-X", "+Y", "-Y"]),
                     "upAxis": MCPSchemaBuilder.string("Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).", enumValues: ["x", "y", "z"]),
@@ -14829,6 +14833,12 @@ internal struct MCPToolRegistry: Sendable {
             targetID = nil
         }
 
+        if kindStr == "childOf" {
+            return try await editChildOf(args, snapshot: snapshot, owner: obj, target: targetID)
+        }
+        guard args["constraintID"] == nil, args["inverse"] == nil, args["enabled"] == nil, args["frame"] == nil else {
+            throw MCPToolError(code: "INVALID_CONSTRAINT_KIND", message: "These options are only available for Child Of.")
+        }
         let kind: ObjectConstraintKind
         switch kindStr {
         case "trackTo":
@@ -14882,17 +14892,83 @@ internal struct MCPToolRegistry: Sendable {
         ]))
     }
 
+    private func editChildOf(_ args: [String: JSONValue], snapshot: DocumentSnapshot,
+                             owner: SceneObject, target: ObjectID?) async throws -> MCPToolCallResult {
+        guard args["enabled"] == nil || args["enabled"]?.boolValue != nil,
+              args["influence"] == nil || args["influence"]?.doubleValue != nil,
+              args["inverse"] == nil || args["inverse"]?.stringValue != nil,
+              args["targetObject"] == nil || target != nil else {
+            throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Invalid Child Of controls.")
+        }
+        let existing: ObjectConstraint?
+        let destination: ObjectID
+        let prior: ChildOfInverse
+        if args["constraintID"] != nil {
+            guard let id = UUID(uuidString: try requireString("constraintID", in: args)),
+                  let found = owner.constraints.first(where: { $0.id == id }),
+                  case .childOf(let oldTarget, let inverse) = found.kind else {
+                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "No matching Child Of constraint on this object.")
+            }
+            existing = found
+            destination = target ?? oldTarget
+            prior = inverse
+        } else {
+            guard let target else {
+                throw MCPToolError(code: "INVALID_TARGET", message: "Choose a targetObject for Child Of.")
+            }
+            existing = nil
+            destination = target
+            prior = .identity
+        }
+        let inverse: ChildOfInverse
+        switch args["inverse"]?.stringValue ?? (existing == nil ? "set" : "keep") {
+        case "clear": inverse = .identity
+        case "keep" where existing != nil: inverse = prior
+        case "set":
+            let value = args["frame"] ?? .int(0)
+            guard let number = value.doubleValue, let frame = Int(exactly: number) else {
+                throw MCPToolError(code: "INVALID_FRAME", message: "Choose an integer frame.")
+            }
+            inverse = try ChildOfMotion.inverse(snapshot: snapshot, target: destination,
+                clipID: snapshot.renderSettings.activeClipID ?? snapshot.clips.keys.min(), frame: frame)
+        default:
+            throw MCPToolError(code: "INVALID_INVERSE", message: "Use set, clear, or keep (edit only).")
+        }
+        let influence = args["influence"]?.doubleValue ?? existing?.influence ?? 1
+        guard (0...1).contains(influence) else {
+            throw MCPToolError(code: "INVALID_INFLUENCE", message: "Child Of influence must be between zero and one.")
+        }
+        let constraint = ObjectConstraint(id: existing?.id ?? UUID(), name: existing?.name,
+            enabled: args["enabled"]?.boolValue ?? existing?.enabled ?? true,
+            influence: influence, kind: .childOf(targetObjectID: destination, inverse: inverse))
+        let command: DocumentCommand = existing == nil
+            ? .addConstraint(objectID: owner.id, constraint: constraint)
+            : .updateConstraint(objectID: owner.id, constraint: constraint)
+        _ = try await host.applyCommand(command, label: existing == nil ? "Add Child Of" : "Edit Child Of")
+        return .json(.object([
+            "constraintID": .string(constraint.id.uuidString), "objectID": .string(owner.id.uuidString),
+            "objectName": .string(owner.name), "kind": .string(constraint.kind.schemaName),
+            "targetObjectID": .string(destination.uuidString), "enabled": .bool(constraint.enabled),
+            "influence": .double(influence), "inverse": .array(inverse.values.map(JSONValue.double))
+        ]))
+    }
+
     private func handleConstraintList(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let list: [JSONValue] = obj.constraints.map { c in
-            .object([
+            var fields: [String: JSONValue] = [
                 "constraintID": .string(c.id.uuidString),
                 "name": .string(c.name),
                 "kind": .string(c.kind.schemaName),
                 "enabled": .bool(c.enabled),
                 "influence": .double(c.influence)
-            ])
+            ]
+            if case .childOf(let target, let inverse) = c.kind {
+                fields["targetObjectID"] = .string(target.uuidString)
+                fields["inverse"] = .array(inverse.values.map(JSONValue.double))
+            }
+            return .object(fields)
         }
         return .json(.object([
             "objectID": .string(obj.id.uuidString),

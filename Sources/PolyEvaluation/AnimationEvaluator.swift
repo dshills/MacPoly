@@ -1132,6 +1132,20 @@ enum ConstraintEvaluator {
         var pending: [Step] = []
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
+        // Resolve the effective stack before building edges, cache inputs or
+        // solving. A keyed zero can mute a dependency for just one pose.
+        func effective(_ object: SceneObject) -> SceneObject {
+            guard !pose.propertyValues.isEmpty, !object.constraints.isEmpty else { return object }
+            var result = object
+            for (index, constraint) in object.constraints.enumerated() {
+                guard case .childOf = constraint.kind,
+                      let value = pose.propertyValues[AnimatedPath(object.id.rawValue, .constraintInfluence, element: constraint.id)]
+                else { continue }
+                result.constraints[index].influence = value
+            }
+            return result
+        }
+
         func visit(_ start: ObjectID) throws {
             pending.append(.visit(start))
             while let step = pending.popLast() {
@@ -1144,10 +1158,11 @@ enum ConstraintEvaluator {
                         }.joined(separator: " → ")
                         throw WorldEvaluationError("EVAL_CONSTRAINT_CYCLE", id, "Dependency cycle: \(cycle)")
                     }
-                    guard let obj = snapshot.objects[id] else {
+                    guard let object = snapshot.objects[id] else {
                         throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", path.last ?? id,
                             "Missing parent or constraint target \(id.uuidString).")
                     }
+                    let obj = effective(object)
                     visiting[id] = path.count
                     path.append(id)
                     var dependencies: [ObjectID] = []
@@ -1164,6 +1179,8 @@ enum ConstraintEvaluator {
                                 throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", id,
                                     "Constraint '\(c.name)' on '\(obj.name)' requires a target.")
                             }
+                            dependencies.append(target)
+                        case .childOf(let target, _):
                             dependencies.append(target)
                         case .orbitAround(let target, _, _, _, _):
                             temporal = true
@@ -1183,7 +1200,7 @@ enum ConstraintEvaluator {
                 case .solve(let id, let dependencies, let temporal):
                     visiting[id] = nil
                     path.removeLast()
-                    let obj = snapshot.objects[id]!
+                    let obj = effective(snapshot.objects[id]!)
                     let local = pose.objectTransforms[id] ?? obj.transform
                     let placement = obj.parentID == nil ? snapshot.placementTransform(for: obj.collectionID) : nil
                     if previous != nil {
@@ -1195,6 +1212,9 @@ enum ConstraintEvaluator {
                         }
                         plan.estimatedBytes += 512 + obj.constraints.count * MemoryLayout<ObjectConstraint>.stride
                         for constraint in obj.constraints {
+                            if case .childOf(_, let inverse) = constraint.kind {
+                                plan.estimatedBytes += inverse.values.count * MemoryLayout<Double>.stride
+                            }
                             if case .followPath(let points, _, _, _, _) = constraint.kind {
                                 plan.estimatedBytes += points.count * MemoryLayout<SIMD3<Double>>.stride
                             }
@@ -1266,6 +1286,33 @@ enum ConstraintEvaluator {
         worldMatrices: [ObjectID: simd_double4x4], timeSeconds: Double,
         scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
     ) throws -> simd_double4x4 {
+        // Preserve full affine transforms at each Child Of boundary. Ordinary
+        // constraints between them keep their existing axis-sign convention.
+        let active = obj.constraints.filter { $0.enabled && $0.influence > 0 }
+        var world = currentWorld
+        var start = 0
+        for i in active.indices {
+            guard case .childOf(let target, let inverse) = active[i].kind else { continue }
+            guard let parent = worldMatrices[target] else {
+                throw PolyCoreError.invalidOperation("Unresolved Child Of target.")
+            }
+            world = try applyChannels(active[start..<i], snapshot: snapshot, currentWorld: world,
+                worldMatrices: worldMatrices, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
+            let previous = world
+            world = try ChildOfMotion.blend(from: previous, to: parent * inverse.matrix * previous,
+                                            influence: active[i].influence)
+            if (previous.determinant < 0) != (world.determinant < 0) { signs = -signs }
+            start = i + 1
+        }
+        return try applyChannels(active[start...], snapshot: snapshot, currentWorld: world,
+            worldMatrices: worldMatrices, timeSeconds: timeSeconds, scaleSigns: scaleSigns, signs: &signs)
+    }
+
+    private static func applyChannels(
+        _ constraints: ArraySlice<ObjectConstraint>, snapshot: DocumentSnapshot, currentWorld: simd_double4x4,
+        worldMatrices: [ObjectID: simd_double4x4], timeSeconds: Double,
+        scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
+    ) throws -> simd_double4x4 {
         func target(_ id: ObjectID?) throws -> (matrix: simd_double4x4, signs: SIMD3<Double>) {
             guard let id, let matrix = worldMatrices[id], let signs = scaleSigns[id] else {
                 throw PolyCoreError.invalidOperation("Unresolved constraint target.")
@@ -1273,7 +1320,6 @@ enum ConstraintEvaluator {
             return (matrix, signs)
         }
 
-        let constraints = obj.constraints.filter { $0.enabled && $0.influence > 0 }
         guard !constraints.isEmpty else { return currentWorld }
         let editsBasis = constraints.contains { c in
             switch c.kind {
@@ -1289,6 +1335,8 @@ enum ConstraintEvaluator {
         for c in constraints {
             let w = c.influence
             switch c.kind {
+            case .childOf:
+                throw PolyCoreError.invalidOperation("Child Of must be evaluated as a matrix constraint.")
             case .orbitAround(let targetID, let radius, let speedDeg, let axis, let phaseDeg):
                 let center = try targetID.map { try target($0).matrix.transformPoint(.zero) } ?? .zero
                 let angleRad = (phaseDeg + speedDeg * timeSeconds) * .pi / 180.0

@@ -124,6 +124,21 @@ public struct CompositeCPUKernel: CompositeKernel {
                 let extra = glow[(y-region.y)*region.width + x-region.x].rgb
                 return Pixel(p.rgb + extra * intensity, p.w)
             }
+        case .denoise(let radius, let strength, let guidance):
+            for input in inputs {
+                let r = input.region
+                guard r.x <= max(0,region.x-radius), r.y <= max(0,region.y-radius),
+                      r.x+r.width >= min(canvas.width,region.x+region.width+radius),
+                      r.y+r.height >= min(canvas.height,region.y+region.height+radius) else {
+                    throw CompositeError("Denoise needs the full neighborhood on every connected pass.")
+                }
+            }
+            let albedo = guidance.usesAlbedo ? inputs[1] : nil
+            let normal = guidance.usesNormal ? inputs[inputs.count-1] : nil
+            return map { x, y in
+                denoise(inputs[0], albedo: albedo, normal: normal, x: x, y: y,
+                        radius: radius, strength: strength, canvas: canvas)
+            }
         case .defocus(let focus, let aperture, let radius):
             return map { x,y in
                 let distance = abs(inputs[1].at(x,y).x - focus) * aperture
@@ -196,6 +211,45 @@ public struct CompositeCPUKernel: CompositeKernel {
                 return Pixel(Float(output.rgba8[i]), Float(output.rgba8[i+1]), Float(output.rgba8[i+2]), 255) / 255
             }
         }
+    }
+
+    // Joint bilateral filter. Compare straight colors in an exposure-relative
+    // metric, average covered energy and restore the center's exact coverage.
+    private func denoise(_ image: CompositeTile, albedo: CompositeTile?, normal: CompositeTile?,
+                         x: Int, y: Int, radius: Int, strength: Float, canvas: CompositeCanvas) -> Pixel {
+        func direction(_ v: RGB) -> RGB {
+            let n = simd_length_squared(v)
+            return n > 1e-8 ? v / sqrtf(n) : .zero
+        }
+        let p = image.at(x,y)
+        if strength == 0 { return p }
+        if p.w <= 0 { return .zero }
+        if p.w < 1e-8 { return p }
+        let c = p.rgb / p.w
+        let peak = simd_abs(c).max()
+        let a = albedo?.at(x,y).rgb ?? .zero
+        let n = direction(normal?.at(x,y).rgb ?? .zero)
+        let spatial = 2 / Float(radius*radius)
+        var sum = p
+        for j in max(0,y-radius)...min(canvas.height-1,y+radius) {
+            for i in max(0,x-radius)...min(canvas.width-1,x+radius) {
+                if i == x && j == y { continue }
+                let q = image.at(i,j)
+                if q.w < 1e-8 { continue }
+                let other = q.rgb / q.w
+                // The dimmer pixel sets the scale so an intense emitter
+                // cannot wash over adjacent shadows as its radiance rises.
+                let delta = (other - c) / max(0.125, min(peak, simd_abs(other).max()))
+                let opacity = q.w-p.w
+                var distance = spatial * Float((x-i)*(x-i)+(y-j)*(y-j))
+                distance += 3 * simd_length_squared(delta) + 8 * opacity * opacity
+                if let albedo { distance += 24 * simd_length_squared(albedo.at(i,j).rgb - a) }
+                if let normal { distance += 12 * simd_length_squared(direction(normal.at(i,j).rgb) - n) }
+                sum += q * expf(-distance)
+            }
+        }
+        let filtered = sum.rgb * (p.w / sum.w)
+        return Pixel(p.rgb + (filtered - p.rgb) * strength, p.w)
     }
 
     // Double sliding sums avoid visible seams from restarting each tile's sums.

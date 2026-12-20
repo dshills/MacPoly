@@ -1,6 +1,7 @@
 import Foundation
 
 public enum AnimatedChannel: String, Codable, CaseIterable, Sendable {
+    case constraintInfluence
     case locationX, locationY, locationZ, scaleX, scaleY, scaleZ
     case lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength
     case baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue
@@ -49,7 +50,7 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
         let material = doc.materials[MaterialID(rawValue: owner)]
         let axis = channel.component
         let needsElement: Bool = switch channel {
-        case .jointX, .jointY, .jointZ, .jointAngle, .shapeWeight, .bevelWidth, .thickness, .deformFactor, .geometryInput: true
+        case .jointX, .jointY, .jointZ, .jointAngle, .shapeWeight, .bevelWidth, .thickness, .deformFactor, .geometryInput, .constraintInfluence: true
         default: false
         }
         let needsKey = channel == .geometryInput || channel == .shaderInput || channel == .custom
@@ -58,6 +59,10 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
             throw DriverError(description, "Invalid path components.")
         }
         switch channel {
+        case .constraintInfluence:
+            if let c = host?.constraints.first(where: { $0.id == element }), case .childOf = c.kind {
+                return c.influence
+            }
         case .locationX, .locationY, .locationZ:
             if let host { return host.transform.translation[axis] }
         case .scaleX, .scaleY, .scaleZ:
@@ -109,7 +114,7 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
     public func checked(_ value: Double) throws -> Double {
         guard value.isFinite else { throw DriverError(description, "Non-finite property value.") }
         let valid: Bool = switch channel {
-        case .baseRed, .baseGreen, .baseBlue, .opacity, .metallic, .roughness, .shapeWeight,
+        case .baseRed, .baseGreen, .baseBlue, .opacity, .metallic, .roughness, .shapeWeight, .constraintInfluence,
              .lightRed, .lightGreen, .lightBlue: (0...1).contains(value)
         case .lightIntensity, .emissionRed, .emissionGreen, .emissionBlue: value >= 0
         case .cameraFocalLength, .bevelWidth: value > 0

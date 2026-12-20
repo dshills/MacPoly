@@ -73,7 +73,10 @@ public extension AnimationEvaluator {
                     throw PolyCoreError.objectNotFound(id)
                 }
                 let driven = pose.propertyValues.keys.contains { $0.owner == id.rawValue }
-                let constrained = object.constraints.contains { $0.enabled && $0.influence > 0 }
+                let constrained = object.constraints.contains { constraint in
+                    let path = AnimatedPath(id.rawValue, .constraintInfluence, element: constraint.id)
+                    return constraint.enabled && (pose.propertyValues[path] ?? constraint.influence) > 0
+                }
                 if constrained || driven || requested.contains(.objectTranslation(id)) ||
                     requested.contains(.objectScale(id)) || requested.contains(.objectRotation(id)) {
                     let parent = object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4

@@ -40,6 +40,10 @@ struct CompositeStudio: View {
                 Spacer()
                 Menu("Graph") {
                     Button("Two scenes and plate") { replace(.shot(canvas: graph.canvas)) }
+                    Button("Denoise image") { replace(.denoising(canvas: graph.canvas)) }
+                    Button("Denoise with render passes") {
+                        replace(.denoising(canvas: graph.canvas, guidance: .both))
+                    }
                     Button("Studio grade") { replace(.legacy(.studioDefault, canvas: graph.canvas)) }
                     Divider()
                     Button("Import graph…", action: load)
@@ -138,6 +142,8 @@ struct CompositeStudio: View {
             }
         }
         switch node.operation {
+        case .denoise(let radius, let strength, let guidance):
+            denoiseControls(node, radius: radius, strength: strength, guidance: guidance)
         case .blur(let r, let edge):
             Stepper("Blur radius · \(r) px", value: Binding(get: { r }, set: {
                 change(node.id, to: .blur(radius: $0, edge: edge))
@@ -158,14 +164,21 @@ struct CompositeStudio: View {
         if node.operation.socket == .color {
             Menu("Insert after this node") {
                 Button("Exposure") { insert(.exposure(stops: 0), "Exposure", after: node) }
+                Button("Denoise") {
+                    insert(.denoise(radius: 2, strength: 1, guidance: .image), "Denoise", after: node)
+                }
                 Button("Blur") { insert(.blur(radius: 2, edge: .clamp), "Blur", after: node) }
                 Button("Glare") { insert(.glare(radius: 6, threshold: 1, intensity: 0.2), "Glare", after: node) }
                 Button("Grade") { insert(.grade(gain: .one, offset: .zero, saturation: 1), "Grade", after: node) }
             }
-            if node.operation.ports.count == 1, node.operation.ports.first?.socket == .color,
-               let source = graph.links.first(where: { $0.toNodeID == node.id })?.fromNodeID {
+            if (node.operation.ports.count == 1 || isDenoise(node)), node.operation.ports.first?.socket == .color,
+               let source = graph.links.first(where: { $0.toNodeID == node.id && $0.toSocket == "Image" })?.fromNodeID {
                 Button("Remove operation") {
                     var draft = graph
+                    if isDenoise(node) {
+                        do { try draft.setDenoiseGuidance(.image, on: node.id, source: .init("Render")) }
+                        catch { status = error.localizedDescription; return }
+                    }
                     draft.nodes.removeAll { $0.id == node.id }
                     draft.links.removeAll { $0.toNodeID == node.id }
                     redirect(&draft, from: node.id, to: source)
@@ -178,6 +191,45 @@ struct CompositeStudio: View {
                 .frame(minHeight: 150).border(.secondary.opacity(0.3))
             Button("Validate and update", action: update)
         }
+    }
+
+    private func isDenoise(_ node: CompositeNode) -> Bool {
+        if case .denoise = node.operation { return true }
+        return false
+    }
+
+    @ViewBuilder private func denoiseControls(_ node: CompositeNode, radius: Int, strength: Float,
+                                             guidance: CompositeGuidance) -> some View {
+        Stepper("Radius · \(radius) px", value: Binding(get: { radius }, set: {
+            change(node.id, to: .denoise(radius: $0, strength: strength, guidance: guidance))
+        }), in: 1...8)
+        Stepper("Strength · \(Int((strength * 100).rounded()))%", value: Binding(get: { strength }, set: {
+            change(node.id, to: .denoise(radius: radius, strength: $0, guidance: guidance))
+        }), in: 0...1, step: 0.05)
+        Menu("Guide passes") {
+            Button("Image only") { setGuides(.image, on: node, source: .init("Render")) }
+            ForEach(graph.nodes) { input in
+                if case .input(let ref) = input.operation, ref.socket == .color {
+                    Section("\(ref.source) · \(ref.layer) · offset \(ref.frameOffset)") {
+                        Button("Albedo") { setGuides(.albedo, on: node, source: ref) }
+                        Button("Normal") { setGuides(.normal, on: node, source: ref) }
+                        Button("Albedo and normal") { setGuides(.both, on: node, source: ref) }
+                    }
+                }
+            }
+        }
+        Text(guidance == .image
+             ? "Image only. Choose passes from a linear EXR to protect material edges and surface detail."
+             : "The selected passes must be present in the source EXR. Choose Image only for ordinary images.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func setGuides(_ guidance: CompositeGuidance, on node: CompositeNode, source: CompositeReference) {
+        do {
+            var draft = graph
+            try draft.setDenoiseGuidance(guidance, on: node.id, source: source)
+            apply(draft, selecting: node.id)
+        } catch { status = error.localizedDescription }
     }
 
     private func redirect(_ draft: inout CompositeGraph, from: NodeID, to: NodeID) {
@@ -226,6 +278,7 @@ struct CompositeStudio: View {
     private func replace(_ next: CompositeGraph) {
         graph = next
         selected = nil
+        if let denoise = next.nodes.first(where: isDenoise) { select(denoise) }
         output = next.outputs.first?.name ?? ""
         preview = nil
         status = ""

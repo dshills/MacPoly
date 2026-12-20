@@ -814,6 +814,13 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         cachedHash().hex
     }
 
+    /// Reuse a kernel proof only at the immutable evaluation → application boundary.
+    /// Explicit validation, edits and untrusted inputs keep the full diagnostic path.
+    func validateForModifierApplication() -> MeshValidationResult {
+        guard pg_mesh_has_validation_certificate(rawRef) else { return validate() }
+        return MeshValidationResult(status: .ok, diagnostics: [])
+    }
+
     public func validate() -> MeshValidationResult {
         var diagList = PGDiagnosticList(items: nil, count: 0)
         defer { pg_diagnostic_list_free(&diagList) }

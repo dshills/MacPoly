@@ -171,7 +171,7 @@ def refusal_matrix(cli, library, linked, readers, candidate_floor, runner, temp)
         outcomes = {}
         for floor, binary in readers.items():
             refusal = validate(binary, package)
-            if mode == "hiddenFeature" and not refusal["exit"]:
+            if mode == "hiddenFeature" and version(floor) < version("1.11.0") and not refusal["exit"]:
                 # Old schemas cannot recognize this undeclared future field.
                 outcomes[floor] = "accepted stripped declaration"
                 continue
@@ -285,7 +285,8 @@ def campaign(args, report, temp):
     library = fixture / "Library.macpoly"
     linked = fixture / "Linked.macpoly"
     manifest = read(linked / "manifest.json")
-    require(manifest["minimumReaderVersion"] == seed["reader"] and manifest["appVersion"] == seed["version"]
+    require(manifest["minimumReaderVersion"] == "1.11.0" and manifest["requiredFeatures"] == ["asset-libraries.v1"]
+            and manifest["appVersion"] == seed["version"]
             and [manifest["major"], manifest["minor"]] == schema, "Unexpected fixture manifest")
     report["rejections"] = refusal_matrix(cli, library, linked, readers, seed["reader"], runner, temp)
     legacy = temp / "Legacy.macpoly"

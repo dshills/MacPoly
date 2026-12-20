@@ -504,6 +504,9 @@ public enum DocumentReducer {
 
                     let constraints = src.constraints.map { original -> ObjectConstraint in
                         var kind = original.kind
+                        if case .childOf(let id, let inverse) = kind {
+                            kind = .childOf(targetObjectID: oldToNewObject[id] ?? id, inverse: inverse)
+                        }
                         if case .followCurve(let id, let speed, let phase, let align) = kind {
                             kind = .followCurve(targetObjectID: oldToNewObject[id] ?? id, speed: speed,
                                                 phase: phase, alignToTangent: align)
@@ -1396,7 +1399,7 @@ public enum DocumentReducer {
                     if let source = next.meshes[mData.meshID] {
                         try evaluatedMesh.requireLayerTransfer(from: source)
                     }
-                    let validation = evaluatedMesh.validate()
+                    let validation = evaluatedMesh.validateForModifierApplication()
                     guard validation.isValid else {
                         throw PolyCoreError.geometryFailure(
                             status: validation.status,
@@ -2063,11 +2066,19 @@ public enum DocumentReducer {
             }
             switch command {
             case .addObject(let object, _, _), .addGeometry(let object, _):
-                if !object.constraints.isEmpty { try next.validateCurveTargets() }
+                if !object.constraints.isEmpty {
+                    try next.validateCurveTargets()
+                    try next.validateChildOf()
+                }
             case .addConstraint(_, let c), .updateConstraint(_, let c):
                 if case .followCurve = c.kind { try next.validateCurveTargets() }
             case .convertGeometry, .reviseGeometry, .deleteObjects:
                 if !snapshot.geometrySources.isEmpty { try next.validateCurveTargets() }
+            default: break
+            }
+            switch command {
+            case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .duplicateObjects:
+                try next.validateChildOf()
             default: break
             }
             switch command {

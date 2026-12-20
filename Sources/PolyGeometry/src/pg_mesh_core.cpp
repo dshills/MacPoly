@@ -1077,6 +1077,12 @@ bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec) {
 // C API: Validation
 // ============================================================================
 
+bool pg_mesh_has_validation_certificate(PGMeshRef mesh) {
+    // Either the complete validator or a topology-preserving construction
+    // already proved this immutable result. A cloned mesh starts uncertified.
+    return mesh && !mesh->readOnlyPreview && mesh->validated.load(std::memory_order_acquire);
+}
+
 PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
     PGTraceSpan trace("Mesh.validate");
     if (!mesh) {
