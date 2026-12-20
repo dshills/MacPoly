@@ -413,6 +413,29 @@ internal enum MCPSchemaBuilder {
         return .object(dict)
     }
 
+    /// Standard 3D procedural object schema auto-including `name`, `translation`, `rotationDegrees`, and optional `scale`.
+    static func proceduralObject(
+        defaultName: String? = nil,
+        properties extra: [String: JSONValue],
+        includeScale: Bool = true,
+        required: [String] = []
+    ) -> JSONValue {
+        var props = extra
+        if let defaultName, props["name"] == nil {
+            props["name"] = string("Object name (default \(defaultName)).")
+        }
+        if props["translation"] == nil {
+            props["translation"] = vec3("World position [x, y, z].")
+        }
+        if props["rotationDegrees"] == nil {
+            props["rotationDegrees"] = vec3("Euler XYZ rotation in degrees.")
+        }
+        if includeScale && props["scale"] == nil {
+            props["scale"] = vec3("Scale [x, y, z].")
+        }
+        return object(properties: props, required: required)
+    }
+
     static func string(_ desc: String, enumValues: [String]? = nil) -> JSONValue {
         var d: [String: JSONValue] = [
             "type": .string("string"),

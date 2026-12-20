@@ -24,12 +24,7 @@ public enum OpticalEquipmentGenerators {
         let D = max(0.18, min(depth, 1.4))
         let segs = max(12, min(segments, 40))
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
+        var mb = SmoothMeshBuilder()
 
         // Extruded stadium / rounded-end camera silhouette along Y (matches classic Leica M rounded ends!)
         func addStadiumPrism(yBot: Double, yTop: Double, totalW: Double, totalD: Double, slot: UInt32) {
@@ -48,120 +43,95 @@ public enum OpticalEquipmentGenerators {
                 ringXZ.append((-straightHalf + rEnd * cos(a), rEnd * sin(a)))
             }
             let nP = ringXZ.count
-            let botCenter = UInt32(positions.count); positions.append(SIMD3(0, yBot, 0))
-            let topCenter = UInt32(positions.count); positions.append(SIMD3(0, yTop, 0))
-            let r0 = UInt32(positions.count)
-            for p in ringXZ { positions.append(SIMD3(p.0, yBot, p.1)) }
-            let r1 = UInt32(positions.count)
-            for p in ringXZ { positions.append(SIMD3(p.0, yTop, p.1)) }
+            let botCenter = UInt32(mb.positions.count); mb.positions.append(SIMD3(0, yBot, 0))
+            let topCenter = UInt32(mb.positions.count); mb.positions.append(SIMD3(0, yTop, 0))
+            let r0 = UInt32(mb.positions.count)
+            for p in ringXZ { mb.positions.append(SIMD3(p.0, yBot, p.1)) }
+            let r1 = UInt32(mb.positions.count)
+            for p in ringXZ { mb.positions.append(SIMD3(p.0, yTop, p.1)) }
 
             for i in 0..<nP {
                 let inx = (i + 1) % nP
                 let u0 = Float(i) / Float(nP)
                 let u1 = Float(i + 1) / Float(nP)
                 // Side quad
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [r0 + UInt32(i), r1 + UInt32(i), r1 + UInt32(inx), r0 + UInt32(inx)])
-                cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u0, 1), SIMD2(u1, 1), SIMD2(u1, 0)])
-                faceSlots.append(slot)
-                faceSmooth.append(true)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [r0 + UInt32(i), r1 + UInt32(i), r1 + UInt32(inx), r0 + UInt32(inx)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u0, 1), SIMD2(u1, 1), SIMD2(u1, 0)])
+                mb.faceSlots.append(slot)
+                mb.faceSmooth.append(true)
                 // Bottom cap (-Y)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [botCenter, r0 + UInt32(i), r0 + UInt32(inx)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(u0, 0), SIMD2(u1, 0)])
-                faceSlots.append(slot)
-                faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [botCenter, r0 + UInt32(i), r0 + UInt32(inx)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(u0, 0), SIMD2(u1, 0)])
+                mb.faceSlots.append(slot)
+                mb.faceSmooth.append(false)
                 // Top cap (+Y)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [topCenter, r1 + UInt32(inx), r1 + UInt32(i)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(u1, 1), SIMD2(u0, 1)])
-                faceSlots.append(slot)
-                faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [topCenter, r1 + UInt32(inx), r1 + UInt32(i)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(u1, 1), SIMD2(u0, 1)])
+                mb.faceSlots.append(slot)
+                mb.faceSmooth.append(false)
             }
         }
 
         func addCylinderY(cx: Double, cz: Double, yBot: Double, yTop: Double, rBot: Double, rTop: Double, slot: UInt32) {
-            let botC = UInt32(positions.count); positions.append(SIMD3(cx, yBot, cz))
-            let topC = UInt32(positions.count); positions.append(SIMD3(cx, yTop, cz))
-            let r0 = UInt32(positions.count)
+            let botC = UInt32(mb.positions.count); mb.positions.append(SIMD3(cx, yBot, cz))
+            let topC = UInt32(mb.positions.count); mb.positions.append(SIMD3(cx, yTop, cz))
+            let r0 = UInt32(mb.positions.count)
             for s in 0..<segs {
                 let a = (Double(s) / Double(segs)) * 2.0 * .pi
-                positions.append(SIMD3(cx + rBot * cos(a), yBot, cz + rBot * sin(a)))
+                mb.positions.append(SIMD3(cx + rBot * cos(a), yBot, cz + rBot * sin(a)))
             }
-            let r1 = UInt32(positions.count)
+            let r1 = UInt32(mb.positions.count)
             for s in 0..<segs {
                 let a = (Double(s) / Double(segs)) * 2.0 * .pi
-                positions.append(SIMD3(cx + rTop * cos(a), yTop, cz + rTop * sin(a)))
+                mb.positions.append(SIMD3(cx + rTop * cos(a), yTop, cz + rTop * sin(a)))
             }
             for s in 0..<segs {
                 let sn = (s + 1) % segs
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [r0 + UInt32(s), r1 + UInt32(s), r1 + UInt32(sn), r0 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(0,1), SIMD2(1,1), SIMD2(1,0)])
-                faceSlots.append(slot); faceSmooth.append(true)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [botC, r0 + UInt32(s), r0 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,0), SIMD2(1,0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [topC, r1 + UInt32(sn), r1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(slot); faceSmooth.append(false)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r1 + UInt32(s), r1 + UInt32(sn), r0 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(0,1), SIMD2(1,1), SIMD2(1,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [botC, r0 + UInt32(s), r0 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,0), SIMD2(1,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [topC, r1 + UInt32(sn), r1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
             }
         }
 
         func addCylinderZ(cx: Double, cy: Double, z0: Double, z1: Double, rad: Double, slot: UInt32) {
-            let c0 = UInt32(positions.count); positions.append(SIMD3(cx, cy, z0))
-            let c1 = UInt32(positions.count); positions.append(SIMD3(cx, cy, z1))
-            let r0 = UInt32(positions.count)
+            let c0 = UInt32(mb.positions.count); mb.positions.append(SIMD3(cx, cy, z0))
+            let c1 = UInt32(mb.positions.count); mb.positions.append(SIMD3(cx, cy, z1))
+            let r0 = UInt32(mb.positions.count)
             for s in 0..<segs {
                 let a = (Double(s) / Double(segs)) * 2.0 * .pi
-                positions.append(SIMD3(cx + rad * cos(a), cy + rad * sin(a), z0))
+                mb.positions.append(SIMD3(cx + rad * cos(a), cy + rad * sin(a), z0))
             }
-            let r1 = UInt32(positions.count)
+            let r1 = UInt32(mb.positions.count)
             for s in 0..<segs {
                 let a = (Double(s) / Double(segs)) * 2.0 * .pi
-                positions.append(SIMD3(cx + rad * cos(a), cy + rad * sin(a), z1))
+                mb.positions.append(SIMD3(cx + rad * cos(a), cy + rad * sin(a), z1))
             }
             for s in 0..<segs {
                 let sn = (s + 1) % segs
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(slot); faceSmooth.append(true)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c0, r0 + UInt32(sn), r0 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c1, r1 + UInt32(s), r1 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
-                faceSlots.append(slot); faceSmooth.append(false)
-            }
-        }
-
-        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, slot: UInt32) {
-            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
-            let local: [SIMD3<Double>] = [
-                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
-                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
-            ]
-            let base = UInt32(positions.count)
-            for p in local { positions.append(center + p) }
-            let quads: [[UInt32]] = [
-                [base+0, base+3, base+2, base+1],
-                [base+4, base+5, base+6, base+7],
-                [base+0, base+1, base+5, base+4],
-                [base+3, base+7, base+6, base+2],
-                [base+0, base+4, base+7, base+3],
-                [base+1, base+2, base+6, base+5]
-            ]
-            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
-            for q in quads {
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: q)
-                cornerUVs.append(contentsOf: uvs)
-                faceSlots.append(slot); faceSmooth.append(false)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c0, r0 + UInt32(sn), r0 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c1, r1 + UInt32(s), r1 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
             }
         }
 
@@ -183,38 +153,14 @@ public enum OpticalEquipmentGenerators {
         // Left-side Film Rewind Knob
         addCylinderY(cx: W * 0.36, cz: 0.0, yBot: H - 0.01, yTop: H + H * 0.16, rBot: D * 0.23, rTop: D * 0.26, slot: 0)
         // Center Accessory Cold-Shoe Mount
-        appendBox(center: SIMD3(0.0, H + H * 0.035, 0.0), size: SIMD3(W * 0.16, H * 0.07, D * 0.52), slot: 0)
+        mb.appendBox(center: SIMD3(0.0, H + H * 0.035, 0.0), size: SIMD3(W * 0.16, H * 0.07, D * 0.52), slot: 0)
 
         // 4. Optical Rangefinder Viewfinder Windows on Front Top Plate (+Z, Slot 2)
-        appendBox(center: SIMD3(W * 0.28, H * 0.86, D * 0.49), size: SIMD3(W * 0.14, H * 0.15, D * 0.08), slot: 2)
-        appendBox(center: SIMD3(W * 0.09, H * 0.86, D * 0.49), size: SIMD3(W * 0.09, H * 0.12, D * 0.08), slot: 2)
-        appendBox(center: SIMD3(-W * 0.16, H * 0.86, D * 0.49), size: SIMD3(W * 0.07, H * 0.10, D * 0.08), slot: 2)
+        mb.appendBox(center: SIMD3(W * 0.28, H * 0.86, D * 0.49), size: SIMD3(W * 0.14, H * 0.15, D * 0.08), slot: 2)
+        mb.appendBox(center: SIMD3(W * 0.09, H * 0.86, D * 0.49), size: SIMD3(W * 0.09, H * 0.12, D * 0.08), slot: 2)
+        mb.appendBox(center: SIMD3(-W * 0.16, H * 0.86, D * 0.49), size: SIMD3(W * 0.07, H * 0.10, D * 0.08), slot: 2)
 
-        let built = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get()
-        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faceIDs = mesh.faces.map(\.id)
-        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
-        }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        for sv: UInt32 in [1, 2] {
-            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
-            }
-            if !sIDs.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
-            }
-        }
-        return mesh
+        return try mb.build()
     }
 
     /// Generates a watertight, manifold 3-slot Prime Cinema Camera Lens Barrel resting vertically on Y = 0 (optical axis along +Y).

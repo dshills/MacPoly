@@ -25,81 +25,9 @@ public enum StringInstrumentGenerators {
         let D = max(0.04, min(bodyDepth, 0.35))
         let segs = max(16, min(segments, 48))
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
-
-        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, slot: UInt32, smooth: Bool = false) {
-            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
-            let local: [SIMD3<Double>] = [
-                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
-                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
-            ]
-            let base = UInt32(positions.count)
-            for p in local { positions.append(center + p) }
-            let quads: [[UInt32]] = [
-                [base+0, base+3, base+2, base+1],
-                [base+4, base+5, base+6, base+7],
-                [base+0, base+1, base+5, base+4],
-                [base+3, base+7, base+6, base+2],
-                [base+0, base+4, base+7, base+3],
-                [base+1, base+2, base+6, base+5]
-            ]
-            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
-            for q in quads {
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: q)
-                cornerUVs.append(contentsOf: uvs)
-                faceSlots.append(slot); faceSmooth.append(smooth)
-            }
-        }
+        var mb = SmoothMeshBuilder()
 
         /// Adds a closed, watertight cylinder between arbitrary 3D points `p0` and `p1`.
-        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32) {
-            let axis = p1 - p0
-            let len = simd_length(axis)
-            guard len > 1e-6 else { return }
-            let dir = axis / len
-            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-            let right = simd_normalize(simd_cross(upRef, dir))
-            let fwd = simd_cross(dir, right)
-
-            let c0 = UInt32(positions.count); positions.append(p0)
-            let c1 = UInt32(positions.count); positions.append(p1)
-            let ring0 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p0 + (right * cos(a) + fwd * sin(a)) * r0)
-            }
-            let ring1 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p1 + (right * cos(a) + fwd * sin(a)) * r1)
-            }
-            for s in 0..<sides {
-                let sn = (s + 1) % sides
-                let u0 = Float(s) / Float(sides)
-                let u1 = Float(s + 1) / Float(sides)
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u1, 0), SIMD2(u1, 1), SIMD2(u0, 1)])
-                faceSlots.append(slot); faceSmooth.append(true)
-
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(u1, 0), SIMD2(u0, 0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(u0, 1), SIMD2(u1, 1)])
-                faceSlots.append(slot); faceSmooth.append(false)
-            }
-        }
-
         // 1. Slot 0: Sculpted Arched Stradivarius Hourglass Soundbox (Y = endpinH .. endpinH + bodyLen)
         let endpinH = L * 0.025
         let bodyLen = L * 0.585
@@ -142,8 +70,8 @@ public enum StringInstrumentGenerators {
         // Build soundbox as watertight lofted cross-section rings along Y (each cross-section is a domed lens/rib profile in XZ!)
         let ySlices = max(24, segs)
         let ringPts = max(20, (segs / 2) * 2) // even count around XZ perimeter
-        let botPole = UInt32(positions.count); positions.append(SIMD3(0.0, bodyY0, 0.0))
-        let bodyRingStart = UInt32(positions.count)
+        let botPole = UInt32(mb.positions.count); mb.positions.append(SIMD3(0.0, bodyY0, 0.0))
+        let bodyRingStart = UInt32(mb.positions.count)
 
         for yi in 0..<ySlices {
             // Avoid exact 0 and 1 so poles don't degenerate
@@ -164,18 +92,18 @@ public enum StringInstrumentGenerators {
                 let dome = pow(max(0.0, 1.0 - nx * nx), 0.85) * archHeight
                 let ribZ = (nz >= 0 ? 1.0 : -1.0) * pow(abs(nz), 0.55) * ribHalfZ
                 let z = ribZ + (nz >= 0 ? dome : -dome * 0.85)
-                positions.append(SIMD3(x, y, z))
+                mb.positions.append(SIMD3(x, y, z))
             }
         }
-        let topPole = UInt32(positions.count); positions.append(SIMD3(0.0, bodyY1, 0.0))
+        let topPole = UInt32(mb.positions.count); mb.positions.append(SIMD3(0.0, bodyY1, 0.0))
 
         // Bottom cap fan
         for pi in 0..<ringPts {
             let pn = (pi + 1) % ringPts
-            faceCounts.append(3)
-            faceIndices.append(contentsOf: [botPole, bodyRingStart + UInt32(pn), bodyRingStart + UInt32(pi)])
-            cornerUVs.append(contentsOf: [SIMD2(0.5, 0.0), SIMD2(Float(pi + 1) / Float(ringPts), 0.02), SIMD2(Float(pi) / Float(ringPts), 0.02)])
-            faceSlots.append(0); faceSmooth.append(true)
+            mb.faceCounts.append(3)
+            mb.faceIndices.append(contentsOf: [botPole, bodyRingStart + UInt32(pn), bodyRingStart + UInt32(pi)])
+            mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.0), SIMD2(Float(pi + 1) / Float(ringPts), 0.02), SIMD2(Float(pi) / Float(ringPts), 0.02)])
+            mb.faceSlots.append(0); mb.faceSmooth.append(true)
         }
         // Lofted body quads
         for yi in 0..<(ySlices - 1) {
@@ -187,20 +115,20 @@ public enum StringInstrumentGenerators {
                 let pn = (pi + 1) % ringPts
                 let u0 = Float(pi) / Float(ringPts)
                 let u1 = Float(pi + 1) / Float(ringPts)
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [r0 + UInt32(pi), r0 + UInt32(pn), r1 + UInt32(pn), r1 + UInt32(pi)])
-                cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u1, v0), SIMD2(u1, v1), SIMD2(u0, v1)])
-                faceSlots.append(0); faceSmooth.append(true)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [r0 + UInt32(pi), r0 + UInt32(pn), r1 + UInt32(pn), r1 + UInt32(pi)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u1, v0), SIMD2(u1, v1), SIMD2(u0, v1)])
+                mb.faceSlots.append(0); mb.faceSmooth.append(true)
             }
         }
         // Top cap fan
         let lastBodyRing = bodyRingStart + UInt32((ySlices - 1) * ringPts)
         for pi in 0..<ringPts {
             let pn = (pi + 1) % ringPts
-            faceCounts.append(3)
-            faceIndices.append(contentsOf: [topPole, lastBodyRing + UInt32(pi), lastBodyRing + UInt32(pn)])
-            cornerUVs.append(contentsOf: [SIMD2(0.5, 1.0), SIMD2(Float(pi) / Float(ringPts), 0.98), SIMD2(Float(pi + 1) / Float(ringPts), 0.98)])
-            faceSlots.append(0); faceSmooth.append(true)
+            mb.faceCounts.append(3)
+            mb.faceIndices.append(contentsOf: [topPole, lastBodyRing + UInt32(pi), lastBodyRing + UInt32(pn)])
+            mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 1.0), SIMD2(Float(pi) / Float(ringPts), 0.98), SIMD2(Float(pi + 1) / Float(ringPts), 0.98)])
+            mb.faceSlots.append(0); mb.faceSmooth.append(true)
         }
 
         // 2. Slot 0: Carved Maple Neck, Heel, Pegbox & Spiral Volute Scroll Headstock
@@ -212,19 +140,19 @@ public enum StringInstrumentGenerators {
         let neckZ = D * 0.14
 
         // Neck heel & tapered shaft
-        appendBox(center: SIMD3(0.0, (neckStartY + nutY) * 0.5, neckZ * 0.4), size: SIMD3(neckW, nutY - neckStartY + 0.02, D * 0.36), slot: 0, smooth: true)
+        mb.appendBox(center: SIMD3(0.0, (neckStartY + nutY) * 0.5, neckZ * 0.4), size: SIMD3(neckW, nutY - neckStartY + 0.02, D * 0.36), slot: 0, smooth: true)
         // Pegbox
-        appendBox(center: SIMD3(0.0, (nutY + pegboxTopY) * 0.5, neckZ * 0.12), size: SIMD3(neckW * 1.18, pegboxTopY - nutY + 0.01, D * 0.42), slot: 0, smooth: false)
+        mb.appendBox(center: SIMD3(0.0, (nutY + pegboxTopY) * 0.5, neckZ * 0.12), size: SIMD3(neckW * 1.18, pegboxTopY - nutY + 0.01, D * 0.42), slot: 0, smooth: false)
         // Spiral Volute Scroll (sculpted concentric stepped cylinders along X!)
         let scrollR = neckW * 0.72
-        appendCylinder(p0: SIMD3(-neckW * 0.72, scrollCenterY, -D * 0.06), p1: SIMD3(neckW * 0.72, scrollCenterY, -D * 0.06), r0: scrollR, r1: scrollR, sides: 16, slot: 0)
-        appendCylinder(p0: SIMD3(-neckW * 0.88, scrollCenterY + scrollR * 0.08, -D * 0.06), p1: SIMD3(neckW * 0.88, scrollCenterY + scrollR * 0.08, -D * 0.06), r0: scrollR * 0.58, r1: scrollR * 0.58, sides: 14, slot: 0)
-        appendCylinder(p0: SIMD3(-neckW * 1.02, scrollCenterY + scrollR * 0.12, -D * 0.06), p1: SIMD3(neckW * 1.02, scrollCenterY + scrollR * 0.12, -D * 0.06), r0: scrollR * 0.30, r1: scrollR * 0.30, sides: 12, slot: 0)
+        mb.appendCylinder(p0: SIMD3(-neckW * 0.72, scrollCenterY, -D * 0.06), p1: SIMD3(neckW * 0.72, scrollCenterY, -D * 0.06), r0: scrollR, r1: scrollR, sides: 16, slot: 0)
+        mb.appendCylinder(p0: SIMD3(-neckW * 0.88, scrollCenterY + scrollR * 0.08, -D * 0.06), p1: SIMD3(neckW * 0.88, scrollCenterY + scrollR * 0.08, -D * 0.06), r0: scrollR * 0.58, r1: scrollR * 0.58, sides: 14, slot: 0)
+        mb.appendCylinder(p0: SIMD3(-neckW * 1.02, scrollCenterY + scrollR * 0.12, -D * 0.06), p1: SIMD3(neckW * 1.02, scrollCenterY + scrollR * 0.12, -D * 0.06), r0: scrollR * 0.30, r1: scrollR * 0.30, sides: 12, slot: 0)
 
         // 3. Slot 1: African Ebony Fingerboard, Tailpiece, Chinrest, Endpin, 4 Tuning Pegs & Twin Carved F-Holes
         let bellyCrestZ = D * 0.62
         // Endpin button resting cleanly on Y = 0
-        appendCylinder(p0: SIMD3(0.0, 0.0, 0.0), p1: SIMD3(0.0, endpinH + 0.015, 0.0), r0: W * 0.036, r1: W * 0.028, sides: 12, slot: 1)
+        mb.appendCylinder(p0: SIMD3(0.0, 0.0, 0.0), p1: SIMD3(0.0, endpinH + 0.015, 0.0), r0: W * 0.036, r1: W * 0.028, sides: 12, slot: 1)
 
         // Sleek Ebony Fingerboard hovering cleanly above upper belly and running up the neck to the nut
         let fbBotY = bodyY0 + bodyLen * 0.65
@@ -238,10 +166,10 @@ public enum StringInstrumentGenerators {
             let segH = (fbTopY - fbBotY) / Double(fbSegs) + 0.003
             let wCur = neckW * (1.58 - 0.56 * tm)
             let zCur = (bellyCrestZ + D * 0.12) * (1.0 - tm) + (neckZ + D * 0.24) * tm
-            appendBox(center: SIMD3(0.0, ym, zCur), size: SIMD3(wCur, segH, D * 0.13), slot: 1, smooth: false)
+            mb.appendBox(center: SIMD3(0.0, ym, zCur), size: SIMD3(wCur, segH, D * 0.13), slot: 1, smooth: false)
         }
         // Ebony Nut Ridge
-        appendBox(center: SIMD3(0.0, nutY + 0.004, neckZ + D * 0.30), size: SIMD3(neckW * 1.05, 0.012, D * 0.10), slot: 1, smooth: false)
+        mb.appendBox(center: SIMD3(0.0, nutY + 0.004, neckZ + D * 0.30), size: SIMD3(neckW * 1.05, 0.012, D * 0.10), slot: 1, smooth: false)
 
         // Sculpted Ebony Tailpiece on lower bout (+Z)
         let tpBotY = bodyY0 + bodyLen * 0.05
@@ -252,14 +180,14 @@ public enum StringInstrumentGenerators {
             let segH = (tpTopY - tpBotY) / 5.0 + 0.003
             let wCur = neckW * (0.78 + 0.68 * tm)
             let zCur = bellyCrestZ * (0.65 + 0.35 * sin((0.05 + 0.26 * tm) * .pi)) + D * 0.10
-            appendBox(center: SIMD3(0.0, ym, zCur), size: SIMD3(wCur, segH, D * 0.095), slot: 1, smooth: false)
+            mb.appendBox(center: SIMD3(0.0, ym, zCur), size: SIMD3(wCur, segH, D * 0.095), slot: 1, smooth: false)
         }
 
         // Ergonomic Ebony Chinrest nestled gracefully inside lower-left bout rim (-X, +Z)
         let crX = -W * 0.215
         let crY = bodyY0 + bodyLen * 0.165
         let crZ = bellyCrestZ * 0.86 + D * 0.11
-        appendCylinder(
+        mb.appendCylinder(
             p0: SIMD3(crX, crY, crZ - D * 0.10),
             p1: SIMD3(crX, crY, crZ + D * 0.055),
             r0: W * 0.135,
@@ -278,9 +206,9 @@ public enum StringInstrumentGenerators {
         for (py, side) in pegYs {
             let shaftStart = SIMD3(0.0, py, neckZ * 0.12)
             let shaftEnd = SIMD3(side * neckW * 1.48, py, neckZ * 0.12)
-            appendCylinder(p0: shaftStart, p1: shaftEnd, r0: neckW * 0.13, r1: neckW * 0.16, sides: 10, slot: 1)
+            mb.appendCylinder(p0: shaftStart, p1: shaftEnd, r0: neckW * 0.13, r1: neckW * 0.16, sides: 10, slot: 1)
             // Paddle head
-            appendBox(center: SIMD3(side * neckW * 1.75, py, neckZ * 0.12), size: SIMD3(neckW * 0.65, neckW * 0.48, neckW * 0.18), slot: 1, smooth: false)
+            mb.appendBox(center: SIMD3(side * neckW * 1.75, py, neckZ * 0.12), size: SIMD3(neckW * 0.65, neckW * 0.48, neckW * 0.18), slot: 1, smooth: false)
         }
 
         // Twin Iconic Acoustic F-Hole Sound Slits flanking the C-bout waist on +Z soundboard (continuous S-curve cylinders!)
@@ -298,10 +226,10 @@ public enum StringInstrumentGenerators {
             }
             // Continuous carved S-slit segments + rounded upper/lower circular eyes
             for fi in 0..<(fPts.count - 1) {
-                appendCylinder(p0: fPts[fi], p1: fPts[fi + 1], r0: W * 0.012, r1: W * 0.012, sides: 8, slot: 1)
+                mb.appendCylinder(p0: fPts[fi], p1: fPts[fi + 1], r0: W * 0.012, r1: W * 0.012, sides: 8, slot: 1)
             }
             for eyePt in [fPts.first!, fPts.last!] {
-                appendCylinder(p0: eyePt - SIMD3(0, 0, 0.004), p1: eyePt + SIMD3(0, 0, 0.004), r0: W * 0.024, r1: W * 0.024, sides: 10, slot: 1)
+                mb.appendCylinder(p0: eyePt - SIMD3(0, 0, 0.004), p1: eyePt + SIMD3(0, 0, 0.004), r0: W * 0.024, r1: W * 0.024, sides: 10, slot: 1)
             }
         }
 
@@ -309,14 +237,14 @@ public enum StringInstrumentGenerators {
         let bridgeY = bodyY0 + bodyLen * 0.485
         let bridgeBaseZ = bellyCrestZ - D * 0.02
         let bridgeTopZ = bellyCrestZ + D * 0.30
-        appendBox(
+        mb.appendBox(
             center: SIMD3(0.0, bridgeY, 0.5 * (bridgeBaseZ + bridgeTopZ)),
             size: SIMD3(neckW * 1.46, L * 0.012, bridgeTopZ - bridgeBaseZ),
             slot: 2,
             smooth: false
         )
         // Gold Fine-Tuner Accent Bar on Tailpiece
-        appendBox(
+        mb.appendBox(
             center: SIMD3(0.0, tpTopY - 0.012, bellyCrestZ * 0.96 + D * 0.145),
             size: SIMD3(neckW * 1.32, L * 0.015, D * 0.055),
             slot: 2,
@@ -334,7 +262,7 @@ public enum StringInstrumentGenerators {
             let zBridge = bridgeTopZ + (1.0 - abs(sxNorm) * 0.35) * 0.005
             let strRad = L * (0.0024 - Double(si) * 0.00025)
             // Segment A: Tailpiece -> Bridge
-            appendCylinder(
+            mb.appendCylinder(
                 p0: SIMD3(xTail, tpTopY - 0.01, tailAnchorZ),
                 p1: SIMD3(xBridge, bridgeY, zBridge),
                 r0: strRad,
@@ -343,7 +271,7 @@ public enum StringInstrumentGenerators {
                 slot: 2
             )
             // Segment B: Bridge -> Ebony Nut
-            appendCylinder(
+            mb.appendCylinder(
                 p0: SIMD3(xBridge, bridgeY, zBridge),
                 p1: SIMD3(xNut, nutY + 0.004, nutAnchorZ),
                 r0: strRad,
@@ -353,31 +281,7 @@ public enum StringInstrumentGenerators {
             )
         }
 
-        let built = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get()
-        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faceIDs = mesh.faces.map(\.id)
-        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
-        }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        for sv: UInt32 in [1, 2] {
-            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
-            }
-            if !sIDs.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
-            }
-        }
-        return mesh
+        return try mb.build()
     }
 
     /// Generates a watertight, manifold 2-slot Pernambuco Concert Violin Bow resting vertically on Y = 0 (length along +Y).

@@ -22,49 +22,7 @@ public enum RoyalPavilionGenerators {
         let daisH = min(0.36, H * 0.085)
         let eaveY = H * 0.60
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
-
-        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32, smooth: Bool = true) {
-            let axis = p1 - p0
-            let len = simd_length(axis)
-            guard len > 1e-6 else { return }
-            let dir = axis / len
-            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-            let right = simd_normalize(simd_cross(upRef, dir))
-            let fwd = simd_cross(dir, right)
-            let c0 = UInt32(positions.count); positions.append(p0)
-            let c1 = UInt32(positions.count); positions.append(p1)
-            let ring0 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p0 + (right * cos(a) + fwd * sin(a)) * r0)
-            }
-            let ring1 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p1 + (right * cos(a) + fwd * sin(a)) * r1)
-            }
-            for s in 0..<sides {
-                let sn = (s + 1) % sides
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(slot); faceSmooth.append(smooth)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
-                faceSlots.append(slot); faceSmooth.append(false)
-            }
-        }
+        var mb = SmoothMeshBuilder()
 
         func appendOrientedBeam(p0: SIMD3<Double>, p1: SIMD3<Double>, width: Double, height: Double, slot: UInt32) {
             let axis = p1 - p0
@@ -74,12 +32,12 @@ public enum RoyalPavilionGenerators {
             let upRef = abs(dir.y) < 0.95 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
             let side = simd_normalize(simd_cross(upRef, dir)) * (width * 0.5)
             let up = simd_normalize(simd_cross(dir, side)) * (height * 0.5)
-            let base = UInt32(positions.count)
+            let base = UInt32(mb.positions.count)
             let corners: [SIMD3<Double>] = [
                 p0 - side - up, p0 + side - up, p0 + side + up, p0 - side + up,
                 p1 - side - up, p1 + side - up, p1 + side + up, p1 - side + up
             ]
-            for c in corners { positions.append(c) }
+            for c in corners { mb.positions.append(c) }
             let quads: [[UInt32]] = [
                 [base+0, base+3, base+2, base+1],
                 [base+4, base+5, base+6, base+7],
@@ -90,14 +48,14 @@ public enum RoyalPavilionGenerators {
             ]
             let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
             for q in quads {
-                faceCounts.append(4); faceIndices.append(contentsOf: q)
-                cornerUVs.append(contentsOf: uvs); faceSlots.append(slot); faceSmooth.append(false)
+                mb.faceCounts.append(4); mb.faceIndices.append(contentsOf: q)
+                mb.cornerUVs.append(contentsOf: uvs); mb.faceSlots.append(slot); mb.faceSmooth.append(false)
             }
         }
 
         // 1. Two-Tier Stepped Octagonal Marble Dais (Slot 0)
-        appendCylinder(p0: SIMD3(0, 0, 0), p1: SIMD3(0, daisH * 0.5, 0), r0: R * 1.16, r1: R * 1.14, sides: 8, slot: 0, smooth: false)
-        appendCylinder(p0: SIMD3(0, daisH * 0.5, 0), p1: SIMD3(0, daisH, 0), r0: R * 1.04, r1: R * 1.02, sides: 8, slot: 0, smooth: false)
+        mb.appendCylinder(p0: SIMD3(0, 0, 0), p1: SIMD3(0, daisH * 0.5, 0), r0: R * 1.16, r1: R * 1.14, sides: 8, slot: 0, smooth: false)
+        mb.appendCylinder(p0: SIMD3(0, daisH * 0.5, 0), p1: SIMD3(0, daisH, 0), r0: R * 1.04, r1: R * 1.02, sides: 8, slot: 0, smooth: false)
 
         // 2. Eight Slender Columns, Plinths, Balustrades (open ±Z entrances) & Decorative Upper Arches (Slots 0 & 1)
         let colCount = 8
@@ -109,10 +67,10 @@ public enum RoyalPavilionGenerators {
             let p = SIMD3<Double>(cos(a) * colR, daisH, sin(a) * colR)
             colPts.append(p)
             // Marble plinth pedestal (Slot 0)
-            appendCylinder(p0: p, p1: p + SIMD3(0, 0.24, 0), r0: R * 0.082, r1: R * 0.072, sides: 8, slot: 0, smooth: false)
+            mb.appendCylinder(p0: p, p1: p + SIMD3(0, 0.24, 0), r0: R * 0.082, r1: R * 0.072, sides: 8, slot: 0, smooth: false)
             // Slender iron/bronze column shaft + capital collar (Slot 1)
-            appendCylinder(p0: p + SIMD3(0, 0.24, 0), p1: SIMD3(p.x, eaveY - 0.14, p.z), r0: R * 0.046, r1: R * 0.040, sides: 12, slot: 1)
-            appendCylinder(p0: SIMD3(p.x, eaveY - 0.16, p.z), p1: SIMD3(p.x, eaveY, p.z), r0: R * 0.044, r1: R * 0.078, sides: 12, slot: 1)
+            mb.appendCylinder(p0: p + SIMD3(0, 0.24, 0), p1: SIMD3(p.x, eaveY - 0.14, p.z), r0: R * 0.046, r1: R * 0.040, sides: 12, slot: 1)
+            mb.appendCylinder(p0: SIMD3(p.x, eaveY - 0.16, p.z), p1: SIMD3(p.x, eaveY, p.z), r0: R * 0.044, r1: R * 0.078, sides: 12, slot: 1)
         }
 
         for k in 0..<colCount {
@@ -134,7 +92,7 @@ public enum RoyalPavilionGenerators {
                 let q1 = simd_mix(pA, pB, SIMD3(repeating: t1))
                 let y0 = eaveY - 0.02 - archDrop * (1.0 - sin(t0 * .pi))
                 let y1 = eaveY - 0.02 - archDrop * (1.0 - sin(t1 * .pi))
-                appendCylinder(p0: SIMD3(q0.x, y0, q0.z), p1: SIMD3(q1.x, y1, q1.z), r0: R * 0.020, r1: R * 0.020, sides: 8, slot: 1)
+                mb.appendCylinder(p0: SIMD3(q0.x, y0, q0.z), p1: SIMD3(q1.x, y1, q1.z), r0: R * 0.020, r1: R * 0.020, sides: 8, slot: 1)
             }
             // Leave sides k=1 (+Z) and k=5 (-Z) open as welcoming entryways; build stone balustrades on the other 6 sides!
             if k != 1 && k != 5 {
@@ -144,7 +102,7 @@ public enum RoyalPavilionGenerators {
                 for b in 1...4 {
                     let t = Double(b) / 5.0
                     let bp = simd_mix(pA, pB, SIMD3(repeating: t))
-                    appendCylinder(p0: SIMD3(bp.x, daisH + 0.20, bp.z), p1: SIMD3(bp.x, railH, bp.z), r0: R * 0.024, r1: R * 0.020, sides: 8, slot: 1)
+                    mb.appendCylinder(p0: SIMD3(bp.x, daisH + 0.20, bp.z), p1: SIMD3(bp.x, railH, bp.z), r0: R * 0.024, r1: R * 0.020, sides: 8, slot: 1)
                 }
             }
         }
@@ -154,8 +112,8 @@ public enum RoyalPavilionGenerators {
         let domeH = H - domeBaseY - H * 0.10
         let rings = 12
         let sides = 24
-        let botCenter = UInt32(positions.count); positions.append(SIMD3(0, domeBaseY, 0))
-        let topCenter = UInt32(positions.count); positions.append(SIMD3(0, domeBaseY + domeH, 0))
+        let botCenter = UInt32(mb.positions.count); mb.positions.append(SIMD3(0, domeBaseY, 0))
+        let topCenter = UInt32(mb.positions.count); mb.positions.append(SIMD3(0, domeBaseY + domeH, 0))
         var domeRings: [UInt32] = []
         for r in 0...rings {
             let t = Double(r) / Double(rings)
@@ -169,12 +127,12 @@ public enum RoyalPavilionGenerators {
                 rad = max(R * 0.06, R * 1.06 * ogee)
             }
             let y = domeBaseY + domeH * pow(t, 0.88)
-            let rStart = UInt32(positions.count)
+            let rStart = UInt32(mb.positions.count)
             domeRings.append(rStart)
             for s in 0..<sides {
                 let a = (Double(s) / Double(sides)) * 2.0 * .pi
                 let rib = 1.0 + 0.025 * abs(cos(a * 4.0))
-                positions.append(SIMD3(cos(a) * rad * rib, y, sin(a) * rad * rib))
+                mb.positions.append(SIMD3(cos(a) * rad * rib, y, sin(a) * rad * rib))
             }
         }
         for r in 0..<rings {
@@ -183,49 +141,29 @@ public enum RoyalPavilionGenerators {
             for s in 0..<sides {
                 let sn = (s + 1) % sides
                 let u0 = Float(s) / Float(sides), u1 = Float(s + 1) / Float(sides)
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u1, v0), SIMD2(u1, v1), SIMD2(u0, v1)])
-                faceSlots.append(2); faceSmooth.append(true)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r0 + UInt32(sn), r1 + UInt32(sn), r1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u1, v0), SIMD2(u1, v1), SIMD2(u0, v1)])
+                mb.faceSlots.append(2); mb.faceSmooth.append(true)
             }
         }
         for s in 0..<sides {
             let sn = (s + 1) % sides
-            faceCounts.append(3)
-            faceIndices.append(contentsOf: [botCenter, domeRings[0] + UInt32(sn), domeRings[0] + UInt32(s)])
-            cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(1, 0), SIMD2(0, 0)])
-            faceSlots.append(2); faceSmooth.append(false)
+            mb.faceCounts.append(3)
+            mb.faceIndices.append(contentsOf: [botCenter, domeRings[0] + UInt32(sn), domeRings[0] + UInt32(s)])
+            mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(1, 0), SIMD2(0, 0)])
+            mb.faceSlots.append(2); mb.faceSmooth.append(false)
 
-            faceCounts.append(3)
-            faceIndices.append(contentsOf: [topCenter, domeRings[rings] + UInt32(s), domeRings[rings] + UInt32(sn)])
-            cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(0, 1), SIMD2(1, 1)])
-            faceSlots.append(2); faceSmooth.append(false)
+            mb.faceCounts.append(3)
+            mb.faceIndices.append(contentsOf: [topCenter, domeRings[rings] + UInt32(s), domeRings[rings] + UInt32(sn)])
+            mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(0, 1), SIMD2(1, 1)])
+            mb.faceSlots.append(2); mb.faceSmooth.append(false)
         }
         // Spire finial crown atop cupola + suspended central pendant rod (Slot 1)
-        appendCylinder(p0: SIMD3(0, domeBaseY + domeH - 0.04, 0), p1: SIMD3(0, H, 0), r0: R * 0.065, r1: R * 0.010, sides: 12, slot: 1)
-        appendCylinder(p0: SIMD3(0, domeBaseY, 0), p1: SIMD3(0, eaveY - 0.55, 0), r0: R * 0.016, r1: R * 0.016, sides: 8, slot: 1)
+        mb.appendCylinder(p0: SIMD3(0, domeBaseY + domeH - 0.04, 0), p1: SIMD3(0, H, 0), r0: R * 0.065, r1: R * 0.010, sides: 12, slot: 1)
+        mb.appendCylinder(p0: SIMD3(0, domeBaseY, 0), p1: SIMD3(0, eaveY - 0.55, 0), r0: R * 0.016, r1: R * 0.016, sides: 8, slot: 1)
 
-        var mesh = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get().mesh
-        mesh = try mesh.recalculateNormals(outward: true).get().mesh
-        let faceIDs = mesh.faces.map(\.id)
-        for slotIdx in UInt32(0)...UInt32(2) {
-            let matching = zip(faceIDs, faceSlots).compactMap { $0.1 == slotIdx ? $0.0 : nil }
-            if !matching.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: matching, materialSlot: slotIdx).get().mesh
-            }
-        }
-        let smoothIDs = zip(faceIDs, faceSmooth).compactMap { $0.1 ? $0.0 : nil }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        return mesh
+        return try mb.build()
     }
 
     /// Generates a watertight, manifold 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X.
@@ -244,76 +182,11 @@ public enum RoyalPavilionGenerators {
         let halfW = W * 0.5
         let deckThick = max(0.14, L * 0.028)
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
+        var mb = SmoothMeshBuilder()
 
         func archY(_ t: Double) -> Double {
             // Smooth elevated Taiko-bashi moon curve resting at y = deckThick at ends, peaking at H + deckThick
             return deckThick + H * pow(sin(t * .pi), 1.25)
-        }
-
-        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, slot: UInt32) {
-            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
-            let base = UInt32(positions.count)
-            let pts: [SIMD3<Double>] = [
-                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
-                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
-            ]
-            for p in pts { positions.append(center + p) }
-            let quads: [[UInt32]] = [
-                [base+0, base+3, base+2, base+1],
-                [base+4, base+5, base+6, base+7],
-                [base+0, base+1, base+5, base+4],
-                [base+3, base+7, base+6, base+2],
-                [base+0, base+4, base+7, base+3],
-                [base+1, base+2, base+6, base+5]
-            ]
-            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
-            for q in quads {
-                faceCounts.append(4); faceIndices.append(contentsOf: q)
-                cornerUVs.append(contentsOf: uvs); faceSlots.append(slot); faceSmooth.append(false)
-            }
-        }
-
-        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32) {
-            let axis = p1 - p0
-            let len = simd_length(axis)
-            guard len > 1e-6 else { return }
-            let dir = axis / len
-            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-            let right = simd_normalize(simd_cross(upRef, dir))
-            let fwd = simd_cross(dir, right)
-            let c0 = UInt32(positions.count); positions.append(p0)
-            let c1 = UInt32(positions.count); positions.append(p1)
-            let ring0 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p0 + (right * cos(a) + fwd * sin(a)) * r0)
-            }
-            let ring1 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p1 + (right * cos(a) + fwd * sin(a)) * r1)
-            }
-            for s in 0..<sides {
-                let sn = (s + 1) % sides
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(slot); faceSmooth.append(true)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
-                faceSlots.append(slot); faceSmooth.append(false)
-            }
         }
 
         /// Closed lofted curved rectangular ribbon along X (used for arched deck + curved top & mid handrails).
@@ -331,13 +204,13 @@ public enum RoyalPavilionGenerators {
                 let x = -halfL + t * L
                 let yTop = archY(t) + yOffset
                 let yBot = yTop - thick
-                let base = UInt32(positions.count)
+                let base = UInt32(mb.positions.count)
                 rings.append(base)
                 // 4 corners in YZ plane: 0=(-z,bot), 1=(+z,bot), 2=(+z,top), 3=(-z,top)
-                positions.append(SIMD3(x, yBot, zCenter - zHalf))
-                positions.append(SIMD3(x, yBot, zCenter + zHalf))
-                positions.append(SIMD3(x, yTop, zCenter + zHalf))
-                positions.append(SIMD3(x, yTop, zCenter - zHalf))
+                mb.positions.append(SIMD3(x, yBot, zCenter - zHalf))
+                mb.positions.append(SIMD3(x, yBot, zCenter + zHalf))
+                mb.positions.append(SIMD3(x, yTop, zCenter + zHalf))
+                mb.positions.append(SIMD3(x, yTop, zCenter - zHalf))
             }
             for i in 0..<stations {
                 let r0 = rings[i], r1 = rings[i + 1]
@@ -345,24 +218,24 @@ public enum RoyalPavilionGenerators {
                 // Bottom, Front (+Z), Top, Back (-Z)
                 let sidePairs: [(UInt32, UInt32)] = [(0, 1), (1, 2), (2, 3), (3, 0)]
                 for (a, b) in sidePairs {
-                    faceCounts.append(4)
-                    faceIndices.append(contentsOf: [r0 + a, r1 + a, r1 + b, r0 + b])
-                    cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u1, 0), SIMD2(u1, 1), SIMD2(u0, 1)])
-                    faceSlots.append(slot); faceSmooth.append(false)
+                    mb.faceCounts.append(4)
+                    mb.faceIndices.append(contentsOf: [r0 + a, r1 + a, r1 + b, r0 + b])
+                    mb.cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u1, 0), SIMD2(u1, 1), SIMD2(u0, 1)])
+                    mb.faceSlots.append(slot); mb.faceSmooth.append(false)
                 }
             }
             // End caps at -X (rFirst) and +X (rLast) matching consistent manifold half-edge orientation
             let rFirst = rings[0]
             let rLast = rings[stations]
-            faceCounts.append(4)
-            faceIndices.append(contentsOf: [rFirst + 0, rFirst + 1, rFirst + 2, rFirst + 3])
-            cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
-            faceSlots.append(slot); faceSmooth.append(false)
+            mb.faceCounts.append(4)
+            mb.faceIndices.append(contentsOf: [rFirst + 0, rFirst + 1, rFirst + 2, rFirst + 3])
+            mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+            mb.faceSlots.append(slot); mb.faceSmooth.append(false)
 
-            faceCounts.append(4)
-            faceIndices.append(contentsOf: [rLast + 0, rLast + 3, rLast + 2, rLast + 1])
-            cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(0,1), SIMD2(1,1), SIMD2(1,0)])
-            faceSlots.append(slot); faceSmooth.append(false)
+            mb.faceCounts.append(4)
+            mb.faceIndices.append(contentsOf: [rLast + 0, rLast + 3, rLast + 2, rLast + 1])
+            mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(0,1), SIMD2(1,1), SIMD2(1,0)])
+            mb.faceSlots.append(slot); mb.faceSmooth.append(false)
         }
 
         // 1. Curved Timber Arch Deck, Underside Beams & Bank Abutments (Slot 0)
@@ -372,7 +245,7 @@ public enum RoyalPavilionGenerators {
         }
         // Bank approach stone abutments resting cleanly on Y = 0
         for xSign in [-1.0, 1.0] {
-            appendBox(center: SIMD3(xSign * (halfL + 0.14), deckThick * 0.55, 0), size: SIMD3(0.36, deckThick * 1.10, W * 1.12), slot: 0)
+            mb.appendBox(center: SIMD3(xSign * (halfL + 0.14), deckThick * 0.55, 0), size: SIMD3(0.36, deckThick * 1.10, W * 1.12), slot: 0)
         }
 
         // 2. Sweeping Vermilion-Lacquered Curved Handrails, 14 Balustrade Posts & Gilded Giboshi Onion Finials (Slots 1 & 2)
@@ -389,41 +262,21 @@ public enum RoyalPavilionGenerators {
                 let px = -halfL + t * L
                 let pyBase = archY(t) - 0.04
                 let pyTop = pyBase + railH + 0.14
-                appendBox(center: SIMD3(px, (pyBase + pyTop) * 0.5, rz), size: SIMD3(0.11, pyTop - pyBase, 0.11), slot: 1)
+                mb.appendBox(center: SIMD3(px, (pyBase + pyTop) * 0.5, rz), size: SIMD3(0.11, pyTop - pyBase, 0.11), slot: 1)
                 // Ornate turned gilded bronze Giboshi onion finial cap (Slot 2)
-                appendCylinder(p0: SIMD3(px, pyTop, rz), p1: SIMD3(px, pyTop + 0.07, rz), r0: 0.068, r1: 0.058, sides: 12, slot: 2)
-                appendCylinder(p0: SIMD3(px, pyTop + 0.07, rz), p1: SIMD3(px, pyTop + 0.15, rz), r0: 0.058, r1: 0.072, sides: 12, slot: 2)
-                appendCylinder(p0: SIMD3(px, pyTop + 0.15, rz), p1: SIMD3(px, pyTop + 0.24, rz), r0: 0.072, r1: 0.012, sides: 12, slot: 2)
+                mb.appendCylinder(p0: SIMD3(px, pyTop, rz), p1: SIMD3(px, pyTop + 0.07, rz), r0: 0.068, r1: 0.058, sides: 12, slot: 2)
+                mb.appendCylinder(p0: SIMD3(px, pyTop + 0.07, rz), p1: SIMD3(px, pyTop + 0.15, rz), r0: 0.058, r1: 0.072, sides: 12, slot: 2)
+                mb.appendCylinder(p0: SIMD3(px, pyTop + 0.15, rz), p1: SIMD3(px, pyTop + 0.24, rz), r0: 0.072, r1: 0.012, sides: 12, slot: 2)
             }
             // Center arch crest gilded medallion (Slot 2)
-            appendCylinder(
+            mb.appendCylinder(
                 p0: SIMD3(0, archY(0.5) - deckThick * 0.5, rz + zSign * 0.05),
                 p1: SIMD3(0, archY(0.5) - deckThick * 0.5, rz + zSign * 0.10),
                 r0: 0.13, r1: 0.11, sides: 14, slot: 2
             )
         }
 
-        var mesh = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get().mesh
-        mesh = try mesh.recalculateNormals(outward: true).get().mesh
-        let faceIDs = mesh.faces.map(\.id)
-        for slotIdx in UInt32(0)...UInt32(2) {
-            let matching = zip(faceIDs, faceSlots).compactMap { $0.1 == slotIdx ? $0.0 : nil }
-            if !matching.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: matching, materialSlot: slotIdx).get().mesh
-            }
-        }
-        let smoothIDs = zip(faceIDs, faceSmooth).compactMap { $0.1 ? $0.0 : nil }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        return mesh
+        return try mb.build()
     }
 
     /// Generates a watertight thick seamless studio photography cyclorama L-curve sweep resting on Y = 0, facing +Z.

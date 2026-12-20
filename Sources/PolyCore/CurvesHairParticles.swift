@@ -263,14 +263,31 @@ public enum HairStrandBuilder {
             return .failure(.invalidOperation("Hair emitter mesh has no faces."))
         }
 
+        // Fast dense-ID path skips Dictionary hashing completely for canonical 1...N vertex meshes!
+        let nVerts = verts.count
+        var isDense = true
+        for i in 0..<nVerts {
+            if verts[i].id != UInt64(i + 1) { isDense = false; break }
+        }
         var vPosByID: [UInt64: SIMD3<Double>] = [:]
-        vPosByID.reserveCapacity(verts.count)
-        for v in verts {
-            vPosByID[v.id] = SIMD3<Double>(v.position.x, v.position.y, v.position.z)
+        if !isDense {
+            vPosByID.reserveCapacity(nVerts)
+            for v in verts {
+                vPosByID[v.id] = SIMD3<Double>(v.position.x, v.position.y, v.position.z)
+            }
+        }
+        @inline(__always) func lookupPos(_ vid: UInt64) -> SIMD3<Double>? {
+            if isDense {
+                let idx = Int(vid) - 1
+                guard idx >= 0 && idx < nVerts else { return nil }
+                let p = verts[idx].position
+                return SIMD3<Double>(p.x, p.y, p.z)
+            }
+            return vPosByID[vid]
         }
 
         // Build triangulated surface CDF for exact area-weighted uniform sampling
-        struct SurfaceTri {
+        struct SurfaceTri: Sendable {
             let a: SIMD3<Double>
             let b: SIMD3<Double>
             let c: SIMD3<Double>
@@ -283,10 +300,10 @@ public enum HairStrandBuilder {
         for f in faces {
             let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
             guard cnt >= 3, start + cnt <= corners.count,
-                  let p0 = vPosByID[corners[start].vertexID] else { continue }
+                  let p0 = lookupPos(corners[start].vertexID) else { continue }
             for k in 1..<(cnt - 1) {
-                guard let p1 = vPosByID[corners[start + k].vertexID],
-                      let p2 = vPosByID[corners[start + k + 1].vertexID] else { continue }
+                guard let p1 = lookupPos(corners[start + k].vertexID),
+                      let p2 = lookupPos(corners[start + k + 1].vertexID) else { continue }
                 let cr = simd_cross(p1 - p0, p2 - p0)
                 let area = 0.5 * simd_length(cr)
                 guard area > 1e-10 else { continue }
@@ -299,93 +316,126 @@ public enum HairStrandBuilder {
             return .failure(.invalidOperation("Hair emitter has zero surface area."))
         }
 
-        var rng = DeterministicRNG(seed: seed)
-        let sides = 3 // Triangular prism cross-section: crisp, 6x faster than high-res cylinders, watertight at tips!
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        positions.reserveCapacity(safeCount * (safeSegs * sides + 1))
+        // V9.6 Optimization: Pre-allocate exact flat output arrays and generate strands in parallel across all CPU cores!
+        let sides = 3 // Triangular prism cross-section: crisp, watertight at tips!
+        let vertsPerStrand = safeSegs * sides + 1
+        let facesPerStrand = 1 + (safeSegs - 1) * sides + sides
+        let cornersPerStrand = 3 + (safeSegs - 1) * sides * 4 + sides * 3
+        let safeGrav = max(-0.65, min(0.65, gravity))
 
-        for _ in 0..<safeCount {
-            // Binary search area CDF
-            let targetA = rng.nextUnitDouble() * totalArea
-            var lo = 0, hi = tris.count - 1
-            while lo < hi {
-                let mid = (lo + hi) / 2
-                if tris[mid].cumulativeArea < targetA { lo = mid + 1 } else { hi = mid }
-            }
-            let tri = tris[lo]
-            var r1 = sqrt(rng.nextUnitDouble())
-            let r2 = rng.nextUnitDouble()
-            let rootPos = tri.a * (1.0 - r1) + tri.b * (r1 * (1.0 - r2)) + tri.c * (r1 * r2)
-            _ = r1
-            let n = tri.normal
+        var positions = [SIMD3<Double>](repeating: .zero, count: safeCount * vertsPerStrand)
+        var faceCounts = [UInt32](repeating: 0, count: safeCount * facesPerStrand)
+        var faceIndices = [UInt32](repeating: 0, count: safeCount * cornersPerStrand)
+        var cornerUVs = [SIMD2<Float>](repeating: .zero, count: safeCount * cornersPerStrand)
 
-            let ref = abs(n.y) < 0.9 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-            let tA = simd_normalize(simd_cross(n, ref))
-            let tB = simd_normalize(simd_cross(n, tA))
+        let cosRing: [Double] = (0..<sides).map { cos(2.0 * .pi * Double($0) / Double(sides)) }
+        let sinRing: [Double] = (0..<sides).map { sin(2.0 * .pi * Double($0) / Double(sides)) }
+        let trisRO = tris
+        let totalAreaRO = totalArea
 
-            let lenScale = 0.72 + 0.56 * rng.nextUnitDouble()
-            let strandLen = safeLen * lenScale
-            let bendDir = simd_normalize(tA * rng.nextSigned() + tB * rng.nextSigned() + SIMD3<Double>(0.001, 0, 0))
-            let phase = rng.nextUnitDouble() * 2.0 * .pi
-            let curlFreq = 4.5 + rng.nextUnitDouble() * 3.0
+        struct StrandWriteHandles: @unchecked Sendable {
+            let pos: UnsafeMutablePointer<SIMD3<Double>>
+            let fCnt: UnsafeMutablePointer<UInt32>
+            let fIdx: UnsafeMutablePointer<UInt32>
+            let uvs: UnsafeMutablePointer<SIMD2<Float>>
+        }
 
-            // Compute spine points along the strand (clamped gravity guarantees non-reversing clean prisms)
-            let safeGrav = max(-0.65, min(0.65, gravity))
-            var spine: [SIMD3<Double>] = []
-            spine.reserveCapacity(safeSegs + 1)
-            for s in 0...safeSegs {
-                let f = Double(s) / Double(safeSegs)
-                let droop = SIMD3<Double>(0, -safeGrav * strandLen * f * f, 0)
-                let wave = (tA * cos(f * curlFreq + phase) + tB * sin(f * curlFreq + phase)) * (curl * strandLen * f)
-                let lean = bendDir * (0.14 * strandLen * f * f)
-                spine.append(rootPos + n * (strandLen * f) + droop + wave + lean)
-            }
+        positions.withUnsafeMutableBufferPointer { posBuf in
+            faceCounts.withUnsafeMutableBufferPointer { fcBuf in
+                faceIndices.withUnsafeMutableBufferPointer { fiBuf in
+                    cornerUVs.withUnsafeMutableBufferPointer { uvBuf in
+                        let h = StrandWriteHandles(
+                            pos: posBuf.baseAddress!,
+                            fCnt: fcBuf.baseAddress!,
+                            fIdx: fiBuf.baseAddress!,
+                            uvs: uvBuf.baseAddress!
+                        )
+                        let buildStrand: @Sendable (Int) -> Void = { strandIdx in
+                            var rng = DeterministicRNG(seed: seed ^ (UInt64(strandIdx + 1) &* 0x9E3779B97F4A7C15))
+                            let targetA = rng.nextUnitDouble() * totalAreaRO
+                            var lo = 0, hi = trisRO.count - 1
+                            while lo < hi {
+                                let mid = (lo + hi) >> 1
+                                if trisRO[mid].cumulativeArea < targetA { lo = mid + 1 } else { hi = mid }
+                            }
+                            let tri = trisRO[lo]
+                            let r1 = sqrt(rng.nextUnitDouble())
+                            let r2 = rng.nextUnitDouble()
+                            let rootPos = tri.a * (1.0 - r1) + tri.b * (r1 * (1.0 - r2)) + tri.c * (r1 * r2)
+                            let n = tri.normal
 
-            // Build tapered 3-sided rings up to a pointed tip using consistent strand frame (tA, tB) — zero twist or bow-tie quads!
-            let ringStartIdx = positions.count
-            for s in 0..<safeSegs {
-                let f = Double(s) / Double(safeSegs)
-                let rad = max(0.001, safeRad * (1.0 - f * 0.82))
-                let p = spine[s]
-                for k in 0..<sides {
-                    let ang = 2.0 * .pi * Double(k) / Double(sides)
-                    positions.append(p + (tA * cos(ang) + tB * sin(ang)) * rad)
+                            let ref = abs(n.y) < 0.9 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+                            let tA = simd_normalize(simd_cross(n, ref))
+                            let tB = simd_normalize(simd_cross(n, tA))
+
+                            let strandLen = safeLen * (0.72 + 0.56 * rng.nextUnitDouble())
+                            let bendDir = simd_normalize(tA * rng.nextSigned() + tB * rng.nextSigned() + SIMD3<Double>(0.001, 0, 0))
+                            let phase = rng.nextUnitDouble() * 2.0 * .pi
+                            let curlFreq = 4.5 + rng.nextUnitDouble() * 3.0
+
+                            let vBase = strandIdx * vertsPerStrand
+                            let invSegs = 1.0 / Double(safeSegs)
+                            for s in 0..<safeSegs {
+                                let f = Double(s) * invSegs
+                                let droop = SIMD3<Double>(0, -safeGrav * strandLen * f * f, 0)
+                                let wave = (tA * cos(f * curlFreq + phase) + tB * sin(f * curlFreq + phase)) * (curl * strandLen * f)
+                                let lean = bendDir * (0.14 * strandLen * f * f)
+                                let p = rootPos + n * (strandLen * f) + droop + wave + lean
+                                let rad = max(0.001, safeRad * (1.0 - f * 0.82))
+                                let rOff = vBase + s * sides
+                                for k in 0..<sides {
+                                    h.pos[rOff + k] = p + (tA * cosRing[k] + tB * sinRing[k]) * rad
+                                }
+                            }
+                            // Tip vertex
+                            let droopTip = SIMD3<Double>(0, -safeGrav * strandLen, 0)
+                            let waveTip = (tA * cos(curlFreq + phase) + tB * sin(curlFreq + phase)) * (curl * strandLen)
+                            let leanTip = bendDir * (0.14 * strandLen)
+                            let tipIdx = UInt32(vBase + safeSegs * sides)
+                            h.pos[vBase + safeSegs * sides] = rootPos + n * strandLen + droopTip + waveTip + leanTip
+
+                            var fOut = strandIdx * facesPerStrand
+                            var cOut = strandIdx * cornersPerStrand
+
+                            // Bottom cap
+                            h.fCnt[fOut] = 3; fOut += 1
+                            h.fIdx[cOut] = UInt32(vBase); h.fIdx[cOut + 1] = UInt32(vBase + 2); h.fIdx[cOut + 2] = UInt32(vBase + 1)
+                            h.uvs[cOut] = SIMD2<Float>(0, 0); h.uvs[cOut + 1] = SIMD2<Float>(1, 0); h.uvs[cOut + 2] = SIMD2<Float>(0.5, 0.2)
+                            cOut += 3
+
+                            // Side quads
+                            for s in 0..<(safeSegs - 1) {
+                                let r0 = vBase + s * sides
+                                let r1 = vBase + (s + 1) * sides
+                                let vf0 = Float(s) / Float(safeSegs)
+                                let vf1 = Float(s + 1) / Float(safeSegs)
+                                for k in 0..<sides {
+                                    let nk = (k + 1) % sides
+                                    h.fCnt[fOut] = 4; fOut += 1
+                                    h.fIdx[cOut] = UInt32(r0 + k); h.fIdx[cOut + 1] = UInt32(r0 + nk)
+                                    h.fIdx[cOut + 2] = UInt32(r1 + nk); h.fIdx[cOut + 3] = UInt32(r1 + k)
+                                    h.uvs[cOut] = SIMD2<Float>(Float(k) / 3.0, vf0); h.uvs[cOut + 1] = SIMD2<Float>(Float(k + 1) / 3.0, vf0)
+                                    h.uvs[cOut + 2] = SIMD2<Float>(Float(k + 1) / 3.0, vf1); h.uvs[cOut + 3] = SIMD2<Float>(Float(k) / 3.0, vf1)
+                                    cOut += 4
+                                }
+                            }
+                            // Tip triangles
+                            let topRing = vBase + (safeSegs - 1) * sides
+                            for k in 0..<sides {
+                                let nk = (k + 1) % sides
+                                h.fCnt[fOut] = 3; fOut += 1
+                                h.fIdx[cOut] = UInt32(topRing + k); h.fIdx[cOut + 1] = UInt32(topRing + nk); h.fIdx[cOut + 2] = tipIdx
+                                h.uvs[cOut] = SIMD2<Float>(0, 0.9); h.uvs[cOut + 1] = SIMD2<Float>(1, 0.9); h.uvs[cOut + 2] = SIMD2<Float>(0.5, 1.0)
+                                cOut += 3
+                            }
+                        }
+                        if safeCount >= 128 {
+                            DispatchQueue.concurrentPerform(iterations: safeCount, execute: buildStrand)
+                        } else {
+                            for i in 0..<safeCount { buildStrand(i) }
+                        }
+                    }
                 }
-            }
-            let tipIdx = UInt32(positions.count)
-            positions.append(spine[safeSegs])
-
-            // Bottom cap so every strand is a 100% watertight solid prism!
-            faceCounts.append(3)
-            faceIndices.append(contentsOf: [UInt32(ringStartIdx), UInt32(ringStartIdx + 2), UInt32(ringStartIdx + 1)])
-            cornerUVs.append(contentsOf: [SIMD2<Float>(0, 0), SIMD2<Float>(1, 0), SIMD2<Float>(0.5, 0.2)])
-
-            // Side quads between rings
-            for s in 0..<(safeSegs - 1) {
-                let r0 = ringStartIdx + s * sides
-                let r1 = ringStartIdx + (s + 1) * sides
-                let vf0 = Float(s) / Float(safeSegs)
-                let vf1 = Float(s + 1) / Float(safeSegs)
-                for k in 0..<sides {
-                    let nk = (k + 1) % sides
-                    faceCounts.append(4)
-                    faceIndices.append(contentsOf: [UInt32(r0 + k), UInt32(r0 + nk), UInt32(r1 + nk), UInt32(r1 + k)])
-                    cornerUVs.append(contentsOf: [
-                        SIMD2<Float>(Float(k) / 3.0, vf0), SIMD2<Float>(Float(k + 1) / 3.0, vf0),
-                        SIMD2<Float>(Float(k + 1) / 3.0, vf1), SIMD2<Float>(Float(k) / 3.0, vf1)
-                    ])
-                }
-            }
-            // Tip pyramid triangles
-            let topRing = ringStartIdx + (safeSegs - 1) * sides
-            for k in 0..<sides {
-                let nk = (k + 1) % sides
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [UInt32(topRing + k), UInt32(topRing + nk), tipIdx])
-                cornerUVs.append(contentsOf: [SIMD2<Float>(0, 0.9), SIMD2<Float>(1, 0.9), SIMD2<Float>(0.5, 1.0)])
             }
         }
 
@@ -429,8 +479,6 @@ public enum ParticleEmitterBuilder {
         let emitterCenter = (bounds.min + bounds.max) * 0.5
         let emitterHalf = max(SIMD3<Double>(0.05, 0.05, 0.05), (bounds.max - bounds.min) * 0.5)
 
-        var rng = DeterministicRNG(seed: seed)
-
         // Octahedron particle glyph (6 verts, 8 crisp watertight faces — fast & sparkling under path tracing!)
         let octVerts: [SIMD3<Double>] = [
             SIMD3(0, 1, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1),
@@ -441,75 +489,90 @@ public enum ParticleEmitterBuilder {
             (5, 1, 2), (5, 2, 3), (5, 3, 4), (5, 4, 1)
         ]
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        positions.reserveCapacity(safeCount * 6)
-        faceCounts.reserveCapacity(safeCount * 8)
-        faceIndices.reserveCapacity(safeCount * 24)
-        cornerUVs.reserveCapacity(safeCount * 24)
+        var positions = [SIMD3<Double>](repeating: .zero, count: safeCount * 6)
+        let faceCounts = [UInt32](repeating: 3, count: safeCount * 8)
+        var faceIndices = [UInt32](repeating: 0, count: safeCount * 24)
+        var cornerUVs = [SIMD2<Float>](repeating: .zero, count: safeCount * 24)
 
-        for i in 0..<safeCount {
-            // Stagger birth phase across the full lifetime so steady-state emission looks rich even at t=0!
-            let phaseOffset = (Double(i) / Double(safeCount) + rng.nextUnitDouble() * 0.08) * safeLife
-            var age = (timeSeconds + phaseOffset).truncatingRemainder(dividingBy: safeLife)
-            if age < 0 { age += safeLife }
-            let normAge = age / safeLife
+        struct ParticleWriteHandles: @unchecked Sendable {
+            let pos: UnsafeMutablePointer<SIMD3<Double>>
+            let fIdx: UnsafeMutablePointer<UInt32>
+            let uvs: UnsafeMutablePointer<SIMD2<Float>>
+        }
 
-            let az = rng.nextUnitDouble() * 2.0 * .pi
-            let cone = rng.nextUnitDouble() * spreadRad
-            let spd = speed * (0.72 + 0.56 * rng.nextUnitDouble())
+        positions.withUnsafeMutableBufferPointer { posBuf in
+            faceIndices.withUnsafeMutableBufferPointer { fiBuf in
+                cornerUVs.withUnsafeMutableBufferPointer { uvBuf in
+                    let h = ParticleWriteHandles(pos: posBuf.baseAddress!, fIdx: fiBuf.baseAddress!, uvs: uvBuf.baseAddress!)
+                    let buildParticle: @Sendable (Int) -> Void = { i in
+                        var rng = DeterministicRNG(seed: seed ^ (UInt64(i + 1) &* 0x9E3779B97F4A7C15))
+                        let phaseOffset = (Double(i) / Double(safeCount) + rng.nextUnitDouble() * 0.08) * safeLife
+                        var age = (timeSeconds + phaseOffset).truncatingRemainder(dividingBy: safeLife)
+                        if age < 0 { age += safeLife }
+                        let normAge = age / safeLife
 
-            let spawnOffset = SIMD3<Double>(
-                rng.nextSigned() * emitterHalf.x,
-                rng.nextSigned() * emitterHalf.y,
-                rng.nextSigned() * emitterHalf.z
-            )
-            let pos: SIMD3<Double>
-            let sizeMult: Double
-            switch preset {
-            case .fountain:
-                let vel = SIMD3<Double>(sin(cone) * cos(az) * spd, cos(cone) * spd, sin(cone) * sin(az) * spd)
-                pos = emitterCenter + SIMD3<Double>(spawnOffset.x * 0.25, emitterHalf.y, spawnOffset.z * 0.25)
-                    + vel * age + SIMD3<Double>(0, 0.5 * gravity * age * age, 0)
-                sizeMult = sin(normAge * .pi) * 0.8 + 0.35
-            case .sparks:
-                let vel = SIMD3<Double>(sin(cone * 1.4) * cos(az) * spd * 1.3, cos(cone) * spd * 0.9, sin(cone * 1.4) * sin(az) * spd * 1.3)
-                pos = emitterCenter + spawnOffset * 0.2 + vel * age + SIMD3<Double>(0, 0.5 * gravity * age * age, 0)
-                sizeMult = max(0.15, 1.0 - normAge)
-            case .snow:
-                let driftX = sin(age * 1.8 + az) * 0.45
-                let driftZ = cos(age * 1.5 + az * 1.3) * 0.45
-                let fallY = -abs(speed) * 0.45 * age
-                pos = emitterCenter + SIMD3<Double>(spawnOffset.x * 2.2 + driftX, emitterHalf.y + fallY, spawnOffset.z * 2.2 + driftZ)
-                sizeMult = 0.65 + 0.5 * rng.nextUnitDouble()
-            case .embers:
-                let swirlR = 0.35 * normAge + 0.15
-                let riseY = abs(speed) * 0.65 * age
-                pos = emitterCenter + SIMD3<Double>(
-                    spawnOffset.x * 0.8 + cos(age * 2.4 + az) * swirlR,
-                    riseY,
-                    spawnOffset.z * 0.8 + sin(age * 2.4 + az) * swirlR
-                )
-                sizeMult = sin(normAge * .pi) * 0.9 + 0.2
-            case .fireflies:
-                let orbitR = max(0.8, simd_length(emitterHalf) * 1.5) * (0.4 + 0.8 * rng.nextUnitDouble())
-                let ang = az + age * (0.7 + 0.5 * rng.nextUnitDouble())
-                let bob = sin(age * 2.2 + az * 2.0) * 0.65
-                pos = emitterCenter + SIMD3<Double>(cos(ang) * orbitR, bob + spawnOffset.y, sin(ang) * orbitR)
-                sizeMult = 0.55 + 0.55 * abs(sin(age * 3.0 + az))
-            }
+                        let az = rng.nextUnitDouble() * 2.0 * .pi
+                        let cone = rng.nextUnitDouble() * spreadRad
+                        let spd = speed * (0.72 + 0.56 * rng.nextUnitDouble())
+                        let spawnOffset = SIMD3<Double>(
+                            rng.nextSigned() * emitterHalf.x,
+                            rng.nextSigned() * emitterHalf.y,
+                            rng.nextSigned() * emitterHalf.z
+                        )
+                        let pos: SIMD3<Double>
+                        let sizeMult: Double
+                        switch preset {
+                        case .fountain:
+                            let vel = SIMD3<Double>(sin(cone) * cos(az) * spd, cos(cone) * spd, sin(cone) * sin(az) * spd)
+                            pos = emitterCenter + SIMD3<Double>(spawnOffset.x * 0.25, emitterHalf.y, spawnOffset.z * 0.25)
+                                + vel * age + SIMD3<Double>(0, 0.5 * gravity * age * age, 0)
+                            sizeMult = sin(normAge * .pi) * 0.8 + 0.35
+                        case .sparks:
+                            let vel = SIMD3<Double>(sin(cone * 1.4) * cos(az) * spd * 1.3, cos(cone) * spd * 0.9, sin(cone * 1.4) * sin(az) * spd * 1.3)
+                            pos = emitterCenter + spawnOffset * 0.2 + vel * age + SIMD3<Double>(0, 0.5 * gravity * age * age, 0)
+                            sizeMult = max(0.15, 1.0 - normAge)
+                        case .snow:
+                            let driftX = sin(age * 1.8 + az) * 0.45
+                            let driftZ = cos(age * 1.5 + az * 1.3) * 0.45
+                            let fallY = -abs(speed) * 0.45 * age
+                            pos = emitterCenter + SIMD3<Double>(spawnOffset.x * 2.2 + driftX, emitterHalf.y + fallY, spawnOffset.z * 2.2 + driftZ)
+                            sizeMult = 0.65 + 0.5 * rng.nextUnitDouble()
+                        case .embers:
+                            let swirlR = 0.35 * normAge + 0.15
+                            let riseY = abs(speed) * 0.65 * age
+                            pos = emitterCenter + SIMD3<Double>(
+                                spawnOffset.x * 0.8 + cos(age * 2.4 + az) * swirlR,
+                                riseY,
+                                spawnOffset.z * 0.8 + sin(age * 2.4 + az) * swirlR
+                            )
+                            sizeMult = sin(normAge * .pi) * 0.9 + 0.2
+                        case .fireflies:
+                            let orbitR = max(0.8, simd_length(emitterHalf) * 1.5) * (0.4 + 0.8 * rng.nextUnitDouble())
+                            let ang = az + age * (0.7 + 0.5 * rng.nextUnitDouble())
+                            let bob = sin(age * 2.2 + az * 2.0) * 0.65
+                            pos = emitterCenter + SIMD3<Double>(cos(ang) * orbitR, bob + spawnOffset.y, sin(ang) * orbitR)
+                            sizeMult = 0.55 + 0.55 * abs(sin(age * 3.0 + az))
+                        }
 
-            let r = safeSize * sizeMult
-            let baseIdx = UInt32(positions.count)
-            for ov in octVerts {
-                positions.append(pos + ov * r)
-            }
-            for (a, b, c) in octFaces {
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [baseIdx + a, baseIdx + b, baseIdx + c])
-                cornerUVs.append(contentsOf: [SIMD2<Float>(0.5, 1), SIMD2<Float>(0, 0), SIMD2<Float>(1, 0)])
+                        let r = safeSize * sizeMult
+                        let vBase = i * 6
+                        let baseIdx = UInt32(vBase)
+                        for k in 0..<6 {
+                            h.pos[vBase + k] = pos + octVerts[k] * r
+                        }
+                        var cOut = i * 24
+                        for (a, b, c) in octFaces {
+                            h.fIdx[cOut] = baseIdx + a; h.fIdx[cOut + 1] = baseIdx + b; h.fIdx[cOut + 2] = baseIdx + c
+                            h.uvs[cOut] = SIMD2<Float>(0.5, 1); h.uvs[cOut + 1] = SIMD2<Float>(0, 0); h.uvs[cOut + 2] = SIMD2<Float>(1, 0)
+                            cOut += 3
+                        }
+                    }
+                    if safeCount >= 128 {
+                        DispatchQueue.concurrentPerform(iterations: safeCount, execute: buildParticle)
+                    } else {
+                        for i in 0..<safeCount { buildParticle(i) }
+                    }
+                }
             }
         }
 

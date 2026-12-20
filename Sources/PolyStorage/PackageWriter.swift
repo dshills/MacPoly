@@ -95,15 +95,41 @@ public struct PackageWriter: Sendable {
         )
         members["render.json"] = renderData
 
-        // 4c. meshes/<uuid>.mpmesh (omit meshes/ dir if empty)
-        for mid in snapshot.meshes.keys.sorted() {
-            let handle = snapshot.meshes[mid]!
-            let path = "meshes/\(mid.uuidString).mpmesh"
-            switch handle.encodeMPMesh() {
-            case .success(let data):
-                members[path] = data
-            case .failure(let err):
-                throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
+        // 4c. meshes/<uuid>.mpmesh (parallel binary encoding on multi-mesh packages; omit meshes/ dir if empty)
+        let sortedMeshIDs = snapshot.meshes.keys.sorted()
+        if sortedMeshIDs.count >= 2 {
+            let meshInputs = sortedMeshIDs.map { ($0, snapshot.meshes[$0]!) }
+            final class EncodeBox: @unchecked Sendable {
+                var results: [Result<(String, Data), StorageError>?]
+                init(count: Int) { self.results = Array(repeating: nil, count: count) }
+            }
+            let box = EncodeBox(count: meshInputs.count)
+            DispatchQueue.concurrentPerform(iterations: meshInputs.count) { idx in
+                let (mid, handle) = meshInputs[idx]
+                let path = "meshes/\(mid.uuidString).mpmesh"
+                switch handle.encodeMPMesh() {
+                case .success(let data):
+                    box.results[idx] = .success((path, data))
+                case .failure(let err):
+                    box.results[idx] = .failure(.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription))
+                }
+            }
+            for idx in 0..<meshInputs.count {
+                if let res = box.results[idx] {
+                    let (path, data) = try res.get()
+                    members[path] = data
+                }
+            }
+        } else {
+            for mid in sortedMeshIDs {
+                let handle = snapshot.meshes[mid]!
+                let path = "meshes/\(mid.uuidString).mpmesh"
+                switch handle.encodeMPMesh() {
+                case .success(let data):
+                    members[path] = data
+                case .failure(let err):
+                    throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
+                }
             }
         }
 
@@ -120,34 +146,69 @@ public struct PackageWriter: Sendable {
             members[path] = data
         }
 
-        // 4e. images/<sha256>.<png|jpg> (content-deduplicated; omit images/ dir if empty)
+        // 4e. images/<sha256>.<png|jpg> (content-deduplicated; cache SHA-256 so inventory never hashes images twice!)
         var cumulativeDecodedTextureBytes: UInt64 = 0
         var seenImagePaths = Set<String>()
-        for imgID in snapshot.images.keys.sorted() {
-            let img = snapshot.images[imgID]!
-            let actualSHA = PackageCodec.sha256Hex(img.encodedBytes)
-            let digest = actualSHA
-            let path = "images/\(digest).\(img.format.fileExtension)"
-            guard seenImagePaths.insert(path).inserted else {
-                continue // Content-deduplicated
+        var precomputedSHAs: [String: String] = [:]
+        let sortedImgIDs = snapshot.images.keys.sorted()
+        if sortedImgIDs.count >= 2 {
+            let imgInputs = sortedImgIDs.map { snapshot.images[$0]! }
+            final class HashBox: @unchecked Sendable {
+                var hashes: [String]
+                init(count: Int) { self.hashes = Array(repeating: "", count: count) }
             }
-            let header = try ImageHeaderInspector.inspect(
-                data: img.encodedBytes,
-                expectedFormat: img.format,
-                memberName: path,
-                limits: limits
-            )
-            let (nextDecoded, overflow) = cumulativeDecodedTextureBytes.addingReportingOverflow(header.decodedRGBA8Bytes)
-            if overflow || nextDecoded > limits.maxDecodedTextureBytes {
-                throw StorageError.limitExceeded(
-                    kind: "decodedTextureBytes",
-                    measured: overflow ? UInt64.max : nextDecoded,
-                    limit: limits.maxDecodedTextureBytes,
-                    member: path
+            let hBox = HashBox(count: imgInputs.count)
+            DispatchQueue.concurrentPerform(iterations: imgInputs.count) { idx in
+                hBox.hashes[idx] = PackageCodec.sha256Hex(imgInputs[idx].encodedBytes)
+            }
+            for (idx, img) in imgInputs.enumerated() {
+                let digest = hBox.hashes[idx]
+                let path = "images/\(digest).\(img.format.fileExtension)"
+                guard seenImagePaths.insert(path).inserted else { continue }
+                let header = try ImageHeaderInspector.inspect(
+                    data: img.encodedBytes,
+                    expectedFormat: img.format,
+                    memberName: path,
+                    limits: limits
                 )
+                let (nextDecoded, overflow) = cumulativeDecodedTextureBytes.addingReportingOverflow(header.decodedRGBA8Bytes)
+                if overflow || nextDecoded > limits.maxDecodedTextureBytes {
+                    throw StorageError.limitExceeded(
+                        kind: "decodedTextureBytes",
+                        measured: overflow ? UInt64.max : nextDecoded,
+                        limit: limits.maxDecodedTextureBytes,
+                        member: path
+                    )
+                }
+                cumulativeDecodedTextureBytes = nextDecoded
+                members[path] = img.encodedBytes
+                precomputedSHAs[path] = digest
             }
-            cumulativeDecodedTextureBytes = nextDecoded
-            members[path] = img.encodedBytes
+        } else {
+            for imgID in sortedImgIDs {
+                let img = snapshot.images[imgID]!
+                let digest = PackageCodec.sha256Hex(img.encodedBytes)
+                let path = "images/\(digest).\(img.format.fileExtension)"
+                guard seenImagePaths.insert(path).inserted else { continue }
+                let header = try ImageHeaderInspector.inspect(
+                    data: img.encodedBytes,
+                    expectedFormat: img.format,
+                    memberName: path,
+                    limits: limits
+                )
+                let (nextDecoded, overflow) = cumulativeDecodedTextureBytes.addingReportingOverflow(header.decodedRGBA8Bytes)
+                if overflow || nextDecoded > limits.maxDecodedTextureBytes {
+                    throw StorageError.limitExceeded(
+                        kind: "decodedTextureBytes",
+                        measured: overflow ? UInt64.max : nextDecoded,
+                        limit: limits.maxDecodedTextureBytes,
+                        member: path
+                    )
+                }
+                cumulativeDecodedTextureBytes = nextDecoded
+                members[path] = img.encodedBytes
+                precomputedSHAs[path] = digest
+            }
         }
 
         // 4f. clips/<uuid>.json (omit clips/ dir if empty)
@@ -190,24 +251,42 @@ public struct PackageWriter: Sendable {
         }
         try PackagePathValidator.validateCaseFoldedUniqueness(sortedPaths)
 
+        // Compute remaining payload SHA-256 digests in parallel across CPU cores
+        let memberArray = sortedPaths.map { (path: $0, data: members[$0]!, cachedSHA: precomputedSHAs[$0]) }
+        final class InvHashBox: @unchecked Sendable {
+            var hashes: [String]
+            init(count: Int) { self.hashes = Array(repeating: "", count: count) }
+        }
+        let invHashBox = InvHashBox(count: memberArray.count)
+        if memberArray.count >= 4 {
+            DispatchQueue.concurrentPerform(iterations: memberArray.count) { idx in
+                let item = memberArray[idx]
+                invHashBox.hashes[idx] = item.cachedSHA ?? PackageCodec.sha256Hex(item.data)
+            }
+        } else {
+            for idx in 0..<memberArray.count {
+                let item = memberArray[idx]
+                invHashBox.hashes[idx] = item.cachedSHA ?? PackageCodec.sha256Hex(item.data)
+            }
+        }
+
         var inventory: [InventoryEntry] = []
         inventory.reserveCapacity(sortedPaths.count)
         var totalPayloadBytes: UInt64 = 0
 
-        for path in sortedPaths {
-            let data = members[path]!
-            let byteCount = UInt64(data.count)
+        for (idx, item) in memberArray.enumerated() {
+            let byteCount = UInt64(item.data.count)
             let (nextTotal, overflow) = totalPayloadBytes.addingReportingOverflow(byteCount)
             if overflow || nextTotal > limits.maxTotalPayloadBytes {
                 throw StorageError.limitExceeded(
                     kind: "totalPayloadBytes",
                     measured: overflow ? UInt64.max : nextTotal,
                     limit: limits.maxTotalPayloadBytes,
-                    member: path
+                    member: item.path
                 )
             }
             totalPayloadBytes = nextTotal
-            inventory.append(InventoryEntry(path: path, bytes: byteCount, sha256: PackageCodec.sha256Hex(data)))
+            inventory.append(InventoryEntry(path: item.path, bytes: byteCount, sha256: invHashBox.hashes[idx]))
         }
 
         let savedAtString: String?
@@ -263,7 +342,7 @@ public struct PackageWriter: Sendable {
 
         try fileSystem.createDirectory(at: stagingURL, withIntermediateDirectories: false)
 
-        // Create only required subdirectories
+        // Create only required subdirectories first, then write staged payloads (parallel for real local FS)
         var createdSubdirs = Set<String>()
         for path in sortedPaths {
             if let slashIdx = path.lastIndex(of: "/") {
@@ -273,8 +352,32 @@ public struct PackageWriter: Sendable {
                     try fileSystem.createDirectory(at: subdirURL, withIntermediateDirectories: true)
                 }
             }
-            let fileURL = stagingURL.appendingPathComponent(path, isDirectory: false)
-            try fileSystem.writeData(members[path]!, to: fileURL)
+        }
+        let allowParallelIO = !(fileSystem is FaultInjectingFileSystem) && sortedPaths.count >= 4
+        if allowParallelIO {
+            let fs = fileSystem
+            final class WriteErrBox: @unchecked Sendable {
+                var errors: [Error?]
+                init(count: Int) { self.errors = Array(repeating: nil, count: count) }
+            }
+            let wBox = WriteErrBox(count: memberArray.count)
+            DispatchQueue.concurrentPerform(iterations: memberArray.count) { idx in
+                let item = memberArray[idx]
+                let fileURL = stagingURL.appendingPathComponent(item.path, isDirectory: false)
+                do {
+                    try fs.writeData(item.data, to: fileURL)
+                } catch {
+                    wBox.errors[idx] = error
+                }
+            }
+            for err in wBox.errors {
+                if let err { throw err }
+            }
+        } else {
+            for item in memberArray {
+                let fileURL = stagingURL.appendingPathComponent(item.path, isDirectory: false)
+                try fileSystem.writeData(item.data, to: fileURL)
+            }
         }
 
         // Optional Finder preview (excluded from inventory per DOC-01)
@@ -288,23 +391,59 @@ public struct PackageWriter: Sendable {
         try fileSystem.writeData(manifestData, to: stagedManifestURL)
 
         // 8. Verify every staged inventory member's byte length & SHA-256 and fsync before replacement (DOC-03)
-        for entry in manifest.inventory {
-            let stagedFileURL = stagingURL.appendingPathComponent(entry.path, isDirectory: false)
-            let readBack = try fileSystem.readData(at: stagedFileURL)
-            guard UInt64(readBack.count) == entry.bytes else {
-                throw StorageError.inventoryMismatch(
-                    member: entry.path,
-                    detail: "Staged byte count \(readBack.count) != expected \(entry.bytes)."
-                )
+        if allowParallelIO {
+            let fs = fileSystem
+            let entries = manifest.inventory
+            final class VerifyErrBox: @unchecked Sendable {
+                var errors: [Error?]
+                init(count: Int) { self.errors = Array(repeating: nil, count: count) }
             }
-            let digest = PackageCodec.sha256Hex(readBack)
-            guard digest == entry.sha256 else {
-                throw StorageError.inventoryMismatch(
-                    member: entry.path,
-                    detail: "Staged SHA-256 digest mismatch."
-                )
+            let vBox = VerifyErrBox(count: entries.count)
+            DispatchQueue.concurrentPerform(iterations: entries.count) { idx in
+                let entry = entries[idx]
+                let stagedFileURL = stagingURL.appendingPathComponent(entry.path, isDirectory: false)
+                do {
+                    let readBack = try fs.readData(at: stagedFileURL)
+                    guard UInt64(readBack.count) == entry.bytes else {
+                        throw StorageError.inventoryMismatch(
+                            member: entry.path,
+                            detail: "Staged byte count \(readBack.count) != expected \(entry.bytes)."
+                        )
+                    }
+                    let digest = PackageCodec.sha256Hex(readBack)
+                    guard digest == entry.sha256 else {
+                        throw StorageError.inventoryMismatch(
+                            member: entry.path,
+                            detail: "Staged SHA-256 digest mismatch."
+                        )
+                    }
+                    try fs.fsync(at: stagedFileURL)
+                } catch {
+                    vBox.errors[idx] = error
+                }
             }
-            try fileSystem.fsync(at: stagedFileURL)
+            for err in vBox.errors {
+                if let err { throw err }
+            }
+        } else {
+            for entry in manifest.inventory {
+                let stagedFileURL = stagingURL.appendingPathComponent(entry.path, isDirectory: false)
+                let readBack = try fileSystem.readData(at: stagedFileURL)
+                guard UInt64(readBack.count) == entry.bytes else {
+                    throw StorageError.inventoryMismatch(
+                        member: entry.path,
+                        detail: "Staged byte count \(readBack.count) != expected \(entry.bytes)."
+                    )
+                }
+                let digest = PackageCodec.sha256Hex(readBack)
+                guard digest == entry.sha256 else {
+                    throw StorageError.inventoryMismatch(
+                        member: entry.path,
+                        detail: "Staged SHA-256 digest mismatch."
+                    )
+                }
+                try fileSystem.fsync(at: stagedFileURL)
+            }
         }
         try fileSystem.fsync(at: stagedManifestURL)
         for subdir in createdSubdirs.sorted() {

@@ -3,6 +3,9 @@
 #include <numeric>
 #include <queue>
 #include <sstream>
+#if defined(__APPLE__)
+#include <dispatch/dispatch.h>
+#endif
 
 using namespace pg;
 
@@ -1592,42 +1595,82 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
 
         std::vector<PGVec3d> faceNormals(faceCount, {0, 1, 0});
         std::vector<double> faceAreas(faceCount, 0.0);
+
+        auto computeFaceRange = [&](uint32_t fStart, uint32_t fEnd) {
+            std::vector<PGVec3d> fPts;
+            fPts.reserve(8);
+            for (uint32_t fi = fStart; fi < fEnd; ++fi) {
+                const auto& f = mesh->faces[fi];
+                if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
+                if (f.cornerCount == 3) {
+                    uint32_t v0 = cVertData[f.cornerStart + 0];
+                    uint32_t v1 = cVertData[f.cornerStart + 1];
+                    uint32_t v2 = cVertData[f.cornerStart + 2];
+                    if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) continue;
+                    const PGVec3d& p0 = vertsData[v0].position;
+                    const PGVec3d& p1 = vertsData[v1].position;
+                    const PGVec3d& p2 = vertsData[v2].position;
+                    PGVec3d cr = cross(sub(p1, p0), sub(p2, p0));
+                    double l = length(cr);
+                    if (l > 1e-15) {
+                        faceNormals[fi] = mul(cr, 1.0 / l);
+                        faceAreas[fi] = 0.5 * l;
+                    }
+                    continue;
+                }
+                if (f.cornerCount == 4) {
+                    uint32_t v0 = cVertData[f.cornerStart + 0];
+                    uint32_t v1 = cVertData[f.cornerStart + 1];
+                    uint32_t v2 = cVertData[f.cornerStart + 2];
+                    uint32_t v3 = cVertData[f.cornerStart + 3];
+                    if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx || v3 == kInvalidIdx) continue;
+                    // Exact Newell normal & area for a quad: 0.5 * ((p2 - p0) x (p3 - p1))!
+                    PGVec3d cr = cross(sub(vertsData[v2].position, vertsData[v0].position),
+                                       sub(vertsData[v3].position, vertsData[v1].position));
+                    double l = length(cr);
+                    if (l > 1e-15) {
+                        faceNormals[fi] = mul(cr, 1.0 / l);
+                        faceAreas[fi] = 0.5 * l;
+                    }
+                    continue;
+                }
+                fPts.resize(f.cornerCount);
+                bool ok = true;
+                for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                    uint32_t vi = cVertData[f.cornerStart + k];
+                    if (vi == kInvalidIdx) { ok = false; break; }
+                    fPts[k] = vertsData[vi].position;
+                }
+                if (!ok) continue;
+                PGVec3d n = computeNewellNormal(fPts);
+                if (lengthSq(n) > 0.5) {
+                    faceNormals[fi] = n;
+                    faceAreas[fi] = computePolygonArea(fPts, n);
+                }
+            }
+        };
+
+#if defined(__APPLE__)
+        if (faceCount >= 4096) {
+            constexpr size_t kSlices = 16;
+            struct FaceSliceCtx {
+                decltype(&computeFaceRange) fn;
+                uint32_t total;
+            } ctx{&computeFaceRange, faceCount};
+            dispatch_apply_f(kSlices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &ctx, [](void* raw, size_t slice) {
+                auto* c = static_cast<FaceSliceCtx*>(raw);
+                uint32_t start = static_cast<uint32_t>((static_cast<uint64_t>(slice) * c->total) / kSlices);
+                uint32_t end = static_cast<uint32_t>((static_cast<uint64_t>(slice + 1) * c->total) / kSlices);
+                if (start < end) (*c->fn)(start, end);
+            });
+        } else {
+            computeFaceRange(0, faceCount);
+        }
+#else
+        computeFaceRange(0, faceCount);
+#endif
         std::vector<PGVec3d> fPts;
         fPts.reserve(8);
-
-        for (uint32_t fi = 0; fi < faceCount; ++fi) {
-            const auto& f = mesh->faces[fi];
-            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
-            if (f.cornerCount == 3) {
-                uint32_t v0 = cVertData[f.cornerStart + 0];
-                uint32_t v1 = cVertData[f.cornerStart + 1];
-                uint32_t v2 = cVertData[f.cornerStart + 2];
-                if (v0 == kInvalidIdx || v1 == kInvalidIdx || v2 == kInvalidIdx) continue;
-                const PGVec3d& p0 = vertsData[v0].position;
-                const PGVec3d& p1 = vertsData[v1].position;
-                const PGVec3d& p2 = vertsData[v2].position;
-                PGVec3d cr = cross(sub(p1, p0), sub(p2, p0));
-                double l = length(cr);
-                if (l > 1e-15) {
-                    faceNormals[fi] = mul(cr, 1.0 / l);
-                    faceAreas[fi] = 0.5 * l;
-                }
-                continue;
-            }
-            fPts.resize(f.cornerCount);
-            bool ok = true;
-            for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                uint32_t vi = cVertData[f.cornerStart + k];
-                if (vi == kInvalidIdx) { ok = false; break; }
-                fPts[k] = vertsData[vi].position;
-            }
-            if (!ok) continue;
-            PGVec3d n = computeNewellNormal(fPts);
-            if (lengthSq(n) > 0.5) {
-                faceNormals[fi] = n;
-                faceAreas[fi] = computePolygonArea(fPts, n);
-            }
-        }
 
         // 2. Compute per-corner smooth/sharp/split normals
         std::vector<uint8_t> vertNeedsPerCornerBFS(vertCount, 0);
@@ -1830,54 +1873,83 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             }
         }
 
-        // 5. Populate PGDisplayVertex buffer (one per corner, direct L1 cornerVert lookup)
+        // 5. Populate PGDisplayVertex buffer (parallelized on Apple Silicon for large meshes!)
         dm->vertices.resize(cornerCount);
-        std::vector<uint32_t> vertRepDisplayIdx(vertCount, kInvalidIdx);
+        const PGCornerRecord* cornersData = mesh->corners.data();
+        const uint32_t* cFaceData = mesh->cornerFace.data();
+        const PGFaceRecord* facesData = mesh->faces.data();
+        const PGVec3d* cNormData = cornerNormals.data();
+        const PGVec3d* t1Data = tan1.data();
+        const PGVec3d* t2Data = tan2.data();
+        PGDisplayVertex* outVerts = dm->vertices.data();
 
-        for (uint32_t ci = 0; ci < cornerCount; ++ci) {
-            const auto& c = mesh->corners[ci];
-            uint32_t fi = mesh->cornerFace[ci];
-            uint32_t vi = cVertData[ci];
-            PGVec3d pos = (vi != kInvalidIdx) ? vertsData[vi].position : PGVec3d{0, 0, 0};
-            float mask = (vi != kInvalidIdx) ? vertsData[vi].mask : 0.0f;
-            if (vi != kInvalidIdx && vertRepDisplayIdx[vi] == kInvalidIdx) {
-                vertRepDisplayIdx[vi] = ci;
+        auto buildVertexRange = [&](uint32_t cStart, uint32_t cEnd) {
+            for (uint32_t ci = cStart; ci < cEnd; ++ci) {
+                const auto& c = cornersData[ci];
+                uint32_t fi = cFaceData[ci];
+                uint32_t vi = cVertData[ci];
+                PGVec3d pos = (vi != kInvalidIdx) ? vertsData[vi].position : PGVec3d{0, 0, 0};
+                float mask = (vi != kInvalidIdx) ? vertsData[vi].mask : 0.0f;
+
+                PGVec3d n = cNormData[ci];
+                PGVec3d t = t1Data[ci];
+                PGVec3d orthoT = sub(t, mul(n, dot(n, t)));
+                double tLen = length(orthoT);
+                float parity = 1.0f;
+                if (tLen > 1e-10) {
+                    orthoT = mul(orthoT, 1.0 / tLen);
+                    parity = (dot(cross(n, t), t2Data[ci]) < 0.0) ? -1.0f : 1.0f;
+                } else {
+                    PGVec3d up = (std::abs(n.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
+                    orthoT = normalize(cross(up, n));
+                    parity = 1.0f;
+                }
+
+                PGDisplayVertex dv{};
+                dv.position = toVec3f(pos);
+                dv.normal = toVec3f(n);
+                dv.tangent = {
+                    static_cast<float>(orthoT.x),
+                    static_cast<float>(orthoT.y),
+                    static_cast<float>(orthoT.z),
+                    parity
+                };
+                dv.uv = c.uv;
+                dv.vertexID = c.vertexID;
+                dv.faceID = (fi != kInvalidIdx) ? facesData[fi].id : 0;
+                dv.materialSlot = (fi != kInvalidIdx) ? facesData[fi].materialSlot : 0;
+                dv.mask = mask;
+                outVerts[ci] = dv;
             }
+        };
 
-            PGVec3d n = cornerNormals[ci];
-            PGVec3d t = tan1[ci];
-            // Gram-Schmidt orthogonalize
-            PGVec3d orthoT = sub(t, mul(n, dot(n, t)));
-            double tLen = length(orthoT);
-            float parity = 1.0f;
-            if (tLen > 1e-10) {
-                orthoT = mul(orthoT, 1.0 / tLen);
-                parity = (dot(cross(n, t), tan2[ci]) < 0.0) ? -1.0f : 1.0f;
-            } else {
-                // Fallback orthonormal tangent perpendicular to n
-                PGVec3d up = (std::abs(n.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
-                orthoT = normalize(cross(up, n));
-                parity = 1.0f;
-            }
-
-            PGDisplayVertex dv{};
-            dv.position = toVec3f(pos);
-            dv.normal = toVec3f(n);
-            dv.tangent = {
-                static_cast<float>(orthoT.x),
-                static_cast<float>(orthoT.y),
-                static_cast<float>(orthoT.z),
-                parity
-            };
-            dv.uv = c.uv;
-            dv.vertexID = c.vertexID;
-            dv.faceID = (fi != kInvalidIdx) ? mesh->faces[fi].id : 0;
-            dv.materialSlot = (fi != kInvalidIdx) ? mesh->faces[fi].materialSlot : 0;
-            dv.mask = mask;
-            dm->vertices[ci] = dv;
+#if defined(__APPLE__)
+        if (cornerCount >= 16384) {
+            constexpr size_t kSlices = 16;
+            struct VertSliceCtx {
+                decltype(&buildVertexRange) fn;
+                uint32_t total;
+            } ctx{&buildVertexRange, cornerCount};
+            dispatch_apply_f(kSlices, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), &ctx, [](void* raw, size_t slice) {
+                auto* c = static_cast<VertSliceCtx*>(raw);
+                uint32_t start = static_cast<uint32_t>((static_cast<uint64_t>(slice) * c->total) / kSlices);
+                uint32_t end = static_cast<uint32_t>((static_cast<uint64_t>(slice + 1) * c->total) / kSlices);
+                if (start < end) (*c->fn)(start, end);
+            });
+        } else {
+            buildVertexRange(0, cornerCount);
         }
+#else
+        buildVertexRange(0, cornerCount);
+#endif
 
-        // 6. Emit material-sorted submeshes & triangle index buffer
+        // 6. Emit material-sorted submeshes & pre-reserved triangle index buffer
+        size_t totalTriCount = 0;
+        for (const auto& [slot, tris] : matTriangles) {
+            (void)slot;
+            totalTriCount += tris.size();
+        }
+        dm->indices.reserve(totalTriCount * 3);
         for (const auto& [slot, tris] : matTriangles) {
             if (tris.empty()) continue;
             PGDisplaySubmesh sm{};
@@ -1894,6 +1966,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
 
         // 7. Emit wireframe edge index pairs (2 display vertex indices per mesh edge)
         dm->wireIndices.reserve(mesh->edges.size() * 2);
+        std::vector<uint32_t> vertRepDisplayIdx;
         for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
             const auto& ec = mesh->edgeCorners[ei];
             if (!ec.empty()) {
@@ -1903,6 +1976,16 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                     dm->wireIndices.push_back(c0);
                     dm->wireIndices.push_back(c1);
                     continue;
+                }
+            }
+            // Lazy build of vertRepDisplayIdx only when a loose edge exists
+            if (vertRepDisplayIdx.empty()) {
+                vertRepDisplayIdx.assign(vertCount, kInvalidIdx);
+                for (uint32_t ci = 0; ci < cornerCount; ++ci) {
+                    uint32_t vi = cVertData[ci];
+                    if (vi != kInvalidIdx && vertRepDisplayIdx[vi] == kInvalidIdx) {
+                        vertRepDisplayIdx[vi] = ci;
+                    }
                 }
             }
             // Fallback for loose edge

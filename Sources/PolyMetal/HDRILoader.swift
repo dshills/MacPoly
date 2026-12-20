@@ -1,4 +1,5 @@
 import Foundation
+import os
 import simd
 import PolyCore
 
@@ -460,9 +461,24 @@ public enum HDRILoader {
         let f16: UnsafeMutablePointer<Float16>
     }
 
+    private struct HDRICacheKey: Hashable, Sendable {
+        let preset: EnvironmentPreset
+        let width: Int
+        let height: Int
+    }
+
+    private struct HDRICacheState: Sendable {
+        var entries: [HDRICacheKey: HDRIImageBuffer] = [:]
+        var order: [HDRICacheKey] = []
+    }
+
+    /// Process-wide 8-entry LRU cache for procedural equirectangular HDRI domes.
+    /// Avoids regenerating identical 1024×512 float16/float32 domes across frames, AOV passes, and renders.
+    private static let proceduralHDRICache = OSAllocatedUnfairLock(initialState: HDRICacheState())
+
     /// Generates a rich procedural linear HDR equirectangular dome (`256×128` or `1024×512` FP16 + FP32 RGBA).
-    /// V8.1 Apple Silicon Optimization: precomputes azimuthal trig LUTs (512× fewer sin/cos calls) and dispatches
-    /// scanlines concurrently across all performance cores via `DispatchQueue.concurrentPerform` (~10-14× faster!).
+    /// V9.6 Apple Silicon Optimization: process-wide 8-entry LRU cache + precomputed azimuthal trig LUTs
+    /// and multi-core scanline generation via `DispatchQueue.concurrentPerform`.
     public static func generateProceduralHDRI(
         preset: EnvironmentPreset,
         width: Int = 256,
@@ -470,11 +486,23 @@ public enum HDRILoader {
     ) -> HDRIImageBuffer {
         let w = max(16, min(width, maxDimension))
         let h = max(8, min(height, maxDimension))
+        let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
+        let cacheKey = HDRICacheKey(preset: effectivePreset, width: w, height: h)
+        if let cached = proceduralHDRICache.withLock({ state -> HDRIImageBuffer? in
+            guard let hit = state.entries[cacheKey] else { return nil }
+            if let idx = state.order.firstIndex(of: cacheKey), idx != state.order.count - 1 {
+                state.order.remove(at: idx)
+                state.order.append(cacheKey)
+            }
+            return hit
+        }) {
+            return cached
+        }
+
         let total = w * h * 4
         var float32 = [Float](repeating: 0.0, count: total)
         var float16 = [Float16](repeating: 0, count: total)
 
-        let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
         var cosPhi = [Float](repeating: 0, count: w)
         var sinPhi = [Float](repeating: 0, count: w)
         let invW = 1.0 / Float(w)
@@ -522,7 +550,18 @@ public enum HDRILoader {
             }
         }
 
-        return HDRIImageBuffer(width: w, height: h, float32RGBA: float32, float16RGBA: float16)
+        let result = HDRIImageBuffer(width: w, height: h, float32RGBA: float32, float16RGBA: float16)
+        proceduralHDRICache.withLock { state in
+            if state.entries[cacheKey] == nil {
+                state.order.append(cacheKey)
+                while state.order.count > 8 {
+                    let evicted = state.order.removeFirst()
+                    state.entries.removeValue(forKey: evicted)
+                }
+            }
+            state.entries[cacheKey] = result
+        }
+        return result
     }
 
     private static func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {

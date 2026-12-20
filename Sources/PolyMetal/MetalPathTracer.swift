@@ -474,10 +474,14 @@ public final class MetalPathTracer: @unchecked Sendable {
             nextCameraViewProjMatrix: nextCameraViewProjMatrix
         )
 
-        // Batch SPP dispatches across multiple command buffers to prevent macOS GPU watchdog timeouts
+        // Pipelined double-buffered SPP batching: keeps Apple Silicon GPU saturated with zero bubbles
+        // while keeping each individual command buffer strictly well below macOS's 2s GPU watchdog.
         let pixelCount = max(width * height, 1)
-        let batchSize = max(1, min(16, (512 * 512) / pixelCount))
+        let hasVolumetricFog = frameUniforms.fogColorAndDensity.w > 1e-5
+        let maxBatch = hasVolumetricFog ? 1 : 4
+        let batchSize = max(1, min(maxBatch, (384 * 384) / pixelCount))
         var sampleIdx = 0
+        var inFlightCmdBuf: (any MTLCommandBuffer)?
         while sampleIdx < spp {
             let batchEnd = min(sampleIdx + batchSize, spp)
             guard let cmdBuf = commandQueue.makeCommandBuffer() else {
@@ -499,12 +503,22 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
 
             cmdBuf.commit()
-            cmdBuf.waitUntilCompleted()
-            if cmdBuf.status != .completed {
-                let detail = cmdBuf.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
+            if let prev = inFlightCmdBuf {
+                prev.waitUntilCompleted()
+                if prev.status != .completed {
+                    let detail = prev.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
+                    throw PolyMetalError.commandExecutionFailed(detail)
+                }
+            }
+            inFlightCmdBuf = cmdBuf
+            sampleIdx = batchEnd
+        }
+        if let last = inFlightCmdBuf {
+            last.waitUntilCompleted()
+            if last.status != .completed {
+                let detail = last.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
                 throw PolyMetalError.commandExecutionFailed(detail)
             }
-            sampleIdx = batchEnd
         }
 
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
@@ -1501,7 +1515,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
 
-        let tg = MTLSize(width: 8, height: 8, depth: 1)
+        let tg = MTLSize(width: 16, height: 8, depth: 1)
         let grid = MTLSize(width: Int(frameUniforms.width), height: Int(frameUniforms.height), depth: 1)
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
@@ -1557,7 +1571,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             encoder.setTexture(aovDepth, index: 3)
             encoder.setTexture(currentOutput, index: 4)
 
-            let tg = MTLSize(width: 8, height: 8, depth: 1)
+            let tg = MTLSize(width: 16, height: 8, depth: 1)
             let grid = MTLSize(width: width, height: height, depth: 1)
             encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
             encoder.endEncoding()
@@ -1610,7 +1624,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setTexture(linearBeauty, index: 0)
         encoder.setTexture(outputSRGB, index: 1)
 
-        let tg = MTLSize(width: 8, height: 8, depth: 1)
+        let tg = MTLSize(width: 16, height: 8, depth: 1)
         let grid = MTLSize(width: outputSRGB.width, height: outputSRGB.height, depth: 1)
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
@@ -1655,101 +1669,25 @@ public final class MetalPathTracer: @unchecked Sendable {
         let pixelCount = width * height
         let region = MTLRegionMake2D(0, 0, width, height)
 
-        // 1. Albedo AOV PNG (linear -> sRGB 8-bit)
+        // Read all 4 shared-memory GPU textures once on caller, then convert & encode all 4 AOVs in parallel!
         var albedoHalf = [Float16](repeating: 0, count: pixelCount * 4)
         albedoHalf.withUnsafeMutableBytes { raw in
             if let base = raw.baseAddress {
                 albedoTexture.getBytes(base, bytesPerRow: width * 8, from: region, mipmapLevel: 0)
             }
         }
-        var albedoRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
-        for i in 0..<pixelCount {
-            let b = i * 4
-            albedoRGBA8[b + 0] = Self.linearToSRGBUInt8(Float(albedoHalf[b + 0]))
-            albedoRGBA8[b + 1] = Self.linearToSRGBUInt8(Float(albedoHalf[b + 1]))
-            albedoRGBA8[b + 2] = Self.linearToSRGBUInt8(Float(albedoHalf[b + 2]))
-            albedoRGBA8[b + 3] = 255
-        }
-        let albedoPNG = try OffscreenRenderer.encodeSRGBPNG(
-            rgba8Bytes: albedoRGBA8,
-            width: width,
-            height: height,
-            transparentBackground: false
-        )
-
-        // 2. World Normal AOV PNG (world normal [-1, 1] -> [0, 255], miss -> black)
         var normalHalf = [Float16](repeating: 0, count: pixelCount * 4)
         normalHalf.withUnsafeMutableBytes { raw in
             if let base = raw.baseAddress {
                 normalTexture.getBytes(base, bytesPerRow: width * 8, from: region, mipmapLevel: 0)
             }
         }
-        var normalRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
-        for i in 0..<pixelCount {
-            let b = i * 4
-            let hitFlag = Float(normalHalf[b + 3])
-            if hitFlag > 0.5 {
-                let nRaw = SIMD3<Float>(Float(normalHalf[b + 0]), Float(normalHalf[b + 1]), Float(normalHalf[b + 2]))
-                let n = simd_length_squared(nRaw) > 1e-8 ? simd_normalize(nRaw) : SIMD3<Float>(0, 1, 0)
-                normalRGBA8[b + 0] = Self.unitToUInt8(n.x * 0.5 + 0.5)
-                normalRGBA8[b + 1] = Self.unitToUInt8(n.y * 0.5 + 0.5)
-                normalRGBA8[b + 2] = Self.unitToUInt8(n.z * 0.5 + 0.5)
-            } else {
-                normalRGBA8[b + 0] = 0
-                normalRGBA8[b + 1] = 0
-                normalRGBA8[b + 2] = 0
-            }
-            normalRGBA8[b + 3] = 255
-        }
-        let normalPNG = try OffscreenRenderer.encodeSRGBPNG(
-            rgba8Bytes: normalRGBA8,
-            width: width,
-            height: height,
-            transparentBackground: false
-        )
-
-        // 3. Linear Depth AOV PNG (normalized monotonic depth: bright near, dark far, 0 on miss)
         var depthFloats = [Float](repeating: 0, count: pixelCount)
         depthFloats.withUnsafeMutableBytes { raw in
             if let base = raw.baseAddress {
                 depthTexture.getBytes(base, bytesPerRow: width * MemoryLayout<Float>.stride, from: region, mipmapLevel: 0)
             }
         }
-        var minDepth: Float = .greatestFiniteMagnitude
-        var maxDepth: Float = 0.0
-        for d in depthFloats where d.isFinite && d > 1e-5 {
-            if d < minDepth { minDepth = d }
-            if d > maxDepth { maxDepth = d }
-        }
-        let hasValidDepth = minDepth <= maxDepth && maxDepth > 1e-5
-        let nearRef = hasValidDepth ? (minDepth * 0.9) : 0.0
-        let farRef = hasValidDepth ? max(maxDepth * 1.05, nearRef + 0.1) : 1.0
-        let depthSpan = max(farRef - nearRef, 1e-4)
-
-        var depthRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
-        for i in 0..<pixelCount {
-            let b = i * 4
-            let d = depthFloats[i]
-            let g: UInt8
-            if hasValidDepth && d.isFinite && d > 1e-5 {
-                let t = 1.0 - min(max((d - nearRef) / depthSpan, 0.0), 1.0)
-                g = Self.unitToUInt8(t)
-            } else {
-                g = 0
-            }
-            depthRGBA8[b + 0] = g
-            depthRGBA8[b + 1] = g
-            depthRGBA8[b + 2] = g
-            depthRGBA8[b + 3] = 255
-        }
-        let depthPNG = try OffscreenRenderer.encodeSRGBPNG(
-            rgba8Bytes: depthRGBA8,
-            width: width,
-            height: height,
-            transparentBackground: false
-        )
-
-        // 4. 32-bit Float Linear HDR RGBA TIFF (UTType.tiff + CGColorSpace.linearSRGB)
         var linearFloatRGBA = [Float](repeating: 0, count: pixelCount * 4)
         linearFloatRGBA.withUnsafeMutableBytes { raw in
             if let base = raw.baseAddress {
@@ -1761,42 +1699,118 @@ public final class MetalPathTracer: @unchecked Sendable {
                 )
             }
         }
-        for i in 0..<pixelCount {
-            let b = i * 4
-            var r = linearFloatRGBA[b + 0]
-            var g = linearFloatRGBA[b + 1]
-            var bl = linearFloatRGBA[b + 2]
-            var a = transparentBackground ? min(max(linearFloatRGBA[b + 3], 0.0), 1.0) : 1.0
-            if !r.isFinite || r < 0.0 { r = 0.0 }
-            if !g.isFinite || g < 0.0 { g = 0.0 }
-            if !bl.isFinite || bl < 0.0 { bl = 0.0 }
-            if !a.isFinite { a = transparentBackground ? 0.0 : 1.0 }
-            if transparentBackground && a > 1e-5 {
-                r /= a
-                g /= a
-                bl /= a
-            } else if transparentBackground && a <= 1e-5 {
-                r = 0.0
-                g = 0.0
-                bl = 0.0
-                a = 0.0
-            }
-            linearFloatRGBA[b + 0] = r
-            linearFloatRGBA[b + 1] = g
-            linearFloatRGBA[b + 2] = bl
-            linearFloatRGBA[b + 3] = a
+
+        let albedoRO = albedoHalf
+        let normalRO = normalHalf
+        let depthRO = depthFloats
+        let beautyRO = linearFloatRGBA
+
+        final class AOVResultsBox: @unchecked Sendable {
+            var results: [Result<Data, Error>] = Array(repeating: .failure(PolyMetalError.imageEncodingFailed("AOV not computed")), count: 4)
         }
-        let linearHDRTIFF = try Self.encodeLinearHDR32FloatTIFF(
-            floatRGBA: linearFloatRGBA,
-            width: width,
-            height: height
-        )
+        let box = AOVResultsBox()
+
+        DispatchQueue.concurrentPerform(iterations: 4) { idx in
+            switch idx {
+            case 0:
+                // 1. Albedo AOV PNG (linear -> sRGB 8-bit)
+                var albedoRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
+                for i in 0..<pixelCount {
+                    let b = i * 4
+                    albedoRGBA8[b + 0] = Self.linearToSRGBUInt8(Float(albedoRO[b + 0]))
+                    albedoRGBA8[b + 1] = Self.linearToSRGBUInt8(Float(albedoRO[b + 1]))
+                    albedoRGBA8[b + 2] = Self.linearToSRGBUInt8(Float(albedoRO[b + 2]))
+                    albedoRGBA8[b + 3] = 255
+                }
+                box.results[0] = Result {
+                    try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: albedoRGBA8, width: width, height: height, transparentBackground: false)
+                }
+            case 1:
+                // 2. World Normal AOV PNG (world normal [-1, 1] -> [0, 255], miss -> black)
+                var normalRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
+                for i in 0..<pixelCount {
+                    let b = i * 4
+                    if Float(normalRO[b + 3]) > 0.5 {
+                        let nRaw = SIMD3<Float>(Float(normalRO[b + 0]), Float(normalRO[b + 1]), Float(normalRO[b + 2]))
+                        let n = simd_length_squared(nRaw) > 1e-8 ? simd_normalize(nRaw) : SIMD3<Float>(0, 1, 0)
+                        normalRGBA8[b + 0] = Self.unitToUInt8(n.x * 0.5 + 0.5)
+                        normalRGBA8[b + 1] = Self.unitToUInt8(n.y * 0.5 + 0.5)
+                        normalRGBA8[b + 2] = Self.unitToUInt8(n.z * 0.5 + 0.5)
+                    } else {
+                        normalRGBA8[b + 0] = 0
+                        normalRGBA8[b + 1] = 0
+                        normalRGBA8[b + 2] = 0
+                    }
+                    normalRGBA8[b + 3] = 255
+                }
+                box.results[1] = Result {
+                    try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: normalRGBA8, width: width, height: height, transparentBackground: false)
+                }
+            case 2:
+                // 3. Linear Depth AOV PNG (normalized monotonic depth: bright near, dark far, 0 on miss)
+                var minDepth: Float = .greatestFiniteMagnitude
+                var maxDepth: Float = 0.0
+                for d in depthRO where d.isFinite && d > 1e-5 {
+                    if d < minDepth { minDepth = d }
+                    if d > maxDepth { maxDepth = d }
+                }
+                let hasValidDepth = minDepth <= maxDepth && maxDepth > 1e-5
+                let nearRef = hasValidDepth ? (minDepth * 0.9) : 0.0
+                let farRef = hasValidDepth ? max(maxDepth * 1.05, nearRef + 0.1) : 1.0
+                let depthSpan = max(farRef - nearRef, 1e-4)
+
+                var depthRGBA8 = [UInt8](repeating: 255, count: pixelCount * 4)
+                for i in 0..<pixelCount {
+                    let b = i * 4
+                    let d = depthRO[i]
+                    let g: UInt8
+                    if hasValidDepth && d.isFinite && d > 1e-5 {
+                        g = Self.unitToUInt8(1.0 - min(max((d - nearRef) / depthSpan, 0.0), 1.0))
+                    } else {
+                        g = 0
+                    }
+                    depthRGBA8[b + 0] = g
+                    depthRGBA8[b + 1] = g
+                    depthRGBA8[b + 2] = g
+                    depthRGBA8[b + 3] = 255
+                }
+                box.results[2] = Result {
+                    try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: depthRGBA8, width: width, height: height, transparentBackground: false)
+                }
+            default:
+                // 4. 32-bit Float Linear HDR RGBA TIFF (UTType.tiff + CGColorSpace.linearSRGB)
+                var cleaned = beautyRO
+                for i in 0..<pixelCount {
+                    let b = i * 4
+                    var r = cleaned[b + 0]
+                    var g = cleaned[b + 1]
+                    var bl = cleaned[b + 2]
+                    var a = transparentBackground ? min(max(cleaned[b + 3], 0.0), 1.0) : 1.0
+                    if !r.isFinite || r < 0.0 { r = 0.0 }
+                    if !g.isFinite || g < 0.0 { g = 0.0 }
+                    if !bl.isFinite || bl < 0.0 { bl = 0.0 }
+                    if !a.isFinite { a = transparentBackground ? 0.0 : 1.0 }
+                    if transparentBackground && a > 1e-5 {
+                        r /= a; g /= a; bl /= a
+                    } else if transparentBackground && a <= 1e-5 {
+                        r = 0.0; g = 0.0; bl = 0.0; a = 0.0
+                    }
+                    cleaned[b + 0] = r
+                    cleaned[b + 1] = g
+                    cleaned[b + 2] = bl
+                    cleaned[b + 3] = a
+                }
+                box.results[3] = Result {
+                    try Self.encodeLinearHDR32FloatTIFF(floatRGBA: cleaned, width: width, height: height)
+                }
+            }
+        }
 
         return PathTraceAOVBundle(
-            albedoPNG: albedoPNG,
-            normalPNG: normalPNG,
-            depthPNG: depthPNG,
-            linearHDRTIFF: linearHDRTIFF
+            albedoPNG: try box.results[0].get(),
+            normalPNG: try box.results[1].get(),
+            depthPNG: try box.results[2].get(),
+            linearHDRTIFF: try box.results[3].get()
         )
     }
 

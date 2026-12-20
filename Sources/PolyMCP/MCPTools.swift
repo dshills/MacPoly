@@ -151,12 +151,10 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_empty",
             description: "Add an empty hierarchy/pivot null object.",
-            inputSchema: MCPSchemaBuilder.object(properties: [
+            inputSchema: MCPSchemaBuilder.proceduralObject(properties: [
                 "name": MCPSchemaBuilder.string("Optional empty name."),
-                "translation": MCPSchemaBuilder.vec3("Translation [x,y,z] in meters."),
-                "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
                 "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")])
-            ])
+            ], includeScale: false)
         ),
         MCPToolSchema(
             name: "object_transform",
@@ -1108,7 +1106,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_gear",
             description: "Add a watertight, manifold parametric mechanical spur gear (with optional center shaft bore) oriented around the +Y axis.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name (default 'Gear')."),
                     "teeth": MCPSchemaBuilder.integer("Number of gear teeth 6..64 (default 16)."),
@@ -1116,9 +1114,6 @@ internal struct MCPToolRegistry: Sendable {
                     "innerRadius": MCPSchemaBuilder.number("Root radius in meters (default 0.78)."),
                     "thickness": MCPSchemaBuilder.number("Gear axial thickness in meters (default 0.28)."),
                     "boreRadius": MCPSchemaBuilder.number("Center shaft hole radius in meters; 0 for solid hub (default 0.25)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
                 ]
             )
@@ -1126,7 +1121,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_helix",
             description: "Add a parametric 3D helical spring/coil mesh swept with parallel-transport framing and capped ends.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name (default 'HelixSpring')."),
                     "radius": MCPSchemaBuilder.number("Coil radius in meters (default 0.65)."),
@@ -1135,9 +1130,6 @@ internal struct MCPToolRegistry: Sendable {
                     "wireRadius": MCPSchemaBuilder.number("Wire cross-section radius in meters (default 0.08)."),
                     "stepsPerTurn": MCPSchemaBuilder.integer("Path segments per turn 8..48 (default 24)."),
                     "profileSegments": MCPSchemaBuilder.integer("Wire radial segments 6..32 (default 12)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
                 ]
             )
@@ -1206,7 +1198,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_spiral_staircase",
             description: "Add an architectural helical spiral staircase (central structural column + radial treads + outer balusters and swept spiral handrail) resting on Y = 0.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name (default 'SpiralStaircase')."),
                     "stepCount": MCPSchemaBuilder.integer("Number of steps 4..64 (default 16)."),
@@ -1215,9 +1207,6 @@ internal struct MCPToolRegistry: Sendable {
                     "innerRadius": MCPSchemaBuilder.number("Central column radius in meters (default 0.24)."),
                     "totalTurns": MCPSchemaBuilder.number("Number of helical turns 0.25..4.0 (default 1.0)."),
                     "includeHandrail": MCPSchemaBuilder.boolean("Include outer balusters and swept spiral handrail (default true)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID to assign.")
                 ]
             )
@@ -1225,16 +1214,13 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_procedural_tree",
             description: "Add a deterministic branching 3D courtyard tree (material slot 0 = bark trunk & limbs, material slot 1 = organic foliage canopy clusters) resting on Y = 0.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name (default 'ProceduralTree')."),
                     "height": MCPSchemaBuilder.number("Approximate tree height in meters (default 3.6)."),
                     "trunkRadius": MCPSchemaBuilder.number("Base trunk radius in meters (default 0.16)."),
                     "branchDepth": MCPSchemaBuilder.integer("Recursive branching levels 1..3 (default 2)."),
                     "seed": MCPSchemaBuilder.integer("Deterministic PRNG seed (default 421)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx, ry, rz] in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [sx, sy, sz]."),
                     "barkMaterial": MCPSchemaBuilder.string("Optional bark material name or UUID (slot 0)."),
                     "foliageMaterial": MCPSchemaBuilder.string("Optional foliage material name or UUID (slot 1).")
                 ]
@@ -1358,7 +1344,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_gemstone",
             description: "Add a watertight, razor-faceted Round Brilliant Diamond or Emerald Step-Cut Gemstone engineered for physical dielectric Path Tracing (IOR 1.77–2.42).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "cut": MCPSchemaBuilder.string("Gemstone cut style.", enumValues: ["brilliant", "emerald"]),
@@ -1367,16 +1353,15 @@ internal struct MCPToolRegistry: Sendable {
                     "pavilionDepth": MCPSchemaBuilder.number("Pavilion depth below girdle in meters (default 0.36)."),
                     "facets": MCPSchemaBuilder.integer("Radial facet count for brilliant cut (8..32, default 16)."),
                     "restOnY0": MCPSchemaBuilder.boolean("Shift gemstone vertically so culet/base rests on Y = 0 (default false)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_archway",
             description: "Add a watertight classical semicircular or pointed Gothic stone archway resting cleanly on Y = 0.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "style": MCPSchemaBuilder.string("Archway architectural style.", enumValues: ["semicircular", "gothic"]),
@@ -1385,32 +1370,30 @@ internal struct MCPToolRegistry: Sendable {
                     "depth": MCPSchemaBuilder.number("Arch depth/thickness along Z in meters (default 0.65)."),
                     "archThickness": MCPSchemaBuilder.number("Masonry ring/pier width in meters (default 0.42)."),
                     "segments": MCPSchemaBuilder.integer("Arch curve segments (6..64, default 20)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_geodesic_dome",
             description: "Add a watertight icosahedral Geodesic Sphere or thin-walled crystal Geodesic Hemisphere Cloche Dome resting on Y = 0.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer dome radius in meters (default 1.2)."),
                     "subdivisions": MCPSchemaBuilder.integer("Icosahedral subdivision frequency (0..3, default 2)."),
                     "hemisphere": MCPSchemaBuilder.boolean("True for thin-walled hemisphere dome on Y = 0; false for full geodesic sphere (default true)."),
                     "wallThickness": MCPSchemaBuilder.number("Glass shell wall thickness in meters when hemisphere=true (default 0.035)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_arched_bridge",
             description: "Add a watertight Venetian arched stone footbridge with curved deck arch, open canal soffit, and twin stone parapets resting on Y = 0.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "span": MCPSchemaBuilder.number("Total bridge span along X in meters (default 6.2)."),
@@ -1419,16 +1402,15 @@ internal struct MCPToolRegistry: Sendable {
                     "deckThickness": MCPSchemaBuilder.number("Structural stone arch deck thickness in meters (default 0.34)."),
                     "parapetHeight": MCPSchemaBuilder.number("Side stone parapet wall height in meters (default 0.68)."),
                     "segments": MCPSchemaBuilder.integer("Arch curve segments (8..64, default 24)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_boat_hull",
             description: "Add a watertight, smooth-shaded double-ended Venetian Gondola boat hull with gracefully swept prow and stern sheer.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Hull length along Z in meters (default 3.8)."),
@@ -1436,32 +1418,30 @@ internal struct MCPToolRegistry: Sendable {
                     "height": MCPSchemaBuilder.number("Midship hull depth in meters (default 0.44)."),
                     "prowCurve": MCPSchemaBuilder.number("Upward sheer curve lift at prow and stern in meters (default 0.52)."),
                     "segments": MCPSchemaBuilder.integer("Longitudinal loft stations (8..48, default 20)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_lantern_post",
             description: "Add a watertight ornate Venetian canal streetlamp post resting on Y = 0 with two material slots (slot 0 = wrought iron shaft/arm/cap, slot 1 = glowing hexagonal lantern glass).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total lamppost height in meters (default 3.2)."),
                     "baseRadius": MCPSchemaBuilder.number("Octagonal base pedestal radius in meters (default 0.18)."),
                     "armReach": MCPSchemaBuilder.number("Horizontal bracket arm overhang along +X in meters (default 0.42)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "ironMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (wrought iron)."),
                     "glassMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (glowing lantern glass).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_wine_glass",
             description: "Add a watertight thin-walled crystal wine goblet resting on Y = 0 with hollow interior bowl engineered for physical dielectric Path Tracing.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total glass height in meters (default 0.24)."),
@@ -1470,44 +1450,41 @@ internal struct MCPToolRegistry: Sendable {
                     "footRadius": MCPSchemaBuilder.number("Base foot radius in meters (default 0.042)."),
                     "wallThickness": MCPSchemaBuilder.number("Glass wall thickness in meters (default 0.0028)."),
                     "segments": MCPSchemaBuilder.integer("Radial revolution segments (16..64, default 32)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_midcentury_chair",
             description: "Add a watertight Mid-Century Modern lounge chair resting on Y = 0 with splayed tapered wood legs, sculpted armrests (slot 0), and contoured upholstery cushions (slot 1).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "seatWidth": MCPSchemaBuilder.number("Seat width along X in meters (default 0.72)."),
                     "seatDepth": MCPSchemaBuilder.number("Seat depth along Z in meters (default 0.68)."),
                     "seatHeight": MCPSchemaBuilder.number("Seat height from floor in meters (default 0.42)."),
                     "backHeight": MCPSchemaBuilder.number("Total backrest height in meters (default 0.84)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (wood frame & legs)."),
                     "upholsteryMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (seat & back cushions).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_pendant_lamp",
             description: "Add a watertight designer spun-metal dome pendant light fixture with ceiling canopy, suspension rod, thin-walled dome shade (slot 0), and glowing Edison bulb (slot 1).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "shadeRadius": MCPSchemaBuilder.number("Outer dome shade radius in meters (default 0.28)."),
                     "shadeHeight": MCPSchemaBuilder.number("Dome shade height in meters (default 0.22)."),
                     "cordLength": MCPSchemaBuilder.number("Suspension rod length above shade in meters (default 0.95)."),
                     "segments": MCPSchemaBuilder.integer("Radial revolution segments (16..64, default 32)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z] of shade bottom rim."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "shadeMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (metal shade & rod)."),
                     "bulbMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (glowing bulb).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -1569,40 +1546,38 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_grand_piano",
             description: "Add a watertight Steinway-style Concert Grand Piano resting on Y = 0 with S-curved bentwood rim, open angled lid, brass prop stick, cast-gold acoustic harp, 5-octave ivory/ebony keyboard, fluted legs with brass casters, and 3-pedal lyre (slot 0 = lacquer body, slot 1 = cast gold harp & brass, slot 2 = ivory keys).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Grand piano rim length in meters (default 2.25)."),
                     "width": MCPSchemaBuilder.number("Keyboard width in meters (default 1.52)."),
                     "lidAngleDegrees": MCPSchemaBuilder.number("Open lid elevation angle in degrees [0..55] (default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (ebony lacquer body & sharp keys)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (cast-gold harp, lid stick, pedals & casters)."),
                     "keysMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 2 (ivory white natural keys).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_piano_bench",
             description: "Add a watertight tufted concert piano bench resting on Y = 0 with 4 tapered legs (slot 0 = wood frame, slot 1 = leather seat cushion).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Bench width in meters (default 0.86)."),
                     "depth": MCPSchemaBuilder.number("Bench depth in meters (default 0.38)."),
                     "height": MCPSchemaBuilder.number("Seat height in meters (default 0.49)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 0 (wood frame & legs)."),
                     "leatherMaterial": MCPSchemaBuilder.string("Optional material name or UUID for slot 1 (tufted leather cushion).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_lighthouse",
             description: "Add a watertight striped coastal lighthouse tower resting on Y = 0 with cantilevered gallery deck, glowing Fresnel lantern room, and cupola spire (slot 0 = white masonry, slot 1 = crimson stripes & cupola, slot 2 = glowing beacon glass).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total lighthouse height in meters (default 9.5)."),
@@ -1610,18 +1585,17 @@ internal struct MCPToolRegistry: Sendable {
                     "topRadius": MCPSchemaBuilder.number("Tower neck radius under gallery in meters (default 0.88)."),
                     "stripes": MCPSchemaBuilder.integer("Number of alternating masonry stripes (2..9, default 5)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (12..48, default 28)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "whiteMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (white masonry)."),
                     "redMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (crimson stripes & cupola)."),
                     "beaconMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing Fresnel beacon).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_cliff_island",
             description: "Add a watertight rugged basalt coastal sea-cliff island with a flat lighthouse summit plateau at Y = height and base at Y = 0.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Seafloor base radius in meters (default 6.5)."),
@@ -1629,51 +1603,48 @@ internal struct MCPToolRegistry: Sendable {
                     "plateauRadius": MCPSchemaBuilder.number("Flat summit plateau radius in meters (default 2.6)."),
                     "seed": MCPSchemaBuilder.integer("Deterministic noise seed (default 421)."),
                     "segments": MCPSchemaBuilder.integer("Radial cliff segments (12..64, default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V3.9 Botanical Conservatory Generators (108 Tools!)
         MCPToolSchema(
             name: "object_add_fountain",
             description: "Add a watertight 2-slot Classical Tiered Courtyard Fountain resting on Y = 0 (slot 0 = carved stone basin, baluster stem, tiered bowls & finial; slot 1 = still water pools & rising plume).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "basinRadius": MCPSchemaBuilder.number("Lower stone basin radius in meters (default 1.65)."),
                     "height": MCPSchemaBuilder.number("Total stone fountain height in meters (default 2.35)."),
                     "tiers": MCPSchemaBuilder.integer("Number of upper water bowl tiers (1..3, default 2)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (12..64, default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved marble/stone)."),
                     "waterMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (reflective/refractive water).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_planter",
             description: "Add a watertight 2-slot Neoclassical Botanical Planter Urn resting on Y = 0 (slot 0 = sculpted vessel & rolled lip; slot 1 = rich potting soil mound).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer rim radius in meters (default 0.52)."),
                     "height": MCPSchemaBuilder.number("Planter height in meters (default 0.78)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (12..64, default 32)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "potMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (terracotta/marble/stone urn)."),
                     "soilMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (potting soil).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.0 Traditional East-Asian Architectural Generators (110 Native MCP Tools Milestone!)
         MCPToolSchema(
             name: "object_add_pagoda_roof",
             description: "Add a watertight 2-slot curved swept-eave Japanese Pagoda Roof (`Irimoya` upturned corners + ridge beam & finials) resting on Y = 0 (slot 0 = roof tiles & ridge, slot 1 = timber soffit underside).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Roof eave width along X in meters (default 4.6)."),
@@ -1681,107 +1652,101 @@ internal struct MCPToolRegistry: Sendable {
                     "height": MCPSchemaBuilder.number("Roof slope rise in meters (default 1.45)."),
                     "eaveFlare": MCPSchemaBuilder.number("Corner upward sweep strength [0..0.85] (default 0.34)."),
                     "segments": MCPSchemaBuilder.integer("Grid subdivision per axis (4..24, default 12)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "tileMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (slate/ceramic roof tiles)."),
                     "soffitMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cedar timber underside).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_torii_gate",
             description: "Add a watertight 2-slot Traditional Japanese Shinto Torii Gate resting on Y = 0 with inward-leaning pillars, curved upturned kasagi lintel, tie-beam, plaque & granite bases (slot 0 = vermilion lacquer, slot 1 = obsidian cap & granite bases).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "span": MCPSchemaBuilder.number("Center-to-center pillar span in meters (default 3.2)."),
                     "height": MCPSchemaBuilder.number("Total gate height in meters (default 4.2)."),
                     "pillarRadius": MCPSchemaBuilder.number("Main pillar radius in meters (default 0.18)."),
                     "segments": MCPSchemaBuilder.integer("Pillar radial segments (10..36, default 20)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "vermilionMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (vermilion lacquer pillars & beams)."),
                     "capMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (black kasagi cap, plaque & stone bases).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.1 Sculptural Tea Ceremony & Subsurface-Scattering Showcase Generators (112 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_ceramic_teapot",
             description: "Add a watertight 2-slot Artisanal Ceramic / Jade Teapot resting on Y = 0 with bulbous body, S-curved spout, arched handle (slot 0), and domed lid with pearl finial knob (slot 1).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "bodyRadius": MCPSchemaBuilder.number("Teapot belly radius in meters (default 0.52)."),
                     "height": MCPSchemaBuilder.number("Teapot vessel height in meters (default 0.72)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (14..64, default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (vessel body, spout & handle)."),
                     "lidMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (domed lid & finial knob).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_pillar_candle",
             description: "Add a watertight 3-slot Sculpted Melted-Top Pillar Candle resting on Y = 0 (slot 0 = beeswax body, slot 1 = braided wick, slot 2 = teardrop glowing candle flame).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Wax pillar radius in meters (default 0.16)."),
                     "height": MCPSchemaBuilder.number("Wax pillar height in meters (default 0.52)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (12..48, default 28)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "waxMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (subsurface-scattering beeswax)."),
                     "wickMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (braided cotton wick)."),
                     "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (emissive teardrop flame).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.2 Automotive Industrial Design Generators (114 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_concept_supercar",
             description: "Add a watertight 4-slot Concept Electric Hypercar Coupe body aligned along +Z (slot 0 = clearcoat bodywork & GT wing, slot 1 = panoramic cockpit glass canopy, slot 2 = emissive front & rear LED lightbar blades, slot 3 = carbon-fiber aero splitter, skirts & diffuser).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Overall vehicle length along Z in meters (default 4.65)."),
                     "width": MCPSchemaBuilder.number("Overall vehicle width along X in meters (default 2.04)."),
                     "height": MCPSchemaBuilder.number("Overall roofline height in meters (default 1.16)."),
                     "segments": MCPSchemaBuilder.integer("Longitudinal loft stations (14..40, default 26)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (metallic clearcoat car paint)."),
                     "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (tinted panoramic glass canopy)."),
                     "ledMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (emissive LED signature lightbars)."),
                     "carbonMaterial": MCPSchemaBuilder.string("Optional material for slot 3 (carbon-fiber aero trim).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_alloy_wheel",
             description: "Add a watertight 3-slot Forged Performance Alloy Wheel & Tire resting on Y = 0 with axle along X (slot 0 = performance rubber tire, slot 1 = forged split-spoke alloy rim & hub, slot 2 = ventilated brake rotor & caliper).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer tire radius in meters (default 0.36)."),
                     "width": MCPSchemaBuilder.number("Tire tread width along X in meters (default 0.28)."),
                     "spokes": MCPSchemaBuilder.integer("Number of forged split-spoke pairs (5..12, default 5)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (16..48, default 32)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "tireMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (radial rubber tire)."),
                     "rimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (forged brushed alloy rim)."),
                     "brakeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (brake rotor & painted caliper).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.3 Medieval Fortress & Highland Castle Architectural Generators (116 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_castle_tower",
             description: "Add a watertight 2-slot Medieval Cylindrical Castle Keep / Turret Tower resting on Y = 0 (slot 0 = battered masonry shaft, corbel collar & crenelated merlons; slot 1 = steep conical slate roof & finial).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Tower shaft radius in meters (default 2.1)."),
@@ -1789,133 +1754,125 @@ internal struct MCPToolRegistry: Sendable {
                     "merlons": MCPSchemaBuilder.integer("Number of crenelated merlon battlements (6..20, default 10)."),
                     "hasSpireRoof": MCPSchemaBuilder.boolean("Include conical slate spire roof & finial (default true)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (14..48, default 28)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (ashlar stone masonry)."),
                     "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (conical slate roof).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_battlement_wall",
             description: "Add a watertight Crenelated Stone Castle Curtain Wall Segment resting on Y = 0 aligned along X with battered foundation plinth, corbel cornice, and dual rows of merlons.",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Wall span along X in meters (default 7.5)."),
                     "height": MCPSchemaBuilder.number("Wall height in meters (default 4.6)."),
                     "thickness": MCPSchemaBuilder.number("Wall thickness along Z in meters (default 1.15)."),
                     "merlons": MCPSchemaBuilder.integer("Number of merlon pairs along the parapet (2..18, default 6)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "material": MCPSchemaBuilder.string("Optional material name or UUID.")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.4 Precision Optical & Industrial Design Generators (118 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_vintage_camera",
             description: "Add a watertight 3-slot Leica-style Classic Rangefinder Camera Body resting on Y = 0 facing +Z (slot 0 = machined titanium/chrome top & base plates, dials & lens mount; slot 1 = textured vulcanite/carbon-fiber body grip; slot 2 = optical viewfinder glass windows).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Camera body width along X in meters (default 1.42)."),
                     "height": MCPSchemaBuilder.number("Camera body height along Y in meters (default 0.80)."),
                     "depth": MCPSchemaBuilder.number("Camera body depth along Z in meters (default 0.36)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (12..40, default 24)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "metalMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (satin titanium/chrome plates & dials)."),
                     "gripMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (vulcanite/carbon-fiber chassis wrap)."),
                     "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (viewfinder optical glass).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_camera_lens",
             description: "Add a watertight 3-slot Multi-Ring Prime Cinema Camera Lens Barrel resting vertically on Y = 0 (rotate X +90° to mount horizontally onto a camera facing +Z; slot 0 = anodized black barrel & focus rings; slot 1 = machined chrome/brass bayonet & accent collar; slot 2 = curved multi-coated front optical glass element).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Lens barrel radius in meters (default 0.28)."),
                     "length": MCPSchemaBuilder.number("Lens barrel length along Y in meters (default 0.64)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (16..64, default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "barrelMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (anodized black optical barrel)."),
                     "ringMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (chrome/brass bayonet & accent collar)."),
                     "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (iridescent coated optical front element).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.5 Classical Luthier & Stringed Instrument Generators (120 Native MCP Tools Milestone!)
         MCPToolSchema(
             name: "object_add_violin",
             description: "Add a watertight 3-slot Stradivarius-style Classical Concert Violin standing upright on Y = 0 facing +Z (slot 0 = flamed amber arched soundbox, neck & spiral scroll; slot 1 = African ebony fingerboard, chinrest, tailpiece, pegs & F-holes; slot 2 = carved bridge, 4 taut metallic strings & fine-tuner bar).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Total violin length along Y in meters (default 1.24)."),
                     "width": MCPSchemaBuilder.number("Lower bout width along X in meters (default 0.44)."),
                     "bodyDepth": MCPSchemaBuilder.number("Arched soundbox depth along Z in meters (default 0.095)."),
                     "segments": MCPSchemaBuilder.integer("Loft contour segments (16..48, default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (varnished flamed maple/spruce body & scroll)."),
                     "ebonyMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (ebony fingerboard, chinrest, pegs & F-holes)."),
                     "accentMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (bridge, metallic strings & fine-tuner bar).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_violin_bow",
             description: "Add a watertight 2-slot Pernambuco Concert Violin Bow resting along +Y (slot 0 = cambered wood stick, swan-head tip & frog; slot 1 = taut horsehair ribbon, silver thumb winding & pearl adjuster).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Bow length along Y in meters (default 1.48)."),
                     "segments": MCPSchemaBuilder.integer("Camber loft segments (10..32, default 18)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (Pernambuco stick & frog)."),
                     "hairMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (white horsehair ribbon & silver hardware).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.6 Maritime & Nautical Generators (122 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_sailing_yacht",
             description: "Add a watertight 3-slot Luxury Sailing Yacht resting on waterline Y = 0 facing +Z (slot 0 = sculpted hull & cabin coachroof; slot 1 = carbon mast, boom, spreaders & rigging; slot 2 = billowing aerodynamic 3D mainsail & jib headsail).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Hull overall length along Z in meters (default 7.4)."),
                     "beam": MCPSchemaBuilder.number("Maximum hull beam along X in meters (default 2.05)."),
                     "mastHeight": MCPSchemaBuilder.number("Mast height above deck in meters (default 8.2)."),
                     "segments": MCPSchemaBuilder.integer("Hull longitudinal loft slices (12..40, default 24)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (hull & cabin coachroof)."),
                     "mastMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (carbon mast, boom & standing rigging)."),
                     "sailMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (billowing 3D mainsail & jib).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_harbor_pier",
             description: "Add a watertight 2-slot Weathered Timber Harbor Pier / Jetty resting on pilings with deck at Y = deckHeight (slot 0 = planked timber deck, stringer beams & pilings; slot 1 = cast-iron mooring bollards & piling caps).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Pier length along Z in meters (default 8.0)."),
                     "width": MCPSchemaBuilder.number("Pier width along X in meters (default 2.6)."),
                     "deckHeight": MCPSchemaBuilder.number("Deck top elevation above waterline Y = 0 in meters (default 0.72)."),
                     "pilings": MCPSchemaBuilder.integer("Number of piling pairs along the pier (2..12, default 5)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (timber deck planks & pilings)."),
                     "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cast-iron bollards & cap rings).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.7 Intelligent Scene Health Audit, One-Click Auto-Light Director & Art-Deco Metropolis Generators (126 Native MCP Tools!)
@@ -1937,61 +1894,58 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_art_deco_skyscraper",
             description: "Add a watertight 3-slot Stepped Art-Deco Skyscraper resting on Y = 0 (slot 0 = stepped limestone/granite tiers & corner piers; slot 1 = glowing vertical Art-Deco window strips; slot 2 = brushed chrome/gold sunburst crown & soaring needle spire).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Base podium width along X in meters (default 4.6)."),
                     "depth": MCPSchemaBuilder.number("Base podium depth along Z in meters (default 4.6)."),
                     "height": MCPSchemaBuilder.number("Total skyscraper height to spire tip in meters (default 18.0)."),
                     "tiers": MCPSchemaBuilder.integer("Number of stepped Art-Deco setback tiers (2..6, default 4)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "masonryMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stone/granite facade)."),
                     "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (glowing Art-Deco window ribbons)."),
                     "spireMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (chrome/gold sunburst crown & needle spire).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_retro_rocket",
             description: "Add a watertight 3-slot 1930s Art-Deco Chrome Streamliner Rocket Ship standing upright on 3 swept tail fins resting on Y = 0 (slot 0 = sculpted ogive fuselage & 3 swept delta fins; slot 1 = brass/crimson racing bands, nose spire, porthole bezel & nozzle bell; slot 2 = glowing porthole glass & plasma thruster core).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total rocket height to nose spire tip in meters (default 6.2)."),
                     "radius": MCPSchemaBuilder.number("Maximum fuselage radius in meters (default 0.92)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (16..48, default 36)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (chrome/titanium fuselage & swept fins)."),
                     "trimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (crimson/brass bands, nose needle & landing pods)."),
                     "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (illuminated portholes & plasma engine core).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.8 Alpine Railway Heritage Generators (128 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_steam_locomotive",
             description: "Add a watertight 3-slot 19th-Century 4-6-0 Express Steam Locomotive resting on rail top Y = 0 facing +Z (slot 0 = iron boiler, chimney stack, cab & cowcatcher; slot 1 = brass bands, steam domes, coupling rods & 10 wheels; slot 2 = glowing golden headlamp & firebox cab windows).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Locomotive length along Z in meters (default 9.2)."),
                     "width": MCPSchemaBuilder.number("Locomotive width along X in meters (default 2.45)."),
                     "height": MCPSchemaBuilder.number("Height to chimney lip in meters (default 3.75)."),
                     "segments": MCPSchemaBuilder.integer("Boiler radial segments (16..40, default 28)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (midnight iron boiler & cab)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (brass domes, boiler bands & driving wheels)."),
                     "lampMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing headlamp & firebox windows).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_stone_viaduct",
             description: "Add a watertight 2-slot Multi-Arch Alpine Stone Railway Viaduct resting on Y = 0 aligned along X (slot 0 = battered masonry piers, semicircular arches & parapet; slot 1 = twin steel railway rails & timber sleepers atop Y = height).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "span": MCPSchemaBuilder.number("Total viaduct span along X in meters (default 30.0)."),
@@ -1999,182 +1953,171 @@ internal struct MCPToolRegistry: Sendable {
                     "height": MCPSchemaBuilder.number("Deck rail elevation above Y = 0 in meters (default 9.5)."),
                     "arches": MCPSchemaBuilder.integer("Number of semicircular stone arches (1..12, default 5)."),
                     "segments": MCPSchemaBuilder.integer("Arch ring segments per bay (8..28, default 18)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (ashlar stone masonry piers & arches)."),
                     "railMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (steel railway tracks & sleepers).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V4.9 Ancient Monumental Architecture Generators (130 Native MCP Tools Milestone!)
         MCPToolSchema(
             name: "object_add_pyramid",
             description: "Add a watertight 2-slot Monumental Stepped Pyramid resting on Y = 0 (slot 0 = terraced limestone masonry courses & front ceremonial stairway; slot 1 = gleaming 24k gold pyramidion capstone & gilded sanctuary lintel).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "baseWidth": MCPSchemaBuilder.number("Base square width in meters (default 14.0)."),
                     "height": MCPSchemaBuilder.number("Total pyramid height to apex in meters (default 10.5)."),
                     "steps": MCPSchemaBuilder.integer("Number of terraced limestone courses (3..16, default 7)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (terraced limestone masonry)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gold pyramidion capstone & portal lintel).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_obelisk",
             description: "Add a watertight 2-slot Classical Egyptian / Roman Monolithic Tapered Obelisk resting on Y = 0 (slot 0 = stepped granite pedestal & tapered monolithic shaft; slot 1 = 24k gold pyramidion apex cap & gilded relief collar).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "baseWidth": MCPSchemaBuilder.number("Pedestal base width in meters (default 1.15)."),
                     "height": MCPSchemaBuilder.number("Total obelisk height to gold apex in meters (default 7.8)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (granite pedestal & shaft)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gold pyramidion apex & trim).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.0 Grand Aviation & Palace Atelier Generators (132 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_hot_air_balloon",
             description: "Add a watertight 3-slot Montgolfier / Cappadocia Grand Hot-Air Balloon resting on gondola base Y = 0 (slot 0 = 16-gore scalloped silk envelope engineered for backlit SSS; slot 1 = woven wicker basket, cables, burner ring & equatorial trim band; slot 2 = blazing propane burner flame).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "envelopeRadius": MCPSchemaBuilder.number("Maximum balloon envelope radius in meters (default 2.4)."),
                     "height": MCPSchemaBuilder.number("Total height from gondola base to crown in meters (default 7.4)."),
                     "segments": MCPSchemaBuilder.integer("Azimuthal segments (24..64, default 48)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "silkMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (scalloped SSS silk envelope)."),
                     "basketMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (wicker basket, cables & equatorial trim)."),
                     "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing propane burner jet).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_chandelier",
             description: "Add a watertight 3-slot Versailles Grand Ballroom Crystal & Brass Chandelier with finial at Y = 0 and ceiling canopy at Y = height (slot 0 = gilt-brass baluster column & curved candle arms; slot 1 = faceted crystal prism drops & finial; slot 2 = warm taper candle flames).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer candle-arm radius in meters (default 1.15)."),
                     "height": MCPSchemaBuilder.number("Total drop height in meters (default 1.65)."),
                     "arms": MCPSchemaBuilder.integer("Number of curved brass candle arms (4..16, default 8)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (12..32, default 20)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (gilt-brass column & arms)."),
                     "crystalMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (spectral-dispersion crystal drops)."),
                     "flameMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing candle flames).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.1 Palace & Grand Library Architectural Generators (134 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_bookshelf",
             description: "Add a watertight 3-slot Versailles / Victorian Grand Library Bookshelf resting on Y = 0, facing +Z (slot 0 = carved walnut cabinet frame, fluted pilasters, plinth, shelves & overhanging crown cornice; slot 1 = varied leather-bound book volumes; slot 2 = gilded brass rolling library ladder, rail & bookends).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Bookshelf width along X in meters (default 2.6)."),
                     "height": MCPSchemaBuilder.number("Total height to cornice top in meters (default 3.2)."),
                     "depth": MCPSchemaBuilder.number("Cabinet depth along Z in meters (default 0.54)."),
                     "tiers": MCPSchemaBuilder.integer("Number of book shelf tiers (3..8, default 5)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved walnut cabinet frame)."),
                     "bookMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (leather-bound book volumes)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (rolling brass ladder, rail & bookends).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_fireplace",
             description: "Add a watertight 3-slot Carved Carrara Marble Palace Fireplace & Blazing Hearth resting on Y = 0, facing +Z (slot 0 = marble hearth slab, fluted Ionic jambs, keystone lintel, mantelshelf & overmantel frame; slot 1 = cast-iron fireback, forged grate, finial andirons & firewood logs; slot 2 = glowing ember bed & sculpted fire tongues).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Mantel surround width along X in meters (default 2.4)."),
                     "height": MCPSchemaBuilder.number("Total height including overmantel in meters (default 2.6)."),
                     "depth": MCPSchemaBuilder.number("Hearth & surround depth along Z in meters (default 0.72)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "marbleMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (sculpted marble surround & overmantel)."),
                     "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (cast-iron firebox, grate, andirons & logs)."),
                     "fireMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing emissive embers & fire tongues).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.2 Deep-Sea & Abyssal Exploration Generators (136 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_submersible",
             description: "Add a watertight 3-slot Deep-Sea Research Submersible (Alvin / Nautilus style) resting on landing skids at Y = 0, facing +Z (slot 0 = riveted pressure-hull sphere, aft hydro nacelle, propeller, conning tower, diving planes, skids & articulated robotic claw arms; slot 1 = hemispherical acrylic viewport dome & flank portholes; slot 2 = dual bow halogen floodlights & warm cabin console glow).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Pressure-hull sphere radius in meters (default 1.15)."),
                     "length": MCPSchemaBuilder.number("Total nose-to-propeller hull length in meters (default 4.2)."),
                     "segments": MCPSchemaBuilder.integer("Radial segments (16..48, default 28)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (pressure hull, nacelle, skids & articulated claw arms)."),
                     "viewportMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (hemispherical acrylic viewport dome & porthole glass)."),
                     "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (bow halogen searchlights & interior cabin glow).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_coral_reef",
             description: "Add a watertight 2-slot Sculptural Staghorn Coral Reef & Bioluminescent Anemone Cluster resting on Y = 0 (slot 0 = porous reef mound & organically bifurcating staghorn coral branches; slot 1 = glowing bioluminescent sea-anemone & tube-coral polyps).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Reef cluster footprint radius in meters (default 1.6)."),
                     "height": MCPSchemaBuilder.number("Reef cluster crown height in meters (default 1.8)."),
                     "seed": MCPSchemaBuilder.integer("Deterministic procedural branching seed (default 421)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "coralMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (calcareous reef rock & staghorn branches)."),
                     "polypMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (bioluminescent sea-anemone polyps & tubes).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.3 Mastercraft Armory, Scholarly Atelier & 1-Click AI Director Tools (140 Native MCP Tools Milestone!)
         MCPToolSchema(
             name: "object_add_katana",
             description: "Add a watertight 3-slot Master-Forged Japanese Katana resting on a two-tier lacquered Kake display stand at Y = 0 (slot 0 = curved shinogi-zukuri blade with razor kissaki tip engineered for V5.3 `damascusSteel`; slot 1 = gilt-bronze tsuba handguard, habaki collar & wrapped hilt fittings; slot 2 = glossy black-lacquered katana-kake stand & resting curved saya scabbard).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "bladeLength": MCPSchemaBuilder.number("Blade length in meters (0.45..2.5, default 0.78)."),
                     "standIncluded": MCPSchemaBuilder.boolean("Include the two-tier lacquered katana-kake display stand & resting saya scabbard (default true)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bladeMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (forged Damascus steel blade)."),
                     "fittingsMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilt-bronze tsuba, habaki & hilt fittings)."),
                     "lacquerMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (lacquered katana-kake stand & saya scabbard).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_antique_globe",
             description: "Add a watertight 3-slot Renaissance Brass Armillary & Library Terrestrial Globe resting on Y = 0 (slot 0 = turned walnut tripod pedestal, baluster column & horizontal zodiac horizon ring; slot 1 = graduated brass meridian arc, polar axis rod & compass medallion; slot 2 = 23.5° tilted terrestrial globe sphere).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Globe sphere radius in meters (0.16..2.0, default 0.34)."),
                     "height": MCPSchemaBuilder.number("Total stand + globe height in meters (default 1.15)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (turned walnut pedestal & zodiac horizon ring)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (graduated brass meridian arc & polar hardware)."),
                     "globeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (23.5° tilted terrestrial globe sphere).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2207,133 +2150,125 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_satellite",
             description: "Add a watertight 3-slot Deep-Space Telecommunications & Science Satellite with thruster base at Y = 0 (slot 0 = octagonal gold-Kapton MLI bus, parabolic high-gain dish & solar yokes; slot 1 = twin giant articulated photovoltaic solar array wings engineered for V5.4 `circuitTrace`; slot 2 = star-tracker optical lens, RF feed & telemetry beacon).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "wingSpan": MCPSchemaBuilder.number("Total tip-to-tip solar array wingspan along X in meters (2.4..24, default 7.4)."),
                     "bodyLength": MCPSchemaBuilder.number("Spacecraft bus height along Y in meters (0.8..8, default 1.9)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "foilMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (gold Kapton MLI bus & parabolic dish)."),
                     "solarMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (photovoltaic solar array wings)."),
                     "sensorMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (star-tracker lens, RF emitter & ion glow).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_lunar_rover",
             description: "Add a watertight 3-slot Apollo / Artemis Lunar Exploration Rover resting on 4 wide lunar wire-mesh wheels at Y = 0, facing +Z (slot 0 = tubular titanium chassis, twin crew seats, gold-foil battery bay, steering console & deployed umbrella high-gain dish; slot 1 = 4 wide lunar mesh wheels; slot 2 = twin LED floodlights, stereo nav-cam lenses & glowing telemetry console).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Rover chassis length along Z in meters (1.6..8, default 3.1)."),
                     "width": MCPSchemaBuilder.number("Rover track width along X in meters (1.1..5, default 2.05)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "chassisMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (titanium chassis, seats, gold foil & high-gain dish)."),
                     "wheelMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (4 wide lunar mesh wheels)."),
                     "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (forward LED floodlights & telemetry lenses).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.5 Victorian Heritage & Grand Transit Generators (144 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_clock_tower",
             description: "Add a watertight 3-slot Big Ben / Gothic Grand Clock Tower resting on Y = 0 (slot 0 = buttressed masonry shaft, clock gallery, belfry & pyramidal spire engineered for `brick`/`scales`; slot 1 = 4 gilded-bronze circular clock bezels, 12 hour markers, 10:10 clock hands & spire finial; slot 2 = 4 luminous backlit opal clock dials).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Tower shaft width along X and Z in meters (1.6..16, default 4.2)."),
                     "height": MCPSchemaBuilder.number("Total tower height to spire finial in meters (6..60, default 22.0)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stone masonry shaft & spire)."),
                     "bronzeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded clock bezels, hour markers, hands & finials)."),
                     "dialMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (luminous backlit frosted-opal clock dials).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_streetcar",
             description: "Add a watertight 3-slot 1920s Heritage Electric Streetcar / Tram resting on steel rail wheels at Y = 0, facing +Z (slot 0 = painted lower body apron, clerestory roof, cowcatcher & bogie rail wheels; slot 1 = teak window mullions, brass grab rails & trolley pantograph pole; slot 2 = warm vintage Edison cabin windows & blazing cyclops headlamps).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Tram body length along Z in meters (3.5..18, default 7.6)."),
                     "width": MCPSchemaBuilder.number("Tram width along X in meters (1.4..4.5, default 2.25)."),
                     "height": MCPSchemaBuilder.number("Clerestory roof height in meters (2.2..6, default 3.25)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (painted steel apron, roof & wheels)."),
                     "trimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (teak mullions, brass rails & trolley pole)."),
                     "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm Edison cabin windows & cyclops headlamps).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.6 Golden-Age Aviation & Art-Nouveau Atelier Generators (146 Native MCP Tools!)
         MCPToolSchema(
             name: "object_add_biplane",
             description: "Add a watertight 3-slot 1920s Barnstormer / Aerobatic Biplane resting on landing wheels at Y = 0, facing +Z (slot 0 = sculpted tapered fuselage, twin stacked wings, tail fin & stabilizer; slot 1 = brushed-aluminum radial engine cowling, 7 radial cylinders, 2-blade propeller, interplane struts & tires; slot 2 = wingtip navigation beacons & cockpit gauge glow).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "wingSpan": MCPSchemaBuilder.number("Upper wingspan along X in meters (2.5..24, default 7.8)."),
                     "length": MCPSchemaBuilder.number("Fuselage nose-to-tail length in meters (2..20, default 6.2)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (painted fuselage & twin biplane wings)."),
                     "metalMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (brushed-aluminum radial cowling, propeller, struts & wheels)."),
                     "lightMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (wingtip navigation beacons & wing landing spotlight).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_tiffany_lamp",
             description: "Add a watertight 3-slot Art-Nouveau Louis Comfort Tiffany Leaded Stained-Glass Table Lamp resting on Y = 0 (slot 0 = cast antique bronze lily-pad base, fluted stem, top crown finial & pull chains; slot 1 = scalloped domed stained-glass shade engineered for V5.2 `stainedGlass`; slot 2 = warm glowing Edison filament bulb core).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total lamp height to crown finial in meters (0.28..4, default 0.68)."),
                     "shadeRadius": MCPSchemaBuilder.number("Stained-glass dome shade outer radius in meters (0.10..2, default 0.26)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bronzeMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (patinated bronze lily-pad base, stem & finial)."),
                     "shadeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (leaded stained-glass dome shade)."),
                     "bulbMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing Edison tungsten bulb).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         // V5.7 Grand Symphony, Celestial Observatory & Studio Director Tools (150 NATIVE MCP TOOLS MILESTONE!)
         MCPToolSchema(
             name: "object_add_concert_harp",
             description: "Add a watertight 3-slot Gilded Lyon & Healy Concert Grand Harp resting on lion-paw feet at Y = 0 (slot 0 = fluted classical pillar column, baroque scroll crown, S-curved harmonic neck arch, base pedestal & 7 pedals; slot 1 = tapered acoustic spruce soundboard body; slot 2 = 24 taut shimmering gold concert harp strings).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total harp height to crown scroll in meters (0.8..5, default 1.88)."),
                     "width": MCPSchemaBuilder.number("Harp front-to-back span along Z in meters (0.45..3, default 0.98)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (gilded column, scroll crown, neck arch & pedestal)."),
                     "soundboardMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (tapered spruce soundboard resonator)."),
                     "stringMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (24 taut shimmering gold concert strings).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_observatory_dome",
             description: "Add a watertight 3-slot Grand Astronomical Observatory Rotunda & Split-Slit Telescope Dome resting on Y = 0, facing +Z (slot 0 = circular neoclassical masonry drum, pilasters, cornice & portico; slot 1 = ribbed copper/bronze hemispherical observatory dome & shutter track arch ribs; slot 2 = tilted brass equatorial refracting telescope emerging through the dome slit).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Rotunda drum radius in meters (1.2..14, default 3.2)."),
                     "height": MCPSchemaBuilder.number("Total observatory height to dome apex in meters (default 6.4)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "masonryMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (neoclassical masonry drum & portico)."),
                     "domeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (ribbed copper/bronze observatory dome)."),
                     "telescopeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (tilted brass equatorial refractor barrel).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2381,51 +2316,48 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_galleon",
             description: "Add a watertight 3-slot 3-Masted Renaissance Treasure Galleon resting on Y = 0, bow facing +Z (slot 0 = flared timber hull, tiered stern castle, bowsprit, 3 tapered masts, crow's nests & yardarms; slot 1 = 6 billowing curved square-rigged canvas sails & spritsail; slot 2 = gilded bow figurehead, stern gallery trim, captain's lantern & masthead pennants).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Hull length in meters (5..32, default 11.0)."),
                     "width": MCPSchemaBuilder.number("Hull beam width in meters (1.6..10, default 3.2)."),
                     "height": MCPSchemaBuilder.number("Mainmast total height in meters (4.5..26, default 9.5)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "hullMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (flared timber hull, masts & yardarms)."),
                     "sailMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (billowing curved canvas sails)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (gilded bow figurehead, stern gallery & captain's lantern).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_pipe_organ",
             description: "Add a watertight 3-slot Grand Cathedral Pipe Organ resting on Y = 0, facing +Z (slot 0 = carved Gothic oak casework, twin flanking pedal pipe towers with pinnacle spires, central crowned prospect bay & organist bench; slot 1 = 35 graduated gleaming cylindrical organ pipes with conical feet across 5 symmetrical cathedral bays; slot 2 = 3-manual tiered ivory/ebony keyboards, draw-knob stop jambs, gilded finials & music desk).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Total organ case width in meters (2.4..16, default 5.4)."),
                     "height": MCPSchemaBuilder.number("Total organ tower height in meters (3.2..22, default 7.2)."),
                     "depth": MCPSchemaBuilder.number("Organ case depth in meters (0.9..6, default 2.0)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "caseMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved Gothic organ casework & bench)."),
                     "pipeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (35 graduated metal organ pipes)."),
                     "keysMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (3-manual keyboards, stop knobs & gilded finials).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_rose_window",
             description: "Add a watertight 3-slot Monumental Gothic Tracery Rose Window resting on Y = 0, facing +Z (slot 0 = deep molded ashlar stone wheel frame, concentric tracery rings & 12 radiating mullions; slot 1 = gilded inner filigree collar & 12 outer rosette medallions; slot 2 = watertight solid stained-glass disc that casts colored stained-glass caustic shadows in Path Tracer 2.0 when given a transmissive stainedGlass material).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer wheel radius in meters (0.6..12, default 2.6)."),
                     "depth": MCPSchemaBuilder.number("Stone masonry frame depth in meters (0.12..2.5, default 0.42)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (molded Gothic stone tracery & spokes)."),
                     "goldTrimMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded collar & outer rosette medallions)."),
                     "glassMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (stained-glass pane disc).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2455,34 +2387,32 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_gazebo",
             description: "Add a watertight 3-slot Belle-Époque / Alhambra Octagonal Pavilion Gazebo resting on Y = 0 (slot 0 = two-tier stepped octagonal stone dais, column plinths & 6 carved parapet balustrades with open ±Z entrances; slot 1 = 8 slender pavilion columns, octagonal frieze, arched scroll ribs & spire finial; slot 2 = curved ribbed cupola dome roof).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Pavilion dais radius in meters (1.0..12, default 2.6)."),
                     "height": MCPSchemaBuilder.number("Total height to cupola spire tip in meters (2.2..18, default 4.8)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stepped marble dais & balustrades)."),
                     "ironMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (columns, scroll arches & finial)."),
                     "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (ribbed cupola dome roof).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_pagoda_bridge",
             description: "Add a watertight 3-slot Imperial Japanese Moon-Arch Timber Footbridge (Taiko-bashi) resting on Y = 0, spanning along X (slot 0 = curved planked wooden arch deck, underside stringers & bank abutments; slot 1 = sweeping lacquered curved handrails & 14 carved balustrade posts; slot 2 = 14 gilded bronze Giboshi onion finials & center crest medallions).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "span": MCPSchemaBuilder.number("Total horizontal bridge span in meters (2.5..24, default 6.8)."),
                     "width": MCPSchemaBuilder.number("Bridge deck width in meters (0.9..8, default 2.0)."),
                     "archHeight": MCPSchemaBuilder.number("Moon-arch rise height in meters (0.35..8, default 1.45)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (arched timber deck & abutments)."),
                     "lacquerMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (curved lacquered handrails & posts)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (gilded Giboshi onion finials & crest).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2507,98 +2437,92 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_mayan_pyramid",
             description: "Add a watertight 3-slot Chichen Itza El Castillo Mesoamerican Stepped Temple Pyramid resting on Y = 0 (slot 0 = tapered limestone pyramid terraces, 4 cardinal monumental staircases & upper sanctuary temple walls; slot 1 = carved balustrade ramp parapets, 8 feathered-serpent Kukulkan head pedestals & stepped temple roof comb; slot 2 = blazing ceremonial fire inside the upper temple doorway & 4 corner terrace braziers).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "baseWidth": MCPSchemaBuilder.number("Base footprint width in meters (4..40, default 11.0)."),
                     "height": MCPSchemaBuilder.number("Total height to temple roof comb in meters (2.8..28, default 7.4)."),
                     "tiers": MCPSchemaBuilder.integer("Number of stepped pyramid terraces (4..10, default 7)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "stoneMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stepped limestone tiers, stairs & temple walls)."),
                     "carvingMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (carved balustrade ramps, serpent heads & roof comb)."),
                     "fireMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (blazing temple fire altar & corner braziers).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_gramophone",
             description: "Add a watertight 3-slot 1910s Victor Talking Machine Brass-Horn Phonograph / Gramophone resting on Y = 0, horn facing +Z (slot 0 = molded stepped mahogany plinth cabinet & pilasters; slot 1 = sweeping 12-petal fluted morning-glory double-walled curved brass acoustic horn, goose-neck tone arm, soundbox & winding crank; slot 2 = 78-RPM dark shellac vinyl record platter).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "scale": MCPSchemaBuilder.number("Uniform scale multiplier (0.3..8.0, default 1.0)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved mahogany plinth box)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (fluted morning-glory brass horn & crank)."),
                     "vinylMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (78-RPM shellac record platter).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_jukebox",
             description: "Add a watertight 3-slot 1946 Wurlitzer 1015 Cathedral-Arch Bubbler Jukebox resting on Y = 0, facing +Z (slot 0 = walnut/mahogany cabinet & curved dome housing; slot 1 = Art-Deco chrome speaker grille ribs, waist trim & selector strip; slot 2 = glowing cathedral-arch neon bubbler pilasters & illuminated turntable showcase window).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Total jukebox height in meters (0.8..4.0, default 1.56)."),
                     "width": MCPSchemaBuilder.number("Cabinet width in meters (0.42..2.2, default 0.84)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (mahogany/walnut cabinet)."),
                     "chromeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (chrome speaker grille & pilasters)."),
                     "neonMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing cathedral-arch neon tubes & display).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_espresso_machine",
             description: "Add a watertight 3-slot 1950s Italian Chrome Lever Café Espresso Machine resting on Y = 0, facing +Z (slot 0 = stainless drip tray, mirror-chrome boiler dome, twin E61 brew groups, portafilter baskets & steam wand; slot 1 = polished brass dome finial crown, twin spring levers, gauge bezel & cup-warmer rail; slot 2 = turned bakelite/walnut lever grips, portafilter handles & ivory pressure dial).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Machine width in meters (0.32..2.0, default 0.64)."),
                     "height": MCPSchemaBuilder.number("Machine height in meters (0.28..1.8, default 0.56)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "chromeMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (mirror-chrome boiler & brew groups)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (brass levers, cup rail & crown finial)."),
                     "accentMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (bakelite handles & gauge dial).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_hover_bike",
             description: "Add a watertight 3-slot Akira / Blade-Runner Cyberpunk Anti-Gravity Hover-Bike resting with repulsor housings at Y = 0, nose facing +Z (slot 0 = swept twin-prong nose cowling, side intake pods & tail fairing; slot 1 = titanium chassis spine, saddle, handlebars & rear thruster nozzles; slot 2 = underside anti-grav repulsor rings, LED headlight blade, side light strips & plasma exhaust cores).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Total bike length in meters (1.2..8.0, default 2.65)."),
                     "width": MCPSchemaBuilder.number("Cowling width in meters (0.42..3.0, default 0.86)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (aerodynamic cowling & fairing)."),
                     "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (chassis spine, saddle & thrusters)."),
                     "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (repulsor rings, headlight & plasma exhaust).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_cyber_kiosk",
             description: "Add a watertight 3-slot Neo-Tokyo Cyberpunk Street Ramen & Neon Kiosk Stall resting on Y = 0, facing +Z (slot 0 = composite stall enclosure & serving counter; slot 1 = cantilevered corrugated metal rain awning, exhaust chimney & 3 chrome bar stools; slot 2 = glowing overhead neon street signs, counter LED lip & 4 hanging street lanterns).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Kiosk width in meters (2.0..10.0, default 3.8)."),
                     "height": MCPSchemaBuilder.number("Awning height in meters (2.2..8.0, default 3.2)."),
                     "depth": MCPSchemaBuilder.number("Stall depth in meters (1.2..5.0, default 2.0)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "structureMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (composite stall body & counter)."),
                     "metalMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (corrugated awning, vent & bar stools)."),
                     "neonMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing neon signage & hanging lanterns).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2648,17 +2572,16 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_mech_walker",
             description: "Add a watertight 3-slot Articulated Sci-Fi Heavy Bipedal Exo-Mech Walker planted on Y = 0, facing +Z (slot 0 = sloped armored command torso, shoulder weapon pods & leg armor plating; slot 1 = gunmetal titanium reverse-joint hydraulics, waist turret & twin barrels; slot 2 = glowing panoramic optic visor & rear thruster vents).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Walker height in meters (1.6..12.0, default 3.8)."),
                     "width": MCPSchemaBuilder.number("Shoulder span width in meters (1.0..8.0, default 2.4)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "armorMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (armored command cockpit & limb plating)."),
                     "frameMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (titanium hydraulics, joints & autocannon barrels)."),
                     "visorMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing panoramic optic visor & thruster vents).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2686,34 +2609,32 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_viking_longship",
             description: "Add a watertight 3-slot Norse Clinker-Built Dragon-Prow Viking Longship (Drakkar) resting at waterline Y = 0, facing +Z (slot 0 = tarred oak clinker hull, oars & mast; slot 1 = gilded bronze dragon crest, shield bosses & sail accent stripes; slot 2 = billowing striped square Viking sail & painted round shields).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Hull length in meters (3.5..20.0, default 7.8)."),
                     "beam": MCPSchemaBuilder.number("Midship beam width in meters (0.9..6.0, default 1.85)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "timberMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (oak clinker hull, deck, oars & mast)."),
                     "bronzeMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded dragon head, gunwale trim, shield bosses & stripe)."),
                     "sailMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (billowing square sail & round shields).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_nordic_hall",
             description: "Add a watertight 3-slot multi-tiered Norse Stave-Church / Viking Great Mead Hall resting on Y = 0, facing +Z (slot 0 = carved timber walls, stave columns & crossed dragon ridge finials; slot 1 = steep scalloped shingled roofs & stone foundation plinth; slot 2 = warm glowing hearth windows & portal doorway).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Hall width in meters (3.2..16.0, default 6.2)."),
                     "depth": MCPSchemaBuilder.number("Hall depth in meters (4.5..24.0, default 9.2)."),
                     "height": MCPSchemaBuilder.number("Roof ridge height in meters (4.0..18.0, default 7.4)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "woodMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved Norse timber & dragon finials)."),
                     "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (steep shingled roofs & plinth)."),
                     "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing hearth windows).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2750,33 +2671,31 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_celestial_astrolabe",
             description: "Add a watertight 3-slot Monumental Renaissance Brass Celestial Astrolabe & Planetary Orrery resting on Y = 0 (slot 0 = stepped marble/Kintsugi pedestal plinth & ringed planet; slot 1 = 4 nested graduated brass ecliptic/meridian armillary rings, orbital arms & apex finial; slot 2 = radiant glowing solar core & luminous planetary orbs).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Outer meridian ring radius in meters (0.5..5.0, default 1.35)."),
                     "height": MCPSchemaBuilder.number("Total monument height in meters (1.4..10.0, default 3.4)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "pedestalMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (stepped pedestal base & ringed planet)."),
                     "brassMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (graduated brass armillary rings & spire)."),
                     "coreMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (radiant solar core & planetary orbs).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_victorian_carousel",
             description: "Add a watertight 3-slot Ornate Belle-Époque / Parisian Grand Carousel Pavilion resting on Y = 0 (slot 0 = conical tent canopy, turntable deck & 8 prancing carousel steeds; slot 1 = gilded brass poles, cornice crown, central organ column & roof spire; slot 2 = 24 glowing carnival marquee bulbs & illuminated organ mirrors).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Pavilion radius in meters (1.5..9.0, default 3.2)."),
                     "height": MCPSchemaBuilder.number("Pavilion height in meters (2.4..12.0, default 4.8)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "canopyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (canopy roof, deck & carousel horses)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded brass poles, cornice & spire)."),
                     "glowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (24 carnival marquee bulbs & organ mirrors).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2824,17 +2743,16 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_baroque_carriage",
             description: "Add a watertight 3-slot Royal Gilded Baroque / Versailles Horse-Drawn State Coach resting on Y = 0, facing +Z (slot 0 = royal crimson/navy lacquered coach cabin & roof; slot 1 = 24k gilded spoked wheels, C-springs, axles, hitch shafts & roof crown; slot 2 = glowing arched cabin windows & twin brass side coach lanterns).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "length": MCPSchemaBuilder.number("Coach chassis length in meters (2.4..10.0, default 4.4)."),
                     "height": MCPSchemaBuilder.number("Total crown height in meters (1.6..6.0, default 2.65)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "cabinMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (lacquered royal coach cabin & roof)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k gilded wheels, C-springs & roof crown)."),
                     "lanternMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing cabin windows & twin coach lanterns).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2881,17 +2799,16 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_guardian_dragon",
             description: "Add a watertight 3-slot Majestic Winged Sculpted Guardian Dragon Monument perched on a stepped octagonal plinth resting on Y = 0, facing +Z (slot 0 = fire-opal/jade/bronze sculpted dragon body, serpentine tail & outstretched spread wings; slot 1 = gilded horns, wing spars, dorsal spines & plinth trim; slot 2 = glowing dragon eyes & chest heart crystal).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "height": MCPSchemaBuilder.number("Monument height in meters (1.8..12.0, default 3.8)."),
                     "wingspan": MCPSchemaBuilder.number("Outstretched wingspan in meters (2.0..14.0, default 4.6)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "bodyMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (sculpted dragon body & wings)."),
                     "accentMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (gilded horns, wing bones & plinth trim)."),
                     "eyeMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing dragon eyes & heart crystal).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2929,18 +2846,17 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_swiss_chalet",
             description: "Add a watertight 3-slot Cozy Carved-Timber Swiss Alpine Mountain Chalet resting on Y = 0, facing +Z (slot 0 = carved wide-plank timber upper story, wraparound balcony & ridge purlins; slot 1 = alpine stone masonry base, chimney & overhanging snow-mantled gable roof; slot 2 = warm glowing hearth mullioned windows).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Chalet width in meters (4.2..20.0, default 8.4)."),
                     "depth": MCPSchemaBuilder.number("Chalet depth in meters (4.0..18.0, default 7.4)."),
                     "height": MCPSchemaBuilder.number("Roof ridge height in meters (4.0..16.0, default 6.8)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "timberMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (carved timber walls, balcony & rafters)."),
                     "roofStoneMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (alpine stone base, chimney & snow-capped roof)."),
                     "windowMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (warm glowing hearth windows).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -2987,49 +2903,46 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_suspension_bridge",
             description: "Add a watertight 3-slot Iconic Art-Deco Twin-Tower Suspension Bridge span (Golden Gate style) along X, resting on Y = 0 (slot 0 = stepped Art-Deco steel portal towers, cross-braces & catenary main cables; slot 1 = piers, roadway deck & vertical suspender rods; slot 2 = glowing roadway deck beacons & tower aviation strobes).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "span": MCPSchemaBuilder.number("Total bridge span length along X in meters (10.0..60.0, default 24.0)."),
                     "towerHeight": MCPSchemaBuilder.number("Stepped portal tower height in meters (4.5..24.0, default 9.5)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "steelMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (Art-Deco steel towers & catenary main cables)."),
                     "deckMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (piers, roadway deck & suspenders)."),
                     "lampMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (glowing roadway beacons & tower strobes).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_imperial_gate",
             description: "Add a watertight 3-slot Ornate Imperial Ceremonial Archway Gate (Paifang) resting on Y = 0, facing +Z (slot 0 = vermilion columns, carved drum plinths & beams; slot 1 = triple upturned glazed-tile curved roofs & gilded brackets; slot 2 = 3 suspended glowing silk palace lanterns).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "width": MCPSchemaBuilder.number("Gate span width in meters (3.6..16.0, default 7.4)."),
                     "height": MCPSchemaBuilder.number("Central roof peak height in meters (2.8..12.0, default 5.6)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "pillarMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (vermilion columns & carved plinths)."),
                     "roofMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (glazed upturned roofs & gilded brackets)."),
                     "lanternMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (suspended glowing silk lanterns).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
             name: "object_add_royal_crown",
             description: "Add a watertight 3-slot Museum-Grade Imperial Coronation Crown resting on a tufted royal velvet cushion (Y = 0) (slot 0 = royal velvet cushion & inner cap; slot 1 = 24k sovereign gold circlet, fleur-de-lis spires, overarching arches & imperial cross; slot 2 = precious mounted jewels & crowning diamond orb).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "radius": MCPSchemaBuilder.number("Circlet radius in meters (0.20..3.0, default 0.55)."),
                     "height": MCPSchemaBuilder.number("Total cushion-to-cross height in meters (0.28..4.0, default 0.78)."),
-                    "translation": MCPSchemaBuilder.vec3("World translation [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
                     "velvetMaterial": MCPSchemaBuilder.string("Optional material for slot 0 (tufted velvet cushion & cap)."),
                     "goldMaterial": MCPSchemaBuilder.string("Optional material for slot 1 (24k sovereign gold circlet, arches & cross)."),
                     "jewelMaterial": MCPSchemaBuilder.string("Optional material for slot 2 (crown jewels & crowning orb).")
-                ]
+                ],
+                includeScale: false
             )
         ),
         MCPToolSchema(
@@ -3074,34 +2987,28 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_dutch_windmill",
             description: "Create a tapered octagonal Dutch smock windmill with stone plinth, timber gallery stage, thatched cap, tailpole & 4 sweeping lattice wind-sails (3 material slots: 0=tower/thatch, 1=timber/sails, 2=canvas/stone trim).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default DutchWindmill)."),
                     "height": MCPSchemaBuilder.number("Total tower height in meters (default 6.4)."),
                     "sailSpan": MCPSchemaBuilder.number("Tip-to-tip wind-sail span in meters (default 4.6)."),
                     "towerMaterial": MCPSchemaBuilder.string("Material for slot 0 (tower & thatched cap)."),
                     "timberMaterial": MCPSchemaBuilder.string("Material for slot 1 (gallery, beams & sail spars)."),
-                    "canvasMaterial": MCPSchemaBuilder.string("Material for slot 2 (sail cloth & stone plinth)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "canvasMaterial": MCPSchemaBuilder.string("Material for slot 2 (sail cloth & stone plinth).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_crystal_fountain",
             description: "Create a tiered Art-Deco/fantasy illuminated cascading crystal fountain with octagonal stone basin, brass rims, 2 fluted bowls, water plume & 24 parabolic water arcs (3 material slots: 0=stone, 1=brass trim, 2=crystal water/glow).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default CrystalFountain)."),
                     "radius": MCPSchemaBuilder.number("Basin radius in meters (default 2.6)."),
                     "height": MCPSchemaBuilder.number("Total height in meters (default 3.6)."),
                     "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (stone basin & bowls)."),
                     "brassMaterial": MCPSchemaBuilder.string("Material for slot 1 (brass coping & spire)."),
-                    "waterMaterial": MCPSchemaBuilder.string("Material for slot 2 (crystal water & glowing arcs)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "waterMaterial": MCPSchemaBuilder.string("Material for slot 2 (crystal water & glowing arcs).")
                 ]
             )
         ),
@@ -3155,7 +3062,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_roman_aqueduct",
             description: "Create a monumental two-tier Roman Pont-du-Gard arched stone aqueduct with piers, voussoir arch rings, mid-cornice walkway & upper specus water channel (3 material slots: 0=carved sandstone, 1=keystones/cornice, 2=flowing water).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default RomanAqueduct)."),
                     "length": MCPSchemaBuilder.number("Total span length in meters (default 16.0)."),
@@ -3163,10 +3070,7 @@ internal struct MCPToolRegistry: Sendable {
                     "arches": MCPSchemaBuilder.integer("Number of lower-tier grand arches (2..10, default 4)."),
                     "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (carved stone piers & spandrels)."),
                     "trimMaterial": MCPSchemaBuilder.string("Material for slot 1 (keystones & cornice ledges)."),
-                    "waterMaterial": MCPSchemaBuilder.string("Material for slot 2 (top water channel)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "waterMaterial": MCPSchemaBuilder.string("Material for slot 2 (top water channel).")
                 ]
             )
         ),
@@ -3222,16 +3126,13 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_holo_billboard_tower",
             description: "Create a towering cyberpunk steel-truss communications pylon with cantilevered neon holographic billboard displays, vertical signage fins & summit aviation beacon (3 material slots: 0=dark truss steel, 1=holographic billboard screen, 2=neon trim/beacon).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default HoloBillboardTower)."),
                     "height": MCPSchemaBuilder.number("Total tower height in meters (default 12.0)."),
                     "steelMaterial": MCPSchemaBuilder.string("Material for slot 0 (dark steel truss frame)."),
                     "screenMaterial": MCPSchemaBuilder.string("Material for slot 1 (holographic display screens)."),
-                    "neonMaterial": MCPSchemaBuilder.string("Material for slot 2 (neon bezel & summit beacon)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "neonMaterial": MCPSchemaBuilder.string("Material for slot 2 (neon bezel & summit beacon).")
                 ]
             )
         ),
@@ -3270,33 +3171,27 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_venetian_palazzo",
             description: "Create an ornate Venetian Gothic Grand Canal palazzo facade with Istrian limestone plinth, 4-bay central marble loggia arcades, carved balustrade balcony, rooftop merlons & glowing salon windows (3 material slots: 0=fresco stucco, 1=marble arches/trim, 2=glowing windows).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default VenetianPalazzo)."),
                     "width": MCPSchemaBuilder.number("Facade width in meters (default 8.4)."),
                     "height": MCPSchemaBuilder.number("Total palazzo height in meters (default 7.8)."),
                     "wallMaterial": MCPSchemaBuilder.string("Material for slot 0 (fresco stucco walls & roof)."),
                     "marbleMaterial": MCPSchemaBuilder.string("Material for slot 1 (Istrian marble columns, balcony & cornices)."),
-                    "windowMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing warm salon windows)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "windowMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing warm salon windows).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_bell_campanile",
             description: "Create a monumental Piazza San Marco Venetian brick bell tower (Campanile) with fluted brick pilasters, open 4-arch marble belfry loggia, bronze bell & pyramidal patinated-copper spire (3 material slots: 0=terracotta brick shaft, 1=marble belfry, 2=copper spire & bronze bell).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default BellCampanile)."),
                     "height": MCPSchemaBuilder.number("Total tower height in meters (default 14.8)."),
                     "brickMaterial": MCPSchemaBuilder.string("Material for slot 0 (terracotta brick shaft)."),
                     "marbleMaterial": MCPSchemaBuilder.string("Material for slot 1 (marble plinth, belfry & attic)."),
-                    "spireMaterial": MCPSchemaBuilder.string("Material for slot 2 (patina copper spire & bronze bell)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "spireMaterial": MCPSchemaBuilder.string("Material for slot 2 (patina copper spire & bronze bell).")
                 ]
             )
         ),
@@ -3331,32 +3226,26 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_eiffel_tower",
             description: "Create an iconic Parisian wrought-iron Eiffel Tower with 4 sweeping exponential lattice piers, grand arches, 2 champagne-lit observation decks, summit lighthouse crown & broadcast spire (3 material slots: 0=wrought iron lattice, 1=gilded arches/trim, 2=glowing champagne lights & beacon).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default EiffelIronTower)."),
                     "height": MCPSchemaBuilder.number("Total tower height in meters (default 17.5)."),
                     "ironMaterial": MCPSchemaBuilder.string("Material for slot 0 (wrought iron lattice & spire)."),
                     "trimMaterial": MCPSchemaBuilder.string("Material for slot 1 (base footings, decorative arches & deck railings)."),
-                    "beaconMaterial": MCPSchemaBuilder.string("Material for slot 2 (champagne deck lights & summit lighthouse beacon)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "beaconMaterial": MCPSchemaBuilder.string("Material for slot 2 (champagne deck lights & summit lighthouse beacon).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_astral_portal",
             description: "Create a monumental carved Stargate/astral ring portal atop a stepped ceremonial dais with 9 gilded chevron housings & a shimmering double-sided quantum aurora energy vortex disc (3 material slots: 0=carved portal ring & dais, 1=gilded chevron housings, 2=quantum aurora plasma vortex).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default AstralPortal)."),
                     "radius": MCPSchemaBuilder.number("Portal ring radius in meters (default 3.2)."),
                     "ringMaterial": MCPSchemaBuilder.string("Material for slot 0 (carved portal ring & dais)."),
                     "chevronMaterial": MCPSchemaBuilder.string("Material for slot 1 (gilded chevron housings & step trim)."),
-                    "vortexMaterial": MCPSchemaBuilder.string("Material for slot 2 (quantum aurora plasma event horizon)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "vortexMaterial": MCPSchemaBuilder.string("Material for slot 2 (quantum aurora plasma event horizon).")
                 ]
             )
         ),
@@ -3408,16 +3297,13 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_rope_bridge",
             description: "Create an authentic Andean/Himalayan catenary woven-fiber suspension footbridge with twin carved stone anchor towers, sagging handrail ropes, vertical suspenders & weathered timber deck slats (3 material slots: 0=stone towers, 1=timber planks, 2=braided suspension ropes).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default SuspensionRopeBridge)."),
                     "span": MCPSchemaBuilder.number("Bridge span in meters (default 14.0)."),
                     "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (carved stone anchor towers)."),
                     "plankMaterial": MCPSchemaBuilder.string("Material for slot 1 (weathered timber walkway planks)."),
-                    "ropeMaterial": MCPSchemaBuilder.string("Material for slot 2 (braided golden fiber cables & suspenders)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "ropeMaterial": MCPSchemaBuilder.string("Material for slot 2 (braided golden fiber cables & suspenders).")
                 ]
             )
         ),
@@ -3446,34 +3332,28 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_petra_treasury",
             description: "Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default PetraTreasury)."),
                     "width": MCPSchemaBuilder.number("Facade width in meters (default 11.4)."),
                     "height": MCPSchemaBuilder.number("Total facade height in meters (default 11.8)."),
                     "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (rose sandstone cliff & columns)."),
                     "trimMaterial": MCPSchemaBuilder.string("Material for slot 1 (carved capitals, pediments & urn)."),
-                    "portalMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing recessed sanctuary chamber)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "portalMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing recessed sanctuary chamber).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_caravan_tent",
             description: "Create a royal Silk-Road Bedouin oasis pavilion tent with scalloped tapestry canopy, carved cedar poles, brass finials & glowing hanging lantern (3 material slots: 0=woven tapestry canopy & carpet, 1=cedar poles & brass finials, 2=glowing hanging lantern).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default DesertCaravanTent)."),
                     "width": MCPSchemaBuilder.number("Tent width in meters (default 4.6)."),
                     "height": MCPSchemaBuilder.number("Center mast height in meters (default 3.2)."),
                     "fabricMaterial": MCPSchemaBuilder.string("Material for slot 0 (woven tapestry canopy & floor carpet)."),
                     "poleMaterial": MCPSchemaBuilder.string("Material for slot 1 (cedar poles & brass finials)."),
-                    "lanternMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing hanging oasis lantern)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "lanternMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing hanging oasis lantern).")
                 ]
             )
         ),
@@ -3499,33 +3379,27 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_japanese_teahouse",
             description: "Create a lakeside Kyoto Zen Chashitsu teahouse raised on cedar pilings with wrap-around engawa veranda, backlit shoji lattice walls & upturned swept irimoya roof (3 material slots: 0=hinoki cedar timber, 1=swept slate roof, 2=backlit shoji lattice screens).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default JapaneseTeaHouse)."),
                     "width": MCPSchemaBuilder.number("Teahouse width in meters (default 6.2)."),
                     "height": MCPSchemaBuilder.number("Total roof ridge height in meters (default 4.6)."),
                     "timberMaterial": MCPSchemaBuilder.string("Material for slot 0 (cedar pilings, veranda & beams)."),
                     "roofMaterial": MCPSchemaBuilder.string("Material for slot 1 (swept slate pagoda roof)."),
-                    "shojiMaterial": MCPSchemaBuilder.string("Material for slot 2 (backlit shoji paper lattice walls)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "shojiMaterial": MCPSchemaBuilder.string("Material for slot 2 (backlit shoji paper lattice walls).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_sakura_tree",
             description: "Create a sculptural gnarled Japanese weeping Sakura cherry blossom tree with spreading boughs & lush cloud-like pink blossom clusters (3 material slots: 0=gnarled cherry bark, 1=soft sakura canopy, 2=blush blossom highlights).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default SakuraCherryTree)."),
                     "height": MCPSchemaBuilder.number("Tree height in meters (default 4.8)."),
                     "barkMaterial": MCPSchemaBuilder.string("Material for slot 0 (gnarled dark cherry bark)."),
                     "blossomMaterial": MCPSchemaBuilder.string("Material for slot 1 (primary sakura canopy clusters)."),
-                    "accentMaterial": MCPSchemaBuilder.string("Material for slot 2 (blush blossom puff highlights)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "accentMaterial": MCPSchemaBuilder.string("Material for slot 2 (blush blossom puff highlights).")
                 ]
             )
         ),
@@ -3575,17 +3449,14 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_snowy_pine",
             description: "Create a snow-laden Alpine conifer spruce pine with tapered cedar trunk, scalloped evergreen needle skirts & glistening snow caps (3 material slots: 0=cedar bark, 1=evergreen needles, 2=frosted snow caps).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default SnowyPine)."),
                     "height": MCPSchemaBuilder.number("Tree height in meters (1.8..18.0, default 5.5)."),
                     "tiers": MCPSchemaBuilder.integer("Number of scalloped bough tiers (4..8, default 6)."),
                     "barkMaterial": MCPSchemaBuilder.string("Material for slot 0 (cedar trunk bark)."),
                     "foliageMaterial": MCPSchemaBuilder.string("Material for slot 1 (evergreen spruce needles)."),
-                    "snowMaterial": MCPSchemaBuilder.string("Material for slot 2 (frosted snow drift caps)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "snowMaterial": MCPSchemaBuilder.string("Material for slot 2 (frosted snow drift caps).")
                 ]
             )
         ),
@@ -3621,34 +3492,28 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_colosseum_arena",
             description: "Create a monumental Roman Flavian Colosseum Amphitheatre curved travertine colonnade with 2-4 stacked arched arcade stories, bronze medallions & glowing arena braziers (3 material slots: 0=travertine stone, 1=bronze accents, 2=brazier flames).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default ColosseumArena)."),
                     "radius": MCPSchemaBuilder.number("Amphitheatre outer radius in meters (4.0..24.0, default 8.5)."),
                     "tiers": MCPSchemaBuilder.integer("Number of stacked arched arcade stories (2..4, default 3)."),
                     "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (Roman travertine colonnade)."),
                     "bronzeMaterial": MCPSchemaBuilder.string("Material for slot 1 (imperial bronze medallions & braziers)."),
-                    "flameMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing arena brazier fire)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "flameMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing arena brazier fire).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_floating_citadel",
             description: "Create a levitating fantasy Crystal Spire Citadel perched atop a jagged inverted-pyramid floating sky-island rock mass with marble rotunda colonnade, soaring hexagonal crystal spires & gilded orbital halo rings (4 material slots: 0=floating crag rock, 1=marble rotunda, 2=luminous crystal spires, 3=gilded astral rings).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default FloatingCrystalCitadel)."),
                     "scaleFactor": MCPSchemaBuilder.number("Citadel scale multiplier (0.35..4.0, default 1.0)."),
                     "rockMaterial": MCPSchemaBuilder.string("Material for slot 0 (faceted floating island rock)."),
                     "marbleMaterial": MCPSchemaBuilder.string("Material for slot 1 (marble rotunda plinth & pillars)."),
                     "crystalMaterial": MCPSchemaBuilder.string("Material for slot 2 (soaring cosmic crystal spires)."),
-                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 3 (levitating gilded astral halo rings)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "goldMaterial": MCPSchemaBuilder.string("Material for slot 3 (levitating gilded astral halo rings).")
                 ]
             )
         ),
@@ -3679,34 +3544,28 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_triumphal_arch",
             description: "Create a monumental triple-bay Roman Triumphal Arch (Arch of Constantine / Arc de Triomphe) with engaged Corinthian columns, carved attic inscription & gilded quadriga chariot crown (3 material slots: 0=marble masonry, 1=gilded gold-leaf accents, 2=warm portal sconces).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default TriumphalArch)."),
                     "width": MCPSchemaBuilder.number("Total arch width in meters (6.0..28.0, default 11.5)."),
                     "height": MCPSchemaBuilder.number("Total arch height in meters (5.0..22.0, default 9.2)."),
                     "stoneMaterial": MCPSchemaBuilder.string("Material for slot 0 (marble/travertine piers & attic)."),
                     "goldMaterial": MCPSchemaBuilder.string("Material for slot 1 (gilded bronze plaque, medallions & quadriga)."),
-                    "lanternMaterial": MCPSchemaBuilder.string("Material for slot 2 (warm central portal sconces)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "lanternMaterial": MCPSchemaBuilder.string("Material for slot 2 (warm central portal sconces).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_overwater_bungalow",
             description: "Create a Bora Bora / Maldives crystal-lagoon Overwater Bungalow villa raised on hardwood pilings with cantilevered sun deck, loungers, steep woven palm-thatch hipped roof & glowing warm interior (3 material slots: 0=teak timber, 1=woven palm thatch, 2=warm interior glass).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default OverwaterBungalow)."),
                     "width": MCPSchemaBuilder.number("Bungalow deck width in meters (3.4..12.0, default 5.4)."),
                     "depth": MCPSchemaBuilder.number("Bungalow deck depth in meters (3.8..14.0, default 6.2)."),
                     "timberMaterial": MCPSchemaBuilder.string("Material for slot 0 (teak pilings, deck & cabin walls)."),
                     "thatchMaterial": MCPSchemaBuilder.string("Material for slot 1 (woven palm-thatch roof & sun loungers)."),
-                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing panoramic villa windows)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 2 (glowing panoramic villa windows).")
                 ]
             )
         ),
@@ -3735,7 +3594,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_oriental_palace",
             description: "Create a monumental Samarkand / Isfahan Timurid Oriental Iwan Palace Pavilion with soaring pishtaq archway, ribbed turquoise melon dome, twin corner tiled minarets & glowing sanctuary alcoves (4 material slots: 0=limestone masonry, 1=turquoise dome & tile, 2=gilded finials/trim, 3=warm glowing arch interiors).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default OrientalPalace)."),
                     "width": MCPSchemaBuilder.number("Palace width in meters (8.0..28.0, default 14.0)."),
@@ -3744,27 +3603,21 @@ internal struct MCPToolRegistry: Sendable {
                     "masonryMaterial": MCPSchemaBuilder.string("Material for slot 0 (stone masonry, plinth & minarets)."),
                     "domeMaterial": MCPSchemaBuilder.string("Material for slot 1 (ribbed turquoise melon dome & glazed friezes)."),
                     "goldMaterial": MCPSchemaBuilder.string("Material for slot 2 (24k gilded finials, balconies & crests)."),
-                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm sanctuary arched portals & lantern windows)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm sanctuary arched portals & lantern windows).")
                 ]
             )
         ),
         MCPToolSchema(
             name: "object_add_fantasy_mushroom_tree",
             description: "Create a sculpted giant bioluminescent canopy mushroom tree with flared buttress roots, organic S-curved stalk, domed umbrella cap, luminous gills, glowing spore studs & companion baby mushrooms (3 material slots: 0=stalk/roots, 1=canopy cap, 2=luminous gills & spore beads).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default BiolumMushroomTree)."),
                     "height": MCPSchemaBuilder.number("Tree height in meters (1.6..16.0, default 5.4)."),
                     "capRadius": MCPSchemaBuilder.number("Canopy umbrella cap radius in meters (0.8..7.5, default 2.4)."),
                     "stalkMaterial": MCPSchemaBuilder.string("Material for slot 0 (flared organic stalk & roots)."),
                     "capMaterial": MCPSchemaBuilder.string("Material for slot 1 (domed canopy cap)."),
-                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 2 (luminous gills & glowing spore nodules)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 2 (luminous gills & glowing spore nodules).")
                 ]
             )
         ),
@@ -3820,7 +3673,7 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_alpine_cable_car",
             description: "Create an iconic Swiss / Matterhorn Panoramic Aerial Gondola Cable Car cabin with curved aluminum hull, panoramic bay windows, steel swan-neck hanger mast, twin cable pulley carriage & warm glowing cabin interior (4 material slots: 0=painted hull, 1=brushed steel hanger/carriage, 2=panoramic glass, 3=warm cabin interior).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default AlpineCableCar)."),
                     "length": MCPSchemaBuilder.number("Cabin length in meters (2.2..8.0, default 3.6)."),
@@ -3829,10 +3682,7 @@ internal struct MCPToolRegistry: Sendable {
                     "hullMaterial": MCPSchemaBuilder.string("Material for slot 0 (painted alpine aluminum hull)."),
                     "steelMaterial": MCPSchemaBuilder.string("Material for slot 1 (brushed steel hanger arm & pulleys)."),
                     "glassMaterial": MCPSchemaBuilder.string("Material for slot 2 (panoramic bay window glass)."),
-                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm cabin interior glow)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "glowMaterial": MCPSchemaBuilder.string("Material for slot 3 (warm cabin interior glow).")
                 ]
             )
         ),
@@ -3891,17 +3741,14 @@ internal struct MCPToolRegistry: Sendable {
         MCPToolSchema(
             name: "object_add_deep_sea_jellyfish",
             description: "Create a sculpted Bioluminescent Abyssal Moon-Jellyfish with scalloped translucent bell dome, luminous radial margin ring, 4 billowing oral arms & 8 waving S-curved trailing tentacles (3 material slots: 0=bell dome, 1=luminous margin & oral arms, 2=trailing tentacles).",
-            inputSchema: MCPSchemaBuilder.object(
+            inputSchema: MCPSchemaBuilder.proceduralObject(
                 properties: [
                     "name": MCPSchemaBuilder.string("Object name (default BiolumJellyfish)."),
                     "bellRadius": MCPSchemaBuilder.number("Bell dome radius in meters (0.35..4.0, default 1.15)."),
                     "tentacleLength": MCPSchemaBuilder.number("Trailing tentacle length in meters (0.8..9.0, default 3.2)."),
                     "bellMaterial": MCPSchemaBuilder.string("Material for slot 0 (bioluminescent translucent bell)."),
                     "marginMaterial": MCPSchemaBuilder.string("Material for slot 1 (glowing margin ring & oral hood)."),
-                    "tentacleMaterial": MCPSchemaBuilder.string("Material for slot 2 (waving trailing tentacles)."),
-                    "translation": MCPSchemaBuilder.vec3("World position [x, y, z]."),
-                    "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation in degrees."),
-                    "scale": MCPSchemaBuilder.vec3("Scale [x, y, z].")
+                    "tentacleMaterial": MCPSchemaBuilder.string("Material for slot 2 (waving trailing tentacles).")
                 ]
             )
         ),
@@ -4245,7 +4092,77 @@ internal struct MCPToolRegistry: Sendable {
         )
     ]
 
-    // MARK: - Tool Dispatch
+    
+    // MARK: - Shared Procedural Mesh Commit Helper
+
+    private enum ProceduralResultStyle {
+        case standard
+        case withHistory
+        case compact
+    }
+
+    private func commitProceduralMesh(
+        _ args: [String: JSONValue],
+        defaultName: String,
+        label: String,
+        materialKeys: [String],
+        style: ProceduralResultStyle = .standard,
+        build: () throws -> MeshHandle
+    ) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let transform = try parseTransform(from: args)
+        let slots: [MaterialID?] = try materialKeys.map { key in
+            try args[key]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+        }
+        let mesh = try build()
+        let objID = ObjectID()
+        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? defaultName, in: snapshot)
+        let resolvedLabel = label.replacingOccurrences(of: "{name}", with: uniqueName)
+        let obj = SceneObject(
+            id: objID,
+            name: uniqueName,
+            collectionID: snapshot.rootCollectionID,
+            transform: transform,
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: slots))
+        )
+        let (updated, _, _) = try await host.applyCommand(
+            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
+            label: resolvedLabel
+        )
+        switch style {
+        case .compact:
+            return .json(.object([
+                "objectID": .string(objID.uuidString),
+                "name": .string(uniqueName),
+                "faceCount": .int(Int64(mesh.faceCount)),
+                "revision": .int(Int64(updated.revision))
+            ]))
+        case .standard:
+            return .json(.object([
+                "objectID": .string(objID.uuidString),
+                "meshID": .string(mesh.meshID.uuidString),
+                "name": .string(uniqueName),
+                "vertexCount": .int(Int64(mesh.vertexCount)),
+                "faceCount": .int(Int64(mesh.faceCount)),
+                "bounds": .from(mesh.bounds),
+                "revision": .int(Int64(updated.revision))
+            ]))
+        case .withHistory:
+            let hist = await host.readHistorySummary()
+            return .json(.object([
+                "objectID": .string(objID.uuidString),
+                "meshID": .string(mesh.meshID.uuidString),
+                "name": .string(uniqueName),
+                "vertexCount": .int(Int64(mesh.vertexCount)),
+                "faceCount": .int(Int64(mesh.faceCount)),
+                "bounds": .from(mesh.bounds),
+                "revision": .int(Int64(updated.revision)),
+                "history": historySummaryJSON(hist)
+            ]))
+        }
+    }
+
+// MARK: - Tool Dispatch
 
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
@@ -10170,39 +10087,13 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddLanternPost(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try ArchitecturalBridgeGenerator.lanternPost(
-            height: args["height"]?.doubleValue ?? 3.2,
-            baseRadius: args["baseRadius"]?.doubleValue ?? 0.18,
-            armReach: args["armReach"]?.doubleValue ?? 0.42
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CanalLanternPost", in: snapshot)
-        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ironSlot, glassSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Lantern Post (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CanalLanternPost", label: "Add Lantern Post ({name})", materialKeys: ["ironMaterial", "glassMaterial"], style: .withHistory) {
+            try ArchitecturalBridgeGenerator.lanternPost(
+                height: args["height"]?.doubleValue ?? 3.2,
+                baseRadius: args["baseRadius"]?.doubleValue ?? 0.18,
+                armReach: args["armReach"]?.doubleValue ?? 0.42
+            )
+        }
     }
 
     private func commitGeneratedMesh(
@@ -10262,77 +10153,25 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddMidCenturyChair(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try ProductDesignGenerators.midCenturyChair(
-            seatWidth: args["seatWidth"]?.doubleValue ?? 0.72,
-            seatDepth: args["seatDepth"]?.doubleValue ?? 0.68,
-            seatHeight: args["seatHeight"]?.doubleValue ?? 0.42,
-            backHeight: args["backHeight"]?.doubleValue ?? 0.84
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MidCenturyChair", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let fabricSlot: MaterialID? = try args["upholsteryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, fabricSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Mid-Century Chair (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "MidCenturyChair", label: "Add Mid-Century Chair ({name})", materialKeys: ["woodMaterial", "upholsteryMaterial"], style: .withHistory) {
+            try ProductDesignGenerators.midCenturyChair(
+                seatWidth: args["seatWidth"]?.doubleValue ?? 0.72,
+                seatDepth: args["seatDepth"]?.doubleValue ?? 0.68,
+                seatHeight: args["seatHeight"]?.doubleValue ?? 0.42,
+                backHeight: args["backHeight"]?.doubleValue ?? 0.84
+            )
+        }
     }
 
     private func handleObjectAddPendantLamp(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try ProductDesignGenerators.pendantLamp(
-            shadeRadius: args["shadeRadius"]?.doubleValue ?? 0.28,
-            shadeHeight: args["shadeHeight"]?.doubleValue ?? 0.22,
-            cordLength: args["cordLength"]?.doubleValue ?? 0.95,
-            segments: Int(args["segments"]?.intValue ?? 32)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PendantLamp", in: snapshot)
-        let shadeSlot: MaterialID? = try args["shadeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let bulbSlot: MaterialID? = try args["bulbMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [shadeSlot, bulbSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Pendant Lamp (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "PendantLamp", label: "Add Pendant Lamp ({name})", materialKeys: ["shadeMaterial", "bulbMaterial"], style: .withHistory) {
+            try ProductDesignGenerators.pendantLamp(
+                shadeRadius: args["shadeRadius"]?.doubleValue ?? 0.28,
+                shadeHeight: args["shadeHeight"]?.doubleValue ?? 0.22,
+                cordLength: args["cordLength"]?.doubleValue ?? 0.95,
+                segments: Int(args["segments"]?.intValue ?? 32)
+            )
+        }
     }
 
     private func handleSceneScatterObjects(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -10519,117 +10358,37 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V3.6 Watertight Concert Grand Piano & Concert Bench Generators
 
     private func handleObjectAddGrandPiano(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AcousticInstrumentGenerators.concertGrandPiano(
-            length: args["length"]?.doubleValue ?? 2.25,
-            width: args["width"]?.doubleValue ?? 1.52,
-            lidAngleDegrees: args["lidAngleDegrees"]?.doubleValue ?? 36.0
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ConcertGrandPiano", in: snapshot)
-        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let keysSlot: MaterialID? = try args["keysMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, brassSlot, keysSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Concert Grand Piano (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ConcertGrandPiano", label: "Add Concert Grand Piano ({name})", materialKeys: ["bodyMaterial", "brassMaterial", "keysMaterial"], style: .withHistory) {
+            try AcousticInstrumentGenerators.concertGrandPiano(
+                length: args["length"]?.doubleValue ?? 2.25,
+                width: args["width"]?.doubleValue ?? 1.52,
+                lidAngleDegrees: args["lidAngleDegrees"]?.doubleValue ?? 36.0
+            )
+        }
     }
 
     private func handleObjectAddPianoBench(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AcousticInstrumentGenerators.pianoBench(
-            width: args["width"]?.doubleValue ?? 0.86,
-            depth: args["depth"]?.doubleValue ?? 0.38,
-            height: args["height"]?.doubleValue ?? 0.49
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PianoBench", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let leatherSlot: MaterialID? = try args["leatherMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, leatherSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Piano Bench (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "PianoBench", label: "Add Piano Bench ({name})", materialKeys: ["woodMaterial", "leatherMaterial"], style: .withHistory) {
+            try AcousticInstrumentGenerators.pianoBench(
+                width: args["width"]?.doubleValue ?? 0.86,
+                depth: args["depth"]?.doubleValue ?? 0.38,
+                height: args["height"]?.doubleValue ?? 0.49
+            )
+        }
     }
 
     // MARK: - V3.7 Watertight Striped Coastal Lighthouse & Sea-Cliff Island
 
     private func handleObjectAddLighthouse(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try CoastalLighthouseGenerator.lighthouseTower(
-            height: args["height"]?.doubleValue ?? 9.5,
-            baseRadius: args["baseRadius"]?.doubleValue ?? 1.45,
-            topRadius: args["topRadius"]?.doubleValue ?? 0.88,
-            stripes: Int(args["stripes"]?.intValue ?? 5),
-            segments: Int(args["segments"]?.intValue ?? 28)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CoastalLighthouse", in: snapshot)
-        let whiteSlot: MaterialID? = try args["whiteMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let redSlot: MaterialID? = try args["redMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let beaconSlot: MaterialID? = try args["beaconMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [whiteSlot, redSlot, beaconSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Lighthouse (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CoastalLighthouse", label: "Add Lighthouse ({name})", materialKeys: ["whiteMaterial", "redMaterial", "beaconMaterial"], style: .withHistory) {
+            try CoastalLighthouseGenerator.lighthouseTower(
+                height: args["height"]?.doubleValue ?? 9.5,
+                baseRadius: args["baseRadius"]?.doubleValue ?? 1.45,
+                topRadius: args["topRadius"]?.doubleValue ?? 0.88,
+                stripes: Int(args["stripes"]?.intValue ?? 5),
+                segments: Int(args["segments"]?.intValue ?? 28)
+            )
+        }
     }
 
     private func handleObjectAddCliffIsland(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -10651,151 +10410,47 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddFountain(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try BotanicalConservatoryGenerators.tieredFountain(
-            basinRadius: args["basinRadius"]?.doubleValue ?? 1.65,
-            height: args["height"]?.doubleValue ?? 2.35,
-            tiers: Int(args["tiers"]?.intValue ?? 2),
-            segments: Int(args["segments"]?.intValue ?? 36)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TieredFountain", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let waterSlot: MaterialID? = try args["waterMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, waterSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Fountain (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "TieredFountain", label: "Add Fountain ({name})", materialKeys: ["stoneMaterial", "waterMaterial"], style: .withHistory) {
+            try BotanicalConservatoryGenerators.tieredFountain(
+                basinRadius: args["basinRadius"]?.doubleValue ?? 1.65,
+                height: args["height"]?.doubleValue ?? 2.35,
+                tiers: Int(args["tiers"]?.intValue ?? 2),
+                segments: Int(args["segments"]?.intValue ?? 36)
+            )
+        }
     }
 
     private func handleObjectAddPlanter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try BotanicalConservatoryGenerators.ornatePlanter(
-            radius: args["radius"]?.doubleValue ?? 0.52,
-            height: args["height"]?.doubleValue ?? 0.78,
-            segments: Int(args["segments"]?.intValue ?? 32)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrnatePlanter", in: snapshot)
-        let potSlot: MaterialID? = try args["potMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let soilSlot: MaterialID? = try args["soilMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [potSlot, soilSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Planter (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "OrnatePlanter", label: "Add Planter ({name})", materialKeys: ["potMaterial", "soilMaterial"], style: .withHistory) {
+            try BotanicalConservatoryGenerators.ornatePlanter(
+                radius: args["radius"]?.doubleValue ?? 0.52,
+                height: args["height"]?.doubleValue ?? 0.78,
+                segments: Int(args["segments"]?.intValue ?? 32)
+            )
+        }
     }
 
     private func handleObjectAddPagodaRoof(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try JapaneseArchitectureGenerators.pagodaRoof(
-            width: args["width"]?.doubleValue ?? 4.6,
-            depth: args["depth"]?.doubleValue ?? 4.6,
-            height: args["height"]?.doubleValue ?? 1.45,
-            eaveFlare: args["eaveFlare"]?.doubleValue ?? 0.34,
-            segments: Int(args["segments"]?.intValue ?? 12)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PagodaRoof", in: snapshot)
-        let tileSlot: MaterialID? = try args["tileMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let soffitSlot: MaterialID? = try args["soffitMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [tileSlot, soffitSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Pagoda Roof (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "PagodaRoof", label: "Add Pagoda Roof ({name})", materialKeys: ["tileMaterial", "soffitMaterial"], style: .withHistory) {
+            try JapaneseArchitectureGenerators.pagodaRoof(
+                width: args["width"]?.doubleValue ?? 4.6,
+                depth: args["depth"]?.doubleValue ?? 4.6,
+                height: args["height"]?.doubleValue ?? 1.45,
+                eaveFlare: args["eaveFlare"]?.doubleValue ?? 0.34,
+                segments: Int(args["segments"]?.intValue ?? 12)
+            )
+        }
     }
 
     private func handleObjectAddToriiGate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try JapaneseArchitectureGenerators.toriiGate(
-            span: args["span"]?.doubleValue ?? 3.2,
-            height: args["height"]?.doubleValue ?? 4.2,
-            pillarRadius: args["pillarRadius"]?.doubleValue ?? 0.18,
-            segments: Int(args["segments"]?.intValue ?? 20)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ToriiGate", in: snapshot)
-        let vermilionSlot: MaterialID? = try args["vermilionMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let capSlot: MaterialID? = try args["capMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [vermilionSlot, capSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Torii Gate (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ToriiGate", label: "Add Torii Gate ({name})", materialKeys: ["vermilionMaterial", "capMaterial"], style: .withHistory) {
+            try JapaneseArchitectureGenerators.toriiGate(
+                span: args["span"]?.doubleValue ?? 3.2,
+                height: args["height"]?.doubleValue ?? 4.2,
+                pillarRadius: args["pillarRadius"]?.doubleValue ?? 0.18,
+                segments: Int(args["segments"]?.intValue ?? 20)
+            )
+        }
     }
 
     private func handleObjectAddCeramicTeapot(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -10835,155 +10490,47 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddPillarCandle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try SculpturalAtelierGenerators.pillarCandle(
-            radius: args["radius"]?.doubleValue ?? 0.16,
-            height: args["height"]?.doubleValue ?? 0.52,
-            segments: Int(args["segments"]?.intValue ?? 28)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PillarCandle", in: snapshot)
-        let waxSlot: MaterialID? = try args["waxMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let wickSlot: MaterialID? = try args["wickMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let flameSlot: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [waxSlot, wickSlot, flameSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Pillar Candle (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "PillarCandle", label: "Add Pillar Candle ({name})", materialKeys: ["waxMaterial", "wickMaterial", "flameMaterial"], style: .withHistory) {
+            try SculpturalAtelierGenerators.pillarCandle(
+                radius: args["radius"]?.doubleValue ?? 0.16,
+                height: args["height"]?.doubleValue ?? 0.52,
+                segments: Int(args["segments"]?.intValue ?? 28)
+            )
+        }
     }
 
     private func handleObjectAddConceptSupercar(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AutomotiveDesignGenerators.conceptSupercar(
-            length: args["length"]?.doubleValue ?? 4.65,
-            width: args["width"]?.doubleValue ?? 2.04,
-            height: args["height"]?.doubleValue ?? 1.16,
-            segments: Int(args["segments"]?.intValue ?? 26)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ConceptSupercar", in: snapshot)
-        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ledSlot: MaterialID? = try args["ledMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let carbonSlot: MaterialID? = try args["carbonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, glassSlot, ledSlot, carbonSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Concept Supercar (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ConceptSupercar", label: "Add Concept Supercar ({name})", materialKeys: ["bodyMaterial", "glassMaterial", "ledMaterial", "carbonMaterial"], style: .withHistory) {
+            try AutomotiveDesignGenerators.conceptSupercar(
+                length: args["length"]?.doubleValue ?? 4.65,
+                width: args["width"]?.doubleValue ?? 2.04,
+                height: args["height"]?.doubleValue ?? 1.16,
+                segments: Int(args["segments"]?.intValue ?? 26)
+            )
+        }
     }
 
     private func handleObjectAddAlloyWheel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AutomotiveDesignGenerators.alloyWheel(
-            radius: args["radius"]?.doubleValue ?? 0.36,
-            width: args["width"]?.doubleValue ?? 0.28,
-            spokes: Int(args["spokes"]?.intValue ?? 5),
-            segments: Int(args["segments"]?.intValue ?? 32)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AlloyWheel", in: snapshot)
-        let tireSlot: MaterialID? = try args["tireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let rimSlot: MaterialID? = try args["rimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brakeSlot: MaterialID? = try args["brakeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [tireSlot, rimSlot, brakeSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Alloy Wheel (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "AlloyWheel", label: "Add Alloy Wheel ({name})", materialKeys: ["tireMaterial", "rimMaterial", "brakeMaterial"], style: .withHistory) {
+            try AutomotiveDesignGenerators.alloyWheel(
+                radius: args["radius"]?.doubleValue ?? 0.36,
+                width: args["width"]?.doubleValue ?? 0.28,
+                spokes: Int(args["spokes"]?.intValue ?? 5),
+                segments: Int(args["segments"]?.intValue ?? 32)
+            )
+        }
     }
 
     private func handleObjectAddCastleTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MedievalArchitectureGenerators.castleTower(
-            radius: args["radius"]?.doubleValue ?? 2.1,
-            height: args["height"]?.doubleValue ?? 8.4,
-            merlons: Int(args["merlons"]?.intValue ?? 10),
-            hasSpireRoof: args["hasSpireRoof"]?.boolValue ?? true,
-            segments: Int(args["segments"]?.intValue ?? 28)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CastleTower", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofSlot: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, roofSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Castle Tower (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CastleTower", label: "Add Castle Tower ({name})", materialKeys: ["stoneMaterial", "roofMaterial"], style: .withHistory) {
+            try MedievalArchitectureGenerators.castleTower(
+                radius: args["radius"]?.doubleValue ?? 2.1,
+                height: args["height"]?.doubleValue ?? 8.4,
+                merlons: Int(args["merlons"]?.intValue ?? 10),
+                hasSpireRoof: args["hasSpireRoof"]?.boolValue ?? true,
+                segments: Int(args["segments"]?.intValue ?? 28)
+            )
+        }
     }
 
     private func handleObjectAddBattlementWall(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -11004,226 +10551,66 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddVintageCamera(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try OpticalEquipmentGenerators.vintageCamera(
-            width: args["width"]?.doubleValue ?? 1.42,
-            height: args["height"]?.doubleValue ?? 0.80,
-            depth: args["depth"]?.doubleValue ?? 0.36,
-            segments: Int(args["segments"]?.intValue ?? 24)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RangefinderCamera", in: snapshot)
-        let metalSlot: MaterialID? = try args["metalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let gripSlot: MaterialID? = try args["gripMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [metalSlot, gripSlot, glassSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Rangefinder Camera (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "RangefinderCamera", label: "Add Rangefinder Camera ({name})", materialKeys: ["metalMaterial", "gripMaterial", "glassMaterial"], style: .withHistory) {
+            try OpticalEquipmentGenerators.vintageCamera(
+                width: args["width"]?.doubleValue ?? 1.42,
+                height: args["height"]?.doubleValue ?? 0.80,
+                depth: args["depth"]?.doubleValue ?? 0.36,
+                segments: Int(args["segments"]?.intValue ?? 24)
+            )
+        }
     }
 
     private func handleObjectAddCameraLens(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try OpticalEquipmentGenerators.cameraLens(
-            radius: args["radius"]?.doubleValue ?? 0.28,
-            length: args["length"]?.doubleValue ?? 0.64,
-            segments: Int(args["segments"]?.intValue ?? 36)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PrimeCinemaLens", in: snapshot)
-        let barrelSlot: MaterialID? = try args["barrelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ringSlot: MaterialID? = try args["ringMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [barrelSlot, ringSlot, glassSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Camera Lens (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "PrimeCinemaLens", label: "Add Camera Lens ({name})", materialKeys: ["barrelMaterial", "ringMaterial", "glassMaterial"], style: .withHistory) {
+            try OpticalEquipmentGenerators.cameraLens(
+                radius: args["radius"]?.doubleValue ?? 0.28,
+                length: args["length"]?.doubleValue ?? 0.64,
+                segments: Int(args["segments"]?.intValue ?? 36)
+            )
+        }
     }
 
     private func handleObjectAddViolin(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try StringInstrumentGenerators.classicalViolin(
-            length: args["length"]?.doubleValue ?? 1.24,
-            width: args["width"]?.doubleValue ?? 0.44,
-            bodyDepth: args["bodyDepth"]?.doubleValue ?? 0.095,
-            segments: Int(args["segments"]?.intValue ?? 36)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "StradivariusViolin", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ebonySlot: MaterialID? = try args["ebonyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let accentSlot: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, ebonySlot, accentSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Classical Violin (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "StradivariusViolin", label: "Add Classical Violin ({name})", materialKeys: ["woodMaterial", "ebonyMaterial", "accentMaterial"], style: .withHistory) {
+            try StringInstrumentGenerators.classicalViolin(
+                length: args["length"]?.doubleValue ?? 1.24,
+                width: args["width"]?.doubleValue ?? 0.44,
+                bodyDepth: args["bodyDepth"]?.doubleValue ?? 0.095,
+                segments: Int(args["segments"]?.intValue ?? 36)
+            )
+        }
     }
 
     private func handleObjectAddViolinBow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try StringInstrumentGenerators.violinBow(
-            length: args["length"]?.doubleValue ?? 1.48,
-            segments: Int(args["segments"]?.intValue ?? 18)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ViolinBow", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let hairSlot: MaterialID? = try args["hairMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, hairSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Violin Bow (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ViolinBow", label: "Add Violin Bow ({name})", materialKeys: ["woodMaterial", "hairMaterial"], style: .withHistory) {
+            try StringInstrumentGenerators.violinBow(
+                length: args["length"]?.doubleValue ?? 1.48,
+                segments: Int(args["segments"]?.intValue ?? 18)
+            )
+        }
     }
 
     private func handleObjectAddSailingYacht(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MaritimeVesselGenerators.sailingYacht(
-            length: args["length"]?.doubleValue ?? 7.4,
-            beam: args["beam"]?.doubleValue ?? 2.05,
-            mastHeight: args["mastHeight"]?.doubleValue ?? 8.2,
-            segments: Int(args["segments"]?.intValue ?? 24)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SailingYacht", in: snapshot)
-        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mastSlot: MaterialID? = try args["mastMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let sailSlot: MaterialID? = try args["sailMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, mastSlot, sailSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Sailing Yacht (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SailingYacht", label: "Add Sailing Yacht ({name})", materialKeys: ["hullMaterial", "mastMaterial", "sailMaterial"], style: .withHistory) {
+            try MaritimeVesselGenerators.sailingYacht(
+                length: args["length"]?.doubleValue ?? 7.4,
+                beam: args["beam"]?.doubleValue ?? 2.05,
+                mastHeight: args["mastHeight"]?.doubleValue ?? 8.2,
+                segments: Int(args["segments"]?.intValue ?? 24)
+            )
+        }
     }
 
     private func handleObjectAddHarborPier(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MaritimeVesselGenerators.harborPier(
-            length: args["length"]?.doubleValue ?? 8.0,
-            width: args["width"]?.doubleValue ?? 2.6,
-            deckHeight: args["deckHeight"]?.doubleValue ?? 0.72,
-            pilings: Int(args["pilings"]?.intValue ?? 5)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HarborPier", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, ironSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Harbor Pier (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "HarborPier", label: "Add Harbor Pier ({name})", materialKeys: ["woodMaterial", "ironMaterial"], style: .withHistory) {
+            try MaritimeVesselGenerators.harborPier(
+                length: args["length"]?.doubleValue ?? 8.0,
+                width: args["width"]?.doubleValue ?? 2.6,
+                deckHeight: args["deckHeight"]?.doubleValue ?? 0.72,
+                pilings: Int(args["pilings"]?.intValue ?? 5)
+            )
+        }
     }
 
     private func handleSceneHealthAudit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -11341,520 +10728,146 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddArtDecoSkyscraper(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try ArtDecoMetropolisGenerators.artDecoSkyscraper(
-            width: args["width"]?.doubleValue ?? 4.6,
-            depth: args["depth"]?.doubleValue ?? 4.6,
-            height: args["height"]?.doubleValue ?? 18.0,
-            tiers: Int(args["tiers"]?.intValue ?? 4)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ArtDecoTower", in: snapshot)
-        let masonrySlot: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let windowSlot: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let spireSlot: MaterialID? = try args["spireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonrySlot, windowSlot, spireSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Art-Deco Skyscraper (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ArtDecoTower", label: "Add Art-Deco Skyscraper ({name})", materialKeys: ["masonryMaterial", "windowMaterial", "spireMaterial"], style: .withHistory) {
+            try ArtDecoMetropolisGenerators.artDecoSkyscraper(
+                width: args["width"]?.doubleValue ?? 4.6,
+                depth: args["depth"]?.doubleValue ?? 4.6,
+                height: args["height"]?.doubleValue ?? 18.0,
+                tiers: Int(args["tiers"]?.intValue ?? 4)
+            )
+        }
     }
 
     private func handleObjectAddRetroRocket(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try ArtDecoMetropolisGenerators.retroRocketShip(
-            height: args["height"]?.doubleValue ?? 6.2,
-            radius: args["radius"]?.doubleValue ?? 0.92,
-            segments: Int(args["segments"]?.intValue ?? 36)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RetroRocket", in: snapshot)
-        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let trimSlot: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, trimSlot, glowSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Retro Rocket (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "RetroRocket", label: "Add Retro Rocket ({name})", materialKeys: ["hullMaterial", "trimMaterial", "glowMaterial"], style: .withHistory) {
+            try ArtDecoMetropolisGenerators.retroRocketShip(
+                height: args["height"]?.doubleValue ?? 6.2,
+                radius: args["radius"]?.doubleValue ?? 0.92,
+                segments: Int(args["segments"]?.intValue ?? 36)
+            )
+        }
     }
 
     private func handleObjectAddSteamLocomotive(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try RailwayHeritageGenerators.steamLocomotive(
-            length: args["length"]?.doubleValue ?? 9.2,
-            width: args["width"]?.doubleValue ?? 2.45,
-            height: args["height"]?.doubleValue ?? 3.75,
-            segments: Int(args["segments"]?.intValue ?? 28)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SteamLocomotive", in: snapshot)
-        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lampSlot: MaterialID? = try args["lampMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ironSlot, brassSlot, lampSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Steam Locomotive (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SteamLocomotive", label: "Add Steam Locomotive ({name})", materialKeys: ["ironMaterial", "brassMaterial", "lampMaterial"], style: .withHistory) {
+            try RailwayHeritageGenerators.steamLocomotive(
+                length: args["length"]?.doubleValue ?? 9.2,
+                width: args["width"]?.doubleValue ?? 2.45,
+                height: args["height"]?.doubleValue ?? 3.75,
+                segments: Int(args["segments"]?.intValue ?? 28)
+            )
+        }
     }
 
     private func handleObjectAddStoneViaduct(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try RailwayHeritageGenerators.stoneViaduct(
-            span: args["span"]?.doubleValue ?? 30.0,
-            width: args["width"]?.doubleValue ?? 3.8,
-            height: args["height"]?.doubleValue ?? 9.5,
-            arches: Int(args["arches"]?.intValue ?? 5),
-            segments: Int(args["segments"]?.intValue ?? 18)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "StoneViaduct", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let railSlot: MaterialID? = try args["railMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, railSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Stone Viaduct (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "StoneViaduct", label: "Add Stone Viaduct ({name})", materialKeys: ["stoneMaterial", "railMaterial"], style: .withHistory) {
+            try RailwayHeritageGenerators.stoneViaduct(
+                span: args["span"]?.doubleValue ?? 30.0,
+                width: args["width"]?.doubleValue ?? 3.8,
+                height: args["height"]?.doubleValue ?? 9.5,
+                arches: Int(args["arches"]?.intValue ?? 5),
+                segments: Int(args["segments"]?.intValue ?? 18)
+            )
+        }
     }
 
     private func handleObjectAddPyramid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AncientMonumentGenerators.steppedPyramid(
-            baseWidth: args["baseWidth"]?.doubleValue ?? 14.0,
-            height: args["height"]?.doubleValue ?? 10.5,
-            steps: Int(args["steps"]?.intValue ?? 7)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GreatPyramid", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, goldSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Monumental Pyramid (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "GreatPyramid", label: "Add Monumental Pyramid ({name})", materialKeys: ["stoneMaterial", "goldMaterial"], style: .withHistory) {
+            try AncientMonumentGenerators.steppedPyramid(
+                baseWidth: args["baseWidth"]?.doubleValue ?? 14.0,
+                height: args["height"]?.doubleValue ?? 10.5,
+                steps: Int(args["steps"]?.intValue ?? 7)
+            )
+        }
     }
 
     private func handleObjectAddObelisk(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AncientMonumentGenerators.ancientObelisk(
-            baseWidth: args["baseWidth"]?.doubleValue ?? 1.15,
-            height: args["height"]?.doubleValue ?? 7.8
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AncientObelisk", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, goldSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Granite Obelisk (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "AncientObelisk", label: "Add Granite Obelisk ({name})", materialKeys: ["stoneMaterial", "goldMaterial"], style: .withHistory) {
+            try AncientMonumentGenerators.ancientObelisk(
+                baseWidth: args["baseWidth"]?.doubleValue ?? 1.15,
+                height: args["height"]?.doubleValue ?? 7.8
+            )
+        }
     }
 
     private func handleObjectAddHotAirBalloon(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try SteampunkAviationGenerators.hotAirBalloon(
-            envelopeRadius: args["envelopeRadius"]?.doubleValue ?? 2.4,
-            height: args["height"]?.doubleValue ?? 7.4,
-            segments: Int(args["segments"]?.intValue ?? 48)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HotAirBalloon", in: snapshot)
-        let silkSlot: MaterialID? = try args["silkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let basketSlot: MaterialID? = try args["basketMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let flameSlot: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [silkSlot, basketSlot, flameSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Hot-Air Balloon (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "HotAirBalloon", label: "Add Hot-Air Balloon ({name})", materialKeys: ["silkMaterial", "basketMaterial", "flameMaterial"], style: .withHistory) {
+            try SteampunkAviationGenerators.hotAirBalloon(
+                envelopeRadius: args["envelopeRadius"]?.doubleValue ?? 2.4,
+                height: args["height"]?.doubleValue ?? 7.4,
+                segments: Int(args["segments"]?.intValue ?? 48)
+            )
+        }
     }
 
     private func handleObjectAddChandelier(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try SteampunkAviationGenerators.ornateChandelier(
-            radius: args["radius"]?.doubleValue ?? 1.15,
-            height: args["height"]?.doubleValue ?? 1.65,
-            arms: Int(args["arms"]?.intValue ?? 8),
-            segments: Int(args["segments"]?.intValue ?? 20)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CrystalChandelier", in: snapshot)
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let crystalSlot: MaterialID? = try args["crystalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let flameSlot: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [brassSlot, crystalSlot, flameSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Crystal Chandelier (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CrystalChandelier", label: "Add Crystal Chandelier ({name})", materialKeys: ["brassMaterial", "crystalMaterial", "flameMaterial"], style: .withHistory) {
+            try SteampunkAviationGenerators.ornateChandelier(
+                radius: args["radius"]?.doubleValue ?? 1.15,
+                height: args["height"]?.doubleValue ?? 1.65,
+                arms: Int(args["arms"]?.intValue ?? 8),
+                segments: Int(args["segments"]?.intValue ?? 20)
+            )
+        }
     }
 
     private func handleObjectAddBookshelf(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try PalaceAtelierGenerators.grandBookshelf(
-            width: args["width"]?.doubleValue ?? 2.6,
-            height: args["height"]?.doubleValue ?? 3.2,
-            depth: args["depth"]?.doubleValue ?? 0.54,
-            tiers: Int(args["tiers"]?.intValue ?? 5)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GrandBookshelf", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let bookSlot: MaterialID? = try args["bookMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, bookSlot, brassSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Grand Bookshelf (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "GrandBookshelf", label: "Add Grand Bookshelf ({name})", materialKeys: ["woodMaterial", "bookMaterial", "brassMaterial"], style: .withHistory) {
+            try PalaceAtelierGenerators.grandBookshelf(
+                width: args["width"]?.doubleValue ?? 2.6,
+                height: args["height"]?.doubleValue ?? 3.2,
+                depth: args["depth"]?.doubleValue ?? 0.54,
+                tiers: Int(args["tiers"]?.intValue ?? 5)
+            )
+        }
     }
 
     private func handleObjectAddFireplace(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try PalaceAtelierGenerators.ornateFireplace(
-            width: args["width"]?.doubleValue ?? 2.4,
-            height: args["height"]?.doubleValue ?? 2.6,
-            depth: args["depth"]?.doubleValue ?? 0.72
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrnateFireplace", in: snapshot)
-        let marbleSlot: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let fireSlot: MaterialID? = try args["fireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [marbleSlot, ironSlot, fireSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Ornate Fireplace (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "OrnateFireplace", label: "Add Ornate Fireplace ({name})", materialKeys: ["marbleMaterial", "ironMaterial", "fireMaterial"], style: .withHistory) {
+            try PalaceAtelierGenerators.ornateFireplace(
+                width: args["width"]?.doubleValue ?? 2.4,
+                height: args["height"]?.doubleValue ?? 2.6,
+                depth: args["depth"]?.doubleValue ?? 0.72
+            )
+        }
     }
 
     private func handleObjectAddSubmersible(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try DeepSeaExplorationGenerators.bathysphereSubmersible(
-            radius: args["radius"]?.doubleValue ?? 1.15,
-            length: args["length"]?.doubleValue ?? 4.2,
-            segments: Int(args["segments"]?.intValue ?? 28)
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DeepSeaSubmersible", in: snapshot)
-        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let viewSlot: MaterialID? = try args["viewportMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lightSlot: MaterialID? = try args["lightMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, viewSlot, lightSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Deep-Sea Submersible (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "DeepSeaSubmersible", label: "Add Deep-Sea Submersible ({name})", materialKeys: ["hullMaterial", "viewportMaterial", "lightMaterial"], style: .withHistory) {
+            try DeepSeaExplorationGenerators.bathysphereSubmersible(
+                radius: args["radius"]?.doubleValue ?? 1.15,
+                length: args["length"]?.doubleValue ?? 4.2,
+                segments: Int(args["segments"]?.intValue ?? 28)
+            )
+        }
     }
 
     private func handleObjectAddCoralReef(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try DeepSeaExplorationGenerators.coralReefCluster(
-            radius: args["radius"]?.doubleValue ?? 1.6,
-            height: args["height"]?.doubleValue ?? 1.8,
-            seed: UInt32(max(1, args["seed"]?.intValue ?? 421))
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CoralReefCluster", in: snapshot)
-        let coralSlot: MaterialID? = try args["coralMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let polypSlot: MaterialID? = try args["polypMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [coralSlot, polypSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Coral Reef Cluster (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CoralReefCluster", label: "Add Coral Reef Cluster ({name})", materialKeys: ["coralMaterial", "polypMaterial"], style: .withHistory) {
+            try DeepSeaExplorationGenerators.coralReefCluster(
+                radius: args["radius"]?.doubleValue ?? 1.6,
+                height: args["height"]?.doubleValue ?? 1.8,
+                seed: UInt32(max(1, args["seed"]?.intValue ?? 421))
+            )
+        }
     }
 
     private func handleObjectAddKatana(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MasterCraftGenerators.katanaSword(
-            bladeLength: args["bladeLength"]?.doubleValue ?? 0.78,
-            standIncluded: args["standIncluded"]?.boolValue ?? true
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DamascusKatana", in: snapshot)
-        let bladeSlot: MaterialID? = try args["bladeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let fitSlot: MaterialID? = try args["fittingsMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lacqSlot: MaterialID? = try args["lacquerMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bladeSlot, fitSlot, lacqSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Forged Katana (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "DamascusKatana", label: "Add Forged Katana ({name})", materialKeys: ["bladeMaterial", "fittingsMaterial", "lacquerMaterial"], style: .withHistory) {
+            try MasterCraftGenerators.katanaSword(
+                bladeLength: args["bladeLength"]?.doubleValue ?? 0.78,
+                standIncluded: args["standIncluded"]?.boolValue ?? true
+            )
+        }
     }
 
     private func handleObjectAddAntiqueGlobe(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MasterCraftGenerators.antiqueGlobe(
-            radius: args["radius"]?.doubleValue ?? 0.34,
-            height: args["height"]?.doubleValue ?? 1.15
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AntiqueGlobe", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let globeSlot: MaterialID? = try args["globeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, brassSlot, globeSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Antique Globe (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "AntiqueGlobe", label: "Add Antique Globe ({name})", materialKeys: ["woodMaterial", "brassMaterial", "globeMaterial"], style: .withHistory) {
+            try MasterCraftGenerators.antiqueGlobe(
+                radius: args["radius"]?.doubleValue ?? 0.34,
+                height: args["height"]?.doubleValue ?? 1.15
+            )
+        }
     }
 
     private func handleRenderTurntableMP4(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -11973,292 +10986,76 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddSatellite(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try OrbitalAerospaceGenerators.orbitalSatellite(
-            wingSpan: args["wingSpan"]?.doubleValue ?? 7.4,
-            bodyLength: args["bodyLength"]?.doubleValue ?? 1.9
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrbitalSatellite", in: snapshot)
-        let foilSlot: MaterialID? = try args["foilMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let solarSlot: MaterialID? = try args["solarMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let sensorSlot: MaterialID? = try args["sensorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [foilSlot, solarSlot, sensorSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Orbital Satellite (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "OrbitalSatellite", label: "Add Orbital Satellite ({name})", materialKeys: ["foilMaterial", "solarMaterial", "sensorMaterial"], style: .withHistory) {
+            try OrbitalAerospaceGenerators.orbitalSatellite(
+                wingSpan: args["wingSpan"]?.doubleValue ?? 7.4,
+                bodyLength: args["bodyLength"]?.doubleValue ?? 1.9
+            )
+        }
     }
 
     private func handleObjectAddLunarRover(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try OrbitalAerospaceGenerators.lunarRover(
-            length: args["length"]?.doubleValue ?? 3.1,
-            width: args["width"]?.doubleValue ?? 2.05
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "LunarRover", in: snapshot)
-        let chassisSlot: MaterialID? = try args["chassisMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let wheelSlot: MaterialID? = try args["wheelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lightSlot: MaterialID? = try args["lightMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [chassisSlot, wheelSlot, lightSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Lunar Rover (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "LunarRover", label: "Add Lunar Rover ({name})", materialKeys: ["chassisMaterial", "wheelMaterial", "lightMaterial"], style: .withHistory) {
+            try OrbitalAerospaceGenerators.lunarRover(
+                length: args["length"]?.doubleValue ?? 3.1,
+                width: args["width"]?.doubleValue ?? 2.05
+            )
+        }
     }
 
     private func handleObjectAddClockTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try VictorianHeritageGenerators.clockTower(
-            width: args["width"]?.doubleValue ?? 4.2,
-            height: args["height"]?.doubleValue ?? 22.0
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GrandClockTower", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let bronzeSlot: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let dialSlot: MaterialID? = try args["dialMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, bronzeSlot, dialSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Grand Clock Tower (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "GrandClockTower", label: "Add Grand Clock Tower ({name})", materialKeys: ["stoneMaterial", "bronzeMaterial", "dialMaterial"], style: .withHistory) {
+            try VictorianHeritageGenerators.clockTower(
+                width: args["width"]?.doubleValue ?? 4.2,
+                height: args["height"]?.doubleValue ?? 22.0
+            )
+        }
     }
 
     private func handleObjectAddStreetcar(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try VictorianHeritageGenerators.vintageStreetcar(
-            length: args["length"]?.doubleValue ?? 7.6,
-            width: args["width"]?.doubleValue ?? 2.25,
-            height: args["height"]?.doubleValue ?? 3.25
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageStreetcar", in: snapshot)
-        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let trimSlot: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, trimSlot, glowSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Vintage Streetcar (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VintageStreetcar", label: "Add Vintage Streetcar ({name})", materialKeys: ["bodyMaterial", "trimMaterial", "glowMaterial"], style: .withHistory) {
+            try VictorianHeritageGenerators.vintageStreetcar(
+                length: args["length"]?.doubleValue ?? 7.6,
+                width: args["width"]?.doubleValue ?? 2.25,
+                height: args["height"]?.doubleValue ?? 3.25
+            )
+        }
     }
 
     private func handleObjectAddBiplane(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try GoldenAgeAtelierGenerators.vintageBiplane(
-            wingSpan: args["wingSpan"]?.doubleValue ?? 7.8,
-            length: args["length"]?.doubleValue ?? 6.2
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageBiplane", in: snapshot)
-        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let metalSlot: MaterialID? = try args["metalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lightSlot: MaterialID? = try args["lightMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, metalSlot, lightSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Vintage Biplane (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VintageBiplane", label: "Add Vintage Biplane ({name})", materialKeys: ["bodyMaterial", "metalMaterial", "lightMaterial"], style: .withHistory) {
+            try GoldenAgeAtelierGenerators.vintageBiplane(
+                wingSpan: args["wingSpan"]?.doubleValue ?? 7.8,
+                length: args["length"]?.doubleValue ?? 6.2
+            )
+        }
     }
 
     private func handleObjectAddTiffanyLamp(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try GoldenAgeAtelierGenerators.tiffanyLamp(
-            height: args["height"]?.doubleValue ?? 0.68,
-            shadeRadius: args["shadeRadius"]?.doubleValue ?? 0.26
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TiffanyLamp", in: snapshot)
-        let bronzeSlot: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let shadeSlot: MaterialID? = try args["shadeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let bulbSlot: MaterialID? = try args["bulbMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bronzeSlot, shadeSlot, bulbSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Tiffany Lamp (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "TiffanyLamp", label: "Add Tiffany Lamp ({name})", materialKeys: ["bronzeMaterial", "shadeMaterial", "bulbMaterial"], style: .withHistory) {
+            try GoldenAgeAtelierGenerators.tiffanyLamp(
+                height: args["height"]?.doubleValue ?? 0.68,
+                shadeRadius: args["shadeRadius"]?.doubleValue ?? 0.26
+            )
+        }
     }
 
     private func handleObjectAddConcertHarp(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try SymphonyAtelierGenerators.concertHarp(
-            height: args["height"]?.doubleValue ?? 1.88,
-            width: args["width"]?.doubleValue ?? 0.98
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ConcertGrandHarp", in: snapshot)
-        let frameSlot: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let sbSlot: MaterialID? = try args["soundboardMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let strSlot: MaterialID? = try args["stringMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [frameSlot, sbSlot, strSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Concert Grand Harp (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ConcertGrandHarp", label: "Add Concert Grand Harp ({name})", materialKeys: ["frameMaterial", "soundboardMaterial", "stringMaterial"], style: .withHistory) {
+            try SymphonyAtelierGenerators.concertHarp(
+                height: args["height"]?.doubleValue ?? 1.88,
+                width: args["width"]?.doubleValue ?? 0.98
+            )
+        }
     }
 
     private func handleObjectAddObservatoryDome(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try SymphonyAtelierGenerators.observatoryDome(
-            radius: args["radius"]?.doubleValue ?? 3.2,
-            height: args["height"]?.doubleValue ?? 6.4
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ObservatoryDome", in: snapshot)
-        let masonrySlot: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let domeSlot: MaterialID? = try args["domeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let scopeSlot: MaterialID? = try args["telescopeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonrySlot, domeSlot, scopeSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Observatory Dome (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ObservatoryDome", label: "Add Observatory Dome ({name})", materialKeys: ["masonryMaterial", "domeMaterial", "telescopeMaterial"], style: .withHistory) {
+            try SymphonyAtelierGenerators.observatoryDome(
+                radius: args["radius"]?.doubleValue ?? 3.2,
+                height: args["height"]?.doubleValue ?? 6.4
+            )
+        }
     }
 
     private func handleCameraCreateOrbitRing(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -12407,149 +11204,41 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddAirship(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MaritimeFantasyGenerators.steampunkAirship(
-            length: args["length"]?.doubleValue ?? 10.5,
-            radius: args["radius"]?.doubleValue ?? 2.05
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SteampunkAirship", in: snapshot)
-        let envSlot: MaterialID? = try args["envelopeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [envSlot, brassSlot, glowSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Steampunk Airship (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SteampunkAirship", label: "Add Steampunk Airship ({name})", materialKeys: ["envelopeMaterial", "brassMaterial", "glowMaterial"], style: .withHistory) {
+            try MaritimeFantasyGenerators.steampunkAirship(
+                length: args["length"]?.doubleValue ?? 10.5,
+                radius: args["radius"]?.doubleValue ?? 2.05
+            )
+        }
     }
 
     private func handleObjectAddGalleon(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try MaritimeFantasyGenerators.medievalGalleon(
-            length: args["length"]?.doubleValue ?? 11.0,
-            width: args["width"]?.doubleValue ?? 3.2,
-            height: args["height"]?.doubleValue ?? 9.5
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TreasureGalleon", in: snapshot)
-        let hullSlot: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let sailSlot: MaterialID? = try args["sailMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullSlot, sailSlot, goldSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Treasure Galleon (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "TreasureGalleon", label: "Add Treasure Galleon ({name})", materialKeys: ["hullMaterial", "sailMaterial", "goldMaterial"], style: .withHistory) {
+            try MaritimeFantasyGenerators.medievalGalleon(
+                length: args["length"]?.doubleValue ?? 11.0,
+                width: args["width"]?.doubleValue ?? 3.2,
+                height: args["height"]?.doubleValue ?? 9.5
+            )
+        }
     }
 
     private func handleObjectAddPipeOrgan(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try CathedralHeritageGenerators.grandPipeOrgan(
-            width: args["width"]?.doubleValue ?? 5.4,
-            height: args["height"]?.doubleValue ?? 7.2,
-            depth: args["depth"]?.doubleValue ?? 2.0
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GrandPipeOrgan", in: snapshot)
-        let caseSlot: MaterialID? = try args["caseMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let pipeSlot: MaterialID? = try args["pipeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let keysSlot: MaterialID? = try args["keysMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [caseSlot, pipeSlot, keysSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Grand Pipe Organ (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "GrandPipeOrgan", label: "Add Grand Pipe Organ ({name})", materialKeys: ["caseMaterial", "pipeMaterial", "keysMaterial"], style: .withHistory) {
+            try CathedralHeritageGenerators.grandPipeOrgan(
+                width: args["width"]?.doubleValue ?? 5.4,
+                height: args["height"]?.doubleValue ?? 7.2,
+                depth: args["depth"]?.doubleValue ?? 2.0
+            )
+        }
     }
 
     private func handleObjectAddRoseWindow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try CathedralHeritageGenerators.gothicRoseWindow(
-            radius: args["radius"]?.doubleValue ?? 2.6,
-            depth: args["depth"]?.doubleValue ?? 0.42
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GothicRoseWindow", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldSlot: MaterialID? = try args["goldTrimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassSlot: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, goldSlot, glassSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Gothic Rose Window (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "GothicRoseWindow", label: "Add Gothic Rose Window ({name})", materialKeys: ["stoneMaterial", "goldTrimMaterial", "glassMaterial"], style: .withHistory) {
+            try CathedralHeritageGenerators.gothicRoseWindow(
+                radius: args["radius"]?.doubleValue ?? 2.6,
+                depth: args["depth"]?.doubleValue ?? 0.42
+            )
+        }
     }
 
     private func handleSceneAutoPlaceOnGround(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -12690,76 +11379,22 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddGazebo(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try RoyalPavilionGenerators.artNouveauGazebo(
-            radius: args["radius"]?.doubleValue ?? 2.6,
-            height: args["height"]?.doubleValue ?? 4.8
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ArtNouveauGazebo", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ironSlot: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofSlot: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, ironSlot, roofSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Art-Nouveau Gazebo (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ArtNouveauGazebo", label: "Add Art-Nouveau Gazebo ({name})", materialKeys: ["stoneMaterial", "ironMaterial", "roofMaterial"], style: .withHistory) {
+            try RoyalPavilionGenerators.artNouveauGazebo(
+                radius: args["radius"]?.doubleValue ?? 2.6,
+                height: args["height"]?.doubleValue ?? 4.8
+            )
+        }
     }
 
     private func handleObjectAddPagodaBridge(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try RoyalPavilionGenerators.japanesePagodaBridge(
-            span: args["span"]?.doubleValue ?? 6.8,
-            width: args["width"]?.doubleValue ?? 2.0,
-            archHeight: args["archHeight"]?.doubleValue ?? 1.45
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ImperialMoonBridge", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lacquerSlot: MaterialID? = try args["lacquerMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldSlot: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, lacquerSlot, goldSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Imperial Moon Bridge (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ImperialMoonBridge", label: "Add Imperial Moon Bridge ({name})", materialKeys: ["woodMaterial", "lacquerMaterial", "goldMaterial"], style: .withHistory) {
+            try RoyalPavilionGenerators.japanesePagodaBridge(
+                span: args["span"]?.doubleValue ?? 6.8,
+                width: args["width"]?.doubleValue ?? 2.0,
+                archHeight: args["archHeight"]?.doubleValue ?? 1.45
+            )
+        }
     }
 
     private func handleSceneCreateStudioBackdrop(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -12882,220 +11517,58 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleObjectAddMayanPyramid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AncientCivilizationsGenerators.mayanTemplePyramid(
-            baseWidth: args["baseWidth"]?.doubleValue ?? 11.0,
-            height: args["height"]?.doubleValue ?? 7.4,
-            tiers: args["tiers"]?.intValue ?? 7
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MayanTemplePyramid", in: snapshot)
-        let stoneSlot: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let carvingSlot: MaterialID? = try args["carvingMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let fireSlot: MaterialID? = try args["fireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneSlot, carvingSlot, fireSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Mayan Temple Pyramid (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "MayanTemplePyramid", label: "Add Mayan Temple Pyramid ({name})", materialKeys: ["stoneMaterial", "carvingMaterial", "fireMaterial"], style: .withHistory) {
+            try AncientCivilizationsGenerators.mayanTemplePyramid(
+                baseWidth: args["baseWidth"]?.doubleValue ?? 11.0,
+                height: args["height"]?.doubleValue ?? 7.4,
+                tiers: args["tiers"]?.intValue ?? 7
+            )
+        }
     }
 
     private func handleObjectAddGramophone(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try AncientCivilizationsGenerators.vintageGramophone(
-            scale: args["scale"]?.doubleValue ?? 1.0
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageGramophone", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let vinylSlot: MaterialID? = try args["vinylMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, brassSlot, vinylSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Vintage Gramophone (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VintageGramophone", label: "Add Vintage Gramophone ({name})", materialKeys: ["woodMaterial", "brassMaterial", "vinylMaterial"], style: .withHistory) {
+            try AncientCivilizationsGenerators.vintageGramophone(
+                scale: args["scale"]?.doubleValue ?? 1.0
+            )
+        }
     }
 
     private func handleObjectAddJukebox(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try JazzAgeAtelierGenerators.vintageJukebox(
-            height: args["height"]?.doubleValue ?? 1.56,
-            width: args["width"]?.doubleValue ?? 0.84
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "WurlitzerJukebox", in: snapshot)
-        let woodSlot: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let chromeSlot: MaterialID? = try args["chromeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let neonSlot: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodSlot, chromeSlot, neonSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Vintage Jukebox (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "WurlitzerJukebox", label: "Add Vintage Jukebox ({name})", materialKeys: ["woodMaterial", "chromeMaterial", "neonMaterial"], style: .withHistory) {
+            try JazzAgeAtelierGenerators.vintageJukebox(
+                height: args["height"]?.doubleValue ?? 1.56,
+                width: args["width"]?.doubleValue ?? 0.84
+            )
+        }
     }
 
     private func handleObjectAddEspressoMachine(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try JazzAgeAtelierGenerators.classicEspressoMachine(
-            width: args["width"]?.doubleValue ?? 0.64,
-            height: args["height"]?.doubleValue ?? 0.56
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ItalianEspressoMachine", in: snapshot)
-        let chromeSlot: MaterialID? = try args["chromeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassSlot: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let accentSlot: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [chromeSlot, brassSlot, accentSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Classic Espresso Machine (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ItalianEspressoMachine", label: "Add Classic Espresso Machine ({name})", materialKeys: ["chromeMaterial", "brassMaterial", "accentMaterial"], style: .withHistory) {
+            try JazzAgeAtelierGenerators.classicEspressoMachine(
+                width: args["width"]?.doubleValue ?? 0.64,
+                height: args["height"]?.doubleValue ?? 0.56
+            )
+        }
     }
 
     private func handleObjectAddHoverBike(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try CyberpunkMetropolisGenerators.hoverBike(
-            length: args["length"]?.doubleValue ?? 2.65,
-            width: args["width"]?.doubleValue ?? 0.86
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CyberHoverBike", in: snapshot)
-        let bodySlot: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let frameSlot: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowSlot: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodySlot, frameSlot, glowSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Cyber Hover-Bike (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CyberHoverBike", label: "Add Cyber Hover-Bike ({name})", materialKeys: ["bodyMaterial", "frameMaterial", "glowMaterial"], style: .withHistory) {
+            try CyberpunkMetropolisGenerators.hoverBike(
+                length: args["length"]?.doubleValue ?? 2.65,
+                width: args["width"]?.doubleValue ?? 0.86
+            )
+        }
     }
 
     private func handleObjectAddCyberKiosk(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let mesh = try CyberpunkMetropolisGenerators.cyberKiosk(
-            width: args["width"]?.doubleValue ?? 3.8,
-            height: args["height"]?.doubleValue ?? 3.2,
-            depth: args["depth"]?.doubleValue ?? 2.0
-        )
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "NeoTokyoKiosk", in: snapshot)
-        let structSlot: MaterialID? = try args["structureMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let metalSlot: MaterialID? = try args["metalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let neonSlot: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let transform = try parseTransform(from: args)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [structSlot, metalSlot, neonSlot]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Cyber Kiosk (\(uniqueName))"
-        )
-        let hist = await host.readHistorySummary()
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision)),
-            "history": historySummaryJSON(hist)
-        ]))
+        try await commitProceduralMesh(args, defaultName: "NeoTokyoKiosk", label: "Add Cyber Kiosk ({name})", materialKeys: ["structureMaterial", "metalMaterial", "neonMaterial"], style: .withHistory) {
+            try CyberpunkMetropolisGenerators.cyberKiosk(
+                width: args["width"]?.doubleValue ?? 3.8,
+                height: args["height"]?.doubleValue ?? 3.2,
+                depth: args["depth"]?.doubleValue ?? 2.0
+            )
+        }
     }
 
     private func handleSceneDuplicateRadial(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -13194,69 +11667,19 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V6.4 Planetary Frontier Generators, Grid Snap & Hero 3-Point Rig (172 Native MCP Tools!)
 
     private func handleObjectAddMarsHabitat(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 3.2
-        let height = args["height"]?.doubleValue ?? 3.6
-        let hullMat: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let frameMat: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MarsFrontierGenerators.marsHabitatDome(radius: radius, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MarsHabitatDome", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullMat, frameMat, glassMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Mars Habitat Dome"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "MarsHabitatDome", label: "Add Mars Habitat Dome", materialKeys: ["hullMaterial", "frameMaterial", "glassMaterial"]) {
+            let radius = args["radius"]?.doubleValue ?? 3.2
+            let height = args["height"]?.doubleValue ?? 3.6
+            return try MarsFrontierGenerators.marsHabitatDome(radius: radius, height: height)
+        }
     }
 
     private func handleObjectAddMechWalker(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 3.8
-        let width = args["width"]?.doubleValue ?? 2.4
-        let armorMat: MaterialID? = try args["armorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let frameMat: MaterialID? = try args["frameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let visorMat: MaterialID? = try args["visorMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MarsFrontierGenerators.mechWalker(height: height, width: width)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ExoMechWalker", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [armorMat, frameMat, visorMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Exo-Mech Walker"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ExoMechWalker", label: "Add Exo-Mech Walker", materialKeys: ["armorMaterial", "frameMaterial", "visorMaterial"]) {
+            let height = args["height"]?.doubleValue ?? 3.8
+            let width = args["width"]?.doubleValue ?? 2.4
+            return try MarsFrontierGenerators.mechWalker(height: height, width: width)
+        }
     }
 
     private func handleSceneAlignToGrid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -13355,70 +11778,20 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V6.5 Nordic Maritime, Forest Fantasy & 30-Shader Milestone (176 Native MCP Tools!)
 
     private func handleObjectAddVikingLongship(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let length = args["length"]?.doubleValue ?? 7.8
-        let beam = args["beam"]?.doubleValue ?? 1.85
-        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let bronzeMat: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let sailMat: MaterialID? = try args["sailMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try NordicFantasyGenerators.vikingLongship(length: length, beam: beam)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VikingLongship", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timberMat, bronzeMat, sailMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Viking Longship"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VikingLongship", label: "Add Viking Longship", materialKeys: ["timberMaterial", "bronzeMaterial", "sailMaterial"]) {
+            let length = args["length"]?.doubleValue ?? 7.8
+            let beam = args["beam"]?.doubleValue ?? 1.85
+            return try NordicFantasyGenerators.vikingLongship(length: length, beam: beam)
+        }
     }
 
     private func handleObjectAddNordicHall(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 6.2
-        let depth = args["depth"]?.doubleValue ?? 9.2
-        let height = args["height"]?.doubleValue ?? 7.4
-        let woodMat: MaterialID? = try args["woodMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofMat: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try NordicFantasyGenerators.nordicMeadHall(width: width, depth: depth, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "NordicMeadHall", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [woodMat, roofMat, winMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Nordic Mead Hall"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "NordicMeadHall", label: "Add Nordic Mead Hall", materialKeys: ["woodMaterial", "roofMaterial", "windowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 6.2
+            let depth = args["depth"]?.doubleValue ?? 9.2
+            let height = args["height"]?.doubleValue ?? 7.4
+            return try NordicFantasyGenerators.nordicMeadHall(width: width, depth: depth, height: height)
+        }
     }
 
     private func handleSceneScatterCircle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -13535,69 +11908,19 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V6.6 180 Native MCP Tools Milestone: Mythic Relics, Carousel & Showcase Pedestal
 
     private func handleObjectAddCelestialAstrolabe(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 1.35
-        let height = args["height"]?.doubleValue ?? 3.4
-        let pedMat: MaterialID? = try args["pedestalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassMat: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let coreMat: MaterialID? = try args["coreMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MythicRelicGenerators.celestialAstrolabe(radius: radius, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CelestialAstrolabe", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [pedMat, brassMat, coreMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Celestial Astrolabe"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CelestialAstrolabe", label: "Add Celestial Astrolabe", materialKeys: ["pedestalMaterial", "brassMaterial", "coreMaterial"]) {
+            let radius = args["radius"]?.doubleValue ?? 1.35
+            let height = args["height"]?.doubleValue ?? 3.4
+            return try MythicRelicGenerators.celestialAstrolabe(radius: radius, height: height)
+        }
     }
 
     private func handleObjectAddVictorianCarousel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 3.2
-        let height = args["height"]?.doubleValue ?? 4.8
-        let canopyMat: MaterialID? = try args["canopyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MythicRelicGenerators.victorianCarousel(radius: radius, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VictorianCarousel", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [canopyMat, goldMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Victorian Carousel"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VictorianCarousel", label: "Add Victorian Carousel", materialKeys: ["canopyMaterial", "goldMaterial", "glowMaterial"]) {
+            let radius = args["radius"]?.doubleValue ?? 3.2
+            let height = args["height"]?.doubleValue ?? 4.8
+            return try MythicRelicGenerators.victorianCarousel(radius: radius, height: height)
+        }
     }
 
     private func handleSceneReplaceObjectMaterials(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -13669,70 +11992,20 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V6.7 Mediterranean Heritage, Baroque Coachwork & 1-Click Studio Look Director (184 Native MCP Tools!)
 
     private func handleObjectAddMediterraneanVilla(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 8.4
-        let depth = args["depth"]?.doubleValue ?? 6.2
-        let height = args["height"]?.doubleValue ?? 6.8
-        let stuccoMat: MaterialID? = try args["stuccoMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let domeMat: MaterialID? = try args["domeRoofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MediterraneanHeritageGenerators.mediterraneanVilla(width: width, depth: depth, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "MediterraneanVilla", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stuccoMat, domeMat, winMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Mediterranean Villa"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "MediterraneanVilla", label: "Add Mediterranean Villa", materialKeys: ["stuccoMaterial", "domeRoofMaterial", "windowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 8.4
+            let depth = args["depth"]?.doubleValue ?? 6.2
+            let height = args["height"]?.doubleValue ?? 6.8
+            return try MediterraneanHeritageGenerators.mediterraneanVilla(width: width, depth: depth, height: height)
+        }
     }
 
     private func handleObjectAddBaroqueCarriage(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let length = args["length"]?.doubleValue ?? 4.4
-        let height = args["height"]?.doubleValue ?? 2.65
-        let cabMat: MaterialID? = try args["cabinMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MediterraneanHeritageGenerators.baroqueCarriage(length: length, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BaroqueCarriage", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [cabMat, goldMat, lanMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Baroque State Carriage"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "BaroqueCarriage", label: "Add Baroque State Carriage", materialKeys: ["cabinMaterial", "goldMaterial", "lanternMaterial"]) {
+            let length = args["length"]?.doubleValue ?? 4.4
+            let height = args["height"]?.doubleValue ?? 2.65
+            return try MediterraneanHeritageGenerators.baroqueCarriage(length: length, height: height)
+        }
     }
 
     private func handleSceneCloneObjectGrid(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -13834,69 +12107,19 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V6.8 Mythic Atlantis, Guardian Dragon, Shader Catalog & Dual GLB+USDZ Export (188 Native MCP Tools!)
 
     private func handleObjectAddAtlantisTemple(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 4.2
-        let height = args["height"]?.doubleValue ?? 7.2
-        let marMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let crysMat: MaterialID? = try args["crystalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try AtlantisSanctuaryGenerators.atlantisTridentTemple(radius: radius, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AtlantisTemple", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [marMat, goldMat, crysMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Atlantis Temple"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "AtlantisTemple", label: "Add Atlantis Temple", materialKeys: ["marbleMaterial", "goldMaterial", "crystalMaterial"]) {
+            let radius = args["radius"]?.doubleValue ?? 4.2
+            let height = args["height"]?.doubleValue ?? 7.2
+            return try AtlantisSanctuaryGenerators.atlantisTridentTemple(radius: radius, height: height)
+        }
     }
 
     private func handleObjectAddGuardianDragon(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 3.8
-        let wingspan = args["wingspan"]?.doubleValue ?? 4.6
-        let bodyMat: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let accMat: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let eyeMat: MaterialID? = try args["eyeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try AtlantisSanctuaryGenerators.guardianDragonStatue(height: height, wingspan: wingspan)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "GuardianDragon", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodyMat, accMat, eyeMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Guardian Dragon Statue"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "GuardianDragon", label: "Add Guardian Dragon Statue", materialKeys: ["bodyMaterial", "accentMaterial", "eyeMaterial"]) {
+            let height = args["height"]?.doubleValue ?? 3.8
+            let wingspan = args["wingspan"]?.doubleValue ?? 4.6
+            return try AtlantisSanctuaryGenerators.guardianDragonStatue(height: height, wingspan: wingspan)
+        }
     }
 
     private func handleMaterialListPatterns() -> MCPToolCallResult {
@@ -13951,70 +12174,20 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V6.9 Golden Age Transport, Swiss Alpine Chalet & Precision Layout Utilities (192 Native MCP Tools!)
 
     private func handleObjectAddVintageMotorcycle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let length = args["length"]?.doubleValue ?? 2.25
-        let height = args["height"]?.doubleValue ?? 1.15
-        let bodyMat: MaterialID? = try args["bodyMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let chromeMat: MaterialID? = try args["chromeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lampMat: MaterialID? = try args["lampMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GoldenAgeTransportGenerators.vintageMotorcycle(length: length, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VintageMotorcycle", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bodyMat, chromeMat, lampMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Vintage Motorcycle"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VintageMotorcycle", label: "Add Vintage Motorcycle", materialKeys: ["bodyMaterial", "chromeMaterial", "lampMaterial"]) {
+            let length = args["length"]?.doubleValue ?? 2.25
+            let height = args["height"]?.doubleValue ?? 1.15
+            return try GoldenAgeTransportGenerators.vintageMotorcycle(length: length, height: height)
+        }
     }
 
     private func handleObjectAddSwissChalet(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 8.4
-        let depth = args["depth"]?.doubleValue ?? 7.4
-        let height = args["height"]?.doubleValue ?? 6.8
-        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofMat: MaterialID? = try args["roofStoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GoldenAgeTransportGenerators.swissChalet(width: width, depth: depth, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SwissChalet", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timberMat, roofMat, winMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Swiss Alpine Chalet"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SwissChalet", label: "Add Swiss Alpine Chalet", materialKeys: ["timberMaterial", "roofStoneMaterial", "windowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 8.4
+            let depth = args["depth"]?.doubleValue ?? 7.4
+            let height = args["height"]?.doubleValue ?? 6.8
+            return try GoldenAgeTransportGenerators.swissChalet(width: width, depth: depth, height: height)
+        }
     }
 
     private func handleSceneNormalizeScale(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -14065,79 +12238,35 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.0 GRAND MILESTONE: 200 Native MCP Tools, 40 3D Shaders, 12 HDRI Domes & Grand Wonders!
 
     private func handleObjectAddTajMahal(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 14.0
-        let height = args["height"]?.doubleValue ?? 11.5
-        let marMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GrandWondersGenerators.tajMahalPavilion(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TajMahalPavilion", in: snapshot)
-        let obj = SceneObject(id: objID, name: uniqueName, collectionID: snapshot.rootCollectionID, transform: transform, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [marMat, goldMat, winMat])))
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Taj Mahal Pavilion")
-        return .json(.object([
-            "objectID": .string(objID.uuidString), "meshID": .string(mesh.meshID.uuidString), "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)), "faceCount": .int(Int64(mesh.faceCount)), "bounds": .from(mesh.bounds), "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "TajMahalPavilion", label: "Add Taj Mahal Pavilion", materialKeys: ["marbleMaterial", "goldMaterial", "windowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 14.0
+            let height = args["height"]?.doubleValue ?? 11.5
+            return try GrandWondersGenerators.tajMahalPavilion(width: width, height: height)
+        }
     }
 
     private func handleObjectAddSuspensionBridge(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let span = args["span"]?.doubleValue ?? 24.0
-        let towerHeight = args["towerHeight"]?.doubleValue ?? 9.5
-        let steelMat: MaterialID? = try args["steelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let deckMat: MaterialID? = try args["deckMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lampMat: MaterialID? = try args["lampMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GrandWondersGenerators.suspensionBridge(span: span, towerHeight: towerHeight)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SuspensionBridge", in: snapshot)
-        let obj = SceneObject(id: objID, name: uniqueName, collectionID: snapshot.rootCollectionID, transform: transform, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [steelMat, deckMat, lampMat])))
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Suspension Bridge")
-        return .json(.object([
-            "objectID": .string(objID.uuidString), "meshID": .string(mesh.meshID.uuidString), "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)), "faceCount": .int(Int64(mesh.faceCount)), "bounds": .from(mesh.bounds), "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SuspensionBridge", label: "Add Suspension Bridge", materialKeys: ["steelMaterial", "deckMaterial", "lampMaterial"]) {
+            let span = args["span"]?.doubleValue ?? 24.0
+            let towerHeight = args["towerHeight"]?.doubleValue ?? 9.5
+            return try GrandWondersGenerators.suspensionBridge(span: span, towerHeight: towerHeight)
+        }
     }
 
     private func handleObjectAddImperialGate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 7.4
-        let height = args["height"]?.doubleValue ?? 5.6
-        let pilMat: MaterialID? = try args["pillarMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofMat: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GrandWondersGenerators.imperialLanternGate(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ImperialLanternGate", in: snapshot)
-        let obj = SceneObject(id: objID, name: uniqueName, collectionID: snapshot.rootCollectionID, transform: transform, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [pilMat, roofMat, lanMat])))
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Imperial Gate")
-        return .json(.object([
-            "objectID": .string(objID.uuidString), "meshID": .string(mesh.meshID.uuidString), "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)), "faceCount": .int(Int64(mesh.faceCount)), "bounds": .from(mesh.bounds), "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ImperialLanternGate", label: "Add Imperial Gate", materialKeys: ["pillarMaterial", "roofMaterial", "lanternMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 7.4
+            let height = args["height"]?.doubleValue ?? 5.6
+            return try GrandWondersGenerators.imperialLanternGate(width: width, height: height)
+        }
     }
 
     private func handleObjectAddRoyalCrown(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 0.55
-        let height = args["height"]?.doubleValue ?? 0.78
-        let velMat: MaterialID? = try args["velvetMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let jewMat: MaterialID? = try args["jewelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GrandWondersGenerators.royalCrownJewel(radius: radius, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RoyalCrownJewel", in: snapshot)
-        let obj = SceneObject(id: objID, name: uniqueName, collectionID: snapshot.rootCollectionID, transform: transform, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [velMat, goldMat, jewMat])))
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Royal Crown")
-        return .json(.object([
-            "objectID": .string(objID.uuidString), "meshID": .string(mesh.meshID.uuidString), "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)), "faceCount": .int(Int64(mesh.faceCount)), "bounds": .from(mesh.bounds), "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "RoyalCrownJewel", label: "Add Royal Crown", materialKeys: ["velvetMaterial", "goldMaterial", "jewelMaterial"]) {
+            let radius = args["radius"]?.doubleValue ?? 0.55
+            let height = args["height"]?.doubleValue ?? 0.78
+            return try GrandWondersGenerators.royalCrownJewel(radius: radius, height: height)
+        }
     }
 
     private func handleSceneSummaryStats() async -> MCPToolCallResult {
@@ -14276,57 +12405,19 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.1 Monumental Engineering, Linear Duplication & Batch Visibility (204 Native MCP Tools!)
 
     private func handleObjectAddDutchWindmill(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 6.4
-        let sailSpan = args["sailSpan"]?.doubleValue ?? 4.6
-        let towerMat: MaterialID? = try args["towerMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let canvasMat: MaterialID? = try args["canvasMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MonumentalEngineeringGenerators.dutchWindmill(height: height, sailSpan: sailSpan)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DutchWindmill", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [towerMat, timberMat, canvasMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Dutch Windmill")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "DutchWindmill", label: "Add Dutch Windmill", materialKeys: ["towerMaterial", "timberMaterial", "canvasMaterial"], style: .compact) {
+            let height = args["height"]?.doubleValue ?? 6.4
+            let sailSpan = args["sailSpan"]?.doubleValue ?? 4.6
+            return try MonumentalEngineeringGenerators.dutchWindmill(height: height, sailSpan: sailSpan)
+        }
     }
 
     private func handleObjectAddCrystalFountain(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 2.6
-        let height = args["height"]?.doubleValue ?? 3.6
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let brassMat: MaterialID? = try args["brassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let waterMat: MaterialID? = try args["waterMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MonumentalEngineeringGenerators.crystalFountain(radius: radius, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CrystalFountain", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, brassMat, waterMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Crystal Fountain")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CrystalFountain", label: "Add Crystal Fountain", materialKeys: ["stoneMaterial", "brassMaterial", "waterMaterial"], style: .compact) {
+            let radius = args["radius"]?.doubleValue ?? 2.6
+            let height = args["height"]?.doubleValue ?? 3.6
+            return try MonumentalEngineeringGenerators.crystalFountain(radius: radius, height: height)
+        }
     }
 
     private func handleSceneDuplicateAlongLine(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -14437,59 +12528,21 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.2 Pastoral & Roman Wonders, Symmetric Boulevard & Render Mode Comparator (208 Native MCP Tools!)
 
     private func handleObjectAddTulipBed(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 3.2
-        let depth = args["depth"]?.doubleValue ?? 1.6
-        let rows = Int(args["rows"]?.intValue ?? 3)
-        let soilMat: MaterialID? = try args["soilMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let stemMat: MaterialID? = try args["stemMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let petalMat: MaterialID? = try args["petalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try PastoralWondersGenerators.tulipFlowerBed(width: width, depth: depth, rows: rows)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TulipFlowerBed", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [soilMat, stemMat, petalMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Tulip Flower Bed")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "TulipFlowerBed", label: "Add Tulip Flower Bed", materialKeys: ["soilMaterial", "stemMaterial", "petalMaterial"], style: .compact) {
+            let width = args["width"]?.doubleValue ?? 3.2
+            let depth = args["depth"]?.doubleValue ?? 1.6
+            let rows = Int(args["rows"]?.intValue ?? 3)
+            return try PastoralWondersGenerators.tulipFlowerBed(width: width, depth: depth, rows: rows)
+        }
     }
 
     private func handleObjectAddRomanAqueduct(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let length = args["length"]?.doubleValue ?? 16.0
-        let height = args["height"]?.doubleValue ?? 6.2
-        let arches = Int(args["arches"]?.intValue ?? 4)
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let trimMat: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let waterMat: MaterialID? = try args["waterMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try PastoralWondersGenerators.romanAqueduct(length: length, height: height, arches: arches)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "RomanAqueduct", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, trimMat, waterMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Roman Aqueduct")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "RomanAqueduct", label: "Add Roman Aqueduct", materialKeys: ["stoneMaterial", "trimMaterial", "waterMaterial"], style: .compact) {
+            let length = args["length"]?.doubleValue ?? 16.0
+            let height = args["height"]?.doubleValue ?? 6.2
+            let arches = Int(args["arches"]?.intValue ?? 4)
+            return try PastoralWondersGenerators.romanAqueduct(length: length, height: height, arches: arches)
+        }
     }
 
     private func handleSceneCreateBoulevard(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -14596,55 +12649,17 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.3 Cyber Metropolis Transit, Holo Billboard Tower, Randomizer & Neon Skyline (212 Native MCP Tools!)
 
     private func handleObjectAddCyberMonorail(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let length = args["length"]?.doubleValue ?? 16.0
-        let hullMat: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let neonMat: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try CyberMetropolisGenerators.cyberMonorailTrain(length: length)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "CyberMonorail", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullMat, glassMat, neonMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Cyber Monorail")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "CyberMonorail", label: "Add Cyber Monorail", materialKeys: ["hullMaterial", "glassMaterial", "neonMaterial"], style: .compact) {
+            let length = args["length"]?.doubleValue ?? 16.0
+            return try CyberMetropolisGenerators.cyberMonorailTrain(length: length)
+        }
     }
 
     private func handleObjectAddHoloBillboardTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 12.0
-        let steelMat: MaterialID? = try args["steelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let screenMat: MaterialID? = try args["screenMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let neonMat: MaterialID? = try args["neonMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try CyberMetropolisGenerators.holoBillboardTower(height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HoloBillboardTower", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [steelMat, screenMat, neonMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Holo Billboard Tower")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "HoloBillboardTower", label: "Add Holo Billboard Tower", materialKeys: ["steelMaterial", "screenMaterial", "neonMaterial"], style: .compact) {
+            let height = args["height"]?.doubleValue ?? 12.0
+            return try CyberMetropolisGenerators.holoBillboardTower(height: height)
+        }
     }
 
     private func handleSceneRandomizeTransforms(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -14803,56 +12818,18 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.4 Venetian Gothic Heritage, Bounds-Exact Row Aligner & Canal Corridor Builder (216 Native MCP Tools!)
 
     private func handleObjectAddVenetianPalazzo(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 8.4
-        let height = args["height"]?.doubleValue ?? 7.8
-        let wallMat: MaterialID? = try args["wallMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let marbleMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let winMat: MaterialID? = try args["windowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try VenetianHeritageGenerators.venetianPalazzoFacade(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VenetianPalazzo", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [wallMat, marbleMat, winMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Venetian Palazzo")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VenetianPalazzo", label: "Add Venetian Palazzo", materialKeys: ["wallMaterial", "marbleMaterial", "windowMaterial"], style: .compact) {
+            let width = args["width"]?.doubleValue ?? 8.4
+            let height = args["height"]?.doubleValue ?? 7.8
+            return try VenetianHeritageGenerators.venetianPalazzoFacade(width: width, height: height)
+        }
     }
 
     private func handleObjectAddBellCampanile(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 14.8
-        let brickMat: MaterialID? = try args["brickMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let marbleMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let spireMat: MaterialID? = try args["spireMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try VenetianHeritageGenerators.grandBellCampanile(height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BellCampanile", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [brickMat, marbleMat, spireMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Bell Campanile")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "BellCampanile", label: "Add Bell Campanile", materialKeys: ["brickMaterial", "marbleMaterial", "spireMaterial"], style: .compact) {
+            let height = args["height"]?.doubleValue ?? 14.8
+            return try VenetianHeritageGenerators.grandBellCampanile(height: height)
+        }
     }
 
     private func handleSceneAlignObjectsRow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -14998,55 +12975,17 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.5 GRAND MILESTONE: Eiffel Tower, Astral Portal, AI Hero Shot Composer & 5-Format Publisher (220 Native MCP Tools!)
 
     private func handleObjectAddEiffelTower(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 17.5
-        let ironMat: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let trimMat: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let beaconMat: MaterialID? = try args["beaconMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MythicLandmarkGenerators.eiffelIronTower(height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "EiffelIronTower", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ironMat, trimMat, beaconMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Eiffel Tower")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "EiffelIronTower", label: "Add Eiffel Tower", materialKeys: ["ironMaterial", "trimMaterial", "beaconMaterial"], style: .compact) {
+            let height = args["height"]?.doubleValue ?? 17.5
+            return try MythicLandmarkGenerators.eiffelIronTower(height: height)
+        }
     }
 
     private func handleObjectAddAstralPortal(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 3.2
-        let ringMat: MaterialID? = try args["ringMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let chevMat: MaterialID? = try args["chevronMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let vorMat: MaterialID? = try args["vortexMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try MythicLandmarkGenerators.crystalAstralPortal(radius: radius)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AstralPortal", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [ringMat, chevMat, vorMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Astral Portal")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "AstralPortal", label: "Add Astral Portal", materialKeys: ["ringMaterial", "chevronMaterial", "vortexMaterial"], style: .compact) {
+            let radius = args["radius"]?.doubleValue ?? 3.2
+            return try MythicLandmarkGenerators.crystalAstralPortal(radius: radius)
+        }
     }
 
     private func handleSceneAutoComposeHeroShot(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -15152,56 +13091,18 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.6 Andean Inca Sanctuary, Rope Bridge, Stepped Terraces & Material Usage Auditor (224 Native MCP Tools!)
 
     private func handleObjectAddIncaSunTemple(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 9.2
-        let height = args["height"]?.doubleValue ?? 5.6
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let terMat: MaterialID? = try args["terraceMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try AndeanSanctuaryGenerators.incaSunTemple(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "IncaSunTemple", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, terMat, goldMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Inca Sun Temple")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "IncaSunTemple", label: "Add Inca Sun Temple", materialKeys: ["stoneMaterial", "terraceMaterial", "goldMaterial"], style: .compact) {
+            let width = args["width"]?.doubleValue ?? 9.2
+            let height = args["height"]?.doubleValue ?? 5.6
+            return try AndeanSanctuaryGenerators.incaSunTemple(width: width, height: height)
+        }
     }
 
     private func handleObjectAddRopeBridge(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let span = args["span"]?.doubleValue ?? 14.0
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let plankMat: MaterialID? = try args["plankMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ropeMat: MaterialID? = try args["ropeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try AndeanSanctuaryGenerators.suspensionRopeBridge(span: span)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SuspensionRopeBridge", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, plankMat, ropeMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Suspension Rope Bridge")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SuspensionRopeBridge", label: "Add Suspension Rope Bridge", materialKeys: ["stoneMaterial", "plankMaterial", "ropeMaterial"], style: .compact) {
+            let span = args["span"]?.doubleValue ?? 14.0
+            return try AndeanSanctuaryGenerators.suspensionRopeBridge(span: span)
+        }
     }
 
     private func handleSceneCreateTerraceSteps(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -15309,57 +13210,19 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger & Siq Canyon Builder (228 Native MCP Tools!)
 
     private func handleObjectAddPetraTreasury(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 11.4
-        let height = args["height"]?.doubleValue ?? 11.8
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let trimMat: MaterialID? = try args["trimMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let portMat: MaterialID? = try args["portalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try DesertWondersGenerators.petraTreasuryFacade(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "PetraTreasury", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, trimMat, portMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Petra Treasury")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "PetraTreasury", label: "Add Petra Treasury", materialKeys: ["stoneMaterial", "trimMaterial", "portalMaterial"], style: .compact) {
+            let width = args["width"]?.doubleValue ?? 11.4
+            let height = args["height"]?.doubleValue ?? 11.8
+            return try DesertWondersGenerators.petraTreasuryFacade(width: width, height: height)
+        }
     }
 
     private func handleObjectAddCaravanTent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 4.6
-        let height = args["height"]?.doubleValue ?? 3.2
-        let fabMat: MaterialID? = try args["fabricMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let poleMat: MaterialID? = try args["poleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try DesertWondersGenerators.desertCaravanTent(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "DesertCaravanTent", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [fabMat, poleMat, lanMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Desert Caravan Tent")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "DesertCaravanTent", label: "Add Desert Caravan Tent", materialKeys: ["fabricMaterial", "poleMaterial", "lanternMaterial"], style: .compact) {
+            let width = args["width"]?.doubleValue ?? 4.6
+            let height = args["height"]?.doubleValue ?? 3.2
+            return try DesertWondersGenerators.desertCaravanTent(width: width, height: height)
+        }
     }
 
     private func handleScenePurgeUnusedMaterials() async throws -> MCPToolCallResult {
@@ -15464,56 +13327,18 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.8 Kyoto Zen Garden Teahouse, Sakura Tree, Stepping-Stone Path & Global Light Scaler (232 Native MCP Tools!)
 
     private func handleObjectAddJapaneseTeahouse(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 6.2
-        let height = args["height"]?.doubleValue ?? 4.6
-        let timMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofMat: MaterialID? = try args["roofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let shojiMat: MaterialID? = try args["shojiMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try JapaneseGardenGenerators.japaneseTeaHouse(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "JapaneseTeaHouse", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timMat, roofMat, shojiMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Japanese Teahouse")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "JapaneseTeaHouse", label: "Add Japanese Teahouse", materialKeys: ["timberMaterial", "roofMaterial", "shojiMaterial"], style: .compact) {
+            let width = args["width"]?.doubleValue ?? 6.2
+            let height = args["height"]?.doubleValue ?? 4.6
+            return try JapaneseGardenGenerators.japaneseTeaHouse(width: width, height: height)
+        }
     }
 
     private func handleObjectAddSakuraTree(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 4.8
-        let barkMat: MaterialID? = try args["barkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let blosMat: MaterialID? = try args["blossomMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let accMat: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try JapaneseGardenGenerators.sakuraCherryTree(height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SakuraCherryTree", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [barkMat, blosMat, accMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"), label: "Add Sakura Cherry Tree")
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "name": .string(uniqueName),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SakuraCherryTree", label: "Add Sakura Cherry Tree", materialKeys: ["barkMaterial", "blossomMaterial", "accentMaterial"], style: .compact) {
+            let height = args["height"]?.doubleValue ?? 4.8
+            return try JapaneseGardenGenerators.sakuraCherryTree(height: height)
+        }
     }
 
     private func handleSceneCreateSteppingStonePath(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -15608,69 +13433,18 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V7.9 Bavarian Alpine Fairytale Castle, Snowy Pine, Forest & Camera Storyboard Tools
 
     private func handleObjectAddFairytaleCastle(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let scaleFactor = args["scaleFactor"]?.doubleValue ?? 1.0
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let roofMat: MaterialID? = try args["slateRoofMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let winMat: MaterialID? = try args["windowGlowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try AlpineFairytaleGenerators.fairytaleCastleSpire(scale: scaleFactor)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "FairytaleCastle", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, roofMat, goldMat, winMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Fairytale Castle"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "FairytaleCastle", label: "Add Fairytale Castle", materialKeys: ["stoneMaterial", "slateRoofMaterial", "goldMaterial", "windowGlowMaterial"]) {
+            let scaleFactor = args["scaleFactor"]?.doubleValue ?? 1.0
+            return try AlpineFairytaleGenerators.fairytaleCastleSpire(scale: scaleFactor)
+        }
     }
 
     private func handleObjectAddSnowyPine(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 5.5
-        let tiers = Int(args["tiers"]?.intValue ?? 6)
-        let barkMat: MaterialID? = try args["barkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let foliageMat: MaterialID? = try args["foliageMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let snowMat: MaterialID? = try args["snowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try AlpineFairytaleGenerators.snowyPineTree(height: height, tiers: tiers)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "SnowyPine", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [barkMat, foliageMat, snowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Snowy Pine"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "SnowyPine", label: "Add Snowy Pine", materialKeys: ["barkMaterial", "foliageMaterial", "snowMaterial"]) {
+            let height = args["height"]?.doubleValue ?? 5.5
+            let tiers = Int(args["tiers"]?.intValue ?? 6)
+            return try AlpineFairytaleGenerators.snowyPineTree(height: height, tiers: tiers)
+        }
     }
 
     private func handleSceneCreatePineForest(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -15845,69 +13619,18 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V8.0 GRAND MILESTONE Tools (240 Native MCP Tools · 60 3D Shaders · 18 HDRI Domes!)
 
     private func handleObjectAddColosseumArena(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let radius = args["radius"]?.doubleValue ?? 8.5
-        let tiers = Int(args["tiers"]?.intValue ?? 3)
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let bronzeMat: MaterialID? = try args["bronzeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let flameMat: MaterialID? = try args["flameMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GrandV8WondersGenerators.grandColosseumArena(radius: radius, tiers: tiers)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "ColosseumArena", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, bronzeMat, flameMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Roman Colosseum Arena"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "ColosseumArena", label: "Add Roman Colosseum Arena", materialKeys: ["stoneMaterial", "bronzeMaterial", "flameMaterial"]) {
+            let radius = args["radius"]?.doubleValue ?? 8.5
+            let tiers = Int(args["tiers"]?.intValue ?? 3)
+            return try GrandV8WondersGenerators.grandColosseumArena(radius: radius, tiers: tiers)
+        }
     }
 
     private func handleObjectAddFloatingCitadel(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let scaleFactor = args["scaleFactor"]?.doubleValue ?? 1.0
-        let rockMat: MaterialID? = try args["rockMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let marbleMat: MaterialID? = try args["marbleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let crystalMat: MaterialID? = try args["crystalMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try GrandV8WondersGenerators.floatingCrystalCitadel(scale: scaleFactor)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "FloatingCrystalCitadel", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [rockMat, marbleMat, crystalMat, goldMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Floating Crystal Citadel"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "FloatingCrystalCitadel", label: "Add Floating Crystal Citadel", materialKeys: ["rockMaterial", "marbleMaterial", "crystalMaterial", "goldMaterial"]) {
+            let scaleFactor = args["scaleFactor"]?.doubleValue ?? 1.0
+            return try GrandV8WondersGenerators.floatingCrystalCitadel(scale: scaleFactor)
+        }
     }
 
     private func handleSceneCreateFloatingIslands(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -16025,69 +13748,19 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V8.1 Triumphal Arch, Overwater Bungalow, Lagoon Resort Pier & Lighting Contrast QA
 
     private func handleObjectAddTriumphalArch(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 11.5
-        let height = args["height"]?.doubleValue ?? 9.2
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let lanMat: MaterialID? = try args["lanternMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try TropicalClassicalGenerators.romanTriumphalArch(width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "TriumphalArch", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, goldMat, lanMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Roman Triumphal Arch"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "TriumphalArch", label: "Add Roman Triumphal Arch", materialKeys: ["stoneMaterial", "goldMaterial", "lanternMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 11.5
+            let height = args["height"]?.doubleValue ?? 9.2
+            return try TropicalClassicalGenerators.romanTriumphalArch(width: width, height: height)
+        }
     }
 
     private func handleObjectAddOverwaterBungalow(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 5.4
-        let depth = args["depth"]?.doubleValue ?? 6.2
-        let timberMat: MaterialID? = try args["timberMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let thatchMat: MaterialID? = try args["thatchMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try TropicalClassicalGenerators.polynesianOverwaterBungalow(width: width, depth: depth)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OverwaterBungalow", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [timberMat, thatchMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Overwater Bungalow"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "OverwaterBungalow", label: "Add Overwater Bungalow", materialKeys: ["timberMaterial", "thatchMaterial", "glowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 5.4
+            let depth = args["depth"]?.doubleValue ?? 6.2
+            return try TropicalClassicalGenerators.polynesianOverwaterBungalow(width: width, depth: depth)
+        }
     }
 
     private func handleSceneCreateLagoonResortPier(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -16231,71 +13904,20 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V8.3 Handlers (248 Native MCP Tools!)
 
     private func handleObjectAddOrientalPalace(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 14.0
-        let depth = args["depth"]?.doubleValue ?? 9.5
-        let height = args["height"]?.doubleValue ?? 12.5
-        let masonryMat: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let domeMat: MaterialID? = try args["domeMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try SilkRoadFantasyGenerators.orientalPalace(width: width, depth: depth, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "OrientalPalace", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonryMat, domeMat, goldMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Oriental Palace"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "OrientalPalace", label: "Add Oriental Palace", materialKeys: ["masonryMaterial", "domeMaterial", "goldMaterial", "glowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 14.0
+            let depth = args["depth"]?.doubleValue ?? 9.5
+            let height = args["height"]?.doubleValue ?? 12.5
+            return try SilkRoadFantasyGenerators.orientalPalace(width: width, depth: depth, height: height)
+        }
     }
 
     private func handleObjectAddFantasyMushroomTree(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let height = args["height"]?.doubleValue ?? 5.4
-        let capRadius = args["capRadius"]?.doubleValue ?? 2.4
-        let stalkMat: MaterialID? = try args["stalkMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let capMat: MaterialID? = try args["capMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try SilkRoadFantasyGenerators.fantasyMushroomTree(height: height, capRadius: capRadius)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BiolumMushroomTree", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stalkMat, capMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Bioluminescent Mushroom Tree"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "BiolumMushroomTree", label: "Add Bioluminescent Mushroom Tree", materialKeys: ["stalkMaterial", "capMaterial", "glowMaterial"]) {
+            let height = args["height"]?.doubleValue ?? 5.4
+            let capRadius = args["capRadius"]?.doubleValue ?? 2.4
+            return try SilkRoadFantasyGenerators.fantasyMushroomTree(height: height, capRadius: capRadius)
+        }
     }
 
     private func handleSceneCreateLanternGarland(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -16445,72 +14067,20 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V8.4 250+ NATIVE MCP TOOLS GRAND MILESTONE Handlers (252 Tools!)
 
     private func handleObjectAddHimalayanStupa(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let baseWidth = args["baseWidth"]?.doubleValue ?? 9.5
-        let height = args["height"]?.doubleValue ?? 11.8
-        let masonryMat: MaterialID? = try args["masonryMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let goldMat: MaterialID? = try args["goldMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let accentMat: MaterialID? = try args["accentMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try HimalayanAlpineGenerators.himalayanStupa(baseWidth: baseWidth, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "HimalayanStupa", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [masonryMat, goldMat, accentMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Himalayan Stupa"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "HimalayanStupa", label: "Add Himalayan Stupa", materialKeys: ["masonryMaterial", "goldMaterial", "accentMaterial", "glowMaterial"]) {
+            let baseWidth = args["baseWidth"]?.doubleValue ?? 9.5
+            let height = args["height"]?.doubleValue ?? 11.8
+            return try HimalayanAlpineGenerators.himalayanStupa(baseWidth: baseWidth, height: height)
+        }
     }
 
     private func handleObjectAddAlpineCableCar(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let length = args["length"]?.doubleValue ?? 3.6
-        let width = args["width"]?.doubleValue ?? 2.4
-        let height = args["height"]?.doubleValue ?? 2.5
-        let hullMat: MaterialID? = try args["hullMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let steelMat: MaterialID? = try args["steelMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try HimalayanAlpineGenerators.alpineCableCar(length: length, width: width, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "AlpineCableCar", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [hullMat, steelMat, glassMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Alpine Cable Car"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "AlpineCableCar", label: "Add Alpine Cable Car", materialKeys: ["hullMaterial", "steelMaterial", "glassMaterial", "glowMaterial"]) {
+            let length = args["length"]?.doubleValue ?? 3.6
+            let width = args["width"]?.doubleValue ?? 2.4
+            let height = args["height"]?.doubleValue ?? 2.5
+            return try HimalayanAlpineGenerators.alpineCableCar(length: length, width: width, height: height)
+        }
     }
 
     private func handleSceneCreatePrayerFlagCanopy(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -16705,71 +14275,20 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V8.5 256 NATIVE MCP TOOLS MILESTONE Handlers (2^8 Tools!)
 
     private func handleObjectAddVictorianConservatory(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let width = args["width"]?.doubleValue ?? 18.0
-        let depth = args["depth"]?.doubleValue ?? 9.0
-        let height = args["height"]?.doubleValue ?? 11.5
-        let stoneMat: MaterialID? = try args["stoneMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let ironMat: MaterialID? = try args["ironMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glassMat: MaterialID? = try args["glassMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let glowMat: MaterialID? = try args["glowMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try VictorianAbyssalGenerators.victorianConservatory(width: width, depth: depth, height: height)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "VictorianConservatory", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [stoneMat, ironMat, glassMat, glowMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Victorian Conservatory"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "VictorianConservatory", label: "Add Victorian Conservatory", materialKeys: ["stoneMaterial", "ironMaterial", "glassMaterial", "glowMaterial"]) {
+            let width = args["width"]?.doubleValue ?? 18.0
+            let depth = args["depth"]?.doubleValue ?? 9.0
+            let height = args["height"]?.doubleValue ?? 11.5
+            return try VictorianAbyssalGenerators.victorianConservatory(width: width, depth: depth, height: height)
+        }
     }
 
     private func handleObjectAddDeepSeaJellyfish(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let transform = try parseTransform(from: args)
-        let bellRadius = args["bellRadius"]?.doubleValue ?? 1.15
-        let tentacleLength = args["tentacleLength"]?.doubleValue ?? 3.2
-        let bellMat: MaterialID? = try args["bellMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let marginMat: MaterialID? = try args["marginMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let tentMat: MaterialID? = try args["tentacleMaterial"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
-        let mesh = try VictorianAbyssalGenerators.deepSeaJellyfish(bellRadius: bellRadius, tentacleLength: tentacleLength)
-        let objID = ObjectID()
-        let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? "BiolumJellyfish", in: snapshot)
-        let obj = SceneObject(
-            id: objID,
-            name: uniqueName,
-            collectionID: snapshot.rootCollectionID,
-            transform: transform,
-            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [bellMat, marginMat, tentMat]))
-        )
-        let (updated, _, _) = try await host.applyCommand(
-            .addObject(object: obj, mesh: mesh, meshName: "\(uniqueName)Mesh"),
-            label: "Add Bioluminescent Jellyfish"
-        )
-        return .json(.object([
-            "objectID": .string(objID.uuidString),
-            "meshID": .string(mesh.meshID.uuidString),
-            "name": .string(uniqueName),
-            "vertexCount": .int(Int64(mesh.vertexCount)),
-            "faceCount": .int(Int64(mesh.faceCount)),
-            "bounds": .from(mesh.bounds),
-            "revision": .int(Int64(updated.revision))
-        ]))
+        try await commitProceduralMesh(args, defaultName: "BiolumJellyfish", label: "Add Bioluminescent Jellyfish", materialKeys: ["bellMaterial", "marginMaterial", "tentacleMaterial"]) {
+            let bellRadius = args["bellRadius"]?.doubleValue ?? 1.15
+            let tentacleLength = args["tentacleLength"]?.doubleValue ?? 3.2
+            return try VictorianAbyssalGenerators.deepSeaJellyfish(bellRadius: bellRadius, tentacleLength: tentacleLength)
+        }
     }
 
     private func handleSceneCreateHangingBotanicalPlanters(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

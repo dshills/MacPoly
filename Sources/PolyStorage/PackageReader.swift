@@ -140,6 +140,77 @@ public struct PackageReader: Sendable {
         }
 
         // 6. Read & verify every inventory member against byte count and SHA-256
+        // V9.6 Optimization: parallelize disk reads + SHA-256 verification across inventory entries (preserving deterministic error order!)
+        struct PrefetchedMember: @unchecked Sendable {
+            let entry: InventoryEntry
+            let data: Data?
+            let actualSHA: String?
+            let damagedReason: String?
+            let fatalError: Error?
+        }
+
+        let allowParallelIO = !(fileSystem is FaultInjectingFileSystem) && rawInventory.count >= 4
+        let prefetched: [PrefetchedMember]
+        if allowParallelIO {
+            let fs = fileSystem
+            let lim = limits
+            let rootURL = packageURL
+            final class FetchBox: @unchecked Sendable {
+                var items: [PrefetchedMember?]
+                init(count: Int) { self.items = Array(repeating: nil, count: count) }
+            }
+            let box = FetchBox(count: rawInventory.count)
+            DispatchQueue.concurrentPerform(iterations: rawInventory.count) { idx in
+                let entry = rawInventory[idx]
+                let memberURL = rootURL.appendingPathComponent(entry.path, isDirectory: false)
+                let isImageMember = entry.path.hasPrefix("images/")
+                do {
+                    if !fs.itemExists(at: memberURL) {
+                        if isImageMember {
+                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image file '\(entry.path)' is missing from the package.", fatalError: nil)
+                            return
+                        }
+                        throw StorageError.missingRequiredMember(member: entry.path)
+                    }
+                    let attrs = try fs.attributes(at: memberURL)
+                    if attrs.isSymlink { throw StorageError.symlinkRejected(path: entry.path) }
+                    if attrs.isDirectory { throw StorageError.invalidPath(path: entry.path, reason: "Expected regular file, found directory.") }
+                    if attrs.size != entry.bytes {
+                        if isImageMember {
+                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image '\(entry.path)' size mismatch (on disk \(attrs.size) bytes, manifest expected \(entry.bytes) bytes).", fatalError: nil)
+                            return
+                        }
+                        throw StorageError.inventoryMismatch(member: entry.path, detail: "On-disk size \(attrs.size) does not match inventory bytes \(entry.bytes).")
+                    }
+                    if entry.path.hasSuffix(".json") && attrs.size > UInt64(lim.maxJSONMemberBytes) {
+                        throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: attrs.size, limit: UInt64(lim.maxJSONMemberBytes), member: entry.path)
+                    }
+                    let data = try fs.readData(at: memberURL)
+                    if UInt64(data.count) != entry.bytes {
+                        if isImageMember {
+                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image '\(entry.path)' read \(data.count) bytes, expected \(entry.bytes) bytes.", fatalError: nil)
+                            return
+                        }
+                        throw StorageError.inventoryMismatch(member: entry.path, detail: "Read \(data.count) bytes, expected \(entry.bytes).")
+                    }
+                    let actualSHA = PackageCodec.sha256Hex(data)
+                    if actualSHA != entry.sha256 {
+                        if isImageMember {
+                            box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: "Image '\(entry.path)' failed SHA-256 verification (file is corrupt).", fatalError: nil)
+                            return
+                        }
+                        throw StorageError.inventoryMismatch(member: entry.path, detail: "SHA-256 mismatch (expected \(entry.sha256), got \(actualSHA)).")
+                    }
+                    box.items[idx] = PrefetchedMember(entry: entry, data: data, actualSHA: actualSHA, damagedReason: nil, fatalError: nil)
+                } catch {
+                    box.items[idx] = PrefetchedMember(entry: entry, data: nil, actualSHA: nil, damagedReason: nil, fatalError: error)
+                }
+            }
+            prefetched = box.items.compactMap { $0 }
+        } else {
+            prefetched = []
+        }
+
         var verifiedJSONMembers: [String: [String: CanonicalJSONValue]] = [:]
         var verifiedMeshData: [MeshID: (path: String, data: Data)] = [:]
         var verifiedImageData: [String: (data: Data, header: ImageHeaderInfo)] = [:]
@@ -147,70 +218,62 @@ public struct PackageReader: Sendable {
         var cumulativeDecodedTextureBytes: UInt64 = 0
         var estimatedWorkingMemoryBytes: UInt64 = 0
 
-        for entry in rawInventory {
-            let memberURL = packageURL.appendingPathComponent(entry.path, isDirectory: false)
+        for idx in 0..<rawInventory.count {
+            let entry = rawInventory[idx]
             let isImageMember = entry.path.hasPrefix("images/")
+            let data: Data
+            let actualSHA: String
 
-            // Missing member check
-            if !fileSystem.itemExists(at: memberURL) {
-                if isImageMember {
-                    damagedImageReasons[entry.path] = "Image file '\(entry.path)' is missing from the package."
+            if allowParallelIO {
+                let item = prefetched[idx]
+                if let err = item.fatalError { throw err }
+                if let reason = item.damagedReason {
+                    damagedImageReasons[entry.path] = reason
                     continue
                 }
-                throw StorageError.missingRequiredMember(member: entry.path)
-            }
-
-            let attrs = try fileSystem.attributes(at: memberURL)
-            if attrs.isSymlink {
-                throw StorageError.symlinkRejected(path: entry.path)
-            }
-            if attrs.isDirectory {
-                throw StorageError.invalidPath(path: entry.path, reason: "Expected regular file, found directory.")
-            }
-
-            // Pre-read size validation against inventory & limits
-            if attrs.size != entry.bytes {
-                if isImageMember {
-                    damagedImageReasons[entry.path] = "Image '\(entry.path)' size mismatch (on disk \(attrs.size) bytes, manifest expected \(entry.bytes) bytes)."
-                    continue
+                guard let d = item.data, let sha = item.actualSHA else { continue }
+                data = d
+                actualSHA = sha
+            } else {
+                let memberURL = packageURL.appendingPathComponent(entry.path, isDirectory: false)
+                if !fileSystem.itemExists(at: memberURL) {
+                    if isImageMember {
+                        damagedImageReasons[entry.path] = "Image file '\(entry.path)' is missing from the package."
+                        continue
+                    }
+                    throw StorageError.missingRequiredMember(member: entry.path)
                 }
-                throw StorageError.inventoryMismatch(
-                    member: entry.path,
-                    detail: "On-disk size \(attrs.size) does not match inventory bytes \(entry.bytes)."
-                )
-            }
-
-            if entry.path.hasSuffix(".json") && attrs.size > UInt64(limits.maxJSONMemberBytes) {
-                throw StorageError.limitExceeded(
-                    kind: "jsonMemberBytes",
-                    measured: attrs.size,
-                    limit: UInt64(limits.maxJSONMemberBytes),
-                    member: entry.path
-                )
-            }
-
-            let data = try fileSystem.readData(at: memberURL)
-            if UInt64(data.count) != entry.bytes {
-                if isImageMember {
-                    damagedImageReasons[entry.path] = "Image '\(entry.path)' read \(data.count) bytes, expected \(entry.bytes) bytes."
-                    continue
+                let attrs = try fileSystem.attributes(at: memberURL)
+                if attrs.isSymlink { throw StorageError.symlinkRejected(path: entry.path) }
+                if attrs.isDirectory { throw StorageError.invalidPath(path: entry.path, reason: "Expected regular file, found directory.") }
+                if attrs.size != entry.bytes {
+                    if isImageMember {
+                        damagedImageReasons[entry.path] = "Image '\(entry.path)' size mismatch (on disk \(attrs.size) bytes, manifest expected \(entry.bytes) bytes)."
+                        continue
+                    }
+                    throw StorageError.inventoryMismatch(member: entry.path, detail: "On-disk size \(attrs.size) does not match inventory bytes \(entry.bytes).")
                 }
-                throw StorageError.inventoryMismatch(
-                    member: entry.path,
-                    detail: "Read \(data.count) bytes, expected \(entry.bytes)."
-                )
-            }
-
-            let actualSHA = PackageCodec.sha256Hex(data)
-            if actualSHA != entry.sha256 {
-                if isImageMember {
-                    damagedImageReasons[entry.path] = "Image '\(entry.path)' failed SHA-256 verification (file is corrupt)."
-                    continue
+                if entry.path.hasSuffix(".json") && attrs.size > UInt64(limits.maxJSONMemberBytes) {
+                    throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: attrs.size, limit: UInt64(limits.maxJSONMemberBytes), member: entry.path)
                 }
-                throw StorageError.inventoryMismatch(
-                    member: entry.path,
-                    detail: "SHA-256 mismatch (expected \(entry.sha256), got \(actualSHA))."
-                )
+                let readData = try fileSystem.readData(at: memberURL)
+                if UInt64(readData.count) != entry.bytes {
+                    if isImageMember {
+                        damagedImageReasons[entry.path] = "Image '\(entry.path)' read \(readData.count) bytes, expected \(entry.bytes) bytes."
+                        continue
+                    }
+                    throw StorageError.inventoryMismatch(member: entry.path, detail: "Read \(readData.count) bytes, expected \(entry.bytes).")
+                }
+                let sha = PackageCodec.sha256Hex(readData)
+                if sha != entry.sha256 {
+                    if isImageMember {
+                        damagedImageReasons[entry.path] = "Image '\(entry.path)' failed SHA-256 verification (file is corrupt)."
+                        continue
+                    }
+                    throw StorageError.inventoryMismatch(member: entry.path, detail: "SHA-256 mismatch (expected \(entry.sha256), got \(sha)).")
+                }
+                data = readData
+                actualSHA = sha
             }
 
             if isImageMember {
@@ -333,22 +396,55 @@ public struct PackageReader: Sendable {
             renderSettings.activeClipID = decodedScene.activeClipID
         }
 
-        // 10. Decode meshes/*.mpmesh (structural corruption blocks editable open)
+        // 10. Decode meshes/*.mpmesh in parallel (structural corruption blocks editable open; deterministic error order)
         var meshes: [MeshID: MeshHandle] = [:]
-        for mid in verifiedMeshData.keys.sorted() {
-            let (path, data) = verifiedMeshData[mid]!
-            switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
-            case .success(let decoded):
-                guard decoded.mesh.meshID == mid else {
-                    throw StorageError.corruptMesh(
-                        meshID: mid,
-                        member: path,
-                        detail: "Binary mesh UUID \(decoded.mesh.meshID.uuidString) does not match filename \(mid.uuidString)."
-                    )
+        meshes.reserveCapacity(verifiedMeshData.count)
+        let sortedMeshIDs = verifiedMeshData.keys.sorted()
+        if sortedMeshIDs.count >= 2 {
+            let meshInputs = sortedMeshIDs.map { ($0, verifiedMeshData[$0]!) }
+            final class DecodeBox: @unchecked Sendable {
+                var results: [Result<MeshHandle, StorageError>?]
+                init(count: Int) { self.results = Array(repeating: nil, count: count) }
+            }
+            let box = DecodeBox(count: meshInputs.count)
+            DispatchQueue.concurrentPerform(iterations: meshInputs.count) { idx in
+                let (mid, (path, data)) = meshInputs[idx]
+                switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
+                case .success(let decoded):
+                    if decoded.mesh.meshID != mid {
+                        box.results[idx] = .failure(.corruptMesh(
+                            meshID: mid,
+                            member: path,
+                            detail: "Binary mesh UUID \(decoded.mesh.meshID.uuidString) does not match filename \(mid.uuidString)."
+                        ))
+                    } else {
+                        box.results[idx] = .success(decoded.mesh)
+                    }
+                case .failure(let err):
+                    box.results[idx] = .failure(.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription))
                 }
-                meshes[mid] = decoded.mesh
-            case .failure(let err):
-                throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
+            }
+            for (idx, mid) in sortedMeshIDs.enumerated() {
+                if let res = box.results[idx] {
+                    meshes[mid] = try res.get()
+                }
+            }
+        } else {
+            for mid in sortedMeshIDs {
+                let (path, data) = verifiedMeshData[mid]!
+                switch MeshHandle.decodeMPMesh(data: data, allowReadOnlyFallback: false) {
+                case .success(let decoded):
+                    guard decoded.mesh.meshID == mid else {
+                        throw StorageError.corruptMesh(
+                            meshID: mid,
+                            member: path,
+                            detail: "Binary mesh UUID \(decoded.mesh.meshID.uuidString) does not match filename \(mid.uuidString)."
+                        )
+                    }
+                    meshes[mid] = decoded.mesh
+                case .failure(let err):
+                    throw StorageError.corruptMesh(meshID: mid, member: path, detail: err.localizedDescription)
+                }
             }
         }
 

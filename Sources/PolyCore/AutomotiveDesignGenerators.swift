@@ -25,52 +25,7 @@ public enum AutomotiveDesignGenerators {
         let H = max(0.85, min(height, 2.2))
         let nz = max(14, min(segments, 40))
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
-
-        func appendBox(
-            center: SIMD3<Double>,
-            size: SIMD3<Double>,
-            slot: UInt32,
-            smooth: Bool = false,
-            pitchX: Double = 0.0
-        ) {
-            let hx = size.x * 0.5
-            let hy = size.y * 0.5
-            let hz = size.z * 0.5
-            let cP = cos(pitchX)
-            let sP = sin(pitchX)
-            let local: [SIMD3<Double>] = [
-                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
-                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
-            ]
-            let base = UInt32(positions.count)
-            for p in local {
-                let ry = p.y * cP - p.z * sP
-                let rz = p.y * sP + p.z * cP
-                positions.append(center + SIMD3(p.x, ry, rz))
-            }
-            let quads: [[UInt32]] = [
-                [base+0, base+3, base+2, base+1],
-                [base+4, base+5, base+6, base+7],
-                [base+0, base+1, base+5, base+4],
-                [base+3, base+7, base+6, base+2],
-                [base+0, base+4, base+7, base+3],
-                [base+1, base+2, base+6, base+5]
-            ]
-            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
-            for q in quads {
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: q)
-                cornerUVs.append(contentsOf: uvs)
-                faceSlots.append(slot)
-                faceSmooth.append(smooth)
-            }
-        }
+        var mb = SmoothMeshBuilder()
 
         // Helper to loft a closed 12-point superellipse cross-section along Z (from tail t=0 to nose t=1)
         func loftShell(
@@ -83,7 +38,7 @@ public enum AutomotiveDesignGenerators {
             smooth: Bool
         ) {
             let nR = max(8, ringPts)
-            let startIdx = UInt32(positions.count)
+            let startIdx = UInt32(mb.positions.count)
             for iz in 0...stepsZ {
                 let t = Double(iz) / Double(stepsZ)
                 let z = zStart + (zEnd - zStart) * t
@@ -105,15 +60,15 @@ public enum AutomotiveDesignGenerators {
                     let tumble = (sa > 0.15) ? (1.0 - prof.sidePinch * pow(sa, 1.5)) : 1.0
                     let x = xNorm * rx * tumble
                     let y = yMid + yNorm * ry
-                    positions.append(SIMD3(x, y, z))
+                    mb.positions.append(SIMD3(x, y, z))
                 }
             }
-            let tailCap = UInt32(positions.count)
+            let tailCap = UInt32(mb.positions.count)
             let pTail = profileFn(0.0)
-            positions.append(SIMD3(0.0, 0.5 * (pTail.yBot + pTail.yTop), zStart))
-            let noseCap = UInt32(positions.count)
+            mb.positions.append(SIMD3(0.0, 0.5 * (pTail.yBot + pTail.yTop), zStart))
+            let noseCap = UInt32(mb.positions.count)
             let pNose = profileFn(1.0)
-            positions.append(SIMD3(0.0, 0.5 * (pNose.yBot + pNose.yTop), zEnd))
+            mb.positions.append(SIMD3(0.0, 0.5 * (pNose.yBot + pNose.yTop), zEnd))
 
             for iz in 0..<stepsZ {
                 let r0 = startIdx + UInt32(iz * nR)
@@ -124,31 +79,31 @@ public enum AutomotiveDesignGenerators {
                     let irn = (ir + 1) % nR
                     let u0 = Float(ir) / Float(nR)
                     let u1 = Float(ir + 1) / Float(nR)
-                    faceCounts.append(4)
-                    faceIndices.append(contentsOf: [r0 + UInt32(ir), r0 + UInt32(irn), r1 + UInt32(irn), r1 + UInt32(ir)])
-                    cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u1, v0), SIMD2(u1, v1), SIMD2(u0, v1)])
-                    faceSlots.append(slot)
-                    faceSmooth.append(smooth)
+                    mb.faceCounts.append(4)
+                    mb.faceIndices.append(contentsOf: [r0 + UInt32(ir), r0 + UInt32(irn), r1 + UInt32(irn), r1 + UInt32(ir)])
+                    mb.cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u1, v0), SIMD2(u1, v1), SIMD2(u0, v1)])
+                    mb.faceSlots.append(slot)
+                    mb.faceSmooth.append(smooth)
                 }
             }
             // Tail cap (-Z)
             for ir in 0..<nR {
                 let irn = (ir + 1) % nR
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [tailCap, startIdx + UInt32(irn), startIdx + UInt32(ir)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
-                faceSlots.append(slot)
-                faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [tailCap, startIdx + UInt32(irn), startIdx + UInt32(ir)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
+                mb.faceSlots.append(slot)
+                mb.faceSmooth.append(false)
             }
             // Nose cap (+Z)
             let lastR = startIdx + UInt32(stepsZ * nR)
             for ir in 0..<nR {
                 let irn = (ir + 1) % nR
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [noseCap, lastR + UInt32(ir), lastR + UInt32(irn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
-                faceSlots.append(slot)
-                faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [noseCap, lastR + UInt32(ir), lastR + UInt32(irn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
+                mb.faceSlots.append(slot)
+                mb.faceSmooth.append(false)
             }
         }
 
@@ -200,46 +155,22 @@ public enum AutomotiveDesignGenerators {
         )
 
         // 3. Slot 3: Carbon-Fiber Front Aero Splitter, Side Skirts, Rear Diffuser & Active GT Wing!
-        appendBox(center: SIMD3(0.0, clearance * 0.82, L * 0.385), size: SIMD3(W * 0.66, 0.040, L * 0.15), slot: 3)
-        appendBox(center: SIMD3(-W * 0.43, clearance * 0.94, 0.0), size: SIMD3(0.095, 0.070, L * 0.42), slot: 3)
-        appendBox(center: SIMD3( W * 0.43, clearance * 0.94, 0.0), size: SIMD3(0.095, 0.070, L * 0.42), slot: 3)
-        appendBox(center: SIMD3(0.0, clearance * 1.08, -L * 0.42), size: SIMD3(W * 0.68, 0.15, L * 0.15), slot: 3)
+        mb.appendBox(center: SIMD3(0.0, clearance * 0.82, L * 0.385), size: SIMD3(W * 0.66, 0.040, L * 0.15), slot: 3)
+        mb.appendBox(center: SIMD3(-W * 0.43, clearance * 0.94, 0.0), size: SIMD3(0.095, 0.070, L * 0.42), slot: 3)
+        mb.appendBox(center: SIMD3( W * 0.43, clearance * 0.94, 0.0), size: SIMD3(0.095, 0.070, L * 0.42), slot: 3)
+        mb.appendBox(center: SIMD3(0.0, clearance * 1.08, -L * 0.42), size: SIMD3(W * 0.68, 0.15, L * 0.15), slot: 3)
         // Rear Carbon GT Spoiler Wing + Twin Swan-Neck Pylons
-        appendBox(center: SIMD3(0.0, H * 0.94, -L * 0.44), size: SIMD3(W * 0.86, 0.042, 0.28), slot: 3, smooth: false, pitchX: 0.10)
-        appendBox(center: SIMD3(-W * 0.43, H * 0.94, -L * 0.44), size: SIMD3(0.028, 0.15, 0.34), slot: 3)
-        appendBox(center: SIMD3( W * 0.43, H * 0.94, -L * 0.44), size: SIMD3(0.028, 0.15, 0.34), slot: 3)
-        appendBox(center: SIMD3(-W * 0.19, H * 0.82, -L * 0.41), size: SIMD3(0.042, 0.22, 0.13), slot: 3)
-        appendBox(center: SIMD3( W * 0.19, H * 0.82, -L * 0.41), size: SIMD3(0.042, 0.22, 0.13), slot: 3)
+        mb.appendBox(center: SIMD3(0.0, H * 0.94, -L * 0.44), size: SIMD3(W * 0.86, 0.042, 0.28), pitchX: 0.10, slot: 3, smooth: false)
+        mb.appendBox(center: SIMD3(-W * 0.43, H * 0.94, -L * 0.44), size: SIMD3(0.028, 0.15, 0.34), slot: 3)
+        mb.appendBox(center: SIMD3( W * 0.43, H * 0.94, -L * 0.44), size: SIMD3(0.028, 0.15, 0.34), slot: 3)
+        mb.appendBox(center: SIMD3(-W * 0.19, H * 0.82, -L * 0.41), size: SIMD3(0.042, 0.22, 0.13), slot: 3)
+        mb.appendBox(center: SIMD3( W * 0.19, H * 0.82, -L * 0.41), size: SIMD3(0.042, 0.22, 0.13), slot: 3)
 
         // 4. Slot 2: Flush Razor-Sharp Emissive Front & Rear Signature LED Lightbar Blades
-        appendBox(center: SIMD3(0.0, H * 0.34, L * 0.455), size: SIMD3(W * 0.42, 0.036, 0.065), slot: 2)
-        appendBox(center: SIMD3(0.0, H * 0.62, -L * 0.468), size: SIMD3(W * 0.56, 0.042, 0.065), slot: 2)
+        mb.appendBox(center: SIMD3(0.0, H * 0.34, L * 0.455), size: SIMD3(W * 0.42, 0.036, 0.065), slot: 2)
+        mb.appendBox(center: SIMD3(0.0, H * 0.62, -L * 0.468), size: SIMD3(W * 0.56, 0.042, 0.065), slot: 2)
 
-        let built = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get()
-        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faceIDs = mesh.faces.map(\.id)
-        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
-        }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        for sv: UInt32 in [1, 2, 3] {
-            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
-            }
-            if !sIDs.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
-            }
-        }
-        return mesh
+        return try mb.build()
     }
 
     /// Generates a watertight, manifold 3-slot Forged Performance Alloy Wheel & Tire resting on Y = 0 (axle along X).

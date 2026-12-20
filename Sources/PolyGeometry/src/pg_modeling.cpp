@@ -202,14 +202,26 @@ PGStatus pg_mesh_transform_vertices(
         return PG_ERR_NONFINITE;
     }
     try {
-        std::unordered_set<uint32_t> selIdx;
+        const size_t vCount = mesh->vertices.size();
+        std::vector<uint8_t> isSelected(vCount, 0);
+        std::vector<PGVec3d> selPositions;
+        selPositions.reserve(vertexCount);
+        AABB3d selBox;
         if (vertexIDs) {
             for (size_t i = 0; i < vertexCount; ++i) {
                 auto it = mesh->vertIndex.find(vertexIDs[i]);
-                if (it != mesh->vertIndex.end()) selIdx.insert(it->second);
+                if (it != mesh->vertIndex.end()) {
+                    uint32_t idx = it->second;
+                    if (!isSelected[idx]) {
+                        isSelected[idx] = 1;
+                        const PGVec3d& sp = mesh->vertices[idx].position;
+                        selPositions.push_back(sp);
+                        selBox.expand(sp);
+                    }
+                }
             }
         }
-        if (selIdx.empty()) {
+        if (selPositions.empty()) {
             *outMesh = pg_mesh_clone(mesh);
             RemapBuilder rb;
             rb.flush(outRemap);
@@ -219,35 +231,49 @@ PGStatus pg_mesh_transform_vertices(
         PGMat4d worldMat = mat4Mul(mat4Translate(pivot), mat4Mul(transform, mat4Translate(neg(pivot))));
         std::vector<PGVertexRecord> newVerts = mesh->vertices;
         std::vector<uint32_t> movedVerts;
-        movedVerts.reserve(selIdx.size() * 4);
+        movedVerts.reserve(selPositions.size() * 4);
 
-        for (uint32_t vi = 0; vi < mesh->vertices.size(); ++vi) {
+        const bool useProp = proportional && proportionalRadius > 1e-12;
+        const double propRSq = proportionalRadius * proportionalRadius;
+        const double minX = selBox.min.x - proportionalRadius;
+        const double maxX = selBox.max.x + proportionalRadius;
+        const double minY = selBox.min.y - proportionalRadius;
+        const double maxY = selBox.max.y + proportionalRadius;
+        const double minZ = selBox.min.z - proportionalRadius;
+        const double maxZ = selBox.max.z + proportionalRadius;
+
+        for (uint32_t vi = 0; vi < vCount; ++vi) {
             double w = 0.0;
-            if (selIdx.count(vi)) {
+            const PGVec3d& p = mesh->vertices[vi].position;
+            if (isSelected[vi]) {
                 w = 1.0;
-            } else if (proportional && proportionalRadius > 1e-12) {
-                double minD = std::numeric_limits<double>::infinity();
-                const PGVec3d& p = mesh->vertices[vi].position;
-                for (uint32_t svi : selIdx) {
-                    double d = dist(p, mesh->vertices[svi].position);
-                    if (d < minD) minD = d;
+            } else if (useProp && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && p.z >= minZ && p.z <= maxZ) {
+                double minDSq = propRSq;
+                for (const PGVec3d& sp : selPositions) {
+                    const double dx = p.x - sp.x;
+                    const double dy = p.y - sp.y;
+                    const double dz = p.z - sp.z;
+                    const double dSq = dx * dx + dy * dy + dz * dz;
+                    if (dSq < minDSq) minDSq = dSq;
                 }
-                w = evalFalloff(minD, proportionalRadius, falloff);
+                if (minDSq < propRSq) {
+                    w = evalFalloff(std::sqrt(minDSq), proportionalRadius, falloff);
+                }
             }
             if (w > 0.0) {
-                PGVec3d tp = mat4TransformPoint(worldMat, mesh->vertices[vi].position);
+                PGVec3d tp = mat4TransformPoint(worldMat, p);
                 if (!isFinite(tp)) {
                     DiagBuilder db;
                     db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "Transformed position is non-finite");
                     db.flush(outDiagnostics);
                     return PG_ERR_NONFINITE;
                 }
-                newVerts[vi].position = (w >= 1.0) ? tp : lerp(mesh->vertices[vi].position, tp, w);
+                newVerts[vi].position = (w >= 1.0) ? tp : lerp(p, tp, w);
                 movedVerts.push_back(vi);
             }
         }
 
-        // Compute new bounds diagonal for planarity tolerance
+        // Compute new bounds diagonal for planarity tolerance (fast incremental over old bounds + moved verts when valid)
         AABB3d box;
         for (const auto& v : newVerts) box.expand(v.position);
         double diag = box.valid() ? length(sub(box.max, box.min)) : 0.0;
@@ -255,49 +281,42 @@ PGStatus pg_mesh_transform_vertices(
         double areaTol = lenTol * lenTol;
         double planarityTol = std::max(1e-7, diag * 1e-8);
 
-        // Collect affected faces (only faces incident to moved vertices can warp or degenerate)
-        std::unordered_set<uint32_t> affectedFaces;
-        std::unordered_set<uint32_t> affectedEdges;
-        affectedFaces.reserve(movedVerts.size() * 6);
-        affectedEdges.reserve(movedVerts.size() * 6);
+        // Collect affected faces & edges using flat byte flags (zero hash-table allocations!)
+        std::vector<uint8_t> faceSeen(mesh->faces.size(), 0);
+        std::vector<uint8_t> edgeSeen(mesh->edges.size(), 0);
+        std::vector<uint32_t> affectedFaces;
+        std::vector<uint32_t> affectedEdges;
+        affectedFaces.reserve(movedVerts.size() * 4);
+        affectedEdges.reserve(movedVerts.size() * 4);
         for (uint32_t vi : movedVerts) {
             if (vi < mesh->vertexCorners.size()) {
                 for (uint32_t ci : mesh->vertexCorners[vi]) {
                     uint32_t fi = mesh->cornerFace[ci];
-                    if (fi != kInvalidIdx) affectedFaces.insert(fi);
+                    if (fi != kInvalidIdx && !faceSeen[fi]) {
+                        faceSeen[fi] = 1;
+                        affectedFaces.push_back(fi);
+                    }
                 }
             }
             if (vi < mesh->vertexEdges.size()) {
                 for (uint32_t ei : mesh->vertexEdges[vi]) {
-                    affectedEdges.insert(ei);
+                    if (!edgeSeen[ei]) {
+                        edgeSeen[ei] = 1;
+                        affectedEdges.push_back(ei);
+                    }
                 }
             }
         }
 
-        // Check which affected non-triangle faces became warped beyond tolerance
-        std::unordered_set<uint32_t> warpedFaces;
-        std::vector<PGVec3d> fPts;
-        for (uint32_t fi : affectedFaces) {
-            const auto& f = mesh->faces[fi];
-            if (f.cornerCount <= 3) continue;
-            fPts.resize(f.cornerCount);
-            for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                uint32_t vi = mesh->cornerVert[f.cornerStart + k];
-                fPts[k] = newVerts[vi].position;
-            }
-            PGVec3d fn = computeNewellNormal(fPts);
-            if (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol)) {
-                warpedFaces.insert(fi);
-            }
-        }
-        bool anyWarped = !warpedFaces.empty();
-
-        // Fast O(affected) validation on all affected edges and non-warped affected faces
+        // Single-pass O(affected) edge & face validation + warp detection (zero hash sets, single Newell normal!)
         DiagBuilder db;
+        const size_t nVerts = mesh->vertices.size();
         for (uint32_t ei : affectedEdges) {
             const auto& e = mesh->edges[ei];
-            uint32_t v0i = mesh->vertIndex.at(e.v0);
-            uint32_t v1i = mesh->vertIndex.at(e.v1);
+            uint32_t v0i = (e.v0 >= 1 && e.v0 <= nVerts && mesh->vertices[e.v0 - 1].id == e.v0)
+                ? static_cast<uint32_t>(e.v0 - 1) : mesh->vertIndex.at(e.v0);
+            uint32_t v1i = (e.v1 >= 1 && e.v1 <= nVerts && mesh->vertices[e.v1 - 1].id == e.v1)
+                ? static_cast<uint32_t>(e.v1 - 1) : mesh->vertIndex.at(e.v1);
             double d = dist(newVerts[v0i].position, newVerts[v1i].position);
             if (d <= lenTol) {
                 db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, d, lenTol, "Transform collapsed edge below length tolerance");
@@ -305,8 +324,11 @@ PGStatus pg_mesh_transform_vertices(
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
         }
+
+        std::unordered_set<uint32_t> warpedFaces;
+        std::vector<PGVec3d> fPts;
+        fPts.reserve(8);
         for (uint32_t fi : affectedFaces) {
-            if (warpedFaces.count(fi)) continue;
             const auto& f = mesh->faces[fi];
             fPts.resize(f.cornerCount);
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
@@ -314,6 +336,10 @@ PGStatus pg_mesh_transform_vertices(
                 fPts[k] = newVerts[vi].position;
             }
             PGVec3d fn = computeNewellNormal(fPts);
+            if (f.cornerCount > 3 && (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol))) {
+                warpedFaces.insert(fi);
+                continue;
+            }
             double area = computePolygonArea(fPts, fn);
             if (lengthSq(fn) < 0.5 || area <= areaTol) {
                 db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Transform created zero-area face");
@@ -326,6 +352,7 @@ PGStatus pg_mesh_transform_vertices(
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
         }
+        bool anyWarped = !warpedFaces.empty();
 
         // Fast topology-preserving path when no polygon warped (zero-rebuild shared topology clone!)
         if (!anyWarped) {

@@ -24,65 +24,35 @@ public enum ArtDecoMetropolisGenerators {
         let H = max(5.0, min(height, 80.0))
         let tierCount = max(2, min(tiers, 6))
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
-
-        func appendBox(center: SIMD3<Double>, size: SIMD3<Double>, slot: UInt32) {
-            let hx = size.x * 0.5, hy = size.y * 0.5, hz = size.z * 0.5
-            let local: [SIMD3<Double>] = [
-                SIMD3(-hx, -hy, -hz), SIMD3( hx, -hy, -hz), SIMD3( hx,  hy, -hz), SIMD3(-hx,  hy, -hz),
-                SIMD3(-hx, -hy,  hz), SIMD3( hx, -hy,  hz), SIMD3( hx,  hy,  hz), SIMD3(-hx,  hy,  hz)
-            ]
-            let base = UInt32(positions.count)
-            for p in local { positions.append(center + p) }
-            let quads: [[UInt32]] = [
-                [base+0, base+3, base+2, base+1],
-                [base+4, base+5, base+6, base+7],
-                [base+0, base+1, base+5, base+4],
-                [base+3, base+7, base+6, base+2],
-                [base+0, base+4, base+7, base+3],
-                [base+1, base+2, base+6, base+5]
-            ]
-            let uvs: [SIMD2<Float>] = [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)]
-            for q in quads {
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: q)
-                cornerUVs.append(contentsOf: uvs)
-                faceSlots.append(slot); faceSmooth.append(false)
-            }
-        }
+        var mb = SmoothMeshBuilder()
 
         func appendCylinderY(cx: Double, cz: Double, y0: Double, y1: Double, r0: Double, r1: Double, sides: Int, slot: UInt32) {
-            let c0 = UInt32(positions.count); positions.append(SIMD3(cx, y0, cz))
-            let c1 = UInt32(positions.count); positions.append(SIMD3(cx, y1, cz))
-            let ring0 = UInt32(positions.count)
+            let c0 = UInt32(mb.positions.count); mb.positions.append(SIMD3(cx, y0, cz))
+            let c1 = UInt32(mb.positions.count); mb.positions.append(SIMD3(cx, y1, cz))
+            let ring0 = UInt32(mb.positions.count)
             for s in 0..<sides {
                 let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(SIMD3(cx + r0 * cos(a), y0, cz + r0 * sin(a)))
+                mb.positions.append(SIMD3(cx + r0 * cos(a), y0, cz + r0 * sin(a)))
             }
-            let ring1 = UInt32(positions.count)
+            let ring1 = UInt32(mb.positions.count)
             for s in 0..<sides {
                 let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(SIMD3(cx + r1 * cos(a), y1, cz + r1 * sin(a)))
+                mb.positions.append(SIMD3(cx + r1 * cos(a), y1, cz + r1 * sin(a)))
             }
             for s in 0..<sides {
                 let sn = (s + 1) % sides
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [ring0 + UInt32(s), ring1 + UInt32(s), ring1 + UInt32(sn), ring0 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(0,1), SIMD2(1,1), SIMD2(1,0)])
-                faceSlots.append(slot); faceSmooth.append(true)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c0, ring0 + UInt32(s), ring0 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,0), SIMD2(1,0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c1, ring1 + UInt32(sn), ring1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(slot); faceSmooth.append(false)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [ring0 + UInt32(s), ring1 + UInt32(s), ring1 + UInt32(sn), ring0 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(0,1), SIMD2(1,1), SIMD2(1,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(true)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c0, ring0 + UInt32(s), ring0 + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,0), SIMD2(1,0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [c1, ring1 + UInt32(sn), ring1 + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
             }
         }
 
@@ -102,14 +72,14 @@ public enum ArtDecoMetropolisGenerators {
             topTierD = td
 
             // Main masonry setback core (Slot 0)
-            appendBox(center: SIMD3(0.0, curY + tierH * 0.5, 0.0), size: SIMD3(tw, tierH, td), slot: 0)
+            mb.appendBox(center: SIMD3(0.0, curY + tierH * 0.5, 0.0), size: SIMD3(tw, tierH, td), slot: 0)
 
             // Signature Art-Deco stepped corner piers & metallic cornice trim (Slot 0 & Slot 2)
             let pierW = tw * 0.14
             let pierD = td * 0.14
             for sx in [-1.0, 1.0] {
                 for sz in [-1.0, 1.0] {
-                    appendBox(
+                    mb.appendBox(
                         center: SIMD3(sx * (tw * 0.5 - pierW * 0.35), curY + tierH * 0.52, sz * (td * 0.5 - pierD * 0.35)),
                         size: SIMD3(pierW, tierH * 1.04, pierD),
                         slot: 0
@@ -117,7 +87,7 @@ public enum ArtDecoMetropolisGenerators {
                 }
             }
             // Gold/Chrome Art-Deco Cornice Band crowning each setback tier (Slot 2)
-            appendBox(center: SIMD3(0.0, curY + tierH - 0.08, 0.0), size: SIMD3(tw * 1.04, 0.18, td * 1.04), slot: 2)
+            mb.appendBox(center: SIMD3(0.0, curY + tierH - 0.08, 0.0), size: SIMD3(tw * 1.04, 0.18, td * 1.04), slot: 2)
 
             // Illuminated Vertical Art-Deco Window Ribbons on Front (+Z), Back (-Z), Left (-X), Right (+X) (Slot 1)
             let winCols = max(2, 5 - t)
@@ -132,11 +102,11 @@ public enum ArtDecoMetropolisGenerators {
                 let stripW = (spanW / Double(winCols)) * 0.44
                 let stripD = (spanD / Double(winCols)) * 0.44
                 // +Z and -Z facades
-                appendBox(center: SIMD3(wx, winY,  td * 0.502), size: SIMD3(stripW, winH, 0.08), slot: 1)
-                appendBox(center: SIMD3(wx, winY, -td * 0.502), size: SIMD3(stripW, winH, 0.08), slot: 1)
+                mb.appendBox(center: SIMD3(wx, winY,  td * 0.502), size: SIMD3(stripW, winH, 0.08), slot: 1)
+                mb.appendBox(center: SIMD3(wx, winY, -td * 0.502), size: SIMD3(stripW, winH, 0.08), slot: 1)
                 // +X and -X facades
-                appendBox(center: SIMD3( tw * 0.502, winY, wz), size: SIMD3(0.08, winH, stripD), slot: 1)
-                appendBox(center: SIMD3(-tw * 0.502, winY, wz), size: SIMD3(0.08, winH, stripD), slot: 1)
+                mb.appendBox(center: SIMD3( tw * 0.502, winY, wz), size: SIMD3(0.08, winH, stripD), slot: 1)
+                mb.appendBox(center: SIMD3(-tw * 0.502, winY, wz), size: SIMD3(0.08, winH, stripD), slot: 1)
             }
 
             curY += tierH
@@ -150,9 +120,9 @@ public enum ArtDecoMetropolisGenerators {
             let ch = crownTotalH / Double(crownLevels)
             let cw = topTierW * (0.86 - f * 0.48)
             let cd = topTierD * (0.86 - f * 0.48)
-            appendBox(center: SIMD3(0.0, curY + ch * 0.5, 0.0), size: SIMD3(cw, ch, cd), slot: 2)
+            mb.appendBox(center: SIMD3(0.0, curY + ch * 0.5, 0.0), size: SIMD3(cw, ch, cd), slot: 2)
             // Illuminated sunburst crown accent band (Slot 1)
-            appendBox(center: SIMD3(0.0, curY + ch * 0.55, 0.0), size: SIMD3(cw * 1.03, ch * 0.28, cd * 1.03), slot: 1)
+            mb.appendBox(center: SIMD3(0.0, curY + ch * 0.55, 0.0), size: SIMD3(cw * 1.03, ch * 0.28, cd * 1.03), slot: 1)
             curY += ch
         }
         // Soaring tapered needle antenna spire (Slot 2)
@@ -160,31 +130,7 @@ public enum ArtDecoMetropolisGenerators {
         appendCylinderY(cx: 0.0, cz: 0.0, y0: curY - 0.1, y1: curY + spireH * 0.45, r0: min(topTierW, topTierD) * 0.18, r1: min(topTierW, topTierD) * 0.08, sides: 16, slot: 2)
         appendCylinderY(cx: 0.0, cz: 0.0, y0: curY + spireH * 0.42, y1: H, r0: min(topTierW, topTierD) * 0.08, r1: 0.025, sides: 12, slot: 2)
 
-        let built = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get()
-        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faceIDs = mesh.faces.map(\.id)
-        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
-        }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        for sv: UInt32 in [1, 2] {
-            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
-            }
-            if !sIDs.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
-            }
-        }
-        return mesh
+        return try mb.build()
     }
 
     /// Generates a watertight, manifold 3-slot 1930s Art-Deco Chrome Streamliner Rocket Ship standing upright on 3 swept tail fins resting on Y = 0!
@@ -200,31 +146,26 @@ public enum ArtDecoMetropolisGenerators {
         let R = max(0.30, min(radius, 5.0))
         let segs = max(16, min(segments, 48))
 
-        var positions: [SIMD3<Double>] = []
-        var faceCounts: [UInt32] = []
-        var faceIndices: [UInt32] = []
-        var cornerUVs: [SIMD2<Float>] = []
-        var faceSlots: [UInt32] = []
-        var faceSmooth: [Bool] = []
+        var mb = SmoothMeshBuilder()
 
         func addRevolvedShell(profile: [(r: Double, y: Double)], slot: UInt32, smooth: Bool = true) {
             let nP = profile.count
-            let botIdx = UInt32(positions.count); positions.append(SIMD3(0.0, profile[0].y, 0.0))
-            let rStart = UInt32(positions.count)
+            let botIdx = UInt32(mb.positions.count); mb.positions.append(SIMD3(0.0, profile[0].y, 0.0))
+            let rStart = UInt32(mb.positions.count)
             for pt in profile {
                 for s in 0..<segs {
                     let a = (Double(s) / Double(segs)) * 2.0 * .pi
-                    positions.append(SIMD3(pt.r * cos(a), pt.y, pt.r * sin(a)))
+                    mb.positions.append(SIMD3(pt.r * cos(a), pt.y, pt.r * sin(a)))
                 }
             }
-            let topIdx = UInt32(positions.count); positions.append(SIMD3(0.0, profile[nP - 1].y, 0.0))
+            let topIdx = UInt32(mb.positions.count); mb.positions.append(SIMD3(0.0, profile[nP - 1].y, 0.0))
 
             for s in 0..<segs {
                 let sn = (s + 1) % segs
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [botIdx, rStart + UInt32(s), rStart + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(0, 0), SIMD2(1, 0)])
-                faceSlots.append(slot); faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [botIdx, rStart + UInt32(s), rStart + UInt32(sn)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(0, 0), SIMD2(1, 0)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
             }
             for j in 0..<(nP - 1) {
                 let r0 = rStart + UInt32(j * segs)
@@ -235,56 +176,19 @@ public enum ArtDecoMetropolisGenerators {
                     let sn = (s + 1) % segs
                     let u0 = Float(s) / Float(segs)
                     let u1 = Float(s + 1) / Float(segs)
-                    faceCounts.append(4)
-                    faceIndices.append(contentsOf: [r0 + UInt32(s), r1 + UInt32(s), r1 + UInt32(sn), r0 + UInt32(sn)])
-                    cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u0, v1), SIMD2(u1, v1), SIMD2(u1, v0)])
-                    faceSlots.append(slot); faceSmooth.append(smooth)
+                    mb.faceCounts.append(4)
+                    mb.faceIndices.append(contentsOf: [r0 + UInt32(s), r1 + UInt32(s), r1 + UInt32(sn), r0 + UInt32(sn)])
+                    mb.cornerUVs.append(contentsOf: [SIMD2(u0, v0), SIMD2(u0, v1), SIMD2(u1, v1), SIMD2(u1, v0)])
+                    mb.faceSlots.append(slot); mb.faceSmooth.append(smooth)
                 }
             }
             let lastR = rStart + UInt32((nP - 1) * segs)
             for s in 0..<segs {
                 let sn = (s + 1) % segs
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [topIdx, lastR + UInt32(sn), lastR + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(1, 1), SIMD2(0, 1)])
-                faceSlots.append(slot); faceSmooth.append(false)
-            }
-        }
-
-        func appendCylinder(p0: SIMD3<Double>, p1: SIMD3<Double>, r0: Double, r1: Double, sides: Int, slot: UInt32) {
-            let axis = p1 - p0
-            let len = simd_length(axis)
-            guard len > 1e-6 else { return }
-            let dir = axis / len
-            let upRef = abs(dir.y) < 0.92 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-            let right = simd_normalize(simd_cross(upRef, dir))
-            let fwd = simd_cross(dir, right)
-            let c0 = UInt32(positions.count); positions.append(p0)
-            let c1 = UInt32(positions.count); positions.append(p1)
-            let ring0 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p0 + (right * cos(a) + fwd * sin(a)) * r0)
-            }
-            let ring1 = UInt32(positions.count)
-            for s in 0..<sides {
-                let a = (Double(s) / Double(sides)) * 2.0 * .pi
-                positions.append(p1 + (right * cos(a) + fwd * sin(a)) * r1)
-            }
-            for s in 0..<sides {
-                let sn = (s + 1) % sides
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [ring0 + UInt32(s), ring0 + UInt32(sn), ring1 + UInt32(sn), ring1 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(slot); faceSmooth.append(true)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c0, ring0 + UInt32(sn), ring0 + UInt32(s)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
-                faceSlots.append(slot); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [c1, ring1 + UInt32(s), ring1 + UInt32(sn)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,1), SIMD2(1,1)])
-                faceSlots.append(slot); faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [topIdx, lastR + UInt32(sn), lastR + UInt32(s)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(1, 1), SIMD2(0, 1)])
+                mb.faceSlots.append(slot); mb.faceSmooth.append(false)
             }
         }
 
@@ -364,41 +268,41 @@ public enum ArtDecoMetropolisGenerators {
                 (R * 0.42, hullBotY + hullLen * 0.04)
             ]
             let nF = finOutline.count
-            let sideA = UInt32(positions.count)
+            let sideA = UInt32(mb.positions.count)
             for pt in finOutline {
-                positions.append(radDir * pt.rad + SIMD3(0, pt.y, 0) + tanDir * finHalfT)
+                mb.positions.append(radDir * pt.rad + SIMD3(0, pt.y, 0) + tanDir * finHalfT)
             }
-            let sideB = UInt32(positions.count)
+            let sideB = UInt32(mb.positions.count)
             for pt in finOutline {
-                positions.append(radDir * pt.rad + SIMD3(0, pt.y, 0) - tanDir * finHalfT)
+                mb.positions.append(radDir * pt.rad + SIMD3(0, pt.y, 0) - tanDir * finHalfT)
             }
             // Side A & B fan triangles from centroid
             var cA = SIMD3<Double>.zero, cB = SIMD3<Double>.zero
             for i in 0..<nF {
-                cA += positions[Int(sideA) + i]
-                cB += positions[Int(sideB) + i]
+                cA += mb.positions[Int(sideA) + i]
+                cB += mb.positions[Int(sideB) + i]
             }
             cA /= Double(nF); cB /= Double(nF)
-            let centA = UInt32(positions.count); positions.append(cA)
-            let centB = UInt32(positions.count); positions.append(cB)
+            let centA = UInt32(mb.positions.count); mb.positions.append(cA)
+            let centB = UInt32(mb.positions.count); mb.positions.append(cB)
             for i in 0..<nF {
                 let inx = (i + 1) % nF
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [centA, sideA + UInt32(i), sideA + UInt32(inx)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,0), SIMD2(1,0)])
-                faceSlots.append(0); faceSmooth.append(false)
-                faceCounts.append(3)
-                faceIndices.append(contentsOf: [centB, sideB + UInt32(inx), sideB + UInt32(i)])
-                cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
-                faceSlots.append(0); faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [centA, sideA + UInt32(i), sideA + UInt32(inx)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(0,0), SIMD2(1,0)])
+                mb.faceSlots.append(0); mb.faceSmooth.append(false)
+                mb.faceCounts.append(3)
+                mb.faceIndices.append(contentsOf: [centB, sideB + UInt32(inx), sideB + UInt32(i)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0.5,0.5), SIMD2(1,0), SIMD2(0,0)])
+                mb.faceSlots.append(0); mb.faceSmooth.append(false)
                 // Edge quad stitching side A & side B
-                faceCounts.append(4)
-                faceIndices.append(contentsOf: [sideA + UInt32(inx), sideA + UInt32(i), sideB + UInt32(i), sideB + UInt32(inx)])
-                cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
-                faceSlots.append(0); faceSmooth.append(false)
+                mb.faceCounts.append(4)
+                mb.faceIndices.append(contentsOf: [sideA + UInt32(inx), sideA + UInt32(i), sideB + UInt32(i), sideB + UInt32(inx)])
+                mb.cornerUVs.append(contentsOf: [SIMD2(0,0), SIMD2(1,0), SIMD2(1,1), SIMD2(0,1)])
+                mb.faceSlots.append(0); mb.faceSmooth.append(false)
             }
             // Streamlined Art-Deco Fin-Tip Landing Pod resting cleanly on Y = 0 (Slot 1)
-            appendCylinder(
+            mb.appendCylinder(
                 p0: radDir * (R * 1.54) + SIMD3(0, 0.0, 0),
                 p1: radDir * (R * 1.54) + SIMD3(0, H * 0.14, 0),
                 r0: R * 0.12,
@@ -415,35 +319,11 @@ public enum ArtDecoMetropolisGenerators {
             let pIn = SIMD3<Double>(0.0, portY, zSign * R * 0.72)
             let pRim = SIMD3<Double>(0.0, portY, zSign * R * 0.96)
             let pGlass = SIMD3<Double>(0.0, portY, zSign * R * 0.99)
-            appendCylinder(p0: pIn, p1: pRim, r0: portR * 1.24, r1: portR * 1.22, sides: 20, slot: 1)
-            appendCylinder(p0: pIn, p1: pGlass, r0: portR * 0.94, r1: portR * 0.92, sides: 20, slot: 2)
+            mb.appendCylinder(p0: pIn, p1: pRim, r0: portR * 1.24, r1: portR * 1.22, sides: 20, slot: 1)
+            mb.appendCylinder(p0: pIn, p1: pGlass, r0: portR * 0.94, r1: portR * 0.92, sides: 20, slot: 2)
         }
 
-        let built = try MeshHandle.buildFromRaw(
-            id: MeshID(),
-            positions: positions,
-            faceCornerCounts: faceCounts,
-            faceVertexIndices: faceIndices,
-            cornerUVs: cornerUVs,
-            allowReadOnlyFallback: false
-        ).get()
-        var mesh = (try? built.mesh.recalculateNormals(outward: true).get().mesh) ?? built.mesh
-        let faceIDs = mesh.faces.map(\.id)
-        let smoothIDs = faceIDs.enumerated().compactMap { idx, fid in
-            (idx < faceSmooth.count && faceSmooth[idx]) ? fid : nil
-        }
-        if !smoothIDs.isEmpty {
-            mesh = try mesh.setFaceAttributes(faceIDs: smoothIDs, smooth: true).get().mesh
-        }
-        for sv: UInt32 in [1, 2] {
-            let sIDs = faceIDs.enumerated().compactMap { idx, fid in
-                (idx < faceSlots.count && faceSlots[idx] == sv) ? fid : nil
-            }
-            if !sIDs.isEmpty {
-                mesh = try mesh.setFaceAttributes(faceIDs: sIDs, materialSlot: sv).get().mesh
-            }
-        }
-        return mesh
+        return try mb.build()
     }
 }
 

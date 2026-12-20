@@ -1,10 +1,24 @@
-# MacPoly 9.5 Release Verification Report
+# MacPoly 9.6 Release Verification Report
 
 **Date:** 20 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.5 (**Full Blender Functional Parity Milestone!**)  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.6 (**Full Blender Functional Parity + Deep Performance Optimization & Codebase Slimming!**)  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
+
+---
+
+## 0. MacPoly V9.6 Deep Optimization & Codebase Slimming Summary
+
+| Optimization / Metric | V9.5 Baseline | V9.6 Optimized | Improvement |
+| --- | --- | --- | --- |
+| **Post-Render Node Compositor** (`1280×720` multi-node graph) | `2,568 ms` | **`27.0 – 53.5 ms`** | **48× – 92× faster** (fused 14-core kernel + O(1) sliding-window glare blur) |
+| **100 MiB `.macpoly` Atomic Save + `fsync`** (Release) | `169.11 ms` med | **`108.21 ms` med** | **1.56× faster** (parallel `.mpmesh` encode, single-pass SHA-256, parallel staging + verify) |
+| **250k Triangles Solid @ 1080p** (Release) | `6.97 ms` med / `10.89 ms` p95 | **`5.21 ms` med / `9.03 ms` p95** | **1.34× faster** (>190 FPS @ 1080p) |
+| **Local Proportional Edit 50k Tris** (C++20 Release) | `8.40 ms` med | **`7.87 ms` med** | **1.07× faster** (AABB early-reject, single-pass validation, multi-core `dispatch_apply_f` display triangulation + fast quad Newell normal) |
+| **1280×720 16 spp Ray-Traced AOV + Compositor** (`GrandBlenderParityShowcaseAtelier`) | Cold ~550+ ms | **`350.44 ms` warm** (`438 ms` cold) | **Pipelined GPU path tracing + 16×8 threadgroups + 4-way parallel AOV encoding + process-wide 8-entry HDRI LRU cache** |
+| **Total `Sources/` Codebase Size** | `153,560 lines` | **`146,558 lines`** | **`-7,002 net lines`** (`ProceduralMeshBuilder` / `SmoothMeshBuilder` deduplicating 40 generators + `MCPTools.swift` 98 handlers & 100 schemas consolidated, 0 feature loss) |
+| **Full Acceptance Suite (`./Scripts/check.sh all`)** | All PASS | **All PASS (`PolyMCPTests` 50/50 in 14.1s)** | **Zero regressions across all 278 MCP tools & all targets** |
 
 ---
 
