@@ -4026,6 +4026,75 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object"]
             )
+        ),
+        // V9.2 Blender Parity Animation Constraints & F-Curve Tools (268 Native MCP Tools!)
+        MCPToolSchema(
+            name: "constraint_add",
+            description: "Add a live Blender-parity Object Constraint (trackTo, copyLocation, copyRotation, copyScale, limitLocation, limitRotation, or orbitAround) to any camera, light, mesh, or empty.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
+                    "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
+                    "targetObject": MCPSchemaBuilder.string("Optional target object name or UUID (for trackTo, copyLocation/Rotation/Scale, orbitAround)."),
+                    "influence": MCPSchemaBuilder.number("Constraint blend influence 0..1 (default 1.0)."),
+                    "trackAxis": MCPSchemaBuilder.string("Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.", enumValues: ["-Z", "+Z", "+X", "-X", "+Y", "-Y"]),
+                    "upAxis": MCPSchemaBuilder.string("Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).", enumValues: ["x", "y", "z"]),
+                    "offset": MCPSchemaBuilder.vec3("World offset [x,y,z] for copyLocation."),
+                    "min": MCPSchemaBuilder.vec3("Minimum [x,y,z] clamp for limitLocation/limitRotation."),
+                    "max": MCPSchemaBuilder.vec3("Maximum [x,y,z] clamp for limitLocation/limitRotation."),
+                    "radius": MCPSchemaBuilder.number("Orbit radius in meters for orbitAround (default 3.0)."),
+                    "speedDegreesPerSecond": MCPSchemaBuilder.number("Angular velocity in deg/s for orbitAround (default 45.0)."),
+                    "phaseDegrees": MCPSchemaBuilder.number("Initial orbit angle phase in degrees (default 0.0).")
+                ],
+                required: ["object", "kind"]
+            )
+        ),
+        MCPToolSchema(
+            name: "constraint_list",
+            description: "List all active Object Constraints on an object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object name or UUID.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "constraint_remove",
+            description: "Remove an Object Constraint from an object by constraint UUID.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object name or UUID."),
+                    "constraintID": MCPSchemaBuilder.string("Constraint UUID to remove.")
+                ],
+                required: ["object", "constraintID"]
+            )
+        ),
+        MCPToolSchema(
+            name: "fcurve_apply_easing",
+            description: "Apply a Blender-parity F-Curve easing preset (step, linear, easeInOut, easeIn, easeOut, overshoot) across keyframes of an animation track.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "clip": MCPSchemaBuilder.string("Optional clip name or UUID (defaults to active clip)."),
+                    "object": MCPSchemaBuilder.string("Animated object name or UUID."),
+                    "property": MCPSchemaBuilder.string("Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation)."),
+                    "preset": MCPSchemaBuilder.string("Easing preset.", enumValues: ["step", "linear", "easeInOut", "easeIn", "easeOut", "overshoot"])
+                ],
+                required: ["object", "preset"]
+            )
+        ),
+        MCPToolSchema(
+            name: "fcurve_set_extrapolation",
+            description: "Set F-Curve extrapolation mode (constant, cycle, pingPong) on an animation track.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "clip": MCPSchemaBuilder.string("Optional clip name or UUID (defaults to active clip)."),
+                    "object": MCPSchemaBuilder.string("Animated object name or UUID."),
+                    "property": MCPSchemaBuilder.string("Channel property: translation, rotation, scale, lightIntensity, cameraFocalLength (default translation)."),
+                    "extrapolation": MCPSchemaBuilder.string("Extrapolation mode.", enumValues: ["constant", "cycle", "pingPong"])
+                ],
+                required: ["object", "extrapolation"]
+            )
         )
     ]
 
@@ -4444,6 +4513,13 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_symmetrize": return try await handleMeshSymmetrize(arguments)
             case "mesh_subdivide_faces": return try await handleMeshSubdivideFaces(arguments)
             case "mesh_proportional_transform": return try await handleMeshProportionalTransform(arguments)
+
+            // V9.2 Blender Parity Animation Constraints & F-Curves (268 Native MCP Tools!)
+            case "constraint_add": return try await handleConstraintAdd(arguments)
+            case "constraint_list": return try await handleConstraintList(arguments)
+            case "constraint_remove": return try await handleConstraintRemove(arguments)
+            case "fcurve_apply_easing": return try await handleFCurveApplyEasing(arguments)
+            case "fcurve_set_extrapolation": return try await handleFCurveSetExtrapolation(arguments)
 
             default:
                 return .error(
@@ -16847,6 +16923,171 @@ internal struct MCPToolRegistry: Sendable {
             "radius": .double(radius),
             "falloff": .string(falloff.rawValue),
             "vertexCount": .int(Int64(editRes.mesh.vertexCount))
+        ]))
+    }
+
+    // MARK: - V9.2 Animation Constraints & F-Curve Handlers
+
+    private func handleConstraintAdd(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let kindStr = try requireString("kind", in: args)
+        let influence = max(0.0, min(1.0, args["influence"]?.doubleValue ?? 1.0))
+        let targetID: ObjectID?
+        if let targetRef = args["targetObject"]?.stringValue, !targetRef.isEmpty {
+            targetID = try resolveObject(targetRef, in: snapshot).id
+        } else {
+            targetID = nil
+        }
+
+        let kind: ObjectConstraintKind
+        switch kindStr {
+        case "trackTo":
+            let ta = args["trackAxis"]?.stringValue.flatMap(TrackAimAxis.init(rawValue:)) ?? .negZ
+            let ua = (args["upAxis"]?.stringValue ?? "y").lowercased()
+            kind = .trackTo(targetObjectID: targetID, trackAxis: ta, upAxis: Axis3D(rawValue: ua) ?? .y)
+        case "copyLocation":
+            kind = .copyLocation(
+                targetObjectID: targetID,
+                useX: args["useX"]?.boolValue ?? true,
+                useY: args["useY"]?.boolValue ?? true,
+                useZ: args["useZ"]?.boolValue ?? true,
+                offset: args["offset"]?.vec3Value ?? .zero
+            )
+        case "copyRotation":
+            kind = .copyRotation(
+                targetObjectID: targetID,
+                useX: args["useX"]?.boolValue ?? true,
+                useY: args["useY"]?.boolValue ?? true,
+                useZ: args["useZ"]?.boolValue ?? true
+            )
+        case "copyScale":
+            kind = .copyScale(
+                targetObjectID: targetID,
+                useX: args["useX"]?.boolValue ?? true,
+                useY: args["useY"]?.boolValue ?? true,
+                useZ: args["useZ"]?.boolValue ?? true
+            )
+        case "limitLocation":
+            kind = .limitLocation(min: args["min"]?.vec3Value, max: args["max"]?.vec3Value)
+        case "limitRotation":
+            kind = .limitRotation(minDegrees: args["min"]?.vec3Value, maxDegrees: args["max"]?.vec3Value)
+        case "orbitAround":
+            let r = args["radius"]?.doubleValue ?? 3.0
+            let sp = args["speedDegreesPerSecond"]?.doubleValue ?? 45.0
+            let ax = Axis3D(rawValue: (args["upAxis"]?.stringValue ?? "y").lowercased()) ?? .y
+            let ph = args["phaseDegrees"]?.doubleValue ?? 0.0
+            kind = .orbitAround(targetObjectID: targetID, radius: r, speedDegreesPerSecond: sp, axis: ax, phaseDegrees: ph)
+        default:
+            throw MCPToolError(code: "INVALID_CONSTRAINT_KIND", message: "Unsupported constraint kind '\(kindStr)'.")
+        }
+
+        let constraint = ObjectConstraint(influence: influence, kind: kind)
+        _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add \(kind.displayName)")
+        return .json(.object([
+            "constraintID": .string(constraint.id.uuidString),
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "kind": .string(kind.schemaName),
+            "influence": .double(constraint.influence)
+        ]))
+    }
+
+    private func handleConstraintList(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let list: [JSONValue] = obj.constraints.map { c in
+            .object([
+                "constraintID": .string(c.id.uuidString),
+                "name": .string(c.name),
+                "kind": .string(c.kind.schemaName),
+                "enabled": .bool(c.enabled),
+                "influence": .double(c.influence)
+            ])
+        }
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "count": .int(Int64(list.count)),
+            "constraints": .array(list)
+        ]))
+    }
+
+    private func handleConstraintRemove(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        guard let cid = UUID(uuidString: try requireString("constraintID", in: args)) else {
+            throw MCPToolError(code: "INVALID_UUID", message: "Invalid constraintID UUID.")
+        }
+        _ = try await host.applyCommand(.removeConstraint(objectID: obj.id, constraintID: cid), label: "Remove Constraint")
+        return .json(.object([
+            "removed": .bool(true),
+            "constraintID": .string(cid.uuidString)
+        ]))
+    }
+
+    private func resolveClipAndTrack(_ args: [String: JSONValue], in snapshot: DocumentSnapshot) throws -> (AnimationClip, AnimationTrack) {
+        let clip: AnimationClip
+        if let clipRef = args["clip"]?.stringValue, !clipRef.isEmpty {
+            if let uuid = ClipID(uuidString: clipRef), let found = snapshot.clips[uuid] {
+                clip = found
+            } else if let found = snapshot.clips.values.first(where: { $0.name == clipRef }) {
+                clip = found
+            } else {
+                throw MCPToolError(code: "CLIP_NOT_FOUND", message: "Animation clip '\(clipRef)' not found.")
+            }
+        } else if let activeID = snapshot.renderSettings.activeClipID, let active = snapshot.clips[activeID] {
+            clip = active
+        } else if let first = snapshot.clips.values.first {
+            clip = first
+        } else {
+            throw MCPToolError(code: "CLIP_NOT_FOUND", message: "No animation clip exists in this scene.")
+        }
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let prop = (args["property"]?.stringValue ?? "translation").lowercased()
+        let target: TrackTarget
+        switch prop {
+        case "translation", "position": target = .objectTranslation(obj.id)
+        case "rotation": target = .objectRotation(obj.id)
+        case "scale": target = .objectScale(obj.id)
+        case "lightintensity", "intensity": target = .lightIntensity(obj.id)
+        case "camerafocallength", "focallength": target = .cameraFocalLength(obj.id)
+        default: target = .objectTranslation(obj.id)
+        }
+        guard let track = clip.tracks.first(where: { $0.target == target }) else {
+            throw MCPToolError(code: "TRACK_NOT_FOUND", message: "No '\(prop)' animation track found on '\(obj.name)' in clip '\(clip.name)'.")
+        }
+        return (clip, track)
+    }
+
+    private func handleFCurveApplyEasing(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (clip, track) = try resolveClipAndTrack(args, in: snapshot)
+        let presetStr = try requireString("preset", in: args)
+        guard let preset = FCurveEasingPreset(rawValue: presetStr) else {
+            throw MCPToolError(code: "INVALID_EASING", message: "Unknown easing preset '\(presetStr)'.")
+        }
+        _ = try await host.applyCommand(.applyTrackEasing(clipID: clip.id, trackID: track.id, preset: preset), label: "Apply \(preset.displayName)")
+        return .json(.object([
+            "clipID": .string(clip.id.uuidString),
+            "trackID": .string(track.id.uuidString),
+            "preset": .string(preset.rawValue),
+            "keyframeCount": .int(Int64(track.keyframes.count))
+        ]))
+    }
+
+    private func handleFCurveSetExtrapolation(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (clip, track) = try resolveClipAndTrack(args, in: snapshot)
+        let extStr = try requireString("extrapolation", in: args)
+        guard let extrap = TrackExtrapolation(rawValue: extStr) else {
+            throw MCPToolError(code: "INVALID_EXTRAPOLATION", message: "Unknown extrapolation mode '\(extStr)'.")
+        }
+        _ = try await host.applyCommand(.setTrackExtrapolation(clipID: clip.id, trackID: track.id, extrapolation: extrap), label: "Set Extrapolation \(extrap.displayName)")
+        return .json(.object([
+            "clipID": .string(clip.id.uuidString),
+            "trackID": .string(track.id.uuidString),
+            "extrapolation": .string(extrap.rawValue)
         ]))
     }
 

@@ -7,6 +7,9 @@ import PolyEvaluation
 public struct TimelineWorkspaceView: View {
     @Bindable var editorState: DocumentEditorState
     @State private var showValueCurves: Bool = false
+    @State private var showChannelX: Bool = true
+    @State private var showChannelY: Bool = true
+    @State private var showChannelZ: Bool = true
     @State private var replaceCollidingKeys: Bool = true
     @State private var newClipName: String = "Turn"
     @State private var showingCreateClipPopover: Bool = false
@@ -361,7 +364,7 @@ public struct TimelineWorkspaceView: View {
         .frame(height: 24)
     }
 
-    // MARK: - Value Curves & Tangent Editor (ANIM-02)
+    // MARK: - V9.2 Interactive Multi-Channel F-Curve Graph Editor (ANIM-02)
 
     private var valueCurvesView: some View {
         let clip = editorState.activeClip
@@ -372,9 +375,58 @@ public struct TimelineWorkspaceView: View {
 
         return VStack(spacing: 0) {
             if let clip, let track {
-                HStack(spacing: 10) {
-                    Text("Curve: \(editorState.snapshot.objects[track.target.objectID]?.name ?? "Object") · \(targetDisplayName(track.target))")
-                        .font(.caption.weight(.semibold))
+                HStack(spacing: 8) {
+                    // Track Picker
+                    Picker("Track", selection: Binding<TrackID?>(
+                        get: { track.id },
+                        set: { editorState.selectedTrackID = $0 }
+                    )) {
+                        ForEach(clip.tracks, id: \.id) { t in
+                            Text("\(editorState.snapshot.objects[t.target.objectID]?.name ?? "Object") · \(targetDisplayName(t.target))")
+                                .tag(TrackID?.some(t.id))
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .frame(maxWidth: 200)
+
+                    // Channel visibility toggles (X / Y / Z)
+                    if track.target.expectedComponentCount >= 3 {
+                        HStack(spacing: 3) {
+                            Toggle("X", isOn: $showChannelX).toggleStyle(.button).tint(.red).controlSize(.mini)
+                            Toggle("Y", isOn: $showChannelY).toggleStyle(.button).tint(.green).controlSize(.mini)
+                            Toggle("Z", isOn: $showChannelZ).toggleStyle(.button).tint(.blue).controlSize(.mini)
+                        }
+                    }
+
+                    // 1-Click F-Curve Easing Presets
+                    Menu {
+                        ForEach(FCurveEasingPreset.allCases, id: \.self) { preset in
+                            Button(preset.displayName) {
+                                _ = editorState.commit(.applyTrackEasing(clipID: clip.id, trackID: track.id, preset: preset))
+                            }
+                        }
+                    } label: {
+                        Label("Easing", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    }
+                    .controlSize(.mini)
+                    .help("Apply an F-Curve easing preset to all keyframes on this track")
+
+                    // Extrapolation Mode
+                    Picker("Extrapolation", selection: Binding(
+                        get: { track.extrapolation },
+                        set: { mode in
+                            _ = editorState.commit(.setTrackExtrapolation(clipID: clip.id, trackID: track.id, extrapolation: mode))
+                        }
+                    )) {
+                        ForEach(TrackExtrapolation.allCases, id: \.self) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .frame(width: 96)
+
                     if let firstSelKeyID = editorState.selectedKeyIDs.first,
                        let key = track.keyframes.first(where: { $0.id == firstSelKeyID }) {
                         Picker("Interpolation", selection: Binding(
@@ -388,16 +440,17 @@ public struct TimelineWorkspaceView: View {
                             if case .objectRotation = track.target {
                                 // Quaternion cubic disabled per ANIM-02
                             } else {
-                                Text("Cubic Hermite").tag(InterpolationMode.cubicHermite)
+                                Text("Cubic").tag(InterpolationMode.cubicHermite)
                             }
                         }
+                        .labelsHidden()
                         .controlSize(.mini)
-                        .frame(width: 190)
+                        .frame(width: 80)
 
                         if key.interpolation == .cubicHermite {
                             let curOut = key.outTangent?.first ?? 0.0
                             HStack(spacing: 4) {
-                                Text("Out Slope").font(.caption2)
+                                Text("Slope").font(.caption2).foregroundStyle(.secondary)
                                 Slider(value: Binding(
                                     get: { curOut },
                                     set: { v in
@@ -406,7 +459,7 @@ public struct TimelineWorkspaceView: View {
                                         _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, outTangent: .some(vec)))
                                     }
                                 ), in: -10...10)
-                                .frame(width: 100)
+                                .frame(width: 78)
                                 Text(String(format: "%.1f", curOut)).font(.caption2.monospacedDigit())
                             }
                         }
@@ -418,108 +471,142 @@ public struct TimelineWorkspaceView: View {
 
                 Divider()
 
-                Canvas { context, size in
-                    let padX: CGFloat = 20
+                GeometryReader { geo in
+                    let padX: CGFloat = 34
                     let padY: CGFloat = 14
-                    let w = max(20, size.width - padX * 2)
-                    let h = max(20, size.height - padY * 2)
+                    let plotW = max(20, geo.size.width - padX - 16)
+                    let plotH = max(20, geo.size.height - padY * 2)
+                    let channelMask = [showChannelX, showChannelY, showChannelZ]
 
-                    // Grid midline
-                    var zeroLine = Path()
-                    zeroLine.move(to: CGPoint(x: padX, y: padY + h * 0.5))
-                    zeroLine.addLine(to: CGPoint(x: padX + w, y: padY + h * 0.5))
-                    context.stroke(zeroLine, with: .color(.secondary.opacity(0.35)), lineWidth: 1)
-
-                    // Sample curve across 64 subdivisions
-                    let samples = 64
-                    var minV = -1.0
-                    var maxV = 1.0
-                    var sampledValues: [[Double]] = []
-                    for i in 0...samples {
-                        let frac = Double(i) / Double(samples)
-                        let f = Double(startF) + frac * Double(endF - startF)
-                        let tick = TimeClock.secondsToTicks(f / Double(fps))
-                        let vals: [Double]
-                        switch track.target {
-                        case .objectTranslation, .objectScale, .jointTranslation:
-                            let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero)
-                            vals = [v.x, v.y, v.z]
-                        case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
-                            let s = AnimationEvaluator.sampleScalar(track: track, at: tick, defaultValue: 0)
-                            vals = [s]
-                        case .objectRotation, .jointRotation:
-                            let q = AnimationEvaluator.sampleQuaternion(track: track, at: tick, defaultValue: .identity)
-                            let deg = q.toEulerXYZDegrees()
-                            vals = [deg.x, deg.y, deg.z]
+                    Canvas { context, _ in
+                        // Background subtle grid lines (5 horizontal rules)
+                        for row in 0...4 {
+                            let y = padY + plotH * CGFloat(row) / 4.0
+                            var grid = Path()
+                            grid.move(to: CGPoint(x: padX, y: y))
+                            grid.addLine(to: CGPoint(x: padX + plotW, y: y))
+                            context.stroke(grid, with: .color(.secondary.opacity(row == 2 ? 0.30 : 0.14)), lineWidth: row == 2 ? 1.0 : 0.6)
                         }
-                        for v in vals where v.isFinite {
-                            minV = min(minV, v)
-                            maxV = max(maxV, v)
-                        }
-                        sampledValues.append(vals)
-                    }
 
-                    let span = max(maxV - minV, 0.01)
-                    let colors: [Color] = [.red, .green, .blue]
-                    let compCount = sampledValues.first?.count ?? 1
-
-                    for comp in 0..<compCount {
-                        var curvePath = Path()
+                        // Sample curve across 96 subdivisions for smooth visual accuracy
+                        let samples = 96
+                        var minV = -1.0
+                        var maxV = 1.0
+                        var sampledValues: [[Double]] = []
+                        sampledValues.reserveCapacity(samples + 1)
                         for i in 0...samples {
-                            let x = padX + w * CGFloat(i) / CGFloat(samples)
-                            let val = sampledValues[i][comp]
-                            let normY = (val - minV) / span
-                            let y = padY + h * CGFloat(1.0 - normY)
-                            if i == 0 { curvePath.move(to: CGPoint(x: x, y: y)) } else { curvePath.addLine(to: CGPoint(x: x, y: y)) }
+                            let frac = Double(i) / Double(samples)
+                            let f = Double(startF) + frac * Double(endF - startF)
+                            let tick = TimeClock.secondsToTicks(f / Double(fps))
+                            let vals: [Double]
+                            switch track.target {
+                            case .objectTranslation, .objectScale, .jointTranslation:
+                                let v = AnimationEvaluator.sampleVec3(track: track, at: tick, defaultValue: .zero)
+                                vals = [v.x, v.y, v.z]
+                            case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
+                                let s = AnimationEvaluator.sampleScalar(track: track, at: tick, defaultValue: 0)
+                                vals = [s]
+                            case .objectRotation, .jointRotation:
+                                let q = AnimationEvaluator.sampleQuaternion(track: track, at: tick, defaultValue: .identity)
+                                let deg = q.toEulerXYZDegrees()
+                                vals = [deg.x, deg.y, deg.z]
+                            }
+                            for (ci, v) in vals.enumerated() where v.isFinite {
+                                if vals.count == 1 || channelMask[ci % 3] {
+                                    minV = min(minV, v)
+                                    maxV = max(maxV, v)
+                                }
+                            }
+                            sampledValues.append(vals)
                         }
-                        context.stroke(curvePath, with: .color(colors[comp % colors.count]), lineWidth: 1.75)
-                    }
 
-                    // Keyframe dots + tangent handles
-                    for key in track.keyframes {
-                        let fPos = TimeClock.ticksToFrame(key.tick, fps: fps)
-                        let x = padX + w * CGFloat((fPos - Double(startF)) / Double(max(1, endF - startF)))
-                        let firstVal: Double
-                        switch key.value {
-                        case .scalar(let s): firstVal = s
-                        case .vec3(let v): firstVal = v.x
-                        case .quat(let q): firstVal = q.toEulerXYZDegrees().x
+                        let span = max(maxV - minV, 0.01)
+                        // Draw Y-axis max / min labels
+                        context.draw(
+                            Text(String(format: "%.1f", maxV)).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.secondary),
+                            at: CGPoint(x: 16, y: padY + 4)
+                        )
+                        context.draw(
+                            Text(String(format: "%.1f", minV)).font(.system(size: 8.5, design: .monospaced)).foregroundStyle(.secondary),
+                            at: CGPoint(x: 16, y: padY + plotH - 4)
+                        )
+
+                        let colors: [Color] = [AppleStudioPalette.axisX, AppleStudioPalette.axisY, AppleStudioPalette.axisZ]
+                        let compCount = sampledValues.first?.count ?? 1
+
+                        for comp in 0..<compCount {
+                            if compCount >= 3 && !channelMask[comp % 3] { continue }
+                            var curvePath = Path()
+                            for i in 0...samples {
+                                let x = padX + plotW * CGFloat(i) / CGFloat(samples)
+                                let val = sampledValues[i][comp]
+                                let normY = (val - minV) / span
+                                let y = padY + plotH * CGFloat(1.0 - normY)
+                                if i == 0 { curvePath.move(to: CGPoint(x: x, y: y)) } else { curvePath.addLine(to: CGPoint(x: x, y: y)) }
+                            }
+                            context.stroke(curvePath, with: .color(colors[comp % colors.count]), lineWidth: 1.9)
                         }
-                        let y = padY + h * CGFloat(1.0 - (firstVal - minV) / span)
-                        let rect = CGRect(x: x - 4, y: y - 4, width: 8, height: 8)
-                        context.fill(Path(ellipseIn: rect), with: .color(.yellow))
 
-                        if key.interpolation == .cubicHermite, let outT = key.outTangent?.first {
-                            var handle = Path()
-                            handle.move(to: CGPoint(x: x, y: y))
-                            handle.addLine(to: CGPoint(x: x + 22, y: y - CGFloat(outT / span) * 20))
-                            context.stroke(handle, with: .color(.orange), lineWidth: 1.2)
-                        }
-                    }
+                        // Keyframe diamonds on ALL visible channels + tangent handles
+                        for key in track.keyframes {
+                            let fPos = TimeClock.ticksToFrame(key.tick, fps: fps)
+                            let x = padX + plotW * CGFloat((fPos - Double(startF)) / Double(max(1, endF - startF)))
+                            let vals: [Double]
+                            switch key.value {
+                            case .scalar(let s): vals = [s]
+                            case .vec3(let v): vals = [v.x, v.y, v.z]
+                            case .quat(let q): let e = q.toEulerXYZDegrees(); vals = [e.x, e.y, e.z]
+                            }
+                            let isSelected = editorState.selectedKeyIDs.contains(key.id)
+                            for (ci, kv) in vals.enumerated() {
+                                if vals.count >= 3 && !channelMask[ci % 3] { continue }
+                                let y = padY + plotH * CGFloat(1.0 - (kv - minV) / span)
+                                let sz: CGFloat = isSelected ? 5.0 : 3.8
+                                var diamond = Path()
+                                diamond.move(to: CGPoint(x: x, y: y - sz))
+                                diamond.addLine(to: CGPoint(x: x + sz, y: y))
+                                diamond.addLine(to: CGPoint(x: x, y: y + sz))
+                                diamond.addLine(to: CGPoint(x: x - sz, y: y))
+                                diamond.closeSubpath()
+                                context.fill(diamond, with: .color(isSelected ? .yellow : colors[ci % colors.count]))
+                                context.stroke(diamond, with: .color(.black.opacity(0.6)), lineWidth: 0.75)
 
-                    // Playhead
-                    let playX = padX + w * CGFloat(Double(editorState.currentFrame - startF) / Double(max(1, endF - startF)))
-                    var ph = Path()
-                    ph.move(to: CGPoint(x: playX, y: padY))
-                    ph.addLine(to: CGPoint(x: playX, y: padY + h))
-                    context.stroke(ph, with: .color(.accentColor), lineWidth: 1.5)
-                }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let padX: CGFloat = 20
-                            let w = max(20.0, 560.0)
-                            let frac = max(0.0, min(1.0, Double((value.location.x - padX) / w)))
-                            let targetFrame = startF + Int((frac * Double(max(1, endF - startF))).rounded())
-                            if editorState.currentFrame != targetFrame {
-                                editorState.currentFrame = targetFrame
-                                editorState.reevaluateScene()
+                                if isSelected && key.interpolation == .cubicHermite,
+                                   let outT = key.outTangent, ci < outT.count {
+                                    var handle = Path()
+                                    handle.move(to: CGPoint(x: x, y: y))
+                                    handle.addLine(to: CGPoint(x: x + 24, y: y - CGFloat(outT[ci] / span) * 24))
+                                    context.stroke(handle, with: .color(.orange), lineWidth: 1.3)
+                                }
                             }
                         }
-                )
+
+                        // Playhead
+                        let playX = padX + plotW * CGFloat(Double(editorState.currentFrame - startF) / Double(max(1, endF - startF)))
+                        var ph = Path()
+                        ph.move(to: CGPoint(x: playX, y: padY))
+                        ph.addLine(to: CGPoint(x: playX, y: padY + plotH))
+                        context.stroke(ph, with: .color(.accentColor), lineWidth: 1.6)
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let frac = max(0.0, min(1.0, Double((value.location.x - padX) / plotW)))
+                                let targetFrame = startF + Int((frac * Double(max(1, endF - startF))).rounded())
+                                // Snap-select nearest keyframe within 1 frame if clicked
+                                if let hitKey = track.keyframes.first(where: { abs(TimeClock.ticksToFrame($0.tick, fps: fps) - Double(targetFrame)) <= 0.8 }) {
+                                    editorState.selectedKeyIDs = [hitKey.id]
+                                }
+                                if editorState.currentFrame != targetFrame {
+                                    editorState.currentFrame = targetFrame
+                                    editorState.reevaluateScene()
+                                }
+                            }
+                    )
+                }
             } else {
-                Text("Select an animated track to inspect its value curves.")
+                Text("Select an animated track to inspect its F-Curve value curves.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

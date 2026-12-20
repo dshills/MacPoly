@@ -153,6 +153,11 @@ public enum DocumentCommand: Sendable {
         inTangent: [Double]?? = nil,
         outTangent: [Double]?? = nil
     )
+    case addConstraint(objectID: ObjectID, constraint: ObjectConstraint)
+    case updateConstraint(objectID: ObjectID, constraint: ObjectConstraint)
+    case removeConstraint(objectID: ObjectID, constraintID: UUID)
+    case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
+    case setTrackExtrapolation(clipID: ClipID, trackID: TrackID, extrapolation: TrackExtrapolation)
 
     // Character Rigging, Skinning, IK & Shape Keys (V1.5 / Track A)
     case createSkeleton(skeleton: SkeletonResource)
@@ -223,6 +228,11 @@ public enum DocumentCommand: Sendable {
         case .moveKeyframes: return "Move Keyframes"
         case .scaleKeyframes: return "Scale Keyframes"
         case .updateKeyframeTangents: return "Edit Keyframe Tangents"
+        case .addConstraint: return "Add Constraint"
+        case .updateConstraint: return "Update Constraint"
+        case .removeConstraint: return "Remove Constraint"
+        case .applyTrackEasing: return "Apply F-Curve Easing"
+        case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
         case .updateSkeleton: return "Update Armature"
         case .deleteSkeleton: return "Delete Armature"
@@ -1388,6 +1398,102 @@ public enum DocumentReducer {
                     }
                 }
                 guard found else { throw PolyCoreError.keyframeNotFound(keyID) }
+                next.clips[clipID] = clip
+
+            case .addConstraint(let objectID, let constraint):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                guard !obj.locked else { throw PolyCoreError.objectLocked(objectID) }
+                obj.constraints.append(constraint)
+                next.objects[objectID] = obj
+
+            case .updateConstraint(let objectID, let constraint):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                guard !obj.locked else { throw PolyCoreError.objectLocked(objectID) }
+                guard let idx = obj.constraints.firstIndex(where: { $0.id == constraint.id }) else {
+                    throw PolyCoreError.invalidOperation("Constraint not found on object '\(obj.name)'.")
+                }
+                obj.constraints[idx] = constraint
+                next.objects[objectID] = obj
+
+            case .removeConstraint(let objectID, let constraintID):
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                guard !obj.locked else { throw PolyCoreError.objectLocked(objectID) }
+                obj.constraints.removeAll { $0.id == constraintID }
+                next.objects[objectID] = obj
+
+            case .setTrackExtrapolation(let clipID, let trackID, let extrapolation):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                guard let tIdx = clip.tracks.firstIndex(where: { $0.id == trackID }) else {
+                    throw PolyCoreError.invalidAnimationParameter("Animation track \(trackID.uuidString) not found.")
+                }
+                clip.tracks[tIdx].extrapolation = extrapolation
+                next.clips[clipID] = clip
+
+            case .applyTrackEasing(let clipID, let trackID, let preset):
+                guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                guard let tIdx = clip.tracks.firstIndex(where: { $0.id == trackID }) else {
+                    throw PolyCoreError.invalidAnimationParameter("Animation track \(trackID.uuidString) not found.")
+                }
+                var track = clip.tracks[tIdx]
+                let isQuat: Bool
+                switch track.target {
+                case .objectRotation, .jointRotation: isQuat = true
+                default: isQuat = false
+                }
+                let compCount = track.target.expectedComponentCount
+                func valueComponents(_ v: KeyframeValue) -> [Double] {
+                    switch v {
+                    case .scalar(let s): return [s]
+                    case .vec3(let vec): return [vec.x, vec.y, vec.z]
+                    case .quat(let q): return [q.x, q.y, q.z, q.w]
+                    }
+                }
+                for i in track.keyframes.indices {
+                    if isQuat {
+                        track.keyframes[i].interpolation = (preset == .step) ? .step : .linear
+                        track.keyframes[i].inTangent = nil
+                        track.keyframes[i].outTangent = nil
+                        continue
+                    }
+                    switch preset {
+                    case .step:
+                        track.keyframes[i].interpolation = .step
+                        track.keyframes[i].inTangent = nil
+                        track.keyframes[i].outTangent = nil
+                    case .linear:
+                        track.keyframes[i].interpolation = .linear
+                        track.keyframes[i].inTangent = nil
+                        track.keyframes[i].outTangent = nil
+                    case .easeInOut:
+                        track.keyframes[i].interpolation = .cubicHermite
+                        track.keyframes[i].inTangent = Array(repeating: 0.0, count: compCount)
+                        track.keyframes[i].outTangent = Array(repeating: 0.0, count: compCount)
+                    case .easeIn, .easeOut, .overshoot:
+                        track.keyframes[i].interpolation = .cubicHermite
+                        let curV = valueComponents(track.keyframes[i].value)
+                        var inSlope = Array(repeating: 0.0, count: compCount)
+                        var outSlope = Array(repeating: 0.0, count: compCount)
+                        if i > 0 {
+                            let prevV = valueComponents(track.keyframes[i - 1].value)
+                            let dt = max(1e-4, TimeClock.ticksToSeconds(track.keyframes[i].tick - track.keyframes[i - 1].tick))
+                            let mult = (preset == .easeIn) ? 2.2 : (preset == .overshoot ? -1.4 : 0.0)
+                            for c in 0..<min(compCount, min(curV.count, prevV.count)) {
+                                inSlope[c] = ((curV[c] - prevV[c]) / dt) * mult
+                            }
+                        }
+                        if i + 1 < track.keyframes.count {
+                            let nextV = valueComponents(track.keyframes[i + 1].value)
+                            let dt = max(1e-4, TimeClock.ticksToSeconds(track.keyframes[i + 1].tick - track.keyframes[i].tick))
+                            let mult = (preset == .easeOut) ? 2.2 : (preset == .overshoot ? 2.6 : 0.0)
+                            for c in 0..<min(compCount, min(curV.count, nextV.count)) {
+                                outSlope[c] = ((nextV[c] - curV[c]) / dt) * mult
+                            }
+                        }
+                        track.keyframes[i].inTangent = inSlope
+                        track.keyframes[i].outTangent = outSlope
+                    }
+                }
+                clip.tracks[tIdx] = track
                 next.clips[clipID] = clip
 
             case .createSkeleton(let skeleton):

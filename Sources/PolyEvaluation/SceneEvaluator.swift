@@ -134,7 +134,13 @@ public final class SceneEvaluator: Sendable {
             tick: tick
         )
         let pose = animResult.pose
-        let worldMatrices = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: pose)
+        var worldMatrices = AnimationEvaluator.worldMatrices(snapshot: snapshot, pose: pose)
+        let timeSeconds = TimeClock.ticksToSeconds(tick)
+        ConstraintEvaluator.applyConstraints(
+            snapshot: snapshot,
+            worldMatrices: &worldMatrices,
+            timeSeconds: timeSeconds
+        )
 
         // 1b. Evaluate skeletons (FK + Analytic 2-Bone IK / FABRIK)
         var evaluatedSkeletons: [EvaluatedSkeleton] = []

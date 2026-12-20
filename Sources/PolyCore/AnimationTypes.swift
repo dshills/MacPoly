@@ -162,20 +162,136 @@ public struct Keyframe: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
+public enum TrackExtrapolation: String, CaseIterable, Codable, Sendable, Hashable {
+    case constant
+    case cycle
+    case pingPong
+
+    public var displayName: String {
+        switch self {
+        case .constant: return "Constant"
+        case .cycle: return "Cycle"
+        case .pingPong: return "Ping-Pong"
+        }
+    }
+}
+
+public enum FCurveEasingPreset: String, CaseIterable, Codable, Sendable, Hashable {
+    case step
+    case linear
+    case easeInOut
+    case easeIn
+    case easeOut
+    case overshoot
+
+    public var displayName: String {
+        switch self {
+        case .step: return "Step (Hold)"
+        case .linear: return "Linear"
+        case .easeInOut: return "Ease In-Out"
+        case .easeIn: return "Ease In"
+        case .easeOut: return "Ease Out"
+        case .overshoot: return "Overshoot"
+        }
+    }
+}
+
+public enum TrackAimAxis: String, CaseIterable, Codable, Sendable, Hashable {
+    case negZ = "-Z"
+    case posZ = "+Z"
+    case posX = "+X"
+    case negX = "-X"
+    case posY = "+Y"
+    case negY = "-Y"
+
+    public var displayName: String { rawValue }
+}
+
+public enum ObjectConstraintKind: Sendable, Hashable, Codable {
+    case trackTo(targetObjectID: ObjectID?, trackAxis: TrackAimAxis, upAxis: Axis3D)
+    case copyLocation(targetObjectID: ObjectID?, useX: Bool, useY: Bool, useZ: Bool, offset: SIMD3<Double>)
+    case copyRotation(targetObjectID: ObjectID?, useX: Bool, useY: Bool, useZ: Bool)
+    case copyScale(targetObjectID: ObjectID?, useX: Bool, useY: Bool, useZ: Bool)
+    case limitLocation(min: SIMD3<Double>?, max: SIMD3<Double>?)
+    case limitRotation(minDegrees: SIMD3<Double>?, maxDegrees: SIMD3<Double>?)
+    case orbitAround(targetObjectID: ObjectID?, radius: Double, speedDegreesPerSecond: Double, axis: Axis3D, phaseDegrees: Double)
+
+    public var displayName: String {
+        switch self {
+        case .trackTo: return "Track To"
+        case .copyLocation: return "Copy Location"
+        case .copyRotation: return "Copy Rotation"
+        case .copyScale: return "Copy Scale"
+        case .limitLocation: return "Limit Location"
+        case .limitRotation: return "Limit Rotation"
+        case .orbitAround: return "Orbit Around"
+        }
+    }
+
+    public var schemaName: String {
+        switch self {
+        case .trackTo: return "trackTo"
+        case .copyLocation: return "copyLocation"
+        case .copyRotation: return "copyRotation"
+        case .copyScale: return "copyScale"
+        case .limitLocation: return "limitLocation"
+        case .limitRotation: return "limitRotation"
+        case .orbitAround: return "orbitAround"
+        }
+    }
+}
+
+public struct ObjectConstraint: Sendable, Hashable, Codable, Identifiable {
+    public let id: UUID
+    public var name: String
+    public var enabled: Bool
+    public var influence: Double
+    public var kind: ObjectConstraintKind
+
+    public init(
+        id: UUID = UUID(),
+        name: String? = nil,
+        enabled: Bool = true,
+        influence: Double = 1.0,
+        kind: ObjectConstraintKind
+    ) {
+        self.id = id
+        self.name = name ?? kind.displayName
+        self.enabled = enabled
+        self.influence = max(0.0, min(1.0, influence))
+        self.kind = kind
+    }
+}
+
 public struct AnimationTrack: Sendable, Hashable, Codable, Identifiable {
     public let id: TrackID
     public var target: TrackTarget
     /// Keyframes ordered strictly by ascending `tick`.
     public var keyframes: [Keyframe]
+    public var extrapolation: TrackExtrapolation
 
     public init(
         id: TrackID = TrackID(),
         target: TrackTarget,
-        keyframes: [Keyframe] = []
+        keyframes: [Keyframe] = [],
+        extrapolation: TrackExtrapolation = .constant
     ) {
         self.id = id
         self.target = target
         self.keyframes = keyframes.sorted { $0.tick < $1.tick }
+        self.extrapolation = extrapolation
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, target, keyframes, extrapolation
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(TrackID.self, forKey: .id)
+        self.target = try c.decode(TrackTarget.self, forKey: .target)
+        self.keyframes = try c.decode([Keyframe].self, forKey: .keyframes).sorted { $0.tick < $1.tick }
+        self.extrapolation = try c.decodeIfPresent(TrackExtrapolation.self, forKey: .extrapolation) ?? .constant
     }
 }
 

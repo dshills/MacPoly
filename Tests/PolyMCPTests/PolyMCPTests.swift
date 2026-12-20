@@ -1,9 +1,11 @@
 import Darwin
 import Foundation
+import simd
 import CoreGraphics
 import ImageIO
 import XCTest
 import PolyCore
+import PolyEvaluation
 @testable import PolyMCP
 
 final class PolyMCPTests: XCTestCase {
@@ -3942,5 +3944,134 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(spinCheck.faceCount, 36)
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 263, "Expected 263+ native MCP tools in MacPoly V9.1!")
+    }
+
+    func testV92BlenderParityObjectConstraintsAndFCurveEasingExtrapolation268Tools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V92AnimationConstraints")])
+
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("uvSphere"),
+            "name": .string("SunCore"),
+            "radius": .double(0.8)
+        ])
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("uvSphere"),
+            "name": .string("OrbitPlanet"),
+            "radius": .double(0.35)
+        ])
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("torus"),
+            "name": .string("PlanetHalo"),
+            "majorRadius": .double(0.6),
+            "minorRadius": .double(0.05)
+        ])
+
+        // OrbitAround + CopyLocation + TrackTo Camera chain!
+        let orbitRes = try await callTool(server: server, name: "constraint_add", arguments: [
+            "object": .string("OrbitPlanet"),
+            "kind": .string("orbitAround"),
+            "targetObject": .string("SunCore"),
+            "radius": .double(3.0),
+            "speedDegreesPerSecond": .double(90.0),
+            "phaseDegrees": .double(0.0)
+        ])
+        XCTAssertFalse(orbitRes.isError, "constraint_add orbitAround failed: \(orbitRes.parsedText ?? .null)")
+
+        let copyLocRes = try await callTool(server: server, name: "constraint_add", arguments: [
+            "object": .string("PlanetHalo"),
+            "kind": .string("copyLocation"),
+            "targetObject": .string("OrbitPlanet"),
+            "offset": .array([.double(0.0), .double(0.1), .double(0.0)])
+        ])
+        XCTAssertFalse(copyLocRes.isError)
+
+        let trackRes = try await callTool(server: server, name: "constraint_add", arguments: [
+            "object": .string("Camera"),
+            "kind": .string("trackTo"),
+            "targetObject": .string("OrbitPlanet"),
+            "trackAxis": .string("-Z"),
+            "upAxis": .string("y")
+        ])
+        XCTAssertFalse(trackRes.isError)
+
+        let listRes = try await callTool(server: server, name: "constraint_list", arguments: ["object": .string("OrbitPlanet")])
+        XCTAssertEqual(listRes.parsedText?["count"]?.intValue, 1)
+
+        // Verify live SceneEvaluator moves OrbitPlanet from (+3,0,0) at frame 0 to (0,0,+3) at frame 24 (t=1s, 90 deg)
+        // AND PlanetHalo follows via CopyLocation AND Camera aims directly at OrbitPlanet via TrackTo!
+        let snap = await host.readSnapshot()
+        let eval = SceneEvaluator()
+        let p0 = eval.evaluate(snapshot: snap, frame: 0, quality: .full)
+        let p24 = eval.evaluate(snapshot: snap, frame: 24, quality: .full)
+        let planetID = try XCTUnwrap(snap.objects.values.first { $0.name == "OrbitPlanet" }?.id)
+        let haloID = try XCTUnwrap(snap.objects.values.first { $0.name == "PlanetHalo" }?.id)
+        let inst0 = try XCTUnwrap(p0.instances.first { $0.objectID == planetID })
+        let inst24 = try XCTUnwrap(p24.instances.first { $0.objectID == planetID })
+        let halo24 = try XCTUnwrap(p24.instances.first { $0.objectID == haloID })
+
+        XCTAssertEqual(inst0.worldMatrix.columns.3.x, 3.0, accuracy: 1e-3)
+        XCTAssertEqual(inst24.worldMatrix.columns.3.x, 0.0, accuracy: 1e-2)
+        XCTAssertEqual(inst24.worldMatrix.columns.3.z, 3.0, accuracy: 1e-2)
+        XCTAssertEqual(halo24.worldMatrix.columns.3.z, 3.0, accuracy: 1e-2)
+        XCTAssertEqual(halo24.worldMatrix.columns.3.y, 0.1, accuracy: 1e-2)
+
+        // Verify TrackTo camera looks straight at planet at t=1s
+        let camForward = simd_normalize(p24.activeCamera.forward)
+        let toPlanet = simd_normalize(SIMD3<Double>(0, 0, 3) - p24.activeCamera.position)
+        XCTAssertGreaterThan(simd_dot(camForward, toPlanet), 0.99, "TrackTo camera must aim directly at orbiting planet!")
+
+        // Verify F-Curve easing + cycle extrapolation
+        _ = try await callTool(server: server, name: "clip_create", arguments: [
+            "name": .string("PulseClip"),
+            "fps": .int(24),
+            "startFrame": .int(0),
+            "endFrame": .int(47),
+            "setActive": .bool(true)
+        ])
+        _ = try await callTool(server: server, name: "keyframe_insert", arguments: [
+            "object": .string("SunCore"),
+            "channel": .string("translation"),
+            "frame": .int(0),
+            "value": .array([.double(0.0), .double(0.0), .double(0.0)])
+        ])
+        _ = try await callTool(server: server, name: "keyframe_insert", arguments: [
+            "object": .string("SunCore"),
+            "channel": .string("translation"),
+            "frame": .int(12),
+            "value": .array([.double(0.0), .double(2.0), .double(0.0)])
+        ])
+        let easeRes = try await callTool(server: server, name: "fcurve_apply_easing", arguments: [
+            "object": .string("SunCore"),
+            "property": .string("translation"),
+            "preset": .string("easeInOut")
+        ])
+        XCTAssertFalse(easeRes.isError)
+
+        let extRes = try await callTool(server: server, name: "fcurve_set_extrapolation", arguments: [
+            "object": .string("SunCore"),
+            "property": .string("translation"),
+            "extrapolation": .string("pingPong")
+        ])
+        XCTAssertFalse(extRes.isError)
+
+        // Frame 24 with pingPong on [0..12] returns smoothly to y=0!
+        let snapAnim = await host.readSnapshot()
+        let sunID = try XCTUnwrap(snapAnim.objects.values.first { $0.name == "SunCore" }?.id)
+        let pPing = eval.evaluate(snapshot: snapAnim, frame: 24, quality: .full)
+        let sunInst = try XCTUnwrap(pPing.instances.first { $0.objectID == sunID })
+        XCTAssertEqual(sunInst.worldMatrix.columns.3.y, 0.0, accuracy: 1e-2, "PingPong extrapolation should mirror back to y=0 at frame 24")
+
+        // Verify constraint_remove
+        if let cid = orbitRes.parsedText?["constraintID"]?.stringValue {
+            let remRes = try await callTool(server: server, name: "constraint_remove", arguments: [
+                "object": .string("OrbitPlanet"),
+                "constraintID": .string(cid)
+            ])
+            XCTAssertFalse(remRes.isError)
+        }
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 268, "Expected 268+ native MCP tools in MacPoly V9.2!")
     }
 }

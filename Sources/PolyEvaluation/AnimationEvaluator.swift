@@ -207,6 +207,7 @@ public struct AnimationEvaluator: Sendable {
         for track in clip.tracks {
             guard !track.keyframes.isEmpty else { continue }
             let sortedKeys = ensureSortedKeyframes(track.keyframes)
+            let evalTick = remapTickForExtrapolation(tick, keyframes: sortedKeys, extrapolation: track.extrapolation)
 
             switch track.target {
             case .objectTranslation(let oid):
@@ -214,7 +215,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = objectTransforms[oid]?.translation ?? object.transform.translation
                 let sampled = sampleVec3(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -228,7 +229,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = objectTransforms[oid]?.rotation ?? object.transform.rotation
                 let sampled = sampleQuaternion(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -244,7 +245,7 @@ public struct AnimationEvaluator: Sendable {
                 }
                 let sampled = sampleVec3(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -276,7 +277,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = lightIntensities[oid] ?? lightData.intensity
                 let sampled = sampleScalar(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -309,7 +310,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = cameraFocalLengths[oid] ?? restFL
                 let sampled = sampleScalar(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -333,7 +334,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = skeleton.poseOverrides[jointID]?.translation ?? joint.restLocalTransform.translation
                 let sampled = sampleVec3(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -348,7 +349,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = skeleton.poseOverrides[jointID]?.rotation ?? joint.restLocalTransform.rotation
                 let sampled = sampleQuaternion(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -361,7 +362,7 @@ public struct AnimationEvaluator: Sendable {
                 let rest = meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
                 let sampled = sampleScalar(
                     keyframes: sortedKeys,
-                    at: tick,
+                    at: evalTick,
                     defaultValue: rest,
                     trackID: track.id,
                     diagnostics: &diagnostics
@@ -614,48 +615,90 @@ public struct AnimationEvaluator: Sendable {
 
     // MARK: - Channel Sampling Primitives
 
-    /// Evaluates a scalar track at `tick` (holding endpoints outside the keyframe range).
+    /// Remaps `tick` according to track extrapolation mode (`.constant`, `.cycle`, `.pingPong`).
+    public static func remapTickForExtrapolation(
+        _ tick: Int64,
+        keyframes: [Keyframe],
+        extrapolation: TrackExtrapolation
+    ) -> Int64 {
+        guard extrapolation != .constant,
+              let first = keyframes.first,
+              let last = keyframes.last,
+              last.tick > first.tick else {
+            return tick
+        }
+        let span = last.tick - first.tick
+        if tick >= first.tick && tick <= last.tick {
+            return tick
+        }
+        let offset = tick - first.tick
+        switch extrapolation {
+        case .constant:
+            return tick
+        case .cycle:
+            var m = offset % span
+            if m < 0 { m += span }
+            return first.tick + m
+        case .pingPong:
+            let doubleSpan = span * 2
+            var m = offset % doubleSpan
+            if m < 0 { m += doubleSpan }
+            if m <= span {
+                return first.tick + m
+            } else {
+                return first.tick + (doubleSpan - m)
+            }
+        }
+    }
+
+    /// Evaluates a scalar track at `tick` (applying extrapolation outside the keyframe range).
     public static func sampleScalar(
         track: AnimationTrack,
         at tick: Int64,
         defaultValue: Double
     ) -> Double {
         var ignored: [DiagnosticItem] = []
+        let sorted = ensureSortedKeyframes(track.keyframes)
+        let evalTick = remapTickForExtrapolation(tick, keyframes: sorted, extrapolation: track.extrapolation)
         return sampleScalar(
-            keyframes: ensureSortedKeyframes(track.keyframes),
-            at: tick,
+            keyframes: sorted,
+            at: evalTick,
             defaultValue: defaultValue,
             trackID: track.id,
             diagnostics: &ignored
         )
     }
 
-    /// Evaluates a vector3 track at `tick` (holding endpoints outside the keyframe range).
+    /// Evaluates a vector3 track at `tick` (applying extrapolation outside the keyframe range).
     public static func sampleVec3(
         track: AnimationTrack,
         at tick: Int64,
         defaultValue: SIMD3<Double>
     ) -> SIMD3<Double> {
         var ignored: [DiagnosticItem] = []
+        let sorted = ensureSortedKeyframes(track.keyframes)
+        let evalTick = remapTickForExtrapolation(tick, keyframes: sorted, extrapolation: track.extrapolation)
         return sampleVec3(
-            keyframes: ensureSortedKeyframes(track.keyframes),
-            at: tick,
+            keyframes: sorted,
+            at: evalTick,
             defaultValue: defaultValue,
             trackID: track.id,
             diagnostics: &ignored
         )
     }
 
-    /// Evaluates a quaternion rotation track at `tick` (holding endpoints outside the keyframe range).
+    /// Evaluates a quaternion rotation track at `tick` (applying extrapolation outside the keyframe range).
     public static func sampleQuaternion(
         track: AnimationTrack,
         at tick: Int64,
         defaultValue: Quatd
     ) -> Quatd {
         var ignored: [DiagnosticItem] = []
+        let sorted = ensureSortedKeyframes(track.keyframes)
+        let evalTick = remapTickForExtrapolation(tick, keyframes: sorted, extrapolation: track.extrapolation)
         return sampleQuaternion(
-            keyframes: ensureSortedKeyframes(track.keyframes),
-            at: tick,
+            keyframes: sorted,
+            at: evalTick,
             defaultValue: defaultValue,
             trackID: track.id,
             diagnostics: &ignored
@@ -951,5 +994,166 @@ public struct AnimationEvaluator: Sendable {
             }
         }
         return keyframes
+    }
+}
+
+// MARK: - V9.2 Live Object Constraint Evaluator
+
+public enum ConstraintEvaluator {
+    /// Applies enabled Object Constraints deterministically in two passes so chained constraints
+    /// (e.g., Planet OrbitAround Sun -> Halo CopyLocation Planet -> Camera TrackTo Planet) resolve cleanly!
+    public static func applyConstraints(
+        snapshot: DocumentSnapshot,
+        worldMatrices: inout [ObjectID: simd_double4x4],
+        timeSeconds: Double
+    ) {
+        let constrainedIDs = snapshot.objectOrder.filter { oid in
+            guard let obj = snapshot.objects[oid] else { return false }
+            return obj.constraints.contains { $0.enabled && $0.influence > 1e-6 }
+        }
+        guard !constrainedIDs.isEmpty else { return }
+
+        // 2 passes so downstream trackers/followers see updated upstream orbital/copied positions.
+        for _ in 0..<2 {
+            for oid in constrainedIDs {
+                guard let obj = snapshot.objects[oid],
+                      let currentWorld = worldMatrices[oid] else { continue }
+
+                var (pos, rot, scl) = decomposeWorldTRS(currentWorld)
+                for c in obj.constraints where c.enabled && c.influence > 1e-6 {
+                    let w = max(0.0, min(1.0, c.influence))
+                    switch c.kind {
+                    case .orbitAround(let targetID, let radius, let speedDeg, let axis, let phaseDeg):
+                        let center: SIMD3<Double>
+                        if let tid = targetID, let tm = worldMatrices[tid] {
+                            center = SIMD3<Double>(tm.columns.3.x, tm.columns.3.y, tm.columns.3.z)
+                        } else {
+                            center = .zero
+                        }
+                        let angleRad = (phaseDeg + speedDeg * timeSeconds) * .pi / 180.0
+                        let r = max(0.0, radius)
+                        let offset: SIMD3<Double>
+                        switch axis {
+                        case .y: offset = SIMD3<Double>(cos(angleRad) * r, 0.0, sin(angleRad) * r)
+                        case .x: offset = SIMD3<Double>(0.0, cos(angleRad) * r, sin(angleRad) * r)
+                        case .z: offset = SIMD3<Double>(cos(angleRad) * r, sin(angleRad) * r, 0.0)
+                        }
+                        let targetPos = center + offset
+                        pos = pos + (targetPos - pos) * w
+
+                    case .copyLocation(let targetID, let ux, let uy, let uz, let offset):
+                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
+                        let tp = SIMD3<Double>(tm.columns.3.x, tm.columns.3.y, tm.columns.3.z) + offset
+                        var desired = pos
+                        if ux { desired.x = tp.x }
+                        if uy { desired.y = tp.y }
+                        if uz { desired.z = tp.z }
+                        pos = pos + (desired - pos) * w
+
+                    case .copyRotation(let targetID, let ux, let uy, let uz):
+                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
+                        let (_, tRot, _) = decomposeWorldTRS(tm)
+                        let desiredRot: Quatd
+                        if ux && uy && uz {
+                            desiredRot = tRot
+                        } else {
+                            let curE = rot.toEulerXYZDegrees()
+                            let tE = tRot.toEulerXYZDegrees()
+                            let blended = SIMD3<Double>(ux ? tE.x : curE.x, uy ? tE.y : curE.y, uz ? tE.z : curE.z)
+                            desiredRot = eulerXYZToQuat(blended)
+                        }
+                        rot = Quatd.slerp(rot, desiredRot, t: w)
+
+                    case .copyScale(let targetID, let ux, let uy, let uz):
+                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
+                        let (_, _, tScl) = decomposeWorldTRS(tm)
+                        var desired = scl
+                        if ux { desired.x = tScl.x }
+                        if uy { desired.y = tScl.y }
+                        if uz { desired.z = tScl.z }
+                        scl = scl + (desired - scl) * w
+
+                    case .limitLocation(let minV, let maxV):
+                        var desired = pos
+                        if let mn = minV {
+                            desired = SIMD3<Double>(max(desired.x, mn.x), max(desired.y, mn.y), max(desired.z, mn.z))
+                        }
+                        if let mx = maxV {
+                            desired = SIMD3<Double>(min(desired.x, mx.x), min(desired.y, mx.y), min(desired.z, mx.z))
+                        }
+                        pos = pos + (desired - pos) * w
+
+                    case .limitRotation(let minD, let maxD):
+                        var e = rot.toEulerXYZDegrees()
+                        if let mn = minD {
+                            e = SIMD3<Double>(max(e.x, mn.x), max(e.y, mn.y), max(e.z, mn.z))
+                        }
+                        if let mx = maxD {
+                            e = SIMD3<Double>(min(e.x, mx.x), min(e.y, mx.y), min(e.z, mx.z))
+                        }
+                        let desiredRot = eulerXYZToQuat(e)
+                        rot = Quatd.slerp(rot, desiredRot, t: w)
+
+                    case .trackTo(let targetID, let trackAxis, let upAxis):
+                        guard let tid = targetID, tid != oid, let tm = worldMatrices[tid] else { continue }
+                        let targetPos = SIMD3<Double>(tm.columns.3.x, tm.columns.3.y, tm.columns.3.z)
+                        let dir = targetPos - pos
+                        let len = simd_length(dir)
+                        guard len > 1e-8 else { continue }
+                        let aimDir = dir / len
+                        let upRef = upAxis.unitVector
+                        let lookRot = buildTrackToQuaternion(aimDir: aimDir, trackAxis: trackAxis, upRef: upRef)
+                        rot = Quatd.slerp(rot, lookRot, t: w)
+                    }
+                }
+                worldMatrices[oid] = Transform(translation: pos, rotation: rot, scale: scl).matrix
+            }
+        }
+    }
+
+    private static func decomposeWorldTRS(_ m: simd_double4x4) -> (SIMD3<Double>, Quatd, SIMD3<Double>) {
+        let pos = SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+        let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
+        let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
+        let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)
+        let sx = max(simd_length(c0), 1e-9)
+        let sy = max(simd_length(c1), 1e-9)
+        let sz = max(simd_length(c2), 1e-9)
+        let rMat = simd_double3x3(c0 / sx, c1 / sy, c2 / sz)
+        let q = simd_quatd(rMat)
+        let rot = Quatd(x: q.imag.x, y: q.imag.y, z: q.imag.z, w: q.real).normalized() ?? .identity
+        return (pos, rot, SIMD3<Double>(sx, sy, sz))
+    }
+
+    private static func eulerXYZToQuat(_ deg: SIMD3<Double>) -> Quatd {
+        let qx = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: deg.x)
+        let qy = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: deg.y)
+        let qz = Quatd(axis: SIMD3<Double>(0, 0, 1), angleDegrees: deg.z)
+        return (qz * qy * qx).normalized() ?? .identity
+    }
+
+    private static func buildTrackToQuaternion(aimDir: SIMD3<Double>, trackAxis: TrackAimAxis, upRef: SIMD3<Double>) -> Quatd {
+        // Compute standard camera basis where -Z points along aimDir (standard for cameras & lights in MacPoly!)
+        let worldUp = abs(simd_dot(aimDir, upRef)) > 0.995
+            ? (abs(aimDir.z) < 0.9 ? SIMD3<Double>(0, 0, 1) : SIMD3<Double>(1, 0, 0))
+            : upRef
+        let zAxisNeg = -aimDir
+        let xAxis = simd_normalize(simd_cross(worldUp, zAxisNeg))
+        let yAxis = simd_normalize(simd_cross(zAxisNeg, xAxis))
+        let baseRotMat = simd_double3x3(xAxis, yAxis, zAxisNeg)
+        let baseQ = simd_quatd(baseRotMat)
+        let camQuat = Quatd(x: baseQ.imag.x, y: baseQ.imag.y, z: baseQ.imag.z, w: baseQ.real).normalized() ?? .identity
+
+        // Adjust local axis mapping if trackAxis != .negZ
+        let axisCorrection: Quatd
+        switch trackAxis {
+        case .negZ: axisCorrection = .identity
+        case .posZ: axisCorrection = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: 180.0)
+        case .posX: axisCorrection = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: 90.0)
+        case .negX: axisCorrection = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: -90.0)
+        case .posY: axisCorrection = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: -90.0)
+        case .negY: axisCorrection = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: 90.0)
+        }
+        return (camQuat * axisCorrection).normalized() ?? camQuat
     }
 }

@@ -126,6 +126,7 @@ public struct InspectorView: View {
                         if let obj = editorState.activeObject {
                             objectHeaderSection(obj)
                             transformSection(obj)
+                            objectConstraintsSection(obj)
 
                             switch obj.kind {
                             case .mesh(let mData):
@@ -289,6 +290,171 @@ public struct InspectorView: View {
     }
 
     // MARK: - Object Header & Transform (SCN-01 / SCN-03 / SCN-04)
+
+    // MARK: - V9.2 Object Constraints Card
+
+    private func objectConstraintsSection(_ obj: SceneObject) -> some View {
+        let otherObjects = editorState.snapshot.objectOrder
+            .compactMap { editorState.snapshot.objects[$0] }
+            .filter { $0.id != obj.id }
+
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Object Constraints")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Menu {
+                        Button("Track To (Aim At Target)") {
+                            let c = ObjectConstraint(kind: .trackTo(targetObjectID: otherObjects.first?.id, trackAxis: .negZ, upAxis: .y))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                        Button("Copy Location") {
+                            let c = ObjectConstraint(kind: .copyLocation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true, offset: .zero))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                        Button("Copy Rotation") {
+                            let c = ObjectConstraint(kind: .copyRotation(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                        Button("Copy Scale") {
+                            let c = ObjectConstraint(kind: .copyScale(targetObjectID: otherObjects.first?.id, useX: true, useY: true, useZ: true))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                        Divider()
+                        Button("Limit Location") {
+                            let c = ObjectConstraint(kind: .limitLocation(min: SIMD3(-10, 0, -10), max: SIMD3(10, 10, 10)))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                        Button("Limit Rotation") {
+                            let c = ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                        Button("Orbit Around Target") {
+                            let c = ObjectConstraint(kind: .orbitAround(targetObjectID: otherObjects.first?.id, radius: 3.0, speedDegreesPerSecond: 45.0, axis: .y, phaseDegrees: 0.0))
+                            _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                        }
+                    } label: {
+                        Label("Add", systemImage: "plus")
+                    }
+                    .controlSize(.mini)
+                    .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
+                }
+
+                if obj.constraints.isEmpty {
+                    Text("No live constraints. Add Track To, Copy Location, or Orbit Around to drive animation procedurally.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(obj.constraints) { c in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Toggle("", isOn: Binding(
+                                    get: { c.enabled },
+                                    set: { on in
+                                        var updated = c
+                                        updated.enabled = on
+                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                    }
+                                ))
+                                .toggleStyle(.checkbox)
+                                .labelsHidden()
+                                Text(c.name)
+                                    .font(.caption.weight(.semibold))
+                                Spacer()
+                                Button {
+                                    _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            // Target Object Picker for target-based constraints
+                            switch c.kind {
+                            case .trackTo(let tid, let ta, let ua):
+                                Picker("Target", selection: Binding<ObjectID?>(
+                                    get: { tid },
+                                    set: { newT in
+                                        var updated = c
+                                        updated.kind = .trackTo(targetObjectID: newT, trackAxis: ta, upAxis: ua)
+                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                    }
+                                )) {
+                                    Text("None").tag(ObjectID?.none)
+                                    ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
+                                }
+                                .controlSize(.mini)
+
+                            case .copyLocation(let tid, let ux, let uy, let uz, let off):
+                                Picker("Target", selection: Binding<ObjectID?>(
+                                    get: { tid },
+                                    set: { newT in
+                                        var updated = c
+                                        updated.kind = .copyLocation(targetObjectID: newT, useX: ux, useY: uy, useZ: uz, offset: off)
+                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                    }
+                                )) {
+                                    Text("None").tag(ObjectID?.none)
+                                    ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
+                                }
+                                .controlSize(.mini)
+
+                            case .orbitAround(let tid, let rad, let spd, let ax, let ph):
+                                Picker("Center", selection: Binding<ObjectID?>(
+                                    get: { tid },
+                                    set: { newT in
+                                        var updated = c
+                                        updated.kind = .orbitAround(targetObjectID: newT, radius: rad, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
+                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                    }
+                                )) {
+                                    Text("World Origin").tag(ObjectID?.none)
+                                    ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
+                                }
+                                .controlSize(.mini)
+                                HStack(spacing: 6) {
+                                    Text(String(format: "R: %.1fm", rad)).font(.caption2.monospacedDigit())
+                                    Slider(value: Binding(
+                                        get: { rad },
+                                        set: { v in
+                                            var updated = c
+                                            updated.kind = .orbitAround(targetObjectID: tid, radius: v, speedDegreesPerSecond: spd, axis: ax, phaseDegrees: ph)
+                                            _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                        }
+                                    ), in: 0.2...20.0)
+                                }
+
+                            default:
+                                EmptyView()
+                            }
+
+                            HStack(spacing: 6) {
+                                Text("Influence").font(.caption2).foregroundStyle(.secondary)
+                                Slider(value: Binding(
+                                    get: { c.influence },
+                                    set: { v in
+                                        var updated = c
+                                        updated.influence = v
+                                        _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                    }
+                                ), in: 0...1)
+                                Text("\(Int((c.influence * 100).rounded()))%")
+                                    .font(.caption2.monospacedDigit())
+                                    .frame(width: 32, alignment: .trailing)
+                            }
+                        }
+                        .padding(6)
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
+                }
+            }
+            .padding(4)
+        }
+    }
 
     private func objectHeaderSection(_ obj: SceneObject) -> some View {
         let (icon, tint, kindTitle): (String, Color, String) = {

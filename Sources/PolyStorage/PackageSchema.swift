@@ -1053,6 +1053,9 @@ public enum PackageCodec {
                 "property": .string(propertyName),
                 "keys": .array(keyValues)
             ]
+            if track.extrapolation != .constant {
+                channelObj["extrapolation"] = .string(track.extrapolation.rawValue)
+            }
             for (k, v) in extraTargetFields {
                 channelObj[k] = v
             }
@@ -1265,7 +1268,9 @@ public enum PackageCodec {
                 ))
             }
 
-            tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes))
+            let extrapStr = cObj["extrapolation"]?.stringValue
+            let extrap = extrapStr.flatMap { TrackExtrapolation(rawValue: $0) } ?? .constant
+            tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
         let lossless = captureUnknownKeys(
@@ -1305,7 +1310,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light"
+        "geometryGraph", "camera", "light", "constraints"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1396,6 +1401,9 @@ public enum PackageCodec {
                 "renderEnabled": .bool(o.renderVisible),
                 "locked": .bool(o.locked)
             ]
+            if !o.constraints.isEmpty {
+                oObj["constraints"] = .array(o.constraints.map { encodeConstraint($0) })
+            }
 
             switch o.kind {
             case .empty:
@@ -1910,6 +1918,15 @@ public enum PackageCodec {
                 lossless = false
             }
 
+            var decodedConstraints: [ObjectConstraint] = []
+            if let cArr = oObj["constraints"]?.arrayValue {
+                for cVal in cArr {
+                    if let c = decodeConstraint(cVal) {
+                        decodedConstraints.append(c)
+                    }
+                }
+            }
+
             objects[oid] = SceneObject(
                 id: oid,
                 name: oName,
@@ -1920,7 +1937,8 @@ public enum PackageCodec {
                 viewportVisible: viewportVisible,
                 renderVisible: renderVisible,
                 locked: locked,
-                kind: kind
+                kind: kind,
+                constraints: decodedConstraints
             )
             objectOrder.append(oid)
 
@@ -3004,5 +3022,105 @@ public enum PackageCodec {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UUID for field '\(key)'.")
         }
         return id
+    }
+
+    // MARK: - V9.2 Object Constraints Codec (Backward-Compatible)
+
+    private static func encodeConstraint(_ c: ObjectConstraint) -> CanonicalJSONValue {
+        var dict: [String: CanonicalJSONValue] = [
+            "id": .string(c.id.uuidString),
+            "name": .string(c.name),
+            "enabled": .bool(c.enabled),
+            "influence": .double(c.influence),
+            "kind": .string(c.kind.schemaName)
+        ]
+        switch c.kind {
+        case .trackTo(let target, let trackAxis, let upAxis):
+            dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
+            dict["trackAxis"] = .string(trackAxis.rawValue)
+            dict["upAxis"] = .string(upAxis.rawValue)
+        case .copyLocation(let target, let ux, let uy, let uz, let offset):
+            dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
+            dict["useX"] = .bool(ux); dict["useY"] = .bool(uy); dict["useZ"] = .bool(uz)
+            dict["offset"] = .vec3(offset)
+        case .copyRotation(let target, let ux, let uy, let uz):
+            dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
+            dict["useX"] = .bool(ux); dict["useY"] = .bool(uy); dict["useZ"] = .bool(uz)
+        case .copyScale(let target, let ux, let uy, let uz):
+            dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
+            dict["useX"] = .bool(ux); dict["useY"] = .bool(uy); dict["useZ"] = .bool(uz)
+        case .limitLocation(let minV, let maxV):
+            if let minV { dict["min"] = .vec3(minV) }
+            if let maxV { dict["max"] = .vec3(maxV) }
+        case .limitRotation(let minD, let maxD):
+            if let minD { dict["minDegrees"] = .vec3(minD) }
+            if let maxD { dict["maxDegrees"] = .vec3(maxD) }
+        case .orbitAround(let target, let radius, let speed, let axis, let phase):
+            dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
+            dict["radius"] = .double(radius)
+            dict["speedDegreesPerSecond"] = .double(speed)
+            dict["axis"] = .string(axis.rawValue)
+            dict["phaseDegrees"] = .double(phase)
+        }
+        return .object(dict)
+    }
+
+    private static func decodeConstraint(_ value: CanonicalJSONValue) -> ObjectConstraint? {
+        guard let d = value.objectValue,
+              let kindStr = d["kind"]?.stringValue else { return nil }
+        let id = d["id"]?.stringValue.flatMap(UUID.init(uuidString:)) ?? UUID()
+        let name = d["name"]?.stringValue
+        let enabled = d["enabled"]?.boolValue ?? true
+        let influence = d["influence"]?.doubleValue ?? 1.0
+        let targetID = d["targetObjectID"]?.stringValue.flatMap(ObjectID.init(uuidString:))
+
+        func optVec3(_ key: String) -> SIMD3<Double>? {
+            guard let arr = d[key]?.arrayValue, arr.count == 3,
+                  let x = arr[0].doubleValue, let y = arr[1].doubleValue, let z = arr[2].doubleValue else { return nil }
+            return SIMD3<Double>(x, y, z)
+        }
+
+        let kind: ObjectConstraintKind
+        switch kindStr {
+        case "trackTo":
+            let ta = d["trackAxis"]?.stringValue.flatMap(TrackAimAxis.init(rawValue:)) ?? .negZ
+            let ua = d["upAxis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y
+            kind = .trackTo(targetObjectID: targetID, trackAxis: ta, upAxis: ua)
+        case "copyLocation":
+            kind = .copyLocation(
+                targetObjectID: targetID,
+                useX: d["useX"]?.boolValue ?? true,
+                useY: d["useY"]?.boolValue ?? true,
+                useZ: d["useZ"]?.boolValue ?? true,
+                offset: optVec3("offset") ?? .zero
+            )
+        case "copyRotation":
+            kind = .copyRotation(
+                targetObjectID: targetID,
+                useX: d["useX"]?.boolValue ?? true,
+                useY: d["useY"]?.boolValue ?? true,
+                useZ: d["useZ"]?.boolValue ?? true
+            )
+        case "copyScale":
+            kind = .copyScale(
+                targetObjectID: targetID,
+                useX: d["useX"]?.boolValue ?? true,
+                useY: d["useY"]?.boolValue ?? true,
+                useZ: d["useZ"]?.boolValue ?? true
+            )
+        case "limitLocation":
+            kind = .limitLocation(min: optVec3("min"), max: optVec3("max"))
+        case "limitRotation":
+            kind = .limitRotation(minDegrees: optVec3("minDegrees"), maxDegrees: optVec3("maxDegrees"))
+        case "orbitAround":
+            let r = d["radius"]?.doubleValue ?? 3.0
+            let sp = d["speedDegreesPerSecond"]?.doubleValue ?? 45.0
+            let ax = d["axis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y
+            let ph = d["phaseDegrees"]?.doubleValue ?? 0.0
+            kind = .orbitAround(targetObjectID: targetID, radius: r, speedDegreesPerSecond: sp, axis: ax, phaseDegrees: ph)
+        default:
+            return nil
+        }
+        return ObjectConstraint(id: id, name: name, enabled: enabled, influence: influence, kind: kind)
     }
 }

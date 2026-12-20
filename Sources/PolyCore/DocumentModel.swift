@@ -110,6 +110,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var renderVisible: Bool
     public var locked: Bool
     public var kind: ObjectKind
+    public var constraints: [ObjectConstraint]
 
     public init(
         id: ObjectID = ObjectID(),
@@ -121,7 +122,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         viewportVisible: Bool = true,
         renderVisible: Bool = true,
         locked: Bool = false,
-        kind: ObjectKind
+        kind: ObjectKind,
+        constraints: [ObjectConstraint] = []
     ) {
         self.id = id
         self.name = name
@@ -133,6 +135,27 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.renderVisible = renderVisible
         self.locked = locked
         self.kind = kind
+        self.constraints = constraints
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, collectionID, parentID, childOrder, transform
+        case viewportVisible, renderVisible, locked, kind, constraints
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(ObjectID.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.collectionID = try c.decode(CollectionID.self, forKey: .collectionID)
+        self.parentID = try c.decodeIfPresent(ObjectID.self, forKey: .parentID)
+        self.childOrder = try c.decodeIfPresent(Int.self, forKey: .childOrder) ?? 0
+        self.transform = try c.decode(Transform.self, forKey: .transform)
+        self.viewportVisible = try c.decodeIfPresent(Bool.self, forKey: .viewportVisible) ?? true
+        self.renderVisible = try c.decodeIfPresent(Bool.self, forKey: .renderVisible) ?? true
+        self.locked = try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false
+        self.kind = try c.decode(ObjectKind.self, forKey: .kind)
+        self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
     }
 }
 
@@ -620,6 +643,17 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(o.viewportVisible)
             feedBool(o.renderVisible)
             feedBool(o.locked)
+            if !o.constraints.isEmpty {
+                feedTag("constraints")
+                feedInt64(Int64(o.constraints.count))
+                for c in o.constraints {
+                    feedString(c.id.uuidString)
+                    feedString(c.name)
+                    feedBool(c.enabled)
+                    feedDouble(c.influence)
+                    feedString(c.kind.schemaName)
+                }
+            }
 
             switch o.kind {
             case .empty:
