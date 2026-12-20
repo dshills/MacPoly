@@ -4,3 +4,4 @@ MacPoly.xcodeproj/xcuserdata/
 MacPoly.xcodeproj/project.xcworkspace/xcuserdata/
 *.xcresult
 *.log
+__pycache__/

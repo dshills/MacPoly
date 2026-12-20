@@ -11,7 +11,7 @@ import PolyJobs
 // MARK: - CLI Version & Exit Codes (AUTO-01)
 
 internal enum MacPolyCLIVersion {
-    static let version = "1.0.0"
+    static let version = PolyCoreModule.version
     static let schemaVersion = "1.0"
     static let toolName = "macpoly"
 }

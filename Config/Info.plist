@@ -38,9 +38,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>9.5</string>
+	<string>$(MACPOLY_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>950</string>
+	<string>$(MACPOLY_BUILD)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.graphics-design</string>
 	<key>NSHighResolutionCapable</key>

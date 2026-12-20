@@ -128,7 +128,7 @@ public struct HelpTutorialView: View {
 
     private var versionLimitsContent: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("MacPoly 1.0 · Format & Conversion Limits")
+            Text("MacPoly \(PolyStorageModule.version) · Format & Conversion Limits")
                 .font(.title2.weight(.bold))
             Text("• Package Format: .macpoly v\(PolyStorageModule.currentSchemaMajor).\(PolyStorageModule.currentSchemaMinor) (\(PolyStorageModule.packageFormatTag))")
             Text("• Security & Resource Limits: 256 hierarchy levels, 100,000 objects, 64 MiB per JSON member, 8 GiB payload, 8192 px max texture axis, 1 GiB decoded textures, 5,000,000 triangles per evaluated mesh, 256 array copies.")

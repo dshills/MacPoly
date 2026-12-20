@@ -4,7 +4,7 @@ import PolyCore
 // MARK: - Module Metadata
 
 public enum PolyMCPModule {
-    public static let version = "1.2.0"
+    public static let version = PolyCoreModule.version
     public static let protocolVersion = "2025-03-26"
 }
 

@@ -70,6 +70,8 @@ internal struct BenchmarkWorkloadReport: Sendable, Codable {
 }
 
 internal struct BenchmarkReport: Sendable, Codable {
+    let productVersion: String
+    let productBuild: String
     let schemaVersion: String
     let status: String
     let timestamp: String
@@ -172,6 +174,8 @@ internal enum BenchmarkCommand {
 
         let peakFootprint = currentPeakFootprintBytes()
         let report = BenchmarkReport(
+            productVersion: PolyCoreModule.version,
+            productBuild: PolyCoreModule.build,
             schemaVersion: MacPolyCLIVersion.schemaVersion,
             status: "ok",
             timestamp: RenderSequenceManifest.utcRFC3339Now(),

@@ -4087,7 +4087,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_blender_parity_report",
-            description: "Return a structured MacPoly V9.5 Blender Functional Parity verification report covering modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.",
+            description: "List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.",
             inputSchema: MCPSchemaBuilder.object(properties: [:], required: [])
         )
     ]
@@ -15096,7 +15096,10 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneBlenderParityReport() async -> MCPToolCallResult {
         return .json(.object([
-            "version": .string("9.5"),
+            "version": .string(PolyMCPModule.version),
+            "build": .string(PolyCoreModule.build),
+            "reportKind": .string("capabilityInventory"),
+            "blenderParity": .string("unverified"),
             "liveNonDestructiveModifiers": .int(15),
             "cppProSculptBrushes": .int(Int64(SculptBrushKind.allCases.count)),
             "sculptMeshFilters": .int(Int64(SculptMeshFilterKind.allCases.count)),

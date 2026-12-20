@@ -110,6 +110,8 @@ import time
 import zlib
 from pathlib import Path
 
+from Scripts.build_identity import product_identity
+
 root = Path(sys.argv[1])
 cli_bin = Path(sys.argv[2])
 app_bin = Path(sys.argv[3])
@@ -117,6 +119,7 @@ bench_dir = Path(sys.argv[4])
 out_json = Path(sys.argv[5])
 seed = int(sys.argv[6])
 quick = bool(int(sys.argv[7]))
+identity = product_identity(cli_bin.parent)
 
 fixtures_dir = bench_dir / "fixtures"
 runs_dir = bench_dir / "runs"
@@ -465,7 +468,7 @@ else:
         "reason": f"Missing fixture: {windmill_pkg}",
     }
 
-# 5. Interactive GPU viewport & local edit workloads (honest unverified unless native benchmark driver produced them)
+# 5. Retain the historical diagnostics in nativeDriverResult. No offscreen run measures presentation.
 for key, desc, target in [
     ("solid250kTriangles1080p", "250,000 tri solid mode @ 1920x1080 (5x30s presentation timestamps)", {"p95Ms": 20.0}),
     ("material1MTriangles1080p", "1,000,000 tri material preview @ 1920x1080 + 8x 2048^2 textures", {"p95Ms": 40.0, "peakFootprintGiB": 4.0}),
@@ -474,7 +477,8 @@ for key, desc, target in [
     ("coldLaunchEmptyWindow", "5 first launches after separate restarts", {"medianMs": 3000.0}),
 ]:
     if isinstance(cli_bench_result, dict) and key in cli_bench_result:
-        workloads[key] = cli_bench_result[key]
+        workloads[key] = {**cli_bench_result[key], "status": "unverified",
+                          "reason": "Offscreen or CPU diagnostic only. Display presentation was not captured."}
     else:
         workloads[key] = {
             "description": desc,
@@ -484,7 +488,10 @@ for key, desc, target in [
         }
 
 report = {
+    **identity,
     "schemaVersion": "1.0",
+    "measurementScope": "offscreen and command diagnostics",
+    "presentationGate": "unverified",
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "seed": seed,
     "quickMode": quick,

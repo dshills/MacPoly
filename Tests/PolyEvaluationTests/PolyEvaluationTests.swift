@@ -8,7 +8,7 @@ final class PolyEvaluationTests: XCTestCase {
     // MARK: - Module Version
 
     func testModuleVersion() {
-        XCTAssertEqual(PolyEvaluationModule.version, "1.0.0")
+        XCTAssertEqual(PolyEvaluationModule.version, PolyCoreModule.version)
     }
 
     // MARK: - T10: Modifier Stack Operations & Linked Pair Sharing (GEO-03 / ARCH-03)

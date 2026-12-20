@@ -23,7 +23,7 @@ final class PolyStorageTests: XCTestCase {
     // MARK: - Module Version
 
     func testModuleVersion() {
-        XCTAssertEqual(PolyStorageModule.version, "1.0.0")
+        XCTAssertEqual(PolyStorageModule.version, PolyCoreModule.version)
     }
 
     // MARK: - Fixture Builders

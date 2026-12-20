@@ -10,7 +10,7 @@ final class PolyExchangeTests: XCTestCase {
     // MARK: - Module Version
 
     func testModuleVersion() {
-        XCTAssertEqual(PolyExchangeModule.version, "1.0.0")
+        XCTAssertEqual(PolyExchangeModule.version, PolyCoreModule.version)
     }
 
     // MARK: - T09: Wavefront OBJ Import, Bounds Preview, Reflected Export, Security & Loss Enforcement

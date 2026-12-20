@@ -65,8 +65,7 @@ done
 # Read version metadata from Config/Version.xcconfig
 VERSION="$(awk -F'=' '/^MACPOLY_VERSION/{gsub(/[[:space:]]/, "", $2); print $2}' "$ROOT_DIR/Config/Version.xcconfig")"
 BUILD_NUM="$(awk -F'=' '/^MACPOLY_BUILD/{gsub(/[[:space:]]/, "", $2); print $2}' "$ROOT_DIR/Config/Version.xcconfig")"
-VERSION="${VERSION:-1.0.0}"
-BUILD_NUM="${BUILD_NUM:-100}"
+python3 Scripts/build_identity.py --check
 
 # Validate signing credentials upfront when --signed is requested (never keep credentials in tree)
 IS_DEVELOPER_SIGNED=0
@@ -118,6 +117,8 @@ if [ ! -d "$BUILT_APP" ]; then
     exit 1
 fi
 
+# Also reject stale --skip-build products before staging or code signing.
+python3 Scripts/build_identity.py "$DERIVED_DATA/Build/Products/Release"
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/macpoly-pkg-stage.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 

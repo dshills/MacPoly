@@ -405,7 +405,11 @@ cmd_ui() {
     python3 - "$rc" "$duration" "$ui_log" "$REPORTS_DIR/ui.json" <<'PY'
 import datetime, json, sys
 rc, dur, log_path, out_path = sys.argv[1:5]
+from pathlib import Path
+from Scripts.gate_evidence import source_identity, digest
 payload = {
+    **source_identity(),
+    "logDigestSHA256": digest(Path(log_path)),
     "gate": "ui",
     "status": "pass" if int(rc) == 0 else "fail",
     "exitCode": int(rc),
@@ -453,7 +457,11 @@ cmd_sanitizer() {
     python3 - "$rc" "$duration" "$san_log" "$REPORTS_DIR/sanitizer.json" <<'PY'
 import datetime, json, sys
 rc, dur, log_path, out_path = sys.argv[1:5]
+from pathlib import Path
+from Scripts.gate_evidence import source_identity, digest
 payload = {
+    **source_identity(),
+    "logDigestSHA256": digest(Path(log_path)),
     "gate": "sanitizer",
     "sanitizer": "AddressSanitizer",
     "status": "pass" if int(rc) == 0 else "fail",
@@ -478,7 +486,10 @@ run_cli_smoke() {
     echo "=== MacPoly Check: CLI smoke ==="
     python3 - "$cli_bin" "$windmill" "$smoke_json" <<'PY' || rc=$?
 import datetime, json, os, subprocess, sys
+from pathlib import Path
+from Scripts.build_identity import configured_version, product_identity
 cli_bin, windmill, out_path = sys.argv[1:4]
+identity = configured_version()
 checks = []
 overall = "pass"
 
@@ -492,6 +503,12 @@ if not os.path.isfile(cli_bin) or not os.access(cli_bin, os.X_OK):
     add("cli_binary_exists", "fail", f"Missing executable: {cli_bin}")
 else:
     add("cli_binary_exists", "pass", cli_bin)
+
+    try:
+        identity = product_identity(Path(cli_bin).parent)
+        add("product_identity", "pass", f"App, CLI, MCP and package {identity['productVersion']}")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        add("product_identity", "fail", str(exc))
 
     # Check usage exit code 2 on invalid subcommand
     p_bad = subprocess.run([cli_bin, "--invalid-flag-xyz"], capture_output=True, text=True)
@@ -525,6 +542,7 @@ else:
         add("cli_windmill_fixture", "fail", f"Missing fixture: {windmill}")
 
 payload = {
+    **identity,
     "gate": "cli_smoke",
     "status": overall,
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -611,8 +629,10 @@ metal_rep = load_json("metal.json") or {}
 recovery_rep = load_json("recovery.json") or {}
 exchange_rep = load_json("exchange.json") or {}
 cli_rep = load_json("cli-smoke.json") or {}
-ui_rep = load_json("ui.json")
-san_rep = load_json("sanitizer.json")
+from Scripts.gate_evidence import record_cases, source_identity, supplemental_report
+identity = source_identity()
+ui_rep = supplemental_report(reports_dir / "ui.json", identity)
+san_rep = supplemental_report(reports_dir / "sanitizer.json", identity)
 bench_rep = load_json("benchmark.json")
 
 def bundle_status(rep, bundle_name):
@@ -685,10 +705,10 @@ rows = [
         "testID": "T04",
         "requirements": ["UI-02", "UI-03", "REND-01"],
         "case": "Viewport camera, Retina picking, occlusion, input devices",
-        "result": "fail" if metal_st == "fail" else ("unverified" if not ui_rep else combine(metal_st, ui_rep.get("status", "unverified"))),
+        "result": combine(metal_st, ui_rep["status"], "unverified"),
         "durationSeconds": metal_dur,
-        "artifacts": [p for p in [metal_log] if p],
-        "notes": "GPU picking tested in PolyMetalTests; physical trackpad/mouse UI gate requires check.sh ui",
+        "artifacts": [p for p in [metal_log, ui_rep.get("logPath")] if p],
+        "notes": "UI automation and physical trackpad, mouse and display checks require separate evidence",
     },
     {
         "testID": "T05",
@@ -753,7 +773,7 @@ rows = [
         "artifacts": [str(reports_dir / "exchange.json")],
         "notes": (
             f"Automated GLB + Windmill oracle={'pass' if exchange_rep.get('windmillGLB', {}).get('valid') else 'fail'}, "
-            f"gltf_validator={'ran' if ext_val_installed else 'not_installed'}; external Blender/Godot import checks remain unverified"
+            "validator and consumer results tracked independently"
         ),
     },
     {
@@ -814,19 +834,19 @@ rows = [
         "testID": "T18",
         "requirements": ["UI-01", "UI-02", "UI-03", "UI-04", "PLAT-02"],
         "case": "Guided prop build, VoiceOver, themes, keyboard navigation",
-        "result": "unverified" if not ui_rep else ("fail" if ui_rep.get("status") == "fail" else "unverified"),
+        "result": combine(ui_rep["status"], "unverified"),
         "durationSeconds": ui_rep.get("durationSeconds", 0.0) if ui_rep else 0.0,
-        "artifacts": [str(reports_dir / "ui.json")] if ui_rep else [],
+        "artifacts": [str(reports_dir / "ui.json")] if ui_rep.get("logPath") else [],
         "notes": "Requires interactive accessibility / VoiceOver walkthrough in addition to MacPolyUITests",
     },
     {
         "testID": "T19",
         "requirements": ["DOC-02", "DOC-03", "DOC-04", "ARCH-02", "ARCH-03", "ARCH-04"],
         "case": "Fuzzing, corruption matrix, sanitizer & leak checks",
-        "result": "fail" if (san_rep and san_rep.get("status") == "fail") else ("unverified" if not san_rep else combine(stor_st, san_rep.get("status", "unverified"))),
+        "result": combine(stor_st, int_st, san_rep["status"], "unverified"),
         "durationSeconds": san_rep.get("durationSeconds", 0.0) if san_rep else 0.0,
-        "artifacts": [str(reports_dir / "sanitizer.json")] if san_rep else [],
-        "notes": "Run Scripts/check.sh sanitizer for AddressSanitizer evidence",
+        "artifacts": [str(reports_dir / "sanitizer.json")] if san_rep.get("logPath") else [],
+        "notes": "AddressSanitizer and leak checks require separate evidence",
     },
     {
         "testID": "T20",
@@ -835,7 +855,7 @@ rows = [
         "result": "unverified",
         "durationSeconds": 0.0,
         "artifacts": [str(reports_dir / "benchmark.json")] if bench_rep else [],
-        "notes": "Requires physical two-tier machine runs via Scripts/benchmark.sh",
+        "notes": "Offscreen diagnostics alone cannot qualify presented intervals on both physical machines",
     },
     {
         "testID": "T21",
@@ -857,6 +877,13 @@ rows = [
     },
 ]
 
+validator = "unverified"
+if ext_val_installed and ext_val.get("exitCode") == 0 and ext_val.get("numErrors") == 0 and ext_val.get("numWarnings") == 0:
+    validator = "pass"
+elif isinstance(ext_val, dict) and (ext_val.get("numErrors", 0) or ext_val.get("exitCode", 0)):
+    validator = "fail"
+record_cases(rows, reports_dir, [unit_rep, metal_rep, recovery_rep, exchange_rep.get("xctest", {})],
+             {"ui": ui_rep["status"], "sanitizer": san_rep["status"], "validator": validator})
 executed_failed = any(rc != 0 for rc in (unit_rc, metal_rc, recovery_rc, exchange_rc, cli_rc))
 counts = {
     "pass": sum(1 for r in rows if r["result"] == "pass"),
@@ -865,10 +892,14 @@ counts = {
 }
 
 report = {
+    **identity,
+    "configuration": "Debug",
+    "executableDigestsSHA256": cli_rep.get("executableDigestsSHA256", {}),
+    "supplementalRuns": {"ui": ui_rep, "sanitizer": san_rep, "validator": ext_val},
     "schemaVersion": "1.0",
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "overallExecutedGatesStatus": "fail" if executed_failed else "pass",
-    "releaseReady": (counts["fail"] == 0 and counts["unverified"] == 0),
+    "releaseReady": (not executed_failed and counts["fail"] == 0 and counts["unverified"] == 0),
     "summaryCounts": counts,
     "environment": {
         "osName": os_name,
@@ -898,7 +929,7 @@ json_out = reports_dir / "acceptance-report.json"
 json_out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 md_lines = [
-    "# MacPoly Acceptance Verification Report",
+    f"# MacPoly {identity['productVersion']} ({identity['productBuild']}) Debug acceptance report",
     "",
     f"- **Timestamp (UTC):** {report['timestamp']}",
     f"- **Commit:** `{commit}`{' (dirty)' if dirty else ''}",
@@ -930,7 +961,7 @@ PY
         echo "ERROR: One or more executed gates failed (unit=$unit_rc metal=$metal_rc recovery=$recovery_rc exchange=$exchange_rc cli=$cli_rc)." >&2
         return 1
     fi
-    echo "All executed gates passed. Review .build/reports/acceptance-report.md for remaining unverified hardware/external checks."
+    echo "All executed gates passed. Review $REPORTS_DIR/acceptance-report.md for remaining unverified hardware/external checks."
 }
 
 if [ $# -lt 1 ]; then

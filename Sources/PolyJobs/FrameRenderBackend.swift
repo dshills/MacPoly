@@ -83,7 +83,7 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 
 /// Production ray-traced GPU backend backed by `PolyMetal.MetalPathTracer`.
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
-    public static let defaultRendererBuild = "MacPoly-PathTracer-1.4.0"
+    public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
     public let rendererBuild: String
     public let pathTracerSettings: PathTracerSettings

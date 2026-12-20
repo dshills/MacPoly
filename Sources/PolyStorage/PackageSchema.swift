@@ -299,9 +299,9 @@ public enum PackageCodec {
               let requiredReader = SemanticVersion(parsing: minReaderStr) else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid 'minimumReaderVersion'.")
         }
-        let currentReader = SemanticVersion(parsing: PolyStorageModule.version) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
+        let currentReader = SemanticVersion(parsing: PolyStorageModule.currentMinimumReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
         if requiredReader > currentReader {
-            throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.version)
+            throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentMinimumReaderVersion)
         }
 
         guard let featuresArr = dict["requiredFeatures"]?.arrayValue else {

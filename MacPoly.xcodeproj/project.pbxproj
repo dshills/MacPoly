@@ -1959,6 +1959,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 45683D24D8A43074137B5B5A /* Build configuration list for PBXNativeTarget "PolyCore" */;
 			buildPhases = (
+				54DF67EF6BB8BF4155A66D00 /* Check generated product version */,
 				29E05B8185575789C1CD0D3B /* Sources */,
 				D73A5D32E93C84B9EE2AC6CA /* Copy Swift Objective-C Interface Header */,
 			);
@@ -2469,6 +2470,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+		54DF67EF6BB8BF4155A66D00 /* Check generated product version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Config/Version.xcconfig",
+				"$(SRCROOT)/Scripts/build_identity.py",
+				"$(SRCROOT)/Sources/PolyCore/PolyCoreBootstrap.swift",
+			);
+			name = "Check generated product version";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$SRCROOT/Scripts/build_identity.py\" --check\n";
 		};
 		63A5DE3E2A5FFE36F3DBF38F /* Embed macpoly CLI and Resources */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -3881,11 +3904,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/MacPoly.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = "$(MACPOLY_BUILD)";
+				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MARKETING_VERSION = "$(MACPOLY_VERSION)";
 				OTHER_LDFLAGS = (
 					"-lc++ $(inherited)",
 					"-ObjC",
@@ -4089,11 +4115,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Config/MacPoly.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = "$(MACPOLY_BUILD)";
+				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Config/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
+				MARKETING_VERSION = "$(MACPOLY_VERSION)";
 				OTHER_LDFLAGS = (
 					"-lc++ $(inherited)",
 					"-ObjC",

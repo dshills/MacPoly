@@ -110,9 +110,9 @@ public struct PackageReader: Sendable {
             // Check minimumReaderVersion & requiredFeatures immediately for 1.x packages
             if let minReaderStr = rawManifestDict["minimumReaderVersion"]?.stringValue,
                let reqVer = SemanticVersion(parsing: minReaderStr) {
-                let currentVer = SemanticVersion(parsing: PolyStorageModule.version) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
+                let currentVer = SemanticVersion(parsing: PolyStorageModule.currentMinimumReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
                 if reqVer > currentVer {
-                    throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.version)
+                    throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentMinimumReaderVersion)
                 }
             }
             if let featArr = rawManifestDict["requiredFeatures"]?.arrayValue {

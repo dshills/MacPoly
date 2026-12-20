@@ -38,6 +38,15 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyCore
+    preBuildScripts:
+      - name: Check generated product version
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "$(SRCROOT)/Config/Version.xcconfig"
+          - "$(SRCROOT)/Scripts/build_identity.py"
+          - "$(SRCROOT)/Sources/PolyCore/PolyCoreBootstrap.swift"
+        script: |
+          python3 "$SRCROOT/Scripts/build_identity.py" --check
     dependencies:
       - target: PolyGeometry
     settings:
@@ -200,8 +209,8 @@ targets:
       properties:
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "9.5"
-        CFBundleVersion: "950"
+        CFBundleShortVersionString: "$(MACPOLY_VERSION)"
+        CFBundleVersion: "$(MACPOLY_BUILD)"
         LSApplicationCategoryType: public.app-category.graphics-design
         NSHighResolutionCapable: true
         CFBundleDocumentTypes:
@@ -268,6 +277,9 @@ targets:
         PRODUCT_NAME: MacPoly
         PRODUCT_BUNDLE_IDENTIFIER: com.macpoly.MacPoly
         INFOPLIST_FILE: Config/Info.plist
+        MARKETING_VERSION: "$(MACPOLY_VERSION)"
+        CURRENT_PROJECT_VERSION: "$(MACPOLY_BUILD)"
+        GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Config/MacPoly.entitlements
         OTHER_LDFLAGS: "-lc++ $(inherited)"

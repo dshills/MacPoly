@@ -18,5 +18,6 @@ XCG_VERSION="$(xcodegen --version)"
 echo "XcodeGen: $XCG_VERSION"
 
 mkdir -p Examples docs Fixtures Schemas .build/DerivedData
+python3 Scripts/build_identity.py --generate
 xcodegen generate --spec project.yml
 echo "Generated MacPoly.xcodeproj successfully."

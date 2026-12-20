@@ -208,7 +208,7 @@ public enum USDExporter {
             lines.append("    startTimeCode = \(clip.startFrame)")
             lines.append("    endTimeCode = \(lastFrame)")
         }
-        lines.append("    doc = \"Exported by MacPoly 1.7\"")
+        lines.append("    doc = \"Exported by MacPoly \(PolyExchangeModule.version)\"")
         lines.append(")")
         lines.append("")
         lines.append("def Xform \"Scene\"")

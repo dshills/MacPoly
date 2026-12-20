@@ -6,5 +6,5 @@ import PolyExchange
 import PolyMetal
 
 public enum PolyJobsModule {
-    public static let version = "1.0.0"
+    public static let version = PolyCoreModule.version
 }

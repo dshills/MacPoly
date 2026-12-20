@@ -308,7 +308,7 @@ final class PolyJobsTests: XCTestCase {
     // MARK: - 1. Module Version
 
     func testModuleVersion() {
-        XCTAssertEqual(PolyJobsModule.version, "1.0.0")
+        XCTAssertEqual(PolyJobsModule.version, PolyCoreModule.version)
     }
 
     // MARK: - 2. T16 Full Lifecycle: 48-Frame Windmill Clean, Cancel @12, Verified Resume, Corrupt Frame Repair

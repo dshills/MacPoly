@@ -147,7 +147,7 @@ public enum RenderCollisionPolicy: Sendable, Equatable, Hashable {
 
 /// Immutable, self-contained render job request freezing revision, resources, clip, camera, and settings at submission.
 public struct RenderJobRequest: Sendable {
-    public static let defaultRendererBuild = "MacPoly-1.0.0"
+    public static let defaultRendererBuild = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
     public let snapshot: DocumentSnapshot
     public let cameraID: ObjectID?

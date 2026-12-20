@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "origin": "Analytic expectations from specs/ACCEPTANCE.md and specs/BLENDER_PARITY_ACCEPTANCE.md. No measurements from MacPoly or Blender.",
+  "motion": {
+    "positionToleranceMeters": 0.0001, "angularToleranceDegrees": 0.1,
+    "clip": "Turn", "fps": 24, "lastFrame": 48,
+    "frameTipXYZ": {"0": [0, 5.25, 1.25], "12": [-2.25, 3, 1.25], "24": [0, 0.75, 1.25], "36": [2.25, 3, 1.25], "48": [0, 5.25, 1.25]},
+    "staticTowerXYZ": [0, 2, 0],
+    "frameOrbitXYZ": {"0": [3, 0, 0], "12": [2.12132034356, 0, 2.12132034356], "24": [0, 0, 3], "36": [-2.12132034356, 0, 2.12132034356], "48": [-3, 0, 0]}
+  },
+  "meshCountsVF": {"flat32": [1089, 1024], "flat128": [16641, 16384], "curved": [16641, 16384], "edit50k": [25351, 50000], "solid250k": [125751, 250000], "material1m": [503004, 1000000]},
+  "subdivisionCountsVF": {"flat32": [4225, 4096], "flat128": [66049, 65536], "curved": [66049, 65536]},
+  "rig": {"bones": 120, "vertices": 80000, "correctives": 8, "actionLayers": 3},
+  "scatterPlacements": 100000,
+  "plate": {"frames": 240, "markerCount": 24},
+  "timeline": {"frames": [14386,17982], "pulseSampleOffsets": [0,2880000,5760000,8640000,11520000,14400000,17280000,20160000,23040000,25920000]}
+}

@@ -4265,6 +4265,8 @@ final class PolyMCPTests: XCTestCase {
         // 4. Verify Grand Parity Report & 278+ MCP Tools!
         let reportRes = try await callTool(server: server, name: "scene_blender_parity_report", arguments: [:])
         XCTAssertFalse(reportRes.isError)
+        XCTAssertEqual(reportRes.parsedText?["version"]?.stringValue, PolyCoreModule.version)
+        XCTAssertEqual(reportRes.parsedText?["blenderParity"]?.stringValue, "unverified")
         XCTAssertEqual(reportRes.parsedText?["liveNonDestructiveModifiers"]?.intValue, 15)
         XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, 14)
         XCTAssertEqual(reportRes.parsedText?["geometryNodeKinds"]?.intValue, 20)

@@ -1,0 +1,28 @@
+{
+  "build": "02f0899d78e3",
+  "kinds": {
+    "constraint": 29,
+    "editor": 20,
+    "gesture": 1767,
+    "keymap": 281,
+    "menu": 700,
+    "modifier": 83,
+    "node": 581,
+    "operator": 2559,
+    "option": 6523,
+    "panel": 1252,
+    "rna": 1274,
+    "socket": 2666,
+    "tool": 477
+  },
+  "mapping": "c80c46e29f958539bdc5df445a0594be6b492792e9b6cb4591b41f23cc473a0b",
+  "platform": "darwin",
+  "reference": "91bc59f0c184d35cd931c57c512d154e7f42e7da1c397fb7cc6768e0f1314754",
+  "schema": 1,
+  "states": {
+    "candidate": 51,
+    "gap": 28,
+    "unreviewed": 18133
+  },
+  "version": "5.3.0"
+}

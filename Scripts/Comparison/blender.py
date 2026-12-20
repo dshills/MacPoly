@@ -25,7 +25,7 @@ def grid(n):
     return obj
 
 
-def measure(obj, op, reference=None):
+def measure(obj, op, reference=None, *, save=None):
     mod = obj.modifiers.new(name="Benchmark", type=op)
     if op == 'MIRROR':
         mod.use_mirror_merge = False
@@ -45,9 +45,12 @@ def measure(obj, op, reference=None):
     nv, nf = len(mesh.vertices), len(mesh.polygons)
     ms = (perf_counter_ns() - start) / 1e6
     bounds = [f(axis) for f in (min, max) for axis in zip(*result.bound_box)]
-    if reference:
+    if reference or save:
         actual = np.empty(3 * nv, dtype=np.float32)
         mesh.vertices.foreach_get('co', actual)
+        if save:
+            np.savetxt(save, actual.reshape(-1, 3), fmt="%.10g")
+    if reference:
         def ordered(points):
             return points[np.lexsort(points.T)]
         expected = np.loadtxt(reference)
@@ -81,21 +84,22 @@ def windmill(path):
                 tip_error_mm=errors, tower_m=tower)
 
 
-out = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
-with (out / 'blender.csv').open('w') as stream:
-    writer = csv.writer(stream)
-    for size in (32, 128):
-        obj = grid(size)
-        for op in ('MIRROR', 'ARRAY', 'SUBSURF'):
-            for i in range(-2, 9):
-                row = measure(obj, op, out / f'{size}{op}.xyz' if i == 8 else None)
-                if i >= 0:
-                    writer.writerow([size, op, i, *row])
+if __name__ == '__main__':
+    out = Path(sys.argv[sys.argv.index('--') + 1]).resolve()
+    with (out / 'blender.csv').open('w') as stream:
+        writer = csv.writer(stream)
+        for size in (32, 128):
+            obj = grid(size)
+            for op in ('MIRROR', 'ARRAY', 'SUBSURF'):
+                for i in range(-2, 9):
+                    row = measure(obj, op, out / f'{size}{op}.xyz' if i == 8 else None)
+                    if i >= 0:
+                        writer.writerow([size, op, i, *row])
 
-report = dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(),
-              types_by_prefix={k: sum(t.startswith(k) for t in dir(bpy.types))
-                               for k in ('GeometryNode', 'ShaderNode', 'CompositorNode')},
-              fresh=windmill(out / 'Windmill.glb'),
-              orbit=windmill(out / 'Orbit.glb'),
-              bundled=windmill(Path('Examples/Windmill.glb').resolve()))
-(out / 'blender.json').write_text(json.dumps(report, indent=2) + '\n')
+    report = dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(),
+                  types_by_prefix={k: sum(t.startswith(k) for t in dir(bpy.types))
+                                   for k in ('GeometryNode', 'ShaderNode', 'CompositorNode')},
+                  fresh=windmill(out / 'Windmill.glb'),
+                  orbit=windmill(out / 'Orbit.glb'),
+                  bundled=windmill(Path('Examples/Windmill.glb').resolve()))
+    (out / 'blender.json').write_text(json.dumps(report, indent=2) + '\n')

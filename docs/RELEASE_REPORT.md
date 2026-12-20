@@ -1,12 +1,33 @@
-# MacPoly 9.6 Release Verification Report
+# MacPoly 9.6.0 · Release evidence and known limitations
 
-**Date:** 20 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.6 (**Full Blender Functional Parity + Deep Performance Optimization & Codebase Slimming!**)  
-**Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
-**OS:** macOS 27.2.1 (Build `26B131`)  
-**Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
+**Release qualification remains open.** The [comparison with Blender 5.3.0](BLENDER_COMPARISON.md) describes the audited source revision `ab760e8`. The associated [measurements](BLENDER_COMPARISON.json) were collected on an Apple M4 Pro with 64 GiB. Recheck a later build using its own executable digests and source revision.
 
----
+| Audited workflow | Result and remaining work |
+|---|---|
+| Main automated suites | 185 tests passed. The original summary counted 15 release gates passed and eight unverified. P00 additionally requires separate evidence of a clean checkout build and an independent triangle inspection for T00. |
+| Authored transform keys | Bundled and newly exported Windmill GLBs imported in Blender. Worst Tip position error was 0.00034 mm at the nine sampled frames. Full interchange qualification also needs orientation, textures, Godot and validator evidence. |
+| Constraint-driven motion | **Known delivery blocker at the audit revision.** An animated Tower orbit left the exported GLB byte-identical to the stationary example. MCP returned the unmodified world position while the rendered bounds moved. Track the fix with Q03 and Q04. |
+| Geometry | Fresh 128² grid modifier evaluation took 70.62 ms for Mirror, 147.90 ms for Array and 148.47 ms for subdivision. Blender took 0.513, 0.622 and 20.837 ms respectively. API boundaries differed. |
+| Interaction and rendering | MacPoly's offscreen timings leave presented frame intervals, input delay and equal-quality rendering versus Blender unverified. Physical input, accessibility, current sanitizer evidence, independent installation and sign-off still require separate checks. |
+
+## Reproducing the release evidence
+
+Update `Config/Version.xcconfig` and run `bash Scripts/bootstrap.sh` when changing the product version. The build rejects stale generated Swift metadata. The file format, minimum reader, CLI schema and MCP protocol have their own compatibility versions. Use a fresh report directory for each candidate. This procedure requires the local Xcode tools and a physical test Mac.
+
+```sh
+export MACPOLY_REPORTS_DIR="$PWD/.build/reports/$(git rev-parse --short HEAD)"
+bash Scripts/benchmark.sh
+python3 Scripts/build_identity.py .build/DerivedData/Build/Products/Release
+bash Scripts/check.sh ui
+bash Scripts/check.sh sanitizer
+bash Scripts/check.sh all
+```
+
+The identity check compares the app bundle, standalone CLI, embedded helper, MCP handshake and a newly written temporary project. The acceptance report records T00–T22 test names, log hashes, missing cases and supplemental evidence. UI automation alone cannot verify a trackpad or VoiceOver session. An AddressSanitizer run alone cannot establish leak freedom. Missing, stale or mismatched evidence remains unverified. A successful build or check command is insufficient to authorize promotion. Follow the [acceptance protocol](../specs/BLENDER_PARITY_ACCEPTANCE.md) for independent qualification.
+
+## Historical engineering notes
+
+The figures and feature notes below describe earlier MacPoly builds. The optimization table compares successive MacPoly versions. Counts and historical test passes do not establish equivalence to another application.
 
 ## 0. MacPoly V9.6 Deep Optimization & Codebase Slimming Summary
 
@@ -14,11 +35,11 @@
 | --- | --- | --- | --- |
 | **Post-Render Node Compositor** (`1280×720` multi-node graph) | `2,568 ms` | **`27.0 – 53.5 ms`** | **48× – 92× faster** (fused 14-core kernel + O(1) sliding-window glare blur) |
 | **100 MiB `.macpoly` Atomic Save + `fsync`** (Release) | `169.11 ms` med | **`108.21 ms` med** | **1.56× faster** (parallel `.mpmesh` encode, single-pass SHA-256, parallel staging + verify) |
-| **250k Triangles Solid @ 1080p** (Release) | `6.97 ms` med / `10.89 ms` p95 | **`5.21 ms` med / `9.03 ms` p95** | **1.34× faster** (>190 FPS @ 1080p) |
+| **250k Triangles Solid @ 1080p** (Release) | `6.97 ms` med / `10.89 ms` p95 | **`5.21 ms` med / `9.03 ms` p95** | **1.34× faster** (offscreen) |
 | **Local Proportional Edit 50k Tris** (C++20 Release) | `8.40 ms` med | **`7.87 ms` med** | **1.07× faster** (AABB early-reject, single-pass validation, multi-core `dispatch_apply_f` display triangulation + fast quad Newell normal) |
 | **1280×720 16 spp Ray-Traced AOV + Compositor** (`GrandBlenderParityShowcaseAtelier`) | Cold ~550+ ms | **`350.44 ms` warm** (`438 ms` cold) | **Pipelined GPU path tracing + 16×8 threadgroups + 4-way parallel AOV encoding + process-wide 8-entry HDRI LRU cache** |
 | **Total `Sources/` Codebase Size** | `153,560 lines` | **`146,558 lines`** | **`-7,002 net lines`** (`ProceduralMeshBuilder` / `SmoothMeshBuilder` deduplicating 40 generators + `MCPTools.swift` 98 handlers & 100 schemas consolidated, 0 feature loss) |
-| **Full Acceptance Suite (`./Scripts/check.sh all`)** | All PASS | **All PASS (`PolyMCPTests` 50/50 in 14.1s)** | **Zero regressions across all 278 MCP tools & all targets** |
+| **Full Acceptance Suite (`./Scripts/check.sh all`)** | All PASS | **All PASS (`PolyMCPTests` 50/50 in 14.1s)** | Executed gates only |
 
 ---
 
@@ -41,57 +62,13 @@ All nine native targets defined in `SPEC.md` §9 (`ARCH-01`) plus `PolyMCP` (V1.
 
 ---
 
-## 2. Verification Matrix (T00–T22)
+## 2. Acceptance coverage
 
-Following `ACCEPTANCE.md` §4, tests requiring hardware or external applications not present on this host remain explicitly marked **unverified** rather than skipped-as-pass.
+Use the candidate's generated `acceptance-report.json` and `acceptance-report.md` alongside the [original matrix](../specs/ACCEPTANCE.md). The separately recorded cases include physical interaction, external consumers, accessibility, sanitizer and hardware checks. The generated report identifies the tested configuration, version, input digest and executable digests.
 
-| Test ID | Requirements | Automated Evidence | Status | Notes |
-| --- | --- | --- | --- | --- |
-| T00 | PLAT-01, ARCH-01, ARCH-02 | `MacPolyIntegrationTests`, `PolyMetalTests`, `Scripts/bootstrap.sh` | **pass** | Clean arm64 app + CLI build, concurrent immutable mesh read/edit, staged save fault, 1×/2× CPU vs Metal readback, nil/lost Metal device fallback |
-| T01 | PLAT-02, EDIT-01, UI-01 | `PolyCoreTests`, `MacPolyIntegrationTests` | **pass** | Two independent documents, 100 interleaved edits, preview cancel, exact semantic hash undo/redo, 512 MiB budget eviction & warning |
-| T02 | DOC-01, DOC-02 | `PolyStorageTests` | **pass** | Deterministic `.macpoly` round-trip, SHA-256 inventory, `0.9 -> 1.0` migration, unknown-field preservation, repair mode, structural corruption & limit rejections |
-| T03 | DOC-03, DOC-04, ARCH-02 | `PolyStorageTests` (`check.sh recovery`) | **pass** | Fault injection across all staging/replacement boundaries, external writer conflict, untitled crash recovery, corrupt-newest fallback to older checkpoint |
-| T04 | UI-02, UI-03, REND-01 | `PolyMetalTests`, `MacPolyUITests` | **unverified** | GPU + CPU picking, 6-pt tolerance, tie-breaking, box select, X-ray, and stale-pick rejection passed; physical trackpad/two-button mouse interactive UI gate requires live desktop session (`check.sh ui`) |
-| T05 | SCN-01, SCN-02, SCN-03, SCN-04 | `PolyCoreTests`, `PolyEvaluationTests` | **pass** | Reparent preserves 2 m cube within 1 µm, shear/cycle/zero-scale rejection, `100 cm = 1 m`, all snap targets, linked/unique copies, measurements |
-| T06 | GEO-01, ARCH-04 | `PolyGeometryTests` | **pass** | Cube (8v/12e/6f/24c/12tris), open sheet, concave face, disconnected shells, warped quad split, bow tie, zero edge, 3-face edge, read-only preview |
-| T07 | GEO-02, EDIT-01 | `PolyGeometryTests` | **pass** | All 6 primitives, extrude top face 1 m → 12v/20e/10f/12 m³, adjacent extrude without interior wall, zero-distance & collapsing inset rejection |
-| T08 | GEO-02, EDIT-01 | `PolyGeometryTests` + ASan (`check.sh sanitizer`) | **pass** | All modeling tools + 100×100 seeded randomized operation fuzzing (zero invariant or ASan findings) |
-| T09 | IO-02 | `PolyExchangeTests` + `validate_exchange.py obj` | **pass** | Positive/relative indices, groups, V-flip, cm/Z-up, reflected outward normals, line-numbered errors, `mtllib` ignored, `Tower.obj` exact `2×4×2 m` bounds & positive volume |
-| T10 | GEO-03, ARCH-03 | `PolyGeometryTests`, `PolyEvaluationTests` | **pass** | Mirror/Array/Bevel/Solidify/Catmull-Clark (cube → 24 quads), Apply Through Here + undo, preflight cap before allocation, zero mesh re-evaluations on transform/light/camera/material edits |
-| T11 | IO-01, SCN-01, ANIM-01 | `PolyExchangeTests` + `validate_exchange.py glb --check-windmill-oracle` | **unverified** | Independent Python Khronos glTF 2.0 validator & 9-frame Windmill animation oracle passed (`0.0 m`, `0.0°` error, terminal key `t = 2.0 s`); external `gltf_validator`, Blender, and Godot runs are not installed on this host |
-| T12 | SURF-01 | `PolyGeometryTests` | **pass** | Planar/box/cylindrical, seam-based LSCM unwrap, closed-chart rejection, 2048² 4 px pinned packing, insufficient-room rollback |
-| T13 | SURF-02, SURF-03, REND-01 | `PolyMetalTests` | **pass** | Unlit sRGB `0.5` → linear `0.214 ± 0.002`, linear data `0.5 ± 0.002`, mirrored UV normal flip, alpha cutoff, point/spot light falloff, relocated package without external originals |
-| T14 | GEO-04, EDIT-01 | `PolyGeometryTests` | **unverified** | All 5 sculpt brushes, X-symmetry without double displacement, mask protection, fixed connectivity, and cancel rollback passed on 50k-tri grid; physical pressure-sensitive tablet check requires tablet hardware |
-| T15 | ANIM-01, ANIM-02 | `PolyCoreTests`, `PolyEvaluationTests` | **pass** | Random vs sequential scrub identity, Windmill 9-frame oracle, hold/linear/cubic Hermite, rotation continuity, zero-crossing scale rejection, 23 fps 1-hour drift ≤ 0.5 tick |
-| T16 | REND-02, REND-03 | `PolyMetalTests`, `PolyJobsTests`, `Scripts/build_windmill.sh` | **pass** | Odd `333×217` 1×/4×, 4K `3840×2160` sRGB PNG, straight alpha, ≥ 99.5% preview parity, 48-frame Windmill cancel/resume with 48/48 SHA-256 parity & corrupt-frame recovery |
-| T17 | AUTO-01, ARCH-01 | `MacPolyIntegrationTests` + `check.sh` CLI smoke + `build_windmill.sh` | **pass** | All 5 commands, strict JSON schema, exact exit codes `0, 2, 3, 4, 5, 6, 130`, GUI vs CLI GLB parity, `MACPOLY_FORCE_NO_METAL=1` rejects `render` (6) while `inspect` passes (0) |
-| T18 | UI-01..04, PLAT-02 | `MacPolyIntegrationTests`, `MacPolyUITests` | **unverified** | Command registry, keymap duplicate rejection, novice error recovery, and VoiceOver/accessibility identifiers implemented and verified programmatically; manual VoiceOver & dark/light/high-contrast desktop walkthrough remains unverified |
-| T19 | DOC-02..04, ARCH-02..04 | `MacPolyIntegrationTests` + `check.sh sanitizer` | **pass** | 10,000 bounded mutations across `.mpmesh`, `.glb`, `.obj`, `.macpoly` + 100 open/edit/save/close cycles + full AddressSanitizer run (`MacPoly-Sanitizer` pass, 0 findings) |
-| T20 | PERF-01, ARCH-03 | `Scripts/benchmark.sh` (Apple M4 Pro Release) | **unverified** | **6/6 Release benchmarks PASS on Apple M4 Pro** (see §3 below); physical M1 16 GB / macOS 15 tier and live 60 Hz display presentation interval remain unverified on this single host |
-| T21 | PLAT-01, PLAT-02, SHIP-01 | `Scripts/package.sh` | **unverified** | Reproducible Release `arm64` `.app` + `.dmg` + SHA-256 + ad-hoc inside-out signature verified; Developer ID signing, Apple notarization, stapling, and clean-machine Gatekeeper test require publisher credentials |
-| T22 | QA-01, SHIP-01 | `Examples/`, `Schemas/`, `docs/`, `.build/reports/` | **unverified** | Full reference artifacts, schemas, help, notices, and reports generated; final promotion awaits physical M1/tablet/Blender/Godot/notarized clean-machine sign-off |
+## 3. Historical offscreen diagnostics
 
----
-
-## 3. Release Performance Benchmarks (Apple M4 Pro, Release `arm64`, Seed 421)
-
-Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
-
-| Workload | Budget (`SPEC.md` PERF-01) | Measured Median | Measured p95 | Status |
-| --- | --- | ---: | ---: | --- |
-| 250,000 visible triangles, solid @ 1920×1080 | p95 ≤ 20 ms | 3.42 ms | **3.55 ms** | **PASS** |
-| 1,000,000 visible triangles, material preview (8× 2048² textures) @ 1920×1080 | p95 ≤ 40 ms | **11.03 ms** | **13.93 ms** | **PASS** *(~91 FPS!)* |
-| Pick feedback on 250,000-triangle scene @ 1920×1080 | p95 ≤ 50 ms | 2.04 ms | **2.13 ms** | **PASS** |
-| Local proportional edit (2% falloff) + evaluation on 50,000 triangles | p95 ≤ 75 ms | **5.38 ms** | **7.90 ms** | **PASS** *(~11.5× speedup vs V2.1!)* |
-| Open 100+ MiB `.macpoly` package (124.5 MiB payload, verified SHA-256) | Median ≤ 5000 ms | **659.0 ms** | 673.5 ms | **PASS** |
-| Save 100+ MiB `.macpoly` package (durable staging + `fsync`) | Median ≤ 5000 ms | **190.9 ms** | 204.4 ms | **PASS** |
-| Peak process physical footprint (1M-triangle scene) | ≤ 4.0 GiB | — | **2.045 GiB** | **PASS** |
-| Render cancellation acknowledgement & temp cleanup | Ack ≤ 250 ms, Cleanup ≤ 5000 ms | **19.09 ms** | **34.50 ms** | **PASS** |
-
-- **AddressSanitizer (`./Scripts/check.sh sanitizer`)**: `[PASS] MacPoly-Sanitizer (108.87s)` — 0 memory errors, 0 leaks across C++20 `PolyGeometry` (shared topology, `PGFlatIDMap`, hardware `CC_SHA256`, local quad-split) and Swift 6 suites.
-- **Release `arm64` Disk Image**: `.build/dist/MacPoly-1.0.0-arm64.dmg` — SHA-256 `95f73071c16a7bf0b08570b04aff5b23384a808adf5b3fd14d6c06be6546325a` (bundles all **60 visually-verified flagship showcase examples** + **240-tool `macpoly` CLI**).
-
----
+The native driver at `ab760e8` measured a p95 of 3.70 ms on the 250k-triangle solid scene and 14.45 ms on the 1M-triangle material scene. Both included offscreen rendering and readback. They do not establish an interactive frame rate. The measured package payload was 118.7 MiB. The original 100 ± 1 MiB workload and two-device presentation protocol remain separate gates.
 
 ## 4. Reference Artifacts & Digests
 
@@ -161,12 +138,12 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - `Examples/SamarkandSilkRoadMoonPalace.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX + Kodak 2383 + 20th Procedural HDRI Dome Enchanted Biolum Forest + 11th Self-Illuminated Shader Bioluminescent Mycelium + 64th Shader Persian Silk Carpet** Path-Traced `.png`) — **62nd Flagship Showcase celebrating MacPoly V8.3 (248 Native MCP Tools · 64 Built-In 3D Metal Shaders · 20 Procedural HDRI Sky Domes Milestone · Interactive Split-Wipe Render Comparator & Quick-Add Studio Popover!)**: twilight Silk Road courtyard beneath V8.3 **`enchantedBiolumForest`** (#20, smooth circular Gaussian firefly bokeh orbs & emerald aurora mist) showcasing the ribbed turquoise-domed **Samarkand Registan Timurid Oriental Palace (`object_add_oriental_palace`)**, hand-knotted **`persianCarpetWeave`** (#64) ceremonial silk rugs, crisscrossing warm **`scene_create_lantern_garland`** festoon strings reflecting down a mirror oasis pool, and flanking sculpted **Bioluminescent Canopy Mushroom Trees (`object_add_fantasy_mushroom_tree`)** illuminated by V8.3 **`bioluminescentMycelium`** (#63, 11th self-illuminated 3D shader!).
 - `Examples/HimalayanMatterhornStupaGondola.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX + Fuji Velvia + Snowy Mountain Peak 22° Ice Halo HDRI + Glacier Blue Ice + Tibetan Mandala Gold** Path-Traced `.png` + self-contained interactive `.html` Studio Portfolio!) — **63rd Flagship Showcase celebrating MacPoly V8.4 — 250+ NATIVE MCP TOOLS GRAND MILESTONE (252 Native MCP Tools · 66 Built-In 3D Metal Shaders · 20 Procedural HDRI Domes · 1-Click Interactive HTML5 Portfolio & Apple Quick Look AR Publisher!)**: bluebird high-altitude sanctuary under **`snowyMountainPeak`** (#19) showcasing the monumental **Boudhanath Himalayan Stupa (`object_add_himalayan_stupa`)** with gleaming **`tibetanMandalaGold`** (#66) repoussé 13-step spire, 88 radiating 5-element **`scene_create_prayer_flag_canopy`** flags, translucent **`glacierBlueIce`** (#65) crystalline glacier terrace & ice spires, and a crimson-and-chrome **Swiss/Matterhorn Panoramic Cable Car (`object_add_alpine_cable_car`)** gliding across the alpine valley (12,989 faces rendered in **961 ms**!).
 - `Examples/KewCrystalConservatoryAbyssalAquarium.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX + Kodak 2383 + Victorian Wrought-Iron Scrollwork + 12th Self-Illuminated Shader Bioluminescent Moon-Jellyfish** Path-Traced `.png` + 2×2 Cinema Film Look Contact Sheet `_Lookboard.png` rendered in **565 ms**!) — **64th Flagship Showcase (`2⁶`) celebrating MacPoly V8.5 (`2⁸` = 256 Native MCP Tools · 68 Built-In 3D Metal Shaders · 3-Mode Interactive Studio Previewer & 4-Up Cinema Lookboard!)**: twilight botanical garden featuring a **Kew Crystal Palace Victorian Conservatory (`object_add_victorian_conservatory`)** forged in **`wroughtIronScrollwork`** (#68), suspended **`scene_create_hanging_botanical_planters`**, and a floating trio of sculpted **Bioluminescent Abyssal Moon-Jellyfish (`object_add_deep_sea_jellyfish`)** glowing with V8.5 **`bioluminescentJellyfish`** (#67, 12th self-illuminated 3D shader!) mirrored across a circular stone basin.
-- `Examples/NonDestructiveModifierAtelier.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX + Kodak 2383** Path-Traced `.png`) — **65th Flagship Showcase celebrating MacPoly V9.0 (Blender Non-Destructive Modifier Stack Parity — 13 Live Modifiers!)**: five museum pedestals showcasing live non-destructive **Cross-Object CSG Boolean Difference** (Brushed Rose-Gold cube carved cleanly by a hidden sphere cutter with automatic cutter-motion cache invalidation), **Wireframe Hexagonal Struts** (Cyan Titanium geodesic strut cage), **Helical Screw / Lathe Revolution** (24k Gold helical spire), **Subdivide + 3D Noise Displace + Laplacian Smooth** (organic Imperial Jade totem), and **Voxel Remesh + QEM Decimate** (iridescent Cobalt Titanium faceted torus).
-- `Examples/EditModeCrystalSculptureStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX** Path-Traced `.png`) — **66th Flagship Showcase celebrating MacPoly V9.1 (Blender Edit-Mode & Proportional Editing Parity · 263 Native MCP Tools!)**: museum gallery beneath an iridescent titanium **Proportional-Edited Wave Canopy** (`smooth` + `sphere` falloffs + live Solidify), featuring a **Spike-Poked Starburst Gold Crystal** (`mesh_subdivide_faces` + `mesh_poke_faces`), **Circularized Jade Orb** (`mesh_to_sphere` + `mesh_shrink_fatten` + `mesh_smooth_vertices`), **Proportional-Sculpted Crimson Torus**, and **Symmetrized Sapphire Wing** (`mesh_symmetrize` +X→−X).
-- `Examples/KineticOrreryTrackedCameraStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Cosmic Nebula** Path-Traced `.png`) — **67th Flagship Showcase celebrating MacPoly V9.2 (Blender Animation Constraints & F-Curve Graph Editor Parity · 268 Native MCP Tools!)**: brass-filigree celestial solar orrery driven live by chained **Object Constraints** (`OrbitAround` Ruby/Sapphire/Emerald planets, `CopyLocation` iridescent Saturn ring & solar point light, `TrackTo` Hero Camera & Key Area Light locked onto the bobbing `Ping-Pong` `EaseInOut` Solar Core).
-- `Examples/EnchantedSplineMeadowFountain.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Enchanted Biolum Forest** Path-Traced `.png`) — **68th Flagship Showcase celebrating MacPoly V9.3 (Blender 3D Curves/Splines, Groomed Hair/Fur/Grass & Live Physics Particle Emitters · 15 Live Modifiers · 272 Native MCP Tools!)**: 56,316-triangle enchanted garden rendered in 1.79 s showcasing watertight **3D Beveled Catmull-Rom Spline** Gold Arch & intertwining Cyan Vine, **Procedural Hair/Fur/Grass Modifier (#14)** emerald meadow grass beds & twin golden fur topiaries (2,000+ tapered curved strands), **Live Time-Animated Particle Emitter Modifier (#15)** ballistic crystal fountain & swirling golden fireflies, and a **Follow-Path + Track-To** cinema camera.
-- `Examples/SculptedMandalaPorcelainAtelier.macpoly` (+ `.usdz` + 64-spp 6-Bounce **Imperial Twilight** Path-Traced `.png`) — **69th Flagship Showcase celebrating MacPoly V9.4 (Blender Sculpting Parity · 14 C++20 Pro Brushes · N-Fold Radial Symmetry · 5 Global Mesh Filters · 274 Native MCP Tools!)**: four terrazzo sculpting turntables showcasing an 8-fold radial `SnakeHook` + `Crease` + `Sharpen` Imperial Jade mandala vessel, 6-fold radial `Twist` hammered-bronze vortex relic, `Scrape` + `SurfaceNoise` Kintsugi porcelain sphere, and 6-fold radial `ClothFold` + `Relax` draped Carrara marble sculpture (rendered in 941 ms!).
-- `Examples/GrandBlenderParityShowcaseAtelier.macpoly` (+ `.usdz` + 64-spp **Composited Beauty + Albedo / Normal / Depth AOV Passes**) — **70TH FLAGSHIP SHOWCASE MILESTONE celebrating MacPoly V9.5 (Full Blender Functional Parity — 15 Live Modifiers · 14 C++20 Pro Sculpt Brushes · 8 Live Object Constraints · 20 Geometry Nodes · 10 Shader Nodes · 7-Node Interactive Compositor · 5 AOV Passes · 278 Native MCP Tools!)**: Aurora-lit gallery featuring V9.5 Geometry Nodes (`helixSpline`, `spikedTorus`, `grassyGrid`), live cross-object CSG Boolean Rose-Gold cube, rising ember particles, and real-time Teal-and-Orange Node Composited output alongside full Beauty/Albedo/Normal/Depth AOVs.
+- `Examples/NonDestructiveModifierAtelier.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX + Kodak 2383** Path-Traced `.png`) — **65th Flagship Showcase celebrating MacPoly V9.0 (Non-Destructive Modifier Stack — 13 Live Modifiers!)**: five museum pedestals showcasing live non-destructive **Cross-Object CSG Boolean Difference** (Brushed Rose-Gold cube carved cleanly by a hidden sphere cutter with automatic cutter-motion cache invalidation), **Wireframe Hexagonal Struts** (Cyan Titanium geodesic strut cage), **Helical Screw / Lathe Revolution** (24k Gold helical spire), **Subdivide + 3D Noise Displace + Laplacian Smooth** (organic Imperial Jade totem), and **Voxel Remesh + QEM Decimate** (iridescent Cobalt Titanium faceted torus).
+- `Examples/EditModeCrystalSculptureStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX** Path-Traced `.png`) — **66th Flagship Showcase celebrating MacPoly V9.1 (Edit-Mode & Proportional Editing · 263 Native MCP Tools!)**: museum gallery beneath an iridescent titanium **Proportional-Edited Wave Canopy** (`smooth` + `sphere` falloffs + live Solidify), featuring a **Spike-Poked Starburst Gold Crystal** (`mesh_subdivide_faces` + `mesh_poke_faces`), **Circularized Jade Orb** (`mesh_to_sphere` + `mesh_shrink_fatten` + `mesh_smooth_vertices`), **Proportional-Sculpted Crimson Torus**, and **Symmetrized Sapphire Wing** (`mesh_symmetrize` +X→−X).
+- `Examples/KineticOrreryTrackedCameraStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Cosmic Nebula** Path-Traced `.png`) — **67th Flagship Showcase celebrating MacPoly V9.2 (Animation Constraints & F-Curve Graph Editor · 268 Native MCP Tools!)**: brass-filigree celestial solar orrery driven live by chained **Object Constraints** (`OrbitAround` Ruby/Sapphire/Emerald planets, `CopyLocation` iridescent Saturn ring & solar point light, `TrackTo` Hero Camera & Key Area Light locked onto the bobbing `Ping-Pong` `EaseInOut` Solar Core).
+- `Examples/EnchantedSplineMeadowFountain.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Enchanted Biolum Forest** Path-Traced `.png`) — **68th Flagship Showcase celebrating MacPoly V9.3 (3D Curves/Splines, Groomed Hair/Fur/Grass & Live Physics Particle Emitters · 15 Live Modifiers · 272 Native MCP Tools!)**: 56,316-triangle enchanted garden rendered in 1.79 s showcasing watertight **3D Beveled Catmull-Rom Spline** Gold Arch & intertwining Cyan Vine, **Procedural Hair/Fur/Grass Modifier (#14)** emerald meadow grass beds & twin golden fur topiaries (2,000+ tapered curved strands), **Live Time-Animated Particle Emitter Modifier (#15)** ballistic crystal fountain & swirling golden fireflies, and a **Follow-Path + Track-To** cinema camera.
+- `Examples/SculptedMandalaPorcelainAtelier.macpoly` (+ `.usdz` + 64-spp 6-Bounce **Imperial Twilight** Path-Traced `.png`) — **69th Flagship Showcase celebrating MacPoly V9.4 (Sculpting · 14 C++20 Pro Brushes · N-Fold Radial Symmetry · 5 Global Mesh Filters · 274 Native MCP Tools!)**: four terrazzo sculpting turntables showcasing an 8-fold radial `SnakeHook` + `Crease` + `Sharpen` Imperial Jade mandala vessel, 6-fold radial `Twist` hammered-bronze vortex relic, `Scrape` + `SurfaceNoise` Kintsugi porcelain sphere, and 6-fold radial `ClothFold` + `Relax` draped Carrara marble sculpture (rendered in 941 ms!).
+- `Examples/GrandBlenderParityShowcaseAtelier.macpoly` (+ `.usdz` + 64-spp **Composited Beauty + Albedo / Normal / Depth AOV Passes**) — **70TH FLAGSHIP SHOWCASE MILESTONE celebrating MacPoly V9.5 (15 Live Modifiers · 14 C++20 Pro Sculpt Brushes · 8 Live Object Constraints · 20 Geometry Nodes · 10 Shader Nodes · 7-Node Interactive Compositor · 5 AOV Passes · 278 Native MCP Tools!)**: Aurora-lit gallery featuring V9.5 Geometry Nodes (`helixSpline`, `spikedTorus`, `grassyGrid`), live cross-object CSG Boolean Rose-Gold cube, rising ember particles, and real-time Teal-and-Orange Node Composited output alongside full Beauty/Albedo/Normal/Depth AOVs.
 - `Examples/Windmill.glb` — SHA-256 `ea67549d5bb87006a9625d41d0fd8f40d93113a055f3ff11826bf175561495cb` (9/9 Windmill animation oracle frames `0.0 m` / `0.0°` error, terminal key at `t = 2.0 s`).
 - `Examples/Windmill.usdz` — SHA-256 `f1d0f38f316e819c26fe45e0e0ea45a2856e7d35e12fab479aad3c360e9abb69` (64-byte-aligned uncompressed Quick Look / RealityKit USDZ archive with `UsdPreviewSurface`, embedded PNG texture, and animated rotor `timeSamples`).
 - `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).
@@ -222,7 +199,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 
 ---
 
-## 10. MacPoly V9.0 — Blender Functional Parity Phase P1: 13 Live Non-Destructive Modifiers
+## 10. MacPoly V9.0 — 13 Live Non-Destructive Modifiers
 
 - **13 Live Non-Destructive Modifiers (`Resources.swift`, `ModifierStackEvaluator.swift`, `SceneEvaluator.swift`, `PackageSchema.swift`, `InspectorView.swift`, `MCPTools.swift`)**: Expanded the live non-destructive modifier stack from 7 → **13 modifiers** with full `.macpoly` v1.0 backward-compatible serialization, Inspector controls (grouped into `Generate` and `Deform & Surface`), `Apply Through Here` baking, and full `modifier_add` MCP parity:
   - **Live Cross-Object CSG Boolean** (`union` / `difference` / `intersect` against any live target scene object with automatic world-to-local alignment and live cache invalidation whenever the cutter moves, scales, or edits).
@@ -237,17 +214,17 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 
 ---
 
-## 11. MacPoly V9.1 — Blender Functional Parity Phase P2: Edit-Mode Modeling & Proportional Editing (263 MCP Tools)
+## 11. MacPoly V9.1 — Edit-Mode Modeling & Proportional Editing (263 MCP Tools)
 
 - **First-Class Proportional Editing (`O` Soft Selection + Falloff + Radius) (`DocumentEditorState.swift`, `ViewportNSView.swift`, `ViewportContainerView.swift`, `StudioRootView.swift`)**: Wired live proportional soft-selection falloff (`Smooth`, `Linear`, `Sphere`, `Sharp`) with configurable influence radius across both modal transforms (`G/R/S`) and interactive 3D Edit-Mode Gizmo drags, with `O` toggle, `[`/`]` radius step hotkeys, a Liquid Glass top-left HUD pill, and a Floating Left Tool Rail popover.
-- **7 Blender-Parity Edit-Mode Topology & Deformation Operations (`MeshHandle.swift`, `DocumentEditorState.swift`, `StudioRootView.swift`, `MainMenuBuilder.swift`, `StudioWindowController.swift`)**: Added UV- and material-preserving **Poke Faces** (with normal spike offset), **Shrink / Fatten (`⌥S`)**, **Laplacian Smooth Vertices**, **To Sphere / Circularize**, **Local Subdivide Selected Faces (`1–4` cuts)**, **Symmetrize (`±X/Y/Z`)**, and **Spin Faces**, exposed in the Floating Edit Rail popover, native macOS `Mesh` menu, and Undo history.
+- **7 Edit-Mode Topology & Deformation Operations (`MeshHandle.swift`, `DocumentEditorState.swift`, `StudioRootView.swift`, `MainMenuBuilder.swift`, `StudioWindowController.swift`)**: Added UV- and material-preserving **Poke Faces** (with normal spike offset), **Shrink / Fatten (`⌥S`)**, **Laplacian Smooth Vertices**, **To Sphere / Circularize**, **Local Subdivide Selected Faces (`1–4` cuts)**, **Symmetrize (`±X/Y/Z`)**, and **Spin Faces**, exposed in the Floating Edit Rail popover, native macOS `Mesh` menu, and Undo history.
 - **263 Native MCP Tools (`MCPTools.swift`)**: Added `mesh_poke_faces`, `mesh_shrink_fatten`, `mesh_smooth_vertices`, `mesh_to_sphere`, `mesh_symmetrize`, `mesh_subdivide_faces`, and `mesh_proportional_transform`.
 - **66th Visually-Verified Flagship Showcase**: `Examples/EditModeCrystalSculptureStudio.macpoly` (+ `.usdz` + 96-spp `.png`).
 - **Verification**: Full `./Scripts/check.sh all` — **100% PASS** (`1m33s`, zero failures) including `testV91BlenderParityEditModeOperationsAndProportionalEditing263Tools`.
 
 ---
 
-## 12. MacPoly V9.2 — Blender Functional Parity Phase P3: Object Constraints, Extrapolation & Interactive F-Curve Graph Editor (268 MCP Tools)
+## 12. MacPoly V9.2 — Object Constraints, Extrapolation & Interactive F-Curve Graph Editor (268 MCP Tools)
 
 - **Live Object Constraints System (`AnimationTypes.swift`, `DocumentModel.swift`, `DocumentReducer.swift`, `PackageSchema.swift`, `AnimationEvaluator.swift`, `SceneEvaluator.swift`, `InspectorView.swift`)**: Added 7 live, influence-blended Object Constraints evaluated deterministically in two passes across Viewport, Raster, Path Tracer 2.0, and Movie export: **`Track To`** (`-Z/+Z/±X/±Y` aim axes + up axis), **`Copy Location`**, **`Copy Rotation`**, **`Copy Scale`**, **`Limit Location`**, **`Limit Rotation`**, and **`Orbit Around`**, with backward-compatible `.macpoly` v1.0 persistence and an Apple-native **Object Constraints** Inspector card.
 - **Interactive Multi-Channel F-Curve Graph Editor (`TimelineWorkspaceView.swift`, `AnimationEvaluator.swift`, `DocumentReducer.swift`)**: Upgraded Value Curves into an interactive multi-channel F-Curve editor with track selector, color-coded `X/Y/Z` channel toggles, 1-click **Easing Presets** (`Step`, `Linear`, `Ease In-Out`, `Ease In`, `Ease Out`, `Overshoot`), **Track Extrapolation** (`Constant`, `Cycle`, `Ping-Pong`), multi-channel keyframe diamonds, Y-axis scale labels, and accurate `GeometryReader` scrubbing & click-to-select.
@@ -257,7 +234,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 
 ---
 
-## 13. MacPoly V9.3 — Blender Functional Parity Phase P4: 3D Spline Curves, Hair/Fur Grooming & Particle Emitters (15 Live Modifiers · 272 MCP Tools)
+## 13. MacPoly V9.3 — 3D Spline Curves, Hair/Fur Grooming & Particle Emitters (15 Live Modifiers · 272 MCP Tools)
 
 - **First-Class 3D Catmull-Rom / Bezier Spline Curves (`CurvesHairParticles.swift`, `MCPTools.swift`)**: Watertight rotation-minimizing Bishop-frame beveled 3D tubular curves with arbitrary control points, cyclic loop toggle, `profileSides`, `subdivisionsPerSegment`, and independent start/end taper, plus a live **`Follow Path`** spline animation constraint (`ObjectConstraintKind.followPath`).
 - **Live Non-Destructive Hair / Fur / Grass Grooming Modifier #14 (`CurvesHairParticles.swift`, `ModifierStackEvaluator.swift`, `PackageSchema.swift`, `InspectorView.swift`)**: Uniform area-weighted CDF surface distribution of tapered, gravity-draped, curled 3D watertight hair/fur/grass prisms with live Inspector sliders and full `.macpoly` v1.0 persistence.
@@ -268,7 +245,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 
 ---
 
-## 14. MacPoly V9.4 — Blender Functional Parity Phase P5: 14 C++20 Pro Sculpt Brushes, N-Fold Radial Symmetry & Mesh Filters (274 MCP Tools)
+## 14. MacPoly V9.4 — 14 C++20 Pro Sculpt Brushes, N-Fold Radial Symmetry & Mesh Filters (274 MCP Tools)
 
 - **14 Native C++20 BVH-Accelerated Pro Sculpt Brushes (`poly_geometry.h`, `pg_sculpt.cpp`, `Resources.swift`, `SculptPanelView.swift`)**: Expanded the C++20 sculpt engine from 9 → **14 Pro Brushes** by adding **`Snake Hook`** (dynamic tapered tendril/horn extrusion), **`Twist`** (exact Rodrigues normal-axis vortex rotation), **`Elastic Grab`** (Gaussian volume-preserving elastic pull), **`Scrape`** (hard-surface planar chisel shaving peaks only), and **`Cloth Fold`** (drapery/fabric wrinkle ridges orthogonal to stroke movement), all with full mask protection, X-symmetry, back-face exclusion, and tablet pressure mapping.
 - **N-Fold Radial Symmetry (`1× … 16×` around X/Y/Z) (`DocumentEditorState.swift`, `SculptPanelView.swift`, `MCPTools.swift`)**: Stamps rotational brush copies simultaneously in live viewport sculpting and MCP automation.
@@ -279,7 +256,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 
 ---
 
-## 15. MacPoly V9.5 — Blender Functional Parity Phase P6: Interactive Node Compositor, Live AOV Viewer & 20 Geometry Nodes (278 MCP Tools · 70th Showcase Milestone!)
+## 15. MacPoly V9.5 — Interactive Node Compositor, Live AOV Viewer & 20 Geometry Nodes (278 MCP Tools · 70th Showcase Milestone!)
 
 - **Interactive Post-Render Node Compositor (`CompositorGraph.swift`, `CompositorProcessor.swift`, `CompositorStudioSheetView.swift`, `RenderWorkspaceView.swift`)**: Added a full Apple Pro Studio Post-Render Node Compositor with 7 real-time node kernels (**`Color Balance Lift/Gamma/Gain`**, **`Hue / Saturation / Value`**, **`Glare / Bloom`**, **`Sharpen`**, **`Lens Distortion + Chromatic Dispersion`**, **`Optical Vignette`**, **`Exposure / Contrast`**) and 5 curated 1-click studio presets (`Studio`, `Teal & Orange`, `Crisp Arch`, `Dreamy Bloom`, `Noir`).
 - **Live AOV Render Pass Viewer (`CompositorStudioSheetView.swift`, `RenderWorkspaceView.swift`)**: Direct segmented pass switching between **`Composite`**, **`Beauty (Raw)`**, **`Albedo AOV`**, **`Normal AOV`**, and **`Depth AOV`** with live render/composite timing pills and 1-click PNG export.

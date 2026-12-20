@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "seed": 421,
+  "provenance": "Generated MacPoly primitives and analytic signals. Windmill comes from the repository's WindmillBuilder synthetic example. No third-party media.",
+  "units": "meters, seconds, MacPoly Y up. Blender positions use (x, -z, y).",
+  "cases": {
+    "windmill": {
+      "test": "Q04",
+      "source": "Examples/Windmill.macpoly",
+      "manifestSHA256": "9f9ec310f18c121e312b0d04f09be8e6d95dce1876f51f3d20f2ecc5cb5cb6e5",
+      "clip": "Turn", "fps": 24, "terminalFrame": 48
+    },
+    "orbit": {
+      "test": "Q04", "base": "windmill", "object": "Tower",
+      "documentUUID": "7fef9ac4-c6d5-5faa-b649-bf147f2f53e9",
+      "constraint": {
+        "axis": "y", "enabled": true, "id": "080ac89a-9793-5366-a04c-5a249938990d",
+        "influence": 1, "kind": "orbitAround", "name": "Orbit Around",
+        "phaseDegrees": 0, "radius": 3, "speedDegreesPerSecond": 90, "targetObjectID": null
+      }
+    },
+    "flat32": {"test": "W01", "quads": [32, 32], "size": [2, 2], "translateX": 2},
+    "flat128": {"test": "W01", "quads": [128, 128], "size": [2, 2], "translateX": 2},
+    "curved": {"test": "W01", "quads": [128, 128], "size": [2, 2], "translateX": 2, "height": 0.15, "seamU": 0.5},
+    "edit50k": {"test": "W03", "quads": [250, 100], "size": [20, 10], "height": 0.15, "triangles": true},
+    "solid250k": {"test": "W02", "quads": [500, 250], "size": [20, 10], "height": 0.15, "triangles": true},
+    "material1m": {
+      "test": "W02", "quads": [500, 250], "size": [20, 10], "height": 0.15, "triangles": true,
+      "originsXZ": [[-10.5, -5.5], [10.5, -5.5], [-10.5, 5.5], [10.5, 5.5]],
+      "seedStride": 31, "mapsPerTile": 2, "mapDimension": 2048
+    },
+    "prop": {"test": "Q15", "size": 2, "maps": 2, "tiles": [1001, 1002, 1011, 1012], "mapDimension": 2048},
+    "ball": {"test": "W07", "radius": 1, "segments": 64, "rings": 32, "metallic": 0.7, "roughness": 0.25},
+    "rig": {"test": "W06", "bones": 120, "verticesXY": [200, 400], "correctives": 8, "actionLayers": 3, "frames": 240, "fps": 24},
+    "scatter": {"test": "W05", "placements": 100000, "width": 400, "prototypeRadius": 0.15},
+    "interior": {"test": "W07", "room": [6, 4, 6], "lightWatts": 500, "focalLengthMM": 35},
+    "tank": {"test": "Q26", "side": 4, "frames": 240, "fps": 24, "waterDepth": 1, "voxelSize": 0.125},
+    "plate": {"test": "Q27", "resolution": [512, 288], "frames": 240, "fps": 24, "markers": 24},
+    "timeline": {"test": "Q28", "rates": [[24000,1001],[30000,1001]], "durationSeconds": 600, "sampleRate": 48000, "pulsePeriodSeconds": 60}
+  }
+}

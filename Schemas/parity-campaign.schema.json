@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MacPoly paired diagnostic campaign v1",
+  "type": "object",
+  "required": ["schema", "created", "commit", "dirty", "profile", "fault", "cases", "products", "machine", "fixture", "tools", "orders", "seed", "trials", "blocks", "unit", "metric"],
+  "properties": {
+    "schema": {"const": 1},
+    "created": {"type": "string", "format": "date-time"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40,64}$"},
+    "dirty": {"type": "boolean"},
+    "profile": {"enum": ["control", "grid"]},
+    "fault": {"enum": [null, "texture", "cache", "delay"]},
+    "cases": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "minItems": 1},
+    "products": {
+      "type": "object", "required": ["macpoly", "blender"],
+      "properties": {"macpoly": {"$ref": "#/$defs/product"}, "blender": {"$ref": "#/$defs/product"}},
+      "additionalProperties": false
+    },
+    "machine": {
+      "type": "object", "required": ["chip", "memoryBytes", "osBuild", "architecture", "configuration"],
+      "properties": {"configuration": {"const": "Release"}, "memoryBytes": {"type": "integer", "minimum": 1}}
+    },
+    "fixture": {
+      "type": "object", "required": ["inputs", "sha256"],
+      "properties": {"inputs": {"$ref":"#/$defs/hashes"}, "sha256": {"$ref": "#/$defs/hash"}}
+    },
+    "tools": {"$ref": "#/$defs/hashes"},
+    "orders": {"type": "array", "items": {"enum": [["blender","macpoly"],["macpoly","blender"]]}},
+    "seed": {"const": 421},
+    "trials": {"const": 9},
+    "blocks": {"type": "integer", "minimum": 2, "maximum": 1000, "multipleOf": 2},
+    "unit": {"const": "ms"},
+    "metric": {"const": "duration"}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "hashes": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/hash"}},
+    "product": {
+      "type": "object", "required": ["version", "sha256"],
+      "properties": {"version": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/hash"}}
+    },
+    "event": {
+      "type": "object",
+      "required": ["manifest", "block", "product", "case", "trial", "duration_ms", "cache_hit", "status", "process_start_ns", "output"],
+      "properties": {
+        "manifest": {"$ref": "#/$defs/hash"},
+        "block": {"type": "integer", "minimum": 0},
+        "product": {"enum": ["blender","macpoly"]},
+        "case": {"type": "string"},
+        "trial": {"type": "integer", "minimum": 0, "maximum": 8},
+        "duration_ms": {"type": "number", "exclusiveMinimum": 0},
+        "cache_hit": {"type": "boolean"},
+        "status": {"const": "complete"},
+        "process_start_ns": {"type": "integer", "minimum": 0},
+        "output": {"oneOf": [{"type":"null"}, {"$ref":"#/$defs/hash"}]},
+        "shape": {"type":"array", "minItems":8, "maxItems":8, "items":{"type":"number"}}
+      },
+      "additionalProperties": false
+    }
+  }
+}
