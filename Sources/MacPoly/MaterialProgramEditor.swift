@@ -35,6 +35,12 @@ struct MaterialProgramEditor: View {
                     ForEach(ir.approximations, id: \.self) { Text($0).foregroundStyle(.orange) }
                 }
                 if !message.isEmpty { Text(message).foregroundStyle(.orange) }
+                if program.containsPortal {
+                    Text("Ray Portal · Path tracing only · Up to 8 crossings")
+                        .font(.headline)
+                    Text("Exit = hit × scale + offset in world meters. Zero direction preserves the incoming ray. Tint uses linear RGB.")
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(program.groups.indices, id: \.self) { g in
                     GroupBox(program.groups[g].name + " · shared group") {
                         ForEach(program.groups[g].nodes.indices, id: \.self) { i in
@@ -105,6 +111,13 @@ struct MaterialProgramEditor: View {
                     _ = apply(copy)
                 }), format: .number).frame(width: 78)
             }
+            if program.containsPortal && node.op == .constant {
+                if case .vec3(let xyz) = node.value {
+                    components(node, xyz, group: group, index: index)
+                } else if case .color(let rgba) = node.value {
+                    components(node, [rgba.x, rgba.y, rgba.z], alpha: rgba.w, group: group, index: index)
+                }
+            }
             ForEach(node.inputs.keys.sorted(), id: \.self) { socket in
                 Menu("\(socket) ← \(node.inputs[socket] ?? "")") {
                     ForEach(group.map { program.groups[$0].nodes } ?? program.nodes) { other in
@@ -121,6 +134,34 @@ struct MaterialProgramEditor: View {
                 .fixedSize()
             }
         }.controlSize(.small)
+    }
+
+    private func components(_ node: MaterialNode, _ value: SIMD3<Double>, alpha: Double? = nil,
+                            group: Int?, index: Int) -> some View {
+        func set(_ next: SIMD3<Double>) {
+            var copy = program
+            let updated: NodeValue = alpha.map { .color(SIMD4(next, $0)) } ?? .vec3(next)
+            if let g = group { copy.groups[g].nodes[index].value = updated }
+            else { copy.nodes[index].value = updated }
+            _ = apply(copy)
+        }
+        return HStack(spacing: 5) {
+            ForEach(0..<3, id: \.self) { i in
+                let axis = (alpha == nil ? ["X", "Y", "Z"] : ["R", "G", "B"])[i]
+                Text(axis)
+                TextField(axis, value: Binding(get: { value[i] }, set: { number in
+                    var updated = value
+                    updated[i] = number
+                    set(updated)
+                }), format: .number).frame(width: 64).accessibilityLabel(node.id + " " + axis)
+            }
+            if node.id == "scale" {
+                Button("Fixed") { set(.zero) }
+                Button("Relative") { set(.one) }
+            } else if node.id == "direction" {
+                Button("Keep incoming") { set(.zero) }
+            }
+        }
     }
 
     private func apply(_ candidate: MaterialProgram) -> Bool {

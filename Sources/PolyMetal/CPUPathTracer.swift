@@ -120,11 +120,13 @@ private struct CPUIntegrator: Sendable {
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
     let calibrated: Bool
+    let portals: [MaterialID: RayPortal]
     let shaderPasses: ShaderPassProgram
     let hasAreaLight: Bool
 
     init(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
          isCancelled: @Sendable () -> Bool) throws {
+        portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
         shaderPasses = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
         self.packet = packet
         self.settings = settings
@@ -276,6 +278,7 @@ private struct CPUIntegrator: Sendable {
         var result = Contribution()
         var rng = RaySampler(x,y,sample)
         var (o,d) = ray(x,y,&rng)
+        var crossings = 0
         var throughput = RGB.one, bounce = 0, skipped = 0
         var firstLobe = Contribution.Lobe.diffuse
         let epsilon: Float = 0.00005
@@ -295,7 +298,7 @@ private struct CPUIntegrator: Sendable {
             transmitted = nil
         }
         while bounce < settings.maxBounces || transmitted != nil {
-            let start = bounce == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
+            let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
             guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
                 scoreTransmitted(until: nil)
@@ -304,13 +307,30 @@ private struct CPUIntegrator: Sendable {
                 if bounce == 0 {
                     if !plan.transparentBackground {
                         result.alpha = 1
-                        result.emission = sky
+                        result.emission = throughput * sky
+                    } else if crossings > 0 {
+                        result.alpha = 1 - (throughput.x + throughput.y + throughput.z)/3
                     }
                 } else {
                     let light = throughput*sky*Float(packet.environment.ambientIntensity)
                     result.recordIndirect(light, from:firstLobe)
                 }
                 break
+            }
+            if !portals.isEmpty, let id = hit.materialID, let portal = portals[id] {
+                let p = o + d*hit.distance
+                scoreTransmitted(until: p)
+                guard bounce < settings.maxBounces else { break }
+                guard crossings < RayPortal.maximumCrossings else {
+                    if bounce == 0 { result.alpha = 1 }
+                    break
+                }
+                crossings += 1
+                let exit = portal.exit(hit: SIMD3<Double>(p),incoming: SIMD3<Double>(d))
+                o = RGB(exit.origin)
+                d = RGB(exit.direction)
+                throughput *= RGB(portal.tint)
+                continue
             }
             let m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
             var base = m.tint*hit.tint
@@ -333,7 +353,7 @@ private struct CPUIntegrator: Sendable {
             let inside = simd_dot(hit.normal,d) > 0
             let n = inside ? -hit.normal : hit.normal
             if bounce == 0 {
-                result.emission = m.light
+                result.emission = throughput * m.light
                 result.normal = n
                 result.alpha = 1
                 result.object = hit.pickID

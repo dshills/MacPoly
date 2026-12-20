@@ -13,9 +13,10 @@ final class MaterialIRTests: XCTestCase {
         for kind in MaterialPreset.allCases {
             let ir = try compile(kind)
             let sample = ir.evaluate(uv: uv)
-            XCTAssertEqual(sample.roughness, [.emission, .world].contains(kind) ? 0.5 : 0.28, accuracy: 1e-9)
+            XCTAssertEqual(sample.roughness, [.emission, .world, .rayPortal].contains(kind) ? 0.5 : 0.28, accuracy: 1e-9)
             switch kind {
             case .continuous, .cutout: XCTAssertEqual(sample.opacity, 0.25)
+            case .rayPortal: XCTAssertEqual(sample.rayPortal?.offset, [2,0,0])
             case .metal: XCTAssertEqual(sample.metallic, 1)
             case .glass:
                 XCTAssertEqual(sample.ior, 1.46)

@@ -328,6 +328,7 @@ public enum GLBExporter {
         var meshesWithUVPins: [String] = []
         var checkedMaterialIDs = Set<MaterialID>()
         var unsupportedMaterialEntities: [String] = []
+        var portals: [String] = []
         var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
@@ -619,7 +620,9 @@ public enum GLBExporter {
                                 let ir = try MaterialIR.compile(material: mat)
                                 let projected = ir.resolvedMaterial(from: mat)
                                 prepared.materials[matID] = projected
-                                if !ir.approximations.isEmpty || projected.anisotropy != 0 || projected.volumeDensity != 0
+                                if ir.rayPortal != nil {
+                                    portals.append(mat.name)
+                                } else if !ir.approximations.isEmpty || projected.anisotropy != 0 || projected.volumeDensity != 0
                                     || projected.hairRoughness != 0 || projected.subsurfaceFactor != 0 {
                                     projectedMaterials.append(mat.name)
                                 }
@@ -713,6 +716,11 @@ public enum GLBExporter {
             )
         }
 
+        if !portals.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
+                affectedEntities: portals))
+        }
         if !projectedMaterials.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR approximates unbaked spatial inputs and unsupported shader closures. Bake maps for spatial variation.",

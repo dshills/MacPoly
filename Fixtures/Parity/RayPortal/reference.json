@@ -1,0 +1,172 @@
+{
+  "blender": "5.3.1",
+  "build": "6dba84d904e6",
+  "cases": [
+    {
+      "chain": false,
+      "direction": null,
+      "name": "unlinked",
+      "offset": null,
+      "relative": false,
+      "rgba": [
+        0.4000000059604645,
+        0.02500000037252903,
+        0.15000000596046448,
+        1.0
+      ]
+    },
+    {
+      "chain": false,
+      "direction": null,
+      "name": "fixed",
+      "offset": [
+        4,
+        0,
+        0.2
+      ],
+      "relative": false,
+      "rgba": [
+        0.10000000149011612,
+        0.10000000149011612,
+        0.45000001788139343,
+        1.0
+      ]
+    },
+    {
+      "chain": false,
+      "direction": null,
+      "name": "relative",
+      "offset": [
+        4,
+        0,
+        0
+      ],
+      "relative": true,
+      "rgba": [
+        0.10000000149011612,
+        0.10000000149011612,
+        0.45000001788139343,
+        1.0
+      ]
+    },
+    {
+      "chain": false,
+      "direction": [
+        0,
+        0,
+        0
+      ],
+      "name": "zero_vector",
+      "offset": [
+        4,
+        0,
+        0
+      ],
+      "relative": false,
+      "rgba": [
+        0.10000000149011612,
+        0.10000000149011612,
+        0.45000001788139343,
+        1.0
+      ]
+    },
+    {
+      "chain": false,
+      "direction": [
+        1,
+        0,
+        -0.25
+      ],
+      "name": "redirect",
+      "offset": null,
+      "relative": false,
+      "rgba": [
+        0.10000000149011612,
+        0.10000000149011612,
+        0.45000001788139343,
+        1.0
+      ]
+    },
+    {
+      "chain": false,
+      "direction": [
+        0,
+        0,
+        8
+      ],
+      "name": "reverse",
+      "offset": [
+        4,
+        0,
+        0
+      ],
+      "relative": false,
+      "rgba": [
+        0.05000000074505806,
+        0.05000000074505806,
+        0.6000000238418579,
+        1.0
+      ]
+    },
+    {
+      "chain": false,
+      "direction": null,
+      "name": "sky",
+      "offset": [
+        9,
+        0,
+        0
+      ],
+      "relative": false,
+      "rgba": [
+        0.0,
+        0.0,
+        0.0,
+        0.5
+      ]
+    },
+    {
+      "chain": false,
+      "direction": null,
+      "name": "cycle",
+      "offset": [
+        0,
+        0,
+        0.2
+      ],
+      "relative": false,
+      "rgba": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    },
+    {
+      "chain": true,
+      "direction": null,
+      "name": "chain",
+      "offset": [
+        4,
+        0,
+        0.2
+      ],
+      "relative": false,
+      "rgba": [
+        0.20000000298023224,
+        0.0062500000931322575,
+        0.11250000447034836,
+        1.0
+      ]
+    }
+  ],
+  "chainAtLimitOne": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+  ],
+  "engine": "Cycles CPU",
+  "maxBounces": 0,
+  "transparentMaxBounces": 8
+}

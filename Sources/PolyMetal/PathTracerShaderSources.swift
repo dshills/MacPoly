@@ -93,6 +93,8 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 }
 
 constant uint kPTBlend = 1u << 2;
+constant uint kPTRayPortal = 1u << 3;
+constant uint kPTMaxPortalCrossings = 8u;
 struct PTMaterial {
     float4 baseColor;                // rgb = linear base color, a = alpha
     float4 emissiveAndCutoff;        // rgb = linear emissive, w = alphaCutoff
@@ -2801,7 +2803,8 @@ kernel void pathtrace_rows_kernel(
     uint transmissionMask = 0u;
     // The last refraction still needs one visibility query. It cannot shade
     // an additional surface or collect an extra environment bounce.
-    for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u; ++bounce) {
+    uint crossings = 0u;
+    for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u;) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
         PTInstanceMeta inst;
@@ -2859,6 +2862,18 @@ kernel void pathtrace_rows_kernel(
             if (bounce == maxBounces) break;
         }
 
+        // Portal crossings use a separate transparent-ray budget. Replay
+        // follows the same redirections before testing the visible surface.
+        bool portal = didHit && (mat.materialFlags & kPTRayPortal) != 0u;
+        if (portal && crossings < kPTMaxPortalCrossings) {
+            ++crossings;
+            float3 entry = rayOrigin + rayDir * hit.distance;
+            rayOrigin = entry * mat.pbrParams.xyz + mat.emissiveAndCutoff.xyz;
+            if (any(mat.sheenParams.xyz != float3(0))) rayDir = mat.sheenParams.xyz;
+            throughput *= mat.subsurfaceColorAndFactor.xyz;
+            continue;
+        }
+
         if (bounce == 0u && visibilityMode != 0u) {
             // Compare the accepted surface (after cutout / stochastic alpha)
             // for each sample, including fully transparent pixels.
@@ -2876,10 +2891,11 @@ kernel void pathtrace_rows_kernel(
             visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
         }
 
+        if (portal) break; // crossing budget exhausted, opaque black
         if (!didHit) {
             if (bounce == 0u) {
                 if (transparentBg) {
-                    alpha = 0.0f;
+                    alpha = crossings == 0u ? 0.f : 1.f - dot(throughput,float3(1.f/3.f));
                     primaryAlbedo = float3(0.0f);
                 } else {
                     float3 sky = hdriVisible
@@ -3538,6 +3554,7 @@ kernel void pathtrace_rows_kernel(
 
         rayOrigin = nextOrigin;
         rayDir = nextDir;
+        ++bounce;
     }
 
     float passScale = 1.0f;

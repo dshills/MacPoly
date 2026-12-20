@@ -8,6 +8,9 @@ public extension ShaderGraphCompiler {
     static func bakeMaterial(_ material: MaterialResource, images: [ImageID: ImageResource],
                              width: Int = 256, height: Int = 256) throws -> BakedShaderTextures {
         let ir = try MaterialIR.compile(material: material)
+        guard ir.rayPortal == nil else {
+            throw PolyCoreError.invalidOperation("Ray Portal needs a traced ray. Render a frame instead of baking maps.")
+        }
         guard (1...4096).contains(width), (1...4096).contains(height),
               width * height * ir.instructions.count <= 128_000_000 else {
             throw PolyCoreError.invalidOperation("Reduce shader complexity or map resolution before baking.")

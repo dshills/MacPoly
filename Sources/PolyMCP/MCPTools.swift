@@ -813,6 +813,19 @@ internal struct MCPToolRegistry: Sendable {
         ),
 
         MCPToolSchema(
+            name: "material_ray_portal",
+            description: "Set one bounded path-tracing Ray Portal material. Exit = hit × scale + offset in world space. Set all controls together. Omitted inputs reset to defaults.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "material": MCPSchemaBuilder.string("Material name or UUID."),
+                "tint": MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("0–1"), description: "Linear RGB. Defaults to white."),
+                "scale": MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("±64"), description: "Hit multiplier XYZ. Defaults to ones. Use zeros for a fixed exit."),
+                "offset": MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("Meters"), description: "World offset XYZ. Defaults to zero."),
+                "direction": MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("Component"), description: "Exit direction XYZ. Defaults to zero to keep the incoming ray."),
+                "replace": MCPSchemaBuilder.boolean("Explicitly replace a different shader graph.")
+            ], required: ["material"])
+        ),
+
+        MCPToolSchema(
             name: "scene_shader_aovs",
             description: "List shader passes or atomically replace them for tiled EXR rendering. Use an empty array to clear. Omit outputs to inspect.",
             inputSchema: MCPSchemaBuilder.object(properties: [
@@ -4325,6 +4338,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
+            case "material_ray_portal": return try await handleRayPortal(arguments)
             case "scene_shader_aovs": return try await handleShaderAOVs(arguments)
             case "rig_extrude_bone": return try await handleRigExtrudeBone(arguments)
             case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
@@ -7483,6 +7497,36 @@ internal struct MCPToolRegistry: Sendable {
             "jointIDs": .object(jointIDMap),
             "joints": .array(jointsJSON)
         ]))
+    }
+
+    private func handleRayPortal(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var material = try resolveMaterial(requireString("material", in: args), in: snapshot)
+        if let graph = material.shaderGraph, args["replace"]?.boolValue != true {
+            guard let old = try graph.program?.rayPortal(),
+                  graph.program == RayPortal.graph(tint: old.tint, scale: old.scale, offset: old.offset,
+                                                  direction: old.direction).program else {
+                throw MCPToolError(code: "GRAPH_EXISTS", message: "Review the existing graph before setting replace to true.")
+            }
+        }
+        func triple(_ key: String, _ fallback: SIMD3<Double>) throws -> SIMD3<Double> {
+            guard let argument = args[key] else { return fallback }
+            guard case .array(let values) = argument, values.count == 3,
+                  let x = values[0].doubleValue, let y = values[1].doubleValue, let z = values[2].doubleValue else {
+                throw MCPToolError(code: "INVALID_VECTOR", message: "Supply three numbers for \(key).")
+            }
+            return [x,y,z]
+        }
+        let p = try RayPortal(tint: triple("tint", .one), scale: triple("scale", .one),
+                              offset: triple("offset", .zero), direction: triple("direction", .zero))
+        material.shaderGraph = RayPortal.graph(tint: p.tint, scale: p.scale, offset: p.offset, direction: p.direction)
+        material.alphaMode = .opaque
+        let label = "Set Ray Portal"
+        _ = try await host.applyCommand(.batch(commands: [
+            .requireRevision(documentID: snapshot.documentID, revision: snapshot.revision),
+            .updateMaterial(material: material)
+        ], label: label), label: label)
+        return .json(.object(["material": .string(material.id.uuidString), "shader": .string("Ray Portal")]))
     }
 
     private func handleShaderAOVs(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

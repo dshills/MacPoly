@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 public enum MaterialPreset: String, CaseIterable, Codable, Sendable {
-    case cutout, continuous, metal, anisotropy, glass, subsurface, volume, hair, layered, emission, world
+    case cutout, continuous, metal, anisotropy, glass, subsurface, volume, hair, layered, emission, world, rayPortal
 
     public var alphaMode: AlphaMode {
         switch self {
@@ -13,6 +13,7 @@ public enum MaterialPreset: String, CaseIterable, Codable, Sendable {
     }
 
     public func graph() -> ShaderNodeGraph {
+        if self == .rayPortal { return RayPortal.graph(offset: [2,0,0]) }
         let finish = MaterialGroup(id: "finish", name: "Surface finish", sockets: [
             .init(id: "amount", name: "Amount", value: .float(0.35))
         ], nodes: [

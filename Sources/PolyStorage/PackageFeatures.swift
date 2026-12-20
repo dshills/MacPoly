@@ -24,6 +24,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case emptyGroom = "empty-groom.v1"
     case grooms = "groom-guides.v1"
     case multires = "multires-sculpt.v1"
+    case rayPortal = "ray-portal.v1"
     case materialPrograms = "material-programs.v2"
     case surfaceLayers = "surface-layers.v1"
     case geometrySockets = "geometry-sockets.v1"
@@ -44,7 +45,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "1.10.0"
         case .compositeDenoise: return "1.12.0"
         case .compositeGraph: return "1.9.0"
-        case .shaderAOVs: return "1.12.0"
+        case .shaderAOVs, .rayPortal: return "1.12.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
         case .connectedBones: return "1.12.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
@@ -79,6 +80,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .emptyGroom: return "Keep empty groom layers and their strand settings."
         case .grooms: return "Resolve groom roots and editable guides on their deformed surfaces."
         case .multires: return "Preserve editable sculpt levels and displacement on the original quad cage."
+        case .rayPortal: return "Preserve ray origins, directions and transmission tint."
         case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
         case .surfaceLayers: return "Preserve corner layers, texture map identities and UDIM tile assignments."
         case .geometrySockets: return "Preserve Poisson disk spacing and nested realization depth."
@@ -176,6 +178,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.multires)
         }
         var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)
+        if snapshot.materials.values.contains(where: { $0.shaderGraph?.program?.containsPortal == true }) {
+            features.append(.rayPortal)
+        }
         var typedMaterials = false
         for material in snapshot.materials.values {
             try material.validateSurface()

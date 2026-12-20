@@ -1211,6 +1211,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Bit 0 requires UV opacity tests. Bit 1 requests legacy glass shadow tint.
         var hasAnyAlphaMask: UInt32 = 0
 
+        let portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
         func materialIndex(for instance: RenderInstance, slot: UInt32) -> UInt32 {
             let slotIdx = Int(slot)
             if slotIdx >= 0 && slotIdx < instance.materialSlots.count,
@@ -1231,6 +1232,18 @@ public final class MetalPathTracer: @unchecked Sendable {
                     metallicRoughnessTexIndex: mat.metallicRoughnessTexture == nil ? -1 : 0,
                     emissiveTexIndex: mat.emissiveTexture == nil ? -1 : 0
                 )
+                if let portal = portals[matID] {
+                    // Portal materials never enter PBR evaluation. Reuse the
+                    // unused fields of that record to preserve the same GPU ABI.
+                    // Transform hit * scale + offset into camera-relative space.
+                    let delta = portal.offset + packet.cameraPositionWorld * (portal.scale - .one)
+                    packed.materialFlags = 1 << 3
+                    packed.coatTransParams = .zero
+                    packed.pbrParams = SIMD4(SIMD3<Float>(portal.scale),0)
+                    packed.emissiveAndCutoff = SIMD4(SIMD3<Float>(delta),0)
+                    packed.sheenParams = SIMD4(SIMD3<Float>(portal.unitDirection),0)
+                    packed.subsurfaceColorAndFactor = SIMD4(SIMD3<Float>(portal.tint),0)
+                }
                 packed.maps = maps.layouts[key] ?? SurfaceMapUniforms()
                 flatMaterials.append(packed)
                 materialIndexByID[key] = newIdx

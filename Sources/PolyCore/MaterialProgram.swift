@@ -8,7 +8,7 @@ public enum MaterialOp: String, Codable, Sendable, Hashable, CaseIterable {
     case uv, position, normal, mapping, x, y, imageColor, imageData, noise, checker
     case add, subtract, multiply, divide, ramp, alpha, normalMap, bump
     case principled, glass, emission, world, layer, anisotropic, subsurface, volume, hair
-    case surfaceNormal, displacement
+    case surfaceNormal, displacement, rayPortal
 }
 
 public enum MaterialType: String, Sendable, Hashable {
@@ -175,6 +175,8 @@ public struct MaterialProgram: Codable, Sendable, Hashable {
                     case .alpha: r = try apply(.scalar, ("color", .color))
                     case .normalMap: r = try apply(.vector, ("color", .color))
                     case .bump: r = try apply(.vector, ("dx", .scalar), ("dy", .scalar), ("strength", .scalar))
+                    case .rayPortal:
+                        r = try apply(.closure, ("color", .color), ("position", .vector), ("direction", .vector))
                     case .principled:
                         r = try apply(.closure, ("color", .color), ("metallic", .scalar), ("roughness", .scalar), ("opacity", .scalar))
                     case .glass: r = try apply(.closure, ("color", .color), ("roughness", .scalar), ("ior", .scalar))
@@ -197,6 +199,10 @@ public struct MaterialProgram: Codable, Sendable, Hashable {
             _ = try scope([.init("check", .group, key: group.id)], output: "check", args: [:], depth: 0)
         }
         guard node != nil || code[result].type == .closure else { throw error("The output must be a surface or world closure.") }
+        if node == nil, containsPortal {
+            guard !baked else { throw error("Ray Portal cannot be represented by baked surface maps.") }
+            _ = try RayPortal.decode(code, output: result)
+        }
         return (code, result)
     }
 }
@@ -220,6 +226,9 @@ public extension MaterialResource {
         if let program = graph.program {
             guard graph.nodes.isEmpty && graph.links.isEmpty else {
                 throw PolyCoreError.invalidOperation("A typed shader cannot also contain legacy nodes.")
+            }
+            if program.containsPortal && alphaMode != .opaque {
+                throw PolyCoreError.invalidOperation("Use opaque coverage for Ray Portal. Its tint controls transmission.")
             }
             _ = try program.lower()
         }

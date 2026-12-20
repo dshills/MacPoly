@@ -5,6 +5,7 @@ import PolyCore
 /// Reference material response in scene-linear units. Opacity is straight
 /// coverage, independent of transmission through a surface.
 public struct MaterialClosure: Sendable, Equatable {
+    public var rayPortal: RayPortal?
     public var baseColor: SIMD4<Double> = .one
     public var metallic = 0.0
     public var roughness = 0.5
@@ -43,6 +44,7 @@ private func unit(_ v: SIMD3<Double>) -> SIMD3<Double> {
 }
 
 public struct MaterialIR: Sendable {
+    public let rayPortal: RayPortal?
     public let instructions: [MaterialProgram.Instruction]
     public let output: Int
     public let approximations: [String]
@@ -56,7 +58,9 @@ public struct MaterialIR: Sendable {
         let (instructions, output) = try program.lower()
         let ops = Set(instructions.map(\.op))
         var notes: [String] = []
-        if !program.baked && !ops.isDisjoint(with: [.uv, .position, .normal, .imageColor, .imageData]) {
+        let portal = try program.rayPortal()
+        if portal != nil { notes.append("Only path tracing redirects rays. Raster and exported surfaces show the portal tint.") }
+        if portal == nil && !program.baked && !ops.isDisjoint(with: [.uv, .position, .normal, .imageColor, .imageData]) {
             notes.append("Unbaked preview samples the center. Bake maps for spatial variation.")
         }
         if ops.contains(.layer) { notes.append("Layers interpolate closure parameters before lighting.") }
@@ -65,7 +69,7 @@ public struct MaterialIR: Sendable {
         if ops.contains(.displacement) { notes.append("Displacement is evaluated without tessellation.") }
         if ops.contains(.surfaceNormal) { notes.append("Perturbed normals are available in the reference sample only.") }
         if ops.contains(.world) { notes.append("A world output previews as emissive geometry.") }
-        return Self(instructions: instructions, output: output, approximations: notes, baked: program.baked)
+        return Self(rayPortal: portal, instructions: instructions, output: output, approximations: notes, baked: program.baked)
     }
 
     public static func compileAsync(material: MaterialResource) async throws -> Self {
@@ -160,6 +164,9 @@ public struct MaterialIR: Sendable {
             case .ramp: r.vector = vector(0) + (vector(1) - vector(0)) * clamp(x(2))
             case .normalMap: r.vector = SIMD4(unit(xyz(0) * 2 - .one), 0)
             case .bump: r.vector = SIMD4(unit(SIMD3(-x(0) * x(2), -x(1) * x(2), 1)), 0)
+            case .rayPortal:
+                r.surface.rayPortal = rayPortal
+                r.surface.baseColor = SIMD4(xyz(0),1)
             case .principled, .glass, .emission, .world:
                 r.surface.baseColor = simd_clamp(vector(0), .zero, .one)
                 r.surface.normal = unit(normal)

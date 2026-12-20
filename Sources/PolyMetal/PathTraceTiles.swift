@@ -115,6 +115,11 @@ public extension PathTraceTilePlan {
             hash.update(data: try encoder.encode(key))
             hash.update(data: try encoder.encode(self))
             hash.update(data: try encoder.encode(settings))
+            for id in packet.materials.keys.sorted() {
+                guard let program = packet.materials[id]?.shaderGraph?.program, program.containsPortal else { continue }
+                hash.update(data: try encoder.encode(["ray-portal.v1",id.uuidString]))
+                hash.update(data: try encoder.encode(program))
+            }
             if !shader.outputs.isEmpty {
                 hash.update(data: try encoder.encode(shader.outputs))
                 shader.words.withUnsafeBytes { hash.update(bufferPointer: $0) }

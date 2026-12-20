@@ -566,7 +566,7 @@ public struct NodeGraphEditorView: View {
 
         Menu("Surface") {
             ForEach(MaterialPreset.allCases, id: \.self) { preset in
-                Button(preset.rawValue.capitalized) {
+                Button(preset == .rayPortal ? "Ray Portal" : preset.rawValue.capitalized) {
                     guard var material = activeMaterial else { return }
                     material.shaderGraph = preset.graph()
                     material.alphaMode = preset.alphaMode

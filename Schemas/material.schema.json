@@ -202,7 +202,7 @@
           "op": { "enum": [
             "constant", "input", "group", "uv", "position", "normal", "mapping", "x", "y", "imageColor",
             "imageData", "noise", "checker", "add", "subtract", "multiply", "divide", "ramp", "alpha",
-            "normalMap", "bump", "principled", "glass", "emission", "world", "layer", "anisotropic",
+            "normalMap", "bump", "rayPortal", "principled", "glass", "emission", "world", "layer", "anisotropic",
             "subsurface", "volume", "hair", "surfaceNormal", "displacement"
           ] },
           "inputs": { "type": "object", "maxProperties": 16, "additionalProperties": { "type": "string" } },
