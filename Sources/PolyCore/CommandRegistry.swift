@@ -529,6 +529,7 @@ public final class CommandRegistry: @unchecked Sendable {
             ("model.slide", "Edge Slide", .edge),
             ("model.connect", "Connect Vertices", .vertex),
             ("model.fill", "Fill Boundary Loop", .edge),
+            ("model.gridFill", "Grid Fill", .edge),
             ("model.bridge", "Bridge Edge Loops", .edge),
             ("model.mergeCenter", "Merge Vertices to Center", .vertex),
             ("model.mergeActive", "Merge Vertices to Active", .vertex),

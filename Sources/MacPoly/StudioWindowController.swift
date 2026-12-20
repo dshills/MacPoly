@@ -108,6 +108,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshKnife(_:)),
             #selector(meshSlide(_:)),
             #selector(meshFillLoop(_:)),
+            #selector(meshGridFill(_:)),
             #selector(meshBridgeLoops(_:)),
             #selector(meshMergeCenter(_:)),
             #selector(meshMergeActive(_:)),
@@ -679,6 +680,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func meshKnife(_ sender: Any?) { state.beginKnifePreview() }
     @objc public func meshSlide(_ sender: Any?) { state.beginEdgeSlidePreview() }
+
+    @objc public func meshGridFill(_ sender: Any?) {
+        state.showGridFill()
+    }
 
     @objc public func meshFillLoop(_ sender: Any?) {
         state.applyMeshOperation(.fill, label: "Fill Boundary Loop")

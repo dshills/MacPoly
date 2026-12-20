@@ -1231,6 +1231,36 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
     }
 
+    /// Fill one simple boundary. A span of zero fits corners automatically.
+    public func gridFill(edgeIDs: [UInt64], span: UInt32 = 0, offset: Int32 = 0, simple: Bool = true,
+                         broker: ResourceBroker = .shared, documentID: DocumentID? = nil) throws -> MeshEditResult {
+        let half = edgeIDs.count / 2
+        guard (4...8192).contains(edgeIDs.count), edgeIDs.count.isMultiple(of: 2), Int(span) < half else {
+            throw PolyCoreError.invalidOperation("Select one even loop of 4–8192 edges. Span must be less than half the edge count.")
+        }
+        let width = span == 0 ? half/2 : Int(span)
+        let cells = width * (half - width)
+        let attributes = 9 * max(0,uvLayers.count - 1) + 16 * colorLayers.count
+        let scratch = 3 * estimatedMemoryBytes + cells * (1024 + 4 * attributes)
+        let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: documentID)
+        defer { lease.release() }
+        var output: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var list = PGDiagnosticList(items:nil,count:0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&list)
+        }
+        let status = edgeIDs.withUnsafeBufferPointer {
+            pg_mesh_grid_fill(rawRef,$0.baseAddress,$0.count,span,offset,simple,&output,&remap,&list)
+        }
+        let diagnostics = extractDiagnostics(list)
+        guard status == PG_OK, let output else {
+            throw makeGeometryError(status,diagnostics:diagnostics,fallback:"Grid fill failed.")
+        }
+        return MeshEditResult(mesh:MeshHandle(takingOwnership:output),remap:extractRemap(remap),diagnostics:diagnostics)
+    }
+
     public func fillLoop(edgeIDs: [UInt64]) -> Result<MeshEditResult, PolyCoreError> {
         var outMesh: PGMeshRef?
         var remap = makeEmptyRemapTable()

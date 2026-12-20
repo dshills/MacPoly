@@ -2336,6 +2336,41 @@ public final class DocumentEditorState {
 
     // MARK: - Direct Edit-Mode & Object-Mode Modeling Actions (GEO-02 / SCN-03)
 
+    func showGridFill() {
+        guard selection.mode == .edit, selection.domain == .edge, selection.componentCount(in: .edge) >= 4 else {
+            reportTransientError("Select an even boundary loop in Edge mode.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Grid Fill"
+        alert.informativeText = "Select one even boundary on each mesh. Span sets the number of columns (0 fits the corners). Offset rotates the grid by this many edges."
+        func row(_ title: String) -> (NSStackView, NSTextField) {
+            let field = NSTextField(string: "0")
+            field.setAccessibilityLabel(title)
+            field.widthAnchor.constraint(equalToConstant: 90).isActive = true
+            return (NSStackView(views: [NSTextField(labelWithString: title),field]),field)
+        }
+        let (spanRow,spanField) = row("Span")
+        let (offsetRow,offsetField) = row("Offset")
+        let method = NSPopUpButton()
+        method.addItems(withTitles: ["Simple Interpolation", "Smooth Boundary Blend"])
+        method.setAccessibilityLabel("Grid interpolation")
+        let controls = NSStackView(views:[spanRow,offsetRow,method])
+        controls.orientation = .vertical
+        controls.alignment = .leading
+        controls.frame = NSRect(x:0,y:0,width:300,height:100)
+        alert.accessoryView = controls
+        alert.window.initialFirstResponder = spanField
+        alert.addButton(withTitle:"Fill")
+        alert.addButton(withTitle:"Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let span = UInt32(spanField.stringValue), let offset = Int32(offsetField.stringValue) else {
+            reportTransientError("Enter a nonnegative whole span and a signed integer offset.")
+            return
+        }
+        applyMeshOperation(.gridFill(span:span,offset:offset,simple:method.indexOfSelectedItem == 0),label:"Grid Fill")
+    }
+
     public func applyMeshOperation(_ operation: MeshEditOperation, label: String) {
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
@@ -3980,6 +4015,7 @@ public final class DocumentEditorState {
         case "model.knife": beginKnifePreview()
         case "model.slide": beginEdgeSlidePreview()
         case "model.fill": applyMeshOperation(.fill, label: "Fill Boundary Loop")
+        case "model.gridFill": showGridFill()
         case "model.bridge": applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
         case "model.mergeCenter": applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")
         case "model.mergeActive": applyMeshOperation(.merge(toActive: true), label: "Merge Vertices to Active")

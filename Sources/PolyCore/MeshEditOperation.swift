@@ -129,6 +129,7 @@ public enum MeshEditOperation: Sendable {
     case knife(firstFraction: Double, secondFraction: Double)
     case slide(factor: Double)
     case fill
+    case gridFill(span: UInt32 = 0, offset: Int32 = 0, simple: Bool = true)
     case bridge(twist: Int32)
     case split
     case dissolve
@@ -176,6 +177,9 @@ public enum MeshEditOperation: Sendable {
             input = action.domain
             result = nil
         case .extrude, .inset: input = .face; result = .face
+        case .gridFill:
+            guard selection.domain == .edge else { throw PolyCoreError.invalidOperation("Select a boundary in Edge mode.") }
+            input = .edge; result = .face
         case .bevel, .fill, .bridge, .dissolve: input = .edge; result = .face
         case .connect: input = .vertex; result = .edge
         case .loopCut, .split, .knife, .slide: input = .edge; result = .edge
@@ -247,6 +251,9 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.slideEdges(edgeIDs: ids, factor: factor).get()
             case .fill:
                 output = try mesh.fillLoop(edgeIDs: ids).get()
+            case .gridFill(let span, let offset, let simple):
+                output = try mesh.gridFill(edgeIDs: ids, span: span, offset: offset, simple: simple,
+                                           documentID: snapshot.documentID)
             case .bridge(let twist):
                 let pair = try mesh.boundaryPair(ids)
                 output = try mesh.bridgeLoops(loopAEdges: pair.0, loopBEdges: pair.1, twist: twist).get()

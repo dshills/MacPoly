@@ -269,6 +269,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Edge Slide", action: #selector(StudioWindowController.meshSlide(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bridge Edge Loops", action: #selector(StudioWindowController.meshBridgeLoops(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Fill Boundary Loop", action: #selector(StudioWindowController.meshFillLoop(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Grid Fill…", action: #selector(StudioWindowController.meshGridFill(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Merge Vertices to Center (M)", action: #selector(StudioWindowController.meshMergeCenter(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Merge Vertices to Active", action: #selector(StudioWindowController.meshMergeActive(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Weld Vertices by Distance", action: #selector(StudioWindowController.meshWeldByDistance(_:)), keyEquivalent: "")

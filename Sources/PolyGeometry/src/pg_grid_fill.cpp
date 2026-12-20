@@ -1,0 +1,230 @@
+#include "pg_mesh_internal.hpp"
+#include <array>
+#include <algorithm>
+
+namespace {
+using namespace pg;
+
+// A boundary corner supplies its UV and color independently of any
+// discontinuity across the other incident edges.
+struct Sample {
+    std::array<uint32_t,4> corners{};
+    std::array<double,4> weights{1,0,0,0};
+    template<class Channel> float value(Channel read) const {
+        double v = 0;
+        for (int i=0; i<4; ++i) if (weights[i]) v += weights[i]*read(corners[i]);
+        return float(v);
+    }
+    template<class Read> PGVec2f uv(Read read) const {
+        return {value([&](auto i) { return read(i).x; }), value([&](auto i) { return read(i).y; })};
+    }
+    template<class Read> uint32_t flags(Read read) const {
+        for (int i=0; i<4; ++i) if (weights[i] && (read(corners[i]) & PG_CORNER_UNMAPPED_UV))
+            return PG_CORNER_UNMAPPED_UV;
+        return 0; // New corners are never pinned.
+    }
+};
+
+void extendLayers(const PGMeshOpaque& base, PGMeshOpaque& output, const std::vector<Sample>& grid,
+                  const std::vector<uint32_t>& cornerGrid) {
+    if (!base.layers) return;
+    auto layers = std::make_shared<PGMeshLayers>(*base.layers);
+    for (auto& layer : layers->uv.maps) {
+        if (!layer.data) continue; // active UV lives in the corner records
+        auto data = std::make_shared<PGMapSample>(*layer.data);
+        data->uv.reserve(output.corners.size());
+        data->flags.reserve(output.corners.size());
+        for (auto index : cornerGrid) {
+            data->uv.push_back(grid[index].uv([&](auto i) { return layer.data->uv[i]; }));
+            data->flags.push_back(grid[index].flags([&](auto i) { return layer.data->flags[i]; }));
+        }
+        layer.data = data;
+    }
+    for (auto& layer : layers->color.maps) {
+        auto data = std::make_shared<PGMapSample>(*layer.data);
+        data->color.reserve(output.corners.size());
+        for (auto index : cornerGrid) {
+            const auto& s = grid[index];
+            data->color.push_back({s.value([&](auto i){ return layer.data->color[i].x; }),
+                                   s.value([&](auto i){ return layer.data->color[i].y; }),
+                                   s.value([&](auto i){ return layer.data->color[i].z; }),
+                                   s.value([&](auto i){ return layer.data->color[i].w; })});
+        }
+        layer.data = data;
+    }
+    output.layers = layers;
+}
+} // namespace
+
+PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, uint32_t span, int32_t offset,
+                           bool simple, PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* diagnostics) {
+    using namespace pg;
+    if (!mesh || !ids || !outMesh) return PG_ERR_INVALID_ARGUMENT;
+    *outMesh = nullptr;
+    if (outRemap) *outRemap = {};
+    try {
+        auto fail = [&](PGStatus code, const char* reason) {
+            DiagBuilder db;
+            db.add(code,PG_DOMAIN_EDGE,0,reason);
+            db.flush(diagnostics);
+            return code;
+        };
+        if (mesh->readOnlyPreview) return fail(PG_ERR_UNSUPPORTED_OPERATION,"Cannot edit a read-only mesh.");
+        if (count < 4 || count%2 || count > mesh->edges.size() || span >= count/2)
+            return fail(PG_ERR_INVALID_ARGUMENT,"Select one even boundary of at least four edges. Span must be less than half the count.");
+        // Bound the quadratic crossing test before allocating the candidate.
+        if (count > 8192) return fail(PG_ERR_LIMIT_EXCEEDED,"The boundary exceeds 8192 edges.");
+        std::unordered_map<uint64_t,uint32_t> next;
+        uint64_t current = UINT64_MAX;
+        for (size_t i=0; i<count; ++i) {
+            const auto edge = mesh->edgeIndex.find(ids[i]);
+            if (edge == mesh->edgeIndex.end() || mesh->edgeCorners[edge->second].size() != 1)
+                return fail(PG_ERR_INVALID_ARGUMENT,"Choose only boundary edges with one adjacent face.");
+            const auto ci = mesh->edgeCorners[edge->second][0];
+            // Reverse the existing face use to orient every new quad.
+            const auto from = mesh->corners[mesh->cornerNext[ci]].vertexID;
+            if (!next.emplace(from,ci).second)
+                return fail(PG_ERR_TOPOLOGY_INVARIANT,"The boundary branches or contains duplicate edges.");
+            current = std::min(current,from);
+        }
+        const auto start = current;
+        std::vector<uint32_t> rim;
+        std::vector<PGVec3d> points;
+        for (size_t i=0; i<count; ++i) {
+            const auto it = next.find(current);
+            if (it == next.end()) return fail(PG_ERR_TOPOLOGY_INVARIANT,"Select one continuous boundary loop.");
+            rim.push_back(mesh->cornerNext[it->second]);
+            points.push_back(mesh->vertices[mesh->vertIndex.at(current)].position);
+            current = mesh->corners[it->second].vertexID;
+            next.erase(it);
+        }
+        if (current != start) return fail(PG_ERR_TOPOLOGY_INVARIANT,"Close the boundary before grid fill.");
+        const auto normal = computeNewellNormal(points);
+        if (lengthSq(normal)<0.5 || isPolygonSelfCrossing2D(points,normal,mesh->tolerance))
+            return fail(PG_ERR_DEGENERATE_GEOMETRY,"The boundary must project to a simple loop.");
+
+        const uint32_t n = uint32_t(count), half = n/2;
+        uint32_t anchor = 0;
+        auto turn = [&](uint32_t k) {
+            return 1.0 - dot(normalize(sub(points[k],points[(k+n-1)%n])),
+                             normalize(sub(points[(k+1)%n],points[k])));
+        };
+        if (!span) {
+            // Prefer strong opposite corners, then the most balanced grid.
+            for (uint32_t k=1; k<half; ++k)
+                if (turn(k)+turn(k+half) > turn(anchor)+turn(anchor+half)+1e-6) anchor = k;
+            span = half/2;
+            double best = -1;
+            for (uint32_t w=1; w<half; ++w) {
+                const uint32_t at = (anchor+half-w)%half;
+                const double score = turn(at)+turn(at+half);
+                if (score > best+1e-6 || (std::abs(score-best)<1e-6 && std::abs(int(half)-2*int(w)) < std::abs(int(half)-2*int(span)))) {
+                    best = score;
+                    span = w;
+                }
+            }
+        }
+        const auto w = span, h = half-w, pitch = w+1;
+        const size_t cells = size_t(w)*h;
+        const auto corners = mesh->corners.size()+4*cells;
+        if (cells*2 > kDefaultMaxTriangles || corners >= kInvalidIdx ||
+            mesh->vertices.size()+cells >= kInvalidIdx || mesh->edges.size()+cells*2 >= kInvalidIdx ||
+            mesh->nextID >= UINT64_MAX-8*cells || (mesh->layers && !mesh->layers->withinBudget(corners)))
+            return fail(PG_ERR_LIMIT_EXCEEDED,"Grid fill exceeds the topology or attribute budget.");
+        const uint32_t shift = (int64_t(anchor) - int64_t(offset)%n + n)%n;
+        auto rimCorner = [&](uint32_t i) { return rim[(i+shift)%n]; };
+        auto point = [&](uint32_t i) { return points[(i+shift)%n]; };
+        const auto& donor = mesh->faces[mesh->cornerFace[rimCorner(0)]];
+        auto dst = std::make_unique<PGMeshOpaque>();
+        std::copy_n(mesh->uuid,16,dst->uuid);
+        dst->nextID = mesh->nextID;
+        dst->vertices = mesh->vertices;
+        dst->edges = mesh->edges;
+        dst->faces = mesh->faces;
+        dst->corners = mesh->corners;
+        dst->vertices.reserve(mesh->vertices.size()+(w-1)*(h-1));
+        dst->edges.reserve(mesh->edges.size()+2*cells-w-h);
+        dst->faces.reserve(mesh->faces.size()+cells);
+        dst->corners.reserve(corners);
+        RemapBuilder remap;
+        std::vector<Sample> samples(pitch*(h+1));
+        std::vector<uint32_t> vertices(samples.size());
+        for (uint32_t x=0; x<=w; ++x) for (uint32_t y=0; y<=h; ++y) {
+            const auto index = y*pitch+x;
+            auto& s = samples[index];
+            if (x==0 || x==w || y==0 || y==h) {
+                const auto c = rimCorner(x==0 ? h-y : x==w ? half+y : y==0 ? h+x : n-x);
+                vertices[index] = mesh->cornerVert[c];
+                s.corners[0] = c;
+                continue;
+            }
+            const double u = double(x)/w, v = double(y)/h;
+            const double a = u*(1-u), b = v*(1-v);
+            const double horizontal = b/(a+b);
+            s.corners = {rimCorner(h-y),rimCorner(half+y),rimCorner(h+x),rimCorner(n-x)};
+            s.weights = {(1-u)*horizontal,u*horizontal,(1-v)*(1-horizontal),v*(1-horizontal)};
+            const auto row = lerp(point(h-y),point(half+y),u);
+            const auto column = lerp(point(h+x),point(n-x),v);
+            auto position = lerp(column,row,horizontal);
+            if (!simple) {
+                // Coons patch: blend both boundary curves and remove the
+                // bilinear corner surface counted by both interpolants.
+                const auto top = lerp(point(h),point(half),u);
+                const auto bottom = lerp(point(0),point(half+h),u);
+                position = sub(add(row,column),lerp(top,bottom,v));
+            }
+            const float mask = s.value([&](auto i){ return mesh->vertices[mesh->cornerVert[i]].mask; });
+            vertices[index] = uint32_t(dst->vertices.size());
+            dst->vertices.push_back({dst->allocID(),position,mask});
+            remap.createdVertices.push_back(dst->vertices.back().id);
+        }
+
+        std::unordered_map<EdgeKey,uint64_t,EdgeKeyHash> edges;
+        for (size_t i=0; i<count; ++i) {
+            const auto& edge = mesh->edges[mesh->edgeIndex.at(ids[i])];
+            edges.emplace(EdgeKey(edge.v0,edge.v1),edge.id);
+        }
+        std::vector<uint32_t> cornerGrid;
+        cornerGrid.reserve(cells*4);
+        for (uint32_t y=0; y<h; ++y) for (uint32_t x=0; x<w; ++x) {
+            const auto i = y*pitch+x;
+            const std::array<uint32_t,4> quad = {i,i+1,i+1+pitch,i+pitch};
+            auto pos = [&](int k){ return dst->vertices[vertices[quad[k]]].position; };
+            if (dot(cross(sub(pos(2),pos(0)),sub(pos(3),pos(1))),normal) <= 0)
+                return fail(PG_ERR_DEGENERATE_GEOMETRY,"A grid cell folds back. Adjust span, offset or interpolation.");
+            const auto faceID = dst->allocID();
+            dst->faces.push_back({faceID,uint32_t(dst->corners.size()),4,donor.materialSlot,donor.flags});
+            remap.createdFaces.push_back(faceID);
+            remap.selectedResult.push_back(faceID);
+            for (int k=0; k<4; ++k) {
+                const auto a = dst->vertices[vertices[quad[k]]].id;
+                const auto b = dst->vertices[vertices[quad[(k+1)%4]]].id;
+                const auto [it,fresh] = edges.try_emplace(EdgeKey(a,b),dst->nextID);
+                if (fresh) {
+                    dst->edges.push_back({dst->allocID(),a,b,PG_EDGE_NONE});
+                    remap.createdEdges.push_back(it->second);
+                }
+                const auto& s = samples[quad[k]];
+                const auto uv = s.uv([&](auto j){ return mesh->corners[j].uv; });
+                const auto flags = s.flags([&](auto j){ return mesh->corners[j].flags; });
+                dst->corners.push_back({dst->allocID(),a,it->second,uv,{},flags});
+                cornerGrid.push_back(quad[k]);
+            }
+        }
+        extendLayers(*mesh,*dst,samples,cornerGrid);
+        dst->rebuildTopology();
+        if (outRemap) {
+            remap.flush(outRemap);
+            if (outRemap->createdVertices.count != remap.createdVertices.size() ||
+                outRemap->createdEdges.count != remap.createdEdges.size() ||
+                outRemap->createdFaces.count != cells || outRemap->selectedResult.count != cells) {
+                pg_remap_table_free(outRemap);
+                return PG_ERR_OUT_OF_MEMORY;
+            }
+        }
+        const auto status = validateAndPublish(dst.release(),outMesh,diagnostics);
+        if (status != PG_OK && outRemap) pg_remap_table_free(outRemap);
+        return status;
+    } catch (const std::exception& e) { return handleStdException(e,diagnostics); }
+    catch (...) { return handleUnknownException(diagnostics); }
+}
