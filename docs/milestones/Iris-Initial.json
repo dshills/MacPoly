@@ -1,0 +1,21 @@
+{
+  "reference": "Iris.exr",
+  "candidate": "RoundTrip.exr",
+  "relativeRMSE": 0.017121766932041618,
+  "alphaMax": 0.0,
+  "silhouetteDisagreement": 0.0,
+  "meanReferenceRGB": [
+    0.2302878201007843,
+    0.30068525671958923,
+    0.34540489315986633
+  ],
+  "meanCandidateRGB": [
+    0.23024249076843262,
+    0.3005642890930176,
+    0.34523215889930725
+  ],
+  "displaySSIM": 0.9962365281363539,
+  "displayMean": 0.15926657617092133,
+  "displayP95": 0.03479093313217163,
+  "fractionWithinTwo": 0.9907679966517857
+}

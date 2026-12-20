@@ -185,3 +185,11 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+### Iris rangefinder
+
+[View the native render](milestones/Iris.png), [open the scene](milestones/Iris.macpoly) or [inspect the Blender file](milestones/Iris.blend). Run `bash Scripts/Parity/iris.sh .build/parity/iris-new` on a Release build. This constructs an original 396-object model using 52 native meshes, four area lights and a 56 mm camera. The lettering, controls and barrel markings are geometry. The beauty frame uses 192 samples per pixel and eight bounces.
+
+Blender 5.3.0 and 5.3.1 reported a maximum absolute matrix component discrepancy of 4.77 × 10⁻⁷. The Blender process checks the active camera, framing, lighting, mesh count and material assignments and writes a compressed copy. The comparison restores the native world and display transform explicitly on reimport, then renders both versions in MacPoly with 96 samples per pixel at 640 × 448. This measures file exchange through Blender. A Cycles image comparison is a separate test.
+
+The [first replay](milestones/Iris-Initial.json) through Blender 5.3.1 had 1.71% linear RGB error and display SSIM 0.99624. The importer at that point omitted per-face smoothing.
