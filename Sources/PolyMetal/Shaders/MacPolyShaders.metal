@@ -127,11 +127,54 @@ constant uint kResolveFlagEncodeSRGB       = 1u << 2;
 // Helper Math, PBR 2.0 BRDF, HDRI Sampling & Soft Shadows
 // ============================================================================
 
-inline float3x3 extractNormalMatrix(constant InstanceUniforms& inst) {
+// Affine columns store the placement color in their unused fourth lanes.
+struct Placement {
+    float4 basisX, basisY, basisZ, translation;
+    uint pickID, selected, unused0, unused1;
+};
+constant uint kInstFlagProcedural = 1u << 5;
+constant uint kInstFlagSelectionTint = 1u << 6;
+constant uint kInstFlagOutlineOnly = 1u << 7;
+
+inline float4 placementColor(thread const InstanceUniforms& inst) {
+    if ((inst.flags & kInstFlagProcedural) == 0u) return float4(1);
+    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
+}
+
+inline InstanceUniforms instanceAt(constant InstanceUniforms* hosts, device const Placement* placements, uint iid) {
+    if ((hosts[0].flags & kInstFlagProcedural) == 0u) return hosts[iid];
+    InstanceUniforms result = hosts[0];
+    Placement p = placements[iid];
+    float4x4 local(float4(p.basisX.xyz, 0), float4(p.basisY.xyz, 0),
+                   float4(p.basisZ.xyz, 0), float4(p.translation.xyz, 1));
+    result.modelMatrix = result.modelMatrix * local;
+    // Inverse transpose including reflection, anisotropic scales and shear.
+    float3 a = result.modelMatrix[0].xyz;
+    float3 b = result.modelMatrix[1].xyz;
+    float3 c = result.modelMatrix[2].xyz;
+    float3 x = cross(b, c);
+    float determinant = dot(a, x);
+    float inverse = determinant != 0.0f ? 1.0f / determinant : 0.0f;
+    result.normalMatrixCol0 = float4(x * inverse, p.basisX.w);
+    result.normalMatrixCol1 = float4(cross(c, a) * inverse, p.basisY.w);
+    result.normalMatrixCol2 = float4(cross(a, b) * inverse, p.basisZ.w);
+    result.pad0 = as_type<uint>(p.translation.w);
+    result.pickID = p.pickID;
+    result.flags = (result.flags & ~kInstFlagNegativeScale) | (determinant < 0.0f ? kInstFlagNegativeScale : 0u);
+    if (p.selected != 0u && (result.flags & kInstFlagSelected) == 0u) {
+        result.flags |= kInstFlagSelected;
+        if ((result.flags & kInstFlagSelectionTint) != 0u) {
+            result.selectionTint = float4(1.0f, 0.52f, 0.04f, 0.45f);
+        }
+    }
+    return result;
+}
+
+inline float3x3 extractNormalMatrix(thread const InstanceUniforms& inst) {
     return float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz, inst.normalMatrixCol2.xyz);
 }
 
-inline float3x3 extractModel3x3(constant InstanceUniforms& inst) {
+inline float3x3 extractModel3x3(thread const InstanceUniforms& inst) {
     return float3x3(inst.modelMatrix[0].xyz, inst.modelMatrix[1].xyz, inst.modelMatrix[2].xyz);
 }
 
@@ -434,19 +477,24 @@ inline float3 linearToSRGB(float3 c) {
 // ============================================================================
 
 struct ShadowVaryings {
+    float opacity [[flat]];
     float4 position [[position]];
     float2 uv;
 };
 
 vertex ShadowVaryings shadow_vertex(
+    uint iid [[instance_id]],
     uint vid [[vertex_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms& inst [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
 ) {
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos = inst.modelMatrix * float4(float3(v.position), 1.0f);
     ShadowVaryings out;
+    out.opacity = placementColor(inst).a;
     out.position = frame.lightViewProjMatrix * worldPos;
     out.uv = float2(v.uv);
     return out;
@@ -459,7 +507,7 @@ fragment void shadow_fragment(
     sampler baseColorSampler [[sampler(0)]]
 ) {
     if ((mat.flags & kMatFlagAlphaMask) != 0u) {
-        float alpha = mat.baseColorFactor.a;
+        float alpha = mat.baseColorFactor.a * in.opacity;
         if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
             alpha *= baseColorTex.sample(baseColorSampler, in.uv).a;
         }
@@ -2440,9 +2488,10 @@ vertex MeshVaryings mesh_vertex_instanced(
     uint iid [[instance_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms* instances [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
 ) {
-    constant InstanceUniforms& inst = instances[iid];
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos4 = inst.modelMatrix * float4(float3(v.position), 1.0f);
     float4 clipPos = frame.viewProjMatrix * worldPos4;
@@ -2481,6 +2530,7 @@ fragment float4 pbr_fragment_instanced(
     bool isFrontFacing [[front_facing]],
     constant FrameUniforms& frame [[buffer(1)]],
     constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]],
     constant MaterialUniforms& mat [[buffer(3)]],
     constant LightUniform* lights [[buffer(4)]],
     texture2d<float> baseColorTex [[texture(0)]],
@@ -2498,9 +2548,9 @@ fragment float4 pbr_fragment_instanced(
     sampler shadowSampler [[sampler(5)]],
     sampler hdriSampler [[sampler(6)]]
 ) {
-    constant InstanceUniforms& inst = instances[in.instanceIndex];
+    InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
-    float4 baseColor = mat.baseColorFactor;
+    float4 baseColor = mat.baseColorFactor * placementColor(inst);
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
     } else if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
@@ -2582,7 +2632,7 @@ fragment float4 pbr_fragment_instanced(
         float keyDiff = max(dot(viewN, keyDir), 0.0f);
         float fillDiff = max(dot(viewN, fillDir), 0.0f);
         float rim = pow(1.0f - max(viewN.z, 0.0f), 2.5f);
-        float3 studioAlbedo = float3(0.54f, 0.55f, 0.57f);
+        float3 studioAlbedo = float3(0.54f, 0.55f, 0.57f) * placementColor(inst).rgb;
         // Subtle sculpt mask darkening when mask > 0
         studioAlbedo = mix(studioAlbedo, float3(0.18f, 0.16f, 0.20f), saturate(in.mask * 0.75f));
         float3 solidColor = studioAlbedo * (0.22f + 0.68f * keyDiff + 0.22f * fillDiff) + float3(0.10f) * rim;
@@ -2859,9 +2909,10 @@ vertex WireVaryings wireframe_vertex_instanced(
     uint iid [[instance_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms* instances [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
 ) {
-    constant InstanceUniforms& inst = instances[iid];
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos4 = inst.modelMatrix * float4(float3(v.position), 1.0f);
     float4 clipPos = frame.viewProjMatrix * worldPos4;
@@ -2880,6 +2931,12 @@ vertex WireVaryings wireframe_vertex_instanced(
     }
 
     WireVaryings out;
+    if ((inst.flags & kInstFlagOutlineOnly) != 0u &&
+        (inst.flags & (kInstFlagSelected | kInstFlagInvalidModifier)) == 0u) {
+        out.position = float4(0, 0, -1, 1);
+        out.color = float4(0);
+        return out;
+    }
     out.position = clipPos;
     out.color = wireColor;
     return out;
@@ -2934,6 +2991,7 @@ fragment float4 overlay_point_fragment(
 // ============================================================================
 
 struct PickVaryings {
+    float opacity [[flat]];
     float4 position [[position]];
     float2 uv;
     uint outID [[flat]];
@@ -2944,12 +3002,14 @@ vertex PickVaryings pick_vertex_instanced(
     uint iid [[instance_id]],
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
-    constant InstanceUniforms* instances [[buffer(2)]]
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
 ) {
-    constant InstanceUniforms& inst = instances[iid];
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos4 = inst.modelMatrix * float4(float3(v.position), 1.0f);
     PickVaryings out;
+    out.opacity = placementColor(inst).a;
     out.position = frame.viewProjMatrix * worldPos4;
     out.uv = float2(v.uv);
     if (inst.pickMode == 1u) {
@@ -2969,7 +3029,7 @@ fragment uint pick_fragment(
     sampler baseColorSampler [[sampler(0)]]
 ) {
     if ((mat.flags & kMatFlagAlphaMask) != 0u) {
-        float alpha = mat.baseColorFactor.a;
+        float alpha = mat.baseColorFactor.a * in.opacity;
         if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
             alpha *= baseColorTex.sample(baseColorSampler, in.uv).a;
         }

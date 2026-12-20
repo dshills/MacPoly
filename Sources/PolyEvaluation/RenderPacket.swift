@@ -17,6 +17,9 @@ public struct EvaluationStats: Sendable, Equatable {
     public var transformCacheHits = 0
     public var scheduledBranches = 0
     public var queueWaitMilliseconds = 0.0
+    public var placementCount = 0
+    public var placementBytes = 0
+    public var prototypeBytes = 0
     public var allocatedMeshBytes = 0
     public var allocatedDisplayBytes = 0
     public var replayDifferences: [String] = []
@@ -455,6 +458,9 @@ public struct RenderPacket: Sendable {
     public let environment: EnvironmentSettings
     public let meshes: [String: EvaluatedRenderMesh]
     public let instances: [RenderInstance]
+    /// Contiguous, nonoverlapping pick ranges in ascending emission order.
+    public let instanceBatches: [RenderInstanceBatch]
+    public let realizedSources: [ObjectID: [RealizedGeometry.Source]]
     public let pickIDToObjectID: [UInt32: ObjectID]
     public let materials: [MaterialID: MaterialResource]
     public let images: [ImageID: ImageResource]
@@ -490,7 +496,9 @@ public struct RenderPacket: Sendable {
         stats: EvaluationStats,
         evaluatedPose: EvaluatedPose,
         worldMatrices: [ObjectID: simd_double4x4] = [:],
-        skeletons: [EvaluatedSkeleton] = []
+        skeletons: [EvaluatedSkeleton] = [],
+        instanceBatches: [RenderInstanceBatch] = [],
+        realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:]
     ) {
         self.documentID = documentID
         self.documentRevision = documentRevision
@@ -514,10 +522,30 @@ public struct RenderPacket: Sendable {
         self.evaluatedPose = evaluatedPose
         self.worldMatrices = worldMatrices
         self.skeletons = skeletons
+        self.instanceBatches = instanceBatches
+        self.realizedSources = realizedSources
     }
 
     public func objectID(forPickID pickID: UInt32) -> ObjectID? {
-        pickIDToObjectID[pickID]
+        pickIDToObjectID[pickID] ?? batch(forPickID: pickID)?.prototype.objectID
+    }
+
+    public func batch(forPickID id: UInt32) -> RenderInstanceBatch? {
+        var low = 0, high = instanceBatches.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            let batch = instanceBatches[mid]
+            guard let first = batch.placements.first else { return nil }
+            if id < first.pickID { high = mid }
+            else if Int(id - first.pickID) >= batch.placements.count { low = mid + 1 }
+            else { return batch }
+        }
+        return nil
+    }
+
+    public func placement(forPickID id: UInt32) -> RenderPlacement? {
+        guard let batch = batch(forPickID: id), let first = batch.placements.first else { return nil }
+        return batch.placements[Int(id - first.pickID)]
     }
 
     /// Convenience frustum culling query using the packet's active camera view-projection matrix.

@@ -248,3 +248,30 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 All 297 unit, Metal and integration tests and 40 Python checks passed.
 
 **Qualification remains open.** The examples are scripted. Q11 and Q12 still need a timed artist walkthrough, broader modifier and attribute coverage, and multi-device validation. The knife currently connects two edges of a common face. Sliding requires an unbranched quad rail. The custom orientation is session-local. Surface targets use authored cages and their solved transforms. Curve text stores a copy of its baseline. Scene placements reject overlapping collection roots in one scene. Dense volumes are bounded isosurfaces, with no VDB import or volumetric transport qualification.
+
+## P06 · Geometry fields and shared instances
+
+[Autumn Island project](milestones/P06-AutumnIsland.macpoly) · [Render](milestones/P06-AutumnIsland.png) · [Node and spreadsheet walkthrough](PARITY_FOREST.md) · [Exchange checks](PARITY_PLACEMENTS.md)
+
+Version 2 graphs store typed fields, captures, groups, repeat and simulation expressions. The spreadsheet can inspect an upstream node, a domain or a picked instance. Version 1 documents and the V9.5 MCP presets retain their original interpretation. The package feature version is 1.4.0. The island has 860 placements and 733 tints. Reopening and comparing a clean evaluation passed. The Release path tracer rendered the 1600 × 1000 image at 192 samples and six bounces in 4.65 s.
+
+### W05 local measurements
+
+Run the following after a Release build. Use a fresh directory for each run.
+
+```sh
+bash Scripts/Parity/instances.sh .build/placement-probe Release
+```
+
+Each process saves and reopens a seeded terrain with ten reflected trees per stand. It changes the host material, reduces density to 75%, edits the crown and realizes 16 trees. The probe checks unique IDs, a sampled pick, a stable surviving ID, prototype invalidation, zero mesh evaluations and triangulations for the material edit, and the face mapping after realization.
+
+| Initial placements | Initial CPU | Material | Density | Crown at 75% | Realize 16 at 75% | Peak process bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 12.21 ms | 0.68 ms | 8.27 ms | 8.46 ms | 27.63 ms | 96,158,368 |
+| 1,000,000 | 109.08 ms | 3.64 ms | 78.42 ms | 81.25 ms | 131.37 ms | 785,269,864 |
+
+These are single Release samples on the M4 Pro during a build. The peak includes retained comparisons and verification sets. Both sizes use a single 13,272-byte tree prototype. The million-placement packet represents 46,002,048 triangles with 112,000,000 CPU placement bytes. A separate Metal grid test checked every pick ID, 80,000,000 resident placement bytes and no second geometry or placement upload on an unchanged redraw. Other tests cover selection, path-traced colors, allocation failure and reflected realization.
+
+All 321 unit, Metal and integration tests and 40 Python checks passed. The Blender and OpenUSD fixture independently checked eight placements at three frames.
+
+**Qualification remains open.** Q13 and Q14 need the remaining node families, broader domain and group editing, persistent simulation caches, matched Blender timings, displayed updates and a second hardware tier. The simulation interface currently supports bounded field state. Realization records source IDs and colors by face range. Automatic material conversion of those colors and million-placement exports remain open. See the exchange checks for format limits.

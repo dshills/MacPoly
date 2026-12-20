@@ -1,0 +1,287 @@
+import CryptoKit
+import Foundation
+import PolyCore
+import simd
+
+public enum GeometryFieldInterpreter {
+    public static func evaluate(_ program: GeometryFieldProgram, mesh: MeshHandle, domain: GeometryFieldDomain = .face,
+                                frame: Int = 0, resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+        try evaluate(program, context: GeometryFieldContext(mesh: mesh), domain: domain, frame: frame, resume: resume)
+    }
+
+    public static func evaluate(_ program: GeometryFieldProgram, positions: [SIMD3<Double>], ids: [UInt64],
+                                domain: GeometryFieldDomain = .instance, frame: Int = 0,
+                                resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+        guard positions.count == ids.count, ids.count <= 2_000_000,
+              positions.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }),
+              zip(ids, ids.dropFirst()).allSatisfy({ $0 < $1 }) || Set(ids).count == ids.count else {
+            throw PolyCoreError.invalidOperation("Point fields need one finite position and a unique stable ID per element.")
+        }
+        return try evaluate(program, context: GeometryFieldContext(positions: positions, ids: ids),
+                            domain: domain, frame: frame, resume: resume)
+    }
+
+    private static func evaluate(_ program: GeometryFieldProgram, context: GeometryFieldContext,
+                                 domain: GeometryFieldDomain, frame: Int,
+                                 resume: GeometryFieldCheckpoint?) throws -> GeometryFieldResult {
+        try program.validate()
+        let ids = try context.ids(domain)
+        let start = resume?.frame ?? 0
+        guard (0...10_000_000).contains(frame), start >= 0, start <= frame else {
+            throw PolyCoreError.invalidOperation("Use frame 0–10000000 at or after the simulation checkpoint.")
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var hash = SHA256()
+        hash.update(data: try encoder.encode(program))
+        hash.update(data: Data(domain.rawValue.utf8))
+        // A stateless field has no data to resume and needs no geometry
+        // digest. In particular avoid hashing millions of unused positions.
+        if !program.usesSimulation {
+            guard resume == nil || resume?.states.isEmpty == true else {
+                throw PolyCoreError.invalidOperation("Unexpected state on a stateless field.")
+            }
+        } else if let mesh = context.mesh {
+            hash.update(data: mesh.contentHashData)
+        } else {
+            ids.withUnsafeBytes { hash.update(bufferPointer: $0) }
+            // SIMD3 storage has a padding lane. It must not enter a cache key.
+            var batch: [SIMD4<Double>] = []
+            batch.reserveCapacity(4096)
+            for point in context.positions {
+                batch.append(SIMD4(point, 0))
+                if batch.count == 4096 {
+                    batch.withUnsafeBytes { hash.update(bufferPointer: $0) }
+                    batch.removeAll(keepingCapacity: true)
+                }
+            }
+            if !batch.isEmpty { batch.withUnsafeBytes { hash.update(bufferPointer: $0) } }
+        }
+        let signature = Data(hash.finalize())
+        if let resume, resume.signature != signature {
+            throw PolyCoreError.invalidOperation("The checkpoint does not match the field program, domain or input geometry.")
+        }
+        let run = FieldRun(program, context: context, frame: frame, resume: resume)
+        let bindings = Dictionary(uniqueKeysWithValues: program.sockets.map { ($0.id, FieldColumn.uniform($0.value)) })
+        let scope = FieldScope(run: run, nodes: program.nodes, bindings: bindings, domain: domain)
+        var columns: [String: FieldColumn] = [:]
+        for key in program.outputs.keys.sorted() {
+            let result = try scope.resolve(program.outputs[key]!, on: domain)
+            if key == "density" {
+                let negative = switch result {
+                case .uniform(let x): (x.floatValue ?? 0) < 0
+                case .floats(let values): values.contains { $0 < 0 }
+                case .ints(let values): values.contains { $0 < 0 }
+                default: false
+                }
+                if negative { throw PolyCoreError.invalidOperation("Density must be nonnegative.") }
+            }
+            columns[key] = result
+        }
+        if let resume, resume.states.keys != run.states.keys {
+            throw PolyCoreError.invalidOperation("Unexpected simulation checkpoint entries.")
+        }
+        let checkpoint = GeometryFieldCheckpoint(frame: frame, signature: signature, states: run.states)
+        return GeometryFieldResult(ids: ids, domain: domain, checkpoint: checkpoint,
+                                   evaluatedNodes: run.evaluated, reusedExpressions: run.reused, columns: columns)
+    }
+}
+
+private final class FieldRun {
+    let groups: [String: GeometryFieldGroup]
+    let context: GeometryFieldContext
+    let frame: Int
+    let resume: GeometryFieldCheckpoint?
+    var states: [String: FieldColumn] = [:]
+    var evaluated = 0
+    var reused = 0
+
+    init(_ program: GeometryFieldProgram, context: GeometryFieldContext, frame: Int, resume: GeometryFieldCheckpoint?) {
+        self.groups = Dictionary(uniqueKeysWithValues: program.groups.map { ($0.id, $0) })
+        self.context = context
+        self.frame = frame
+        self.resume = resume
+    }
+}
+
+private final class FieldScope {
+    typealias Domain = GeometryFieldDomain
+    private let run: FieldRun
+    private let nodes: [String: GeometryFieldNode]
+    private let captures: [String: String]
+    private let bindings: [String: FieldColumn]
+    private let scopeDomain: Domain
+    private var memo: [Domain: [String: FieldColumn]] = [:]
+    private var expressions: [Domain: [GeometryFieldNode: FieldColumn]] = [:]
+
+    init(run: FieldRun, nodes: [GeometryFieldNode], bindings: [String: FieldColumn], domain: Domain) {
+        self.run = run
+        self.nodes = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+        self.bindings = bindings
+        self.scopeDomain = domain
+        var named: [String: String] = [:]
+        for node in nodes where node.op == .capture {
+            if let key = node.key { named[key] = node.id }
+        }
+        captures = named
+    }
+
+    func resolve(_ id: String, on domain: Domain) throws -> FieldColumn {
+        if let result = memo[domain]?[id] { return result }
+        guard let node = nodes[id] else { throw PolyCoreError.invalidOperation("Unknown field source '\(id)'.") }
+        let key = GeometryFieldNode(node.op == .simulationZone ? id : "", node.op, inputs: node.inputs,
+                                    value: node.value, key: node.key, domain: node.domain,
+                                    iterations: node.iterations, muted: node.muted)
+        if let cached = expressions[domain]?[key] {
+            run.reused += 1
+            return cached
+        }
+        run.evaluated += 1
+        guard run.evaluated <= 500_000 else { throw PolyCoreError.invalidOperation("Field instruction budget exceeded.") }
+        let result = try execute(node, on: domain)
+        memo[domain, default: [:]][id] = result
+        expressions[domain, default: [:]][key] = result
+        return result
+    }
+
+    // The program validator proves every port exists and carries its expected
+    // type before this interpreter allocates a single dense result.
+    private func execute(_ node: GeometryFieldNode, on domain: Domain) throws -> FieldColumn {
+        let ctx = run.context
+        let ids = try ctx.ids(domain)
+        let count = ids.count
+        func arg(_ key: String) throws -> FieldColumn { try resolve(node.inputs[key]!, on: domain) }
+        func compute(_ type: GeometryFieldType, _ sources: [FieldColumn], _ block: (Int) throws -> NodeValue) throws -> FieldColumn {
+            let uniform = !sources.isEmpty && sources.allSatisfy(\.isUniform)
+            try ctx.reserve(uniform ? 1 : count, stride: type == .vec3 || type == .color ? 32 : 8)
+            return try .make(type, count: count, uniform: uniform, body: block)
+        }
+        if node.muted, let id = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"] {
+            return try resolve(id, on: domain)
+        }
+        switch node.op {
+        case .constant: return .uniform(node.value!)
+        case .input: return try ctx.adapt(bindings[node.key!]!, from: scopeDomain, to: domain)
+        case .index: try ctx.reserve(count); return .ints(Array(0..<count))
+        case .elementID: try ctx.reserve(count); return .ints(ids.map { Int(truncatingIfNeeded: $0) })
+        case .position, .normal, .mask, .uv, .faceArea, .edgeLength, .materialIndex:
+            return try ctx.source(node.op, domain: domain)
+        case .random:
+            let seeds = try arg("seed")
+            try ctx.reserve(count)
+            func random(_ id: UInt64, seed: Int) -> Double {
+                // Mix independently by stable ID, never by traversal order.
+                var x = id &+ (UInt64(truncatingIfNeeded: seed) &* 0x9e3779b97f4a7c15) &+ 0x9e3779b97f4a7c15
+                x = (x ^ (x >> 30)) &* 0xbf58476d1ce4e5b9
+                x = (x ^ (x >> 27)) &* 0x94d049bb133111eb
+                return Double((x ^ (x >> 31)) >> 11) * 0x1p-53
+            }
+            if case .uniform(.int(let seed)) = seeds { return .floats(ids.map { random($0, seed: seed) }) }
+            return .floats(ids.indices.map { random(ids[$0], seed: seeds[$0].intValue!) })
+        case .add, .subtract, .multiply, .divide, .minimum, .maximum, .lessThan, .greaterThan:
+            let a = try arg("a"), b = try arg("b")
+            if case .floats(let xs) = a, case .uniform(let scalar) = b, let y = scalar.floatValue {
+                if node.op == .lessThan { try ctx.reserve(count, stride: 1); return .bools(xs.map { $0 < y }) }
+                if node.op == .greaterThan { try ctx.reserve(count, stride: 1); return .bools(xs.map { $0 > y }) }
+            }
+            return try compute(node.op == .lessThan || node.op == .greaterThan ? .bool : .float, [a, b]) { i in
+                let x = a[i].floatValue!, y = b[i].floatValue!
+                switch node.op {
+                case .add: return .float(x + y)
+                case .subtract: return .float(x - y)
+                case .multiply: return .float(x * y)
+                case .divide:
+                    guard y != 0 else { throw PolyCoreError.invalidOperation("Division by zero at '\(node.id).b'.") }
+                    return .float(x / y)
+                case .minimum: return .float(min(x, y))
+                case .maximum: return .float(max(x, y))
+                case .lessThan: return .bool(x < y)
+                default: return .bool(x > y)
+                }
+            }
+        case .equal, .and, .or:
+            let a = try arg("a"), b = try arg("b")
+            return try compute(.bool, [a,b]) { i in
+                if node.op == .equal { return .bool(a[i] == b[i]) }
+                let x = a[i].boolValue!, y = b[i].boolValue!
+                return .bool(node.op == .and ? x && y : x || y)
+            }
+        case .not:
+            let a = try arg("value")
+            return try compute(.bool, [a]) { .bool(!a[$0].boolValue!) }
+        case .select:
+            let mask = try arg("condition")
+            if case .uniform(.bool(let condition)) = mask { return try arg(condition ? "a" : "b") }
+            let a = try arg("a"), b = try arg("b")
+            return try compute(a.type!, [mask, a, b]) { mask[$0].boolValue! ? a[$0] : b[$0] }
+        case .x, .y, .z, .length:
+            let v = try arg("vector")
+            return try compute(.float, [v]) { i in
+                let p = v[i].vec3Value!
+                switch node.op {
+                case .x: return .float(p.x)
+                case .y: return .float(p.y)
+                case .z: return .float(p.z)
+                default: return .float(simd_length(p))
+                }
+            }
+        case .mixColor:
+            let a = try arg("a"), b = try arg("b"), factor = try arg("factor")
+            if case .uniform(.color(let x)) = a, case .uniform(.color(let y)) = b, case .floats(let f) = factor {
+                try ctx.reserve(count, stride: 32)
+                let delta = y - x
+                let colors = try f.map { t in
+                    let mixed = x + delta * t
+                    guard mixed.x.isFinite && mixed.y.isFinite && mixed.z.isFinite && mixed.w.isFinite else {
+                        throw PolyCoreError.invalidOperation("Non-finite color on '\(node.id)'.")
+                    }
+                    return mixed
+                }
+                return .colors(colors)
+            }
+            return try compute(.color, [a,b,factor]) { i in
+                let x = a[i].colorValue!, y = b[i].colorValue!
+                return .color(x + (y - x) * factor[i].floatValue!)
+            }
+        case .capture:
+            let source = node.domain ?? domain
+            let values = try resolve(node.inputs["value"]!, on: source)
+            return try ctx.adapt(values, from: source, to: domain)
+        case .attribute: return try resolve(captures[node.key!]!, on: domain)
+        case .group, .repeatZone, .simulationZone:
+            let body = run.groups[node.key!]!
+            var bound: [String: FieldColumn] = [:]
+            for socket in body.sockets {
+                if node.inputs[socket.id] != nil { bound[socket.id] = try arg(socket.id) }
+                else { bound[socket.id] = .uniform(socket.value) }
+            }
+            func step() throws -> FieldColumn {
+                let local = FieldScope(run: run, nodes: body.nodes, bindings: bound, domain: domain)
+                return try local.resolve(body.output, on: domain)
+            }
+            if node.op == .group { return try step() }
+            let simulation = node.op == .simulationZone
+            let key = domain.rawValue + "/" + node.id
+            let start = simulation ? run.resume?.frame ?? 0 : 0
+            let end = simulation ? run.frame : node.iterations!
+            guard end - start <= 4096 else {
+                throw PolyCoreError.invalidOperation("Run at most 4096 steps before saving a simulation checkpoint.")
+            }
+            var state = try arg("initial")
+            if simulation, let checkpoint = run.resume {
+                guard let restored = checkpoint.states[key], restored.valid(count: count, type: state.type) else {
+                    throw PolyCoreError.invalidOperation("Missing or incompatible state for simulation '\(node.id)'.")
+                }
+                state = restored
+            }
+            for i in start..<end {
+                try Task.checkCancellation()
+                bound["state"] = state
+                bound["step"] = .uniform(.int(i))
+                state = try step()
+            }
+            if simulation { run.states[key] = state }
+            return state
+        }
+    }
+}

@@ -682,9 +682,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)
 
     public func pickObjectID(at point: SIMD2<Double>, expectedContext: PickContextToken?) -> PickOutcome<ObjectID> {
+        switch visibleObjectSelection(at: point, expectedContext: expectedContext) {
+        case .hit(let hit): return .hit(hit.objectID)
+        case .empty: return .empty
+        case .stale: return .stale
+        }
+    }
+
+    public func visibleObjectSelection(at point: SIMD2<Double>, expectedContext: PickContextToken?) -> PickOutcome<VisibleObjectSelection> {
         guard isDeviceAvailable else {
             switch pickObject(at: point, expectedContext: expectedContext, useGPUIDPass: false) {
-            case .hit(let hit): return .hit(hit.objectID)
+            case .hit(let hit): return .hit(.init(objectID: hit.objectID, pickID: hit.pickID, stableID: hit.stableID))
             case .empty: return .empty
             case .stale: return .stale
             }
@@ -702,7 +710,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             ensureGPUPickSnapshot(packet: packet, token: token, point: point)
         }
         guard let snapshot else { return .stale }
-        return PickService.visibleObjectID(at: point, viewport: viewportMetrics, packet: packet, buffer: snapshot)
+        return PickService.visibleObjectSelection(at: point, viewport: viewportMetrics, packet: packet, buffer: snapshot)
     }
 
     public func pickObject(
@@ -1092,7 +1100,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             pTex.getBytes(&rawID, bytesPerRow: MemoryLayout<UInt32>.stride,
                           from: MTLRegionMake2D(pixel.x, pixel.y, 1, 1), mipmapLevel: 0)
             return GPUPickBufferSnapshot(sample: SIMD2(pixel.x, pixel.y), context: token,
-                                         id: viewportTable?.packetIDs[rawID] ?? 0)
+                                         id: packet.instanceBatches.isEmpty ? (viewportTable?.packetIDs[rawID] ?? 0) : rawID)
         }
         guard let lease = try? encoder.cache.resourceBroker.acquire(
             .init(cacheBytes: w * h * MemoryLayout<UInt32>.stride), documentID: packet.documentID
@@ -1104,7 +1112,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
         }
         let snapshot = GPUPickBufferSnapshot(width: w, height: h, context: token, ids: ids,
-                                             packetIDs: viewportTable?.packetIDs, storageLease: lease)
+                                             packetIDs: packet.instanceBatches.isEmpty ? viewportTable?.packetIDs : nil, storageLease: lease)
         cachedPickSnapshot = snapshot
         return snapshot
     }

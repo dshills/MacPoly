@@ -1,3 +1,4 @@
+import simd
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -24,6 +25,7 @@ public struct GPUCacheStats: Sendable, Equatable {
     public var meshBlitBytes: UInt64 = 0
     public var reusedMeshBytes: UInt64 = 0
     public var instanceUploadBytes: UInt64 = 0
+    public var residentPlacementBytes: Int = 0
     public var overlayUploadBytes: UInt64 = 0
     public var textureUploadBytes: UInt64 = 0
     public var uploadFailures: UInt64 = 0
@@ -33,7 +35,7 @@ public struct GPUCacheStats: Sendable, Equatable {
     public var lastFrameMilliseconds: Double
 
     public var totalResidentBytes: Int {
-        residentMeshBufferBytes + residentTextureBytes
+        residentMeshBufferBytes + residentTextureBytes + residentPlacementBytes
     }
 
     public init(
@@ -159,7 +161,25 @@ public final class GPUResourceCache: @unchecked Sendable {
         let texture: any MTLTexture
     }
 
+    // A draw keeps the original host uniform. This page contains only
+    // the generation-dependent local data, reusable across camera changes.
+    struct PlacementPage: @unchecked Sendable {
+        let buffer: any MTLBuffer
+        let positiveCount: Int
+        let negativeCount: Int
+        let selectedPlacement: simd_float4x4?
+        var lastAccess: UInt64 = 0
+    }
+
+    private struct PlacementKey: Hashable {
+        let document: DocumentID
+        let host: ObjectID
+        let generation: UInt64
+    }
+
     private struct State: @unchecked Sendable {
+        var placements: [PlacementKey: PlacementPage] = [:]
+        var placementBytes = 0
         var maxTextureCacheBytes: Int
         var maxMeshCacheBytes: Int
         var accessClock: UInt64 = 0
@@ -270,6 +290,100 @@ public final class GPUResourceCache: @unchecked Sendable {
         objc_setAssociatedObject(resource, key, lease, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
+    /// TLAS storage scales with placements even when prototype geometry is shared.
+    /// Bind admission to the resources so in-flight tracing retains its claim.
+    func makePlacementAcceleration(sizes: MTLAccelerationStructureSizes) ->
+        (structure: any MTLAccelerationStructure, scratch: any MTLBuffer)? {
+        let asBytes = max(sizes.accelerationStructureSize, 256)
+        let scratchBytes = max(sizes.buildScratchBufferSize, 256)
+        let scratchSize = device.heapBufferSizeAndAlign(length: scratchBytes, options: .storageModePrivate).size
+        guard let storage = reserve(asBytes), let temporary = reserve(max(scratchSize, scratchBytes)) else { return nil }
+        guard let tlas = device.makeAccelerationStructure(size: asBytes),
+              let scratch = device.makeBuffer(length: scratchBytes, options: .storageModePrivate) else {
+            recordFailure("Metal could not allocate the placement acceleration structure.")
+            return nil
+        }
+        retainLease(storage, on: tlas)
+        retainLease(temporary, on: scratch)
+        return (tlas, scratch)
+    }
+
+    /// Direct CPU writes into shared storage avoid a second million-element
+    /// host allocation. Hold the lease until Metal releases the last command.
+    func makeInstanceBuffer(length: Int, label: String) -> (any MTLBuffer)? {
+        guard length > 0, length <= device.maxBufferLength else {
+            recordFailure("Placement data exceeds the device buffer limit.")
+            return nil
+        }
+        let allocated = device.heapBufferSizeAndAlign(length: length, options: .storageModeShared).size
+        guard let lease = reserve(max(length, allocated)) else { return nil }
+        guard let buffer = device.makeBuffer(length: length, options: .storageModeShared) else {
+            recordFailure("Metal could not allocate the placement buffer.")
+            return nil
+        }
+        buffer.label = label
+        retainLease(lease, on: buffer)
+        lock.withLock { $0.instanceUploadBytes &+= UInt64(length) }
+        return buffer
+    }
+
+    func placementPage(_ batch: RenderInstanceBatch, documentID: DocumentID) -> PlacementPage? {
+        guard !batch.placements.isEmpty else { return nil }
+        let key = PlacementKey(document: documentID, host: batch.prototype.objectID, generation: batch.generation)
+        let hit: (PlacementPage?, UInt64) = lock.withLock { state in
+            state.accessClock &+= 1
+            state.placements[key]?.lastAccess = state.accessClock
+            return (state.placements[key], state.epoch)
+        }
+        if let page = hit.0 { return page }
+        let count = batch.placements.count
+        let bytes = count * MemoryLayout<GPUPlacement>.stride
+        guard let buffer = makeInstanceBuffer(length: bytes, label: "MacPoly.Placements") else { return nil }
+        let output = buffer.contents().bindMemory(to: GPUPlacement.self, capacity: count)
+        // Split determinant signs for fixed-function winding and culling.
+        var positive = 0, negative = count
+        var selected: simd_float4x4?
+        for p in batch.placements {
+            let m = p.localMatrix
+            let index: Int
+            if simd_determinant(m) < 0 {
+                negative -= 1
+                index = negative
+            } else {
+                index = positive
+                positive += 1
+            }
+            if p.isSelected && !batch.prototype.isSelected { selected = p.localMatrix }
+            output[index] = GPUPlacement(p)
+        }
+        // Preserve packet order within each winding group, including tie picks.
+        if negative < count - 1 {
+            var mirrored = UnsafeMutableBufferPointer(start: output + negative, count: count - negative)
+            mirrored.reverse()
+        }
+        let page = PlacementPage(buffer: buffer, positiveCount: positive, negativeCount: count - positive,
+                                 selectedPlacement: selected)
+        lock.withLock { state in
+            guard hit.1 == state.epoch, state.placements[key] == nil else { return }
+            let limit = min(state.maxMeshCacheBytes, 256 << 20)
+            guard bytes <= limit else { return }
+            Self.trimPlacements(&state, to: limit - bytes)
+            var entry = page
+            entry.lastAccess = state.accessClock
+            state.placements[key] = entry
+            state.placementBytes += bytes
+        }
+        return page
+    }
+
+    private static func trimPlacements(_ state: inout State, to limit: Int) {
+        while state.placementBytes > limit,
+              let victim = state.placements.min(by: { $0.value.lastAccess < $1.value.lastAccess }) {
+            state.placementBytes -= victim.value.buffer.length
+            state.placements.removeValue(forKey: victim.key)
+        }
+    }
+
     func makeInstancePage(_ data: UnsafeRawBufferPointer) -> (any MTLBuffer)? {
         guard let source = data.baseAddress, data.count > 0 else { return nil }
         let size = device.heapBufferSizeAndAlign(length: data.count, options: .storageModeShared).size
@@ -370,6 +484,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             lock.withLock { s in
                 s.maxMeshCacheBytes = max(1024 * 1024, newValue)
                 Self.evictMeshesLRU(state: &s, protectedKeys: [])
+                Self.trimPlacements(&s, to: min(s.maxMeshCacheBytes, 256 << 20))
             }
         }
     }
@@ -412,6 +527,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             stats.meshUploadBytes = s.meshUploadBytes
             stats.meshBlitBytes = s.meshBlitBytes
             stats.instanceUploadBytes = s.instanceUploadBytes
+            stats.residentPlacementBytes = s.placementBytes
             stats.overlayUploadBytes = s.overlayUploadBytes
             stats.reusedMeshBytes = s.reusedMeshBytes
             stats.textureUploadBytes = s.textureUploadBytes
@@ -433,6 +549,8 @@ public final class GPUResourceCache: @unchecked Sendable {
         lock.withLock { s in
             s.epoch &+= 1
             s.meshCache.removeAll()
+            s.placements.removeAll()
+            s.placementBytes = 0
             s.references.removeAll()
             s.residentMeshBytes = 0
             s.textureCache.removeAll()

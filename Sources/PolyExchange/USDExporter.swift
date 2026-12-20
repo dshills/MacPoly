@@ -112,6 +112,9 @@ public enum USDExporter {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
 
+        errors.append(contentsOf: PlacementExport.preflight(
+            .usd, snapshot: snapshot, packet: packet, ids: payloadIDs, frame: frame, notes: &notes))
+
         // Check if any objects have modifier stacks or geometry nodes (informational conversion)
         let hasStacks = snapshot.objects.values.contains { obj in
             if case .mesh(let m) = obj.kind {
@@ -246,11 +249,60 @@ public enum USDExporter {
         lines.append("    doc = \"Exported by MacPoly \(PolyExchangeModule.version)\"")
         lines.append(")")
         lines.append("")
+        // Keep the source mesh outside the visible Scene. Each concrete Xform
+        // references its abstract prototype and inherits motion from the host.
+        struct PrototypeKey: Hashable {
+            let contentKey: String
+            let doubleSided: Bool
+        }
+        struct PlacementGroup {
+            let prototypeName: String
+            let material: MaterialID?
+            let placements: [RenderPlacement]
+        }
+        var prototypes: [PrototypeKey: String] = [:]
+        var groups: [ObjectID: [PlacementGroup]] = [:]
+        var tintNames: [PlacementExport.Tint: String] = [:]
+        var tinted: [(String, MaterialResource)] = []
+        for batch in restPacket.instanceBatches where !batch.placements.isEmpty {
+            let host = batch.prototype
+            guard plan.payloadIDs.contains(host.objectID), let mesh = restPacket.meshes[host.contentKey] else { continue }
+            let id = PlacementExport.material(host, slot: PlacementExport.slots(mesh)[0])
+            let base = id.flatMap { snapshot.materials[$0] }
+            let key = PrototypeKey(contentKey: host.contentKey, doubleSided: base?.doubleSided ?? false)
+            let name: String
+            if let existing = prototypes[key] {
+                name = existing
+            } else {
+                name = "MacPolyPrototype_\(prototypes.count)"
+                prototypes[key] = name
+                lines.append("class Xform \"\(name)\"")
+                lines.append("{")
+                emitMeshGeometry(displayMesh: mesh.displayMesh, materialSlots: [], materialPrimNames: [:],
+                                 doubleSided: key.doubleSided, indent: "    ", into: &lines)
+                lines.append("}")
+            }
+            groups[host.objectID, default: []].append(
+                PlacementGroup(prototypeName: name, material: id, placements: batch.placements))
+            for p in batch.placements {
+                let tint = PlacementExport.Tint(material: id, color: p.color)
+                guard tintNames[tint] == nil else { continue }
+                if p.color == .one, let id, let existing = materialPrimNames[id] {
+                    tintNames[tint] = existing
+                    continue
+                }
+                let tintName = uniqueUSDIdentifier("Tint_\(tinted.count)", used: &usedMatNames, fallback: "Tint")
+                var material = base ?? MaterialResource(baseColorFactor: .one)
+                material.baseColorFactor *= SIMD4<Double>(p.color)
+                tintNames[tint] = tintName
+                tinted.append((tintName, material))
+            }
+        }
         lines.append("def Xform \"Scene\"")
         lines.append("{")
 
         // 1. Emit Materials Scope
-        if !snapshot.materials.isEmpty {
+        if !snapshot.materials.isEmpty || !tinted.isEmpty {
             lines.append("    def Scope \"Materials\"")
             lines.append("    {")
             for matID in snapshot.materials.keys.sorted() {
@@ -263,6 +315,10 @@ public enum USDExporter {
                     texturesOut: &textures,
                     into: &lines
                 )
+            }
+            for (name, material) in tinted {
+                emitMaterial(material, primName: name, images: snapshot.images,
+                             texturesOut: &textures, into: &lines)
             }
             lines.append("    }")
             lines.append("")
@@ -278,7 +334,19 @@ public enum USDExporter {
 
         func emitSubtree(parentID: ObjectID?, indent: String, into outLines: inout [String]) {
             let children = childrenByParent[parentID] ?? []
-            var usedNames = Set<String>()
+            var usedNames: Set<String> = parentID == nil ? ["Materials"] : ["Mesh", "Camera", "Light"]
+            if let parentID, let batches = groups[parentID] {
+                for group in batches {
+                    for p in group.placements {
+                        let tint = PlacementExport.Tint(material: group.material, color: p.color)
+                        if let material = tintNames[tint] {
+                            usedNames.insert("Placement_\(p.stableID)")
+                            emitPlacement(p, prototype: group.prototypeName, material: material,
+                                          indent: indent, into: &outLines)
+                        }
+                    }
+                }
+            }
             for oid in children {
                 guard var obj = snapshot.objects[oid] else { continue }
                 if !plan.payloadIDs.contains(oid) { obj.kind = .empty }
@@ -327,6 +395,28 @@ public enum USDExporter {
 
     // MARK: - Material Emission (UsdPreviewSurface + UsdUVTexture)
 
+    private static func emitPlacement(_ p: RenderPlacement, prototype: String, material: String,
+                                      indent i: String, into lines: inout [String]) {
+        // USD transforms use row vectors. Each SIMD column becomes one USD row.
+        let rows = (0..<4).map { column in
+            let v = p.localMatrix[column]
+            return "(\(v.x), \(v.y), \(v.z), \(v.w))"
+        }
+        lines.append("\(i)def Xform \"Placement_\(p.stableID)\" (")
+        lines.append("\(i)    instanceable = true")
+        lines.append("\(i)    prepend references = </\(prototype)>")
+        lines.append("\(i)    prepend apiSchemas = [\"MaterialBindingAPI\"]")
+        lines.append("\(i))")
+        lines.append("\(i){")
+        lines.append("\(i)    matrix4d xformOp:transform = (\(rows.joined(separator: ", ")))")
+        lines.append("\(i)    uniform token[] xformOpOrder = [\"xformOp:transform\"]")
+        lines.append("\(i)    rel material:binding = </Scene/Materials/\(material)>")
+        lines.append("\(i)    color3f[] primvars:displayColor = [(\(p.color.x), \(p.color.y), \(p.color.z))]")
+        lines.append("\(i)    float[] primvars:displayOpacity = [\(p.color.w)]")
+        lines.append("\(i)    custom string macpoly:stableID = \"\(p.stableID)\"")
+        lines.append("\(i)}")
+    }
+
     private static func emitMaterial(
         _ mat: MaterialResource,
         primName: String,
@@ -363,6 +453,8 @@ public enum USDExporter {
             lines.append("            {")
             lines.append("                uniform token info:id = \"UsdUVTexture\"")
             lines.append("                asset inputs:file = @\(baseColorTexPath)@")
+            let factor = mat.baseColorFactor
+            lines.append("                float4 inputs:scale = (\(fmt(factor.x)), \(fmt(factor.y)), \(fmt(factor.z)), \(fmt(factor.w)))")
             lines.append("                float2 inputs:st.connect = <\(basePath)/STReader.outputs:result>")
             lines.append("                token inputs:sourceColorSpace = \"sRGB\"")
             lines.append("                token inputs:wrapS = \"repeat\"")

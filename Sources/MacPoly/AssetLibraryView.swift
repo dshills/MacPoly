@@ -132,7 +132,7 @@ public struct AssetLibraryView: View {
                 editorState.add3DText(text: "MACPOLY", fontName: "HelveticaNeue-Bold", heightMeters: 0.8, depth: 0.22, bevelSize: 0.02)
                 isPresented = false
             }
-            assetCard(title: "Scatter Terrain", subtitle: "Geometry Nodes forest scatter", icon: "sparkles", tint: .green) {
+            assetCard(title: "Scatter Terrain", subtitle: "Seeded forest with editable density and shared trees", icon: "sparkles", tint: .green) {
                 spawnScatterTerrain()
             }
             assetCard(title: "2-Bone Rigged Arm", subtitle: "Cylinder + Armature + Auto Weights", icon: "figure.arms.open", tint: .blue) {
@@ -842,7 +842,7 @@ public struct AssetLibraryView: View {
         let meshID = MeshID()
         let objID = ObjectID()
         let mesh = MeshHandle.plane(id: meshID, width: 6.0, depth: 6.0, segX: 8, segZ: 8)
-        let scatterGraph = GeometryNodeGraph.makeScatterPreset(seed: 421, count: 24, minScale: 0.15, maxScale: 0.35, instanceKind: .primitiveCone)
+        let scatterGraph = GeometryNodeGraph.makeForestPreset(seed: 421, count: 256)
         let obj = SceneObject(
             id: objID,
             name: "ScatterTerrain",

@@ -1,0 +1,178 @@
+import Foundation
+import PolyCore
+import simd
+
+/// One evaluation's lazy topology views. Mesh transfers use incidence, not
+/// geometric proximity. Unconnected points and instances never infer topology.
+final class GeometryFieldContext {
+    typealias Domain = GeometryFieldDomain
+    let mesh: MeshHandle?
+    let positions: [SIMD3<Double>]
+    let pointIDs: [UInt64]
+    private var idsByDomain: [Domain: [UInt64]] = [:]
+    private var remaining = 128_000_000
+    private var allocated = 0
+    private lazy var vertices = Dictionary(uniqueKeysWithValues: (mesh?.vertices ?? UnsafeBufferPointer(start: nil, count: 0)).enumerated().map { ($1.id, $0) })
+    private lazy var edges = Dictionary(uniqueKeysWithValues: (mesh?.edges ?? UnsafeBufferPointer(start: nil, count: 0)).enumerated().map { ($1.id, $0) })
+
+    init(mesh: MeshHandle? = nil, positions: [SIMD3<Double>] = [], ids: [UInt64] = []) {
+        self.mesh = mesh
+        self.positions = positions
+        pointIDs = ids
+    }
+
+    func reserve(_ count: Int, stride: Int = 8) throws {
+        try Task.checkCancellation()
+        guard count >= 0, count <= remaining, allocated <= 536_870_912 - count * stride else {
+            throw PolyCoreError.invalidOperation("Field evaluation exceeds the work or memory budget. Reduce geometry or iterations.")
+        }
+        remaining -= count
+        allocated += count * stride
+    }
+
+    func ids(_ domain: Domain) throws -> [UInt64] {
+        if let existing = idsByDomain[domain] { return existing }
+        let result: [UInt64]
+        if let mesh {
+            switch domain {
+            case .vertex: try reserve(mesh.vertexCount); result = mesh.vertices.map(\.id)
+            case .edge: try reserve(mesh.edgeCount); result = mesh.edges.map(\.id)
+            case .face: try reserve(mesh.faceCount); result = mesh.faces.map(\.id)
+            case .corner: try reserve(mesh.corners.count); result = mesh.corners.map(\.id)
+            case .point, .instance: throw PolyCoreError.invalidOperation("A mesh does not provide \(domain.rawValue) IDs.")
+            }
+        } else {
+            guard domain == .point || domain == .instance else {
+                throw PolyCoreError.invalidOperation("No mesh adjacency for \(domain.rawValue) on scattered points.")
+            }
+            result = pointIDs
+        }
+        idsByDomain[domain] = result
+        return result
+    }
+
+    func source(_ op: GeometryFieldOperation, domain: Domain) throws -> FieldColumn {
+        guard let mesh else {
+            if op == .position { return .vectors(positions) }
+            throw PolyCoreError.invalidOperation("Missing \(op.rawValue) on scattered points.")
+        }
+        func position(_ i: Int) -> SIMD3<Double> {
+            let p = mesh.vertices[i].position
+            return SIMD3(p.x, p.y, p.z)
+        }
+        let base: Domain
+        let column: FieldColumn
+        switch op {
+        case .position:
+            base = .vertex
+            try reserve(mesh.vertexCount, stride: 32)
+            column = .vectors(mesh.vertices.indices.map(position))
+        case .mask:
+            base = .vertex
+            try reserve(mesh.vertexCount)
+            column = .floats(mesh.vertices.map { Double($0.mask) })
+        case .uv:
+            base = .corner
+            try reserve(mesh.corners.count, stride: 32)
+            column = .vectors(mesh.corners.map { SIMD3(Double($0.uv.x), Double($0.uv.y), 0) })
+        case .materialIndex:
+            base = .face
+            try reserve(mesh.faceCount)
+            column = .ints(mesh.faces.map { Int($0.materialSlot) })
+        case .edgeLength:
+            base = .edge
+            try reserve(mesh.edgeCount)
+            column = .floats(mesh.edges.map { simd_distance(position(vertices[$0.v0]!), position(vertices[$0.v1]!)) })
+        case .normal, .faceArea:
+            base = .face
+            try reserve(mesh.faceCount, stride: 32)
+            column = try .make(op == .normal ? .vec3 : .float, count: mesh.faceCount) { i in
+                let face = mesh.faces[i]
+                let begin = Int(face.cornerStart), end = begin + Int(face.cornerCount)
+                var area = SIMD3<Double>.zero
+                func corner(_ i: Int) -> SIMD3<Double> { position(self.vertices[mesh.corners[i].vertexID]!) }
+                let start = corner(begin)
+                for j in (begin + 1)..<(end - 1) {
+                    area += simd_cross(corner(j) - start, corner(j + 1) - start)
+                }
+                if op == .faceArea { return .float(simd_length(area) * 0.5) }
+                return .vec3(simd_length_squared(area) > 0 ? simd_normalize(area) : .zero)
+            }
+        default: throw PolyCoreError.invalidOperation("Unsupported field source.")
+        }
+        let result = try adapt(column, from: base, to: domain)
+        if op == .normal, domain != .face, case .vectors(let values) = result {
+            return .vectors(values.map { simd_length_squared($0) > 0 ? simd_normalize($0) : .zero })
+        }
+        return result
+    }
+
+    /// Numeric transfers use the arithmetic mean of incident source elements,
+    /// integers round to nearest. Boolean selection requires all endpoints for
+    /// an edge or face, and any incident source when projecting downwards.
+    func adapt(_ values: FieldColumn, from: Domain, to: Domain) throws -> FieldColumn {
+        if from == to { return values }
+        let n = try ids(to).count
+        guard let mesh else { return values }
+        if values.isUniform { return values }
+        guard let type = values.type else { throw PolyCoreError.invalidOperation("Missing field type.") }
+        try reserve(n, stride: 72)
+        var sums = Array(repeating: SIMD4<Double>.zero, count: n)
+        var counts = Array(repeating: 0, count: n)
+        func add(_ i: Int, _ j: Int) {
+            counts[j] += 1
+            switch values[i] {
+            case .float(let x): sums[j].x += x
+            case .int(let x): sums[j].x += Double(x)
+            case .bool(let x): sums[j].x += x ? 1 : 0
+            case .vec3(let x): sums[j] += SIMD4(x, 0)
+            case .color(let x): sums[j] += x
+            case .string: break
+            }
+        }
+        if (from == .edge && to == .vertex) || (from == .vertex && to == .edge) {
+            for (i, edge) in mesh.edges.enumerated() {
+                for vertex in [edge.v0, edge.v1] {
+                    let j = vertices[vertex]!
+                    if from == .edge { add(i, j) } else { add(j, i) }
+                }
+            }
+        } else {
+            for (f, face) in mesh.faces.enumerated() {
+                let begin = Int(face.cornerStart), end = begin + Int(face.cornerCount)
+                for i in begin..<end {
+                    let corner = mesh.corners[i]
+                    func index(_ domain: Domain) -> Int {
+                        switch domain {
+                        case .vertex: vertices[corner.vertexID]!
+                        case .edge: edges[corner.edgeID]!
+                        case .face: f
+                        default: i
+                        }
+                    }
+                    add(index(from), index(to))
+                    if from == .edge && to == .corner || from == .corner && to == .edge {
+                        let previous = edges[mesh.corners[i == begin ? end - 1 : i - 1].edgeID]!
+                        if from == .edge { add(previous, i) } else { add(i, previous) }
+                    }
+                }
+            }
+        }
+        return try .make(type, count: n) { i in
+            let mean = sums[i] / Double(max(1, counts[i]))
+            switch type {
+            case .float: return .float(mean.x)
+            case .int:
+                guard let integer = Int(exactly: mean.x.rounded()) else {
+                    throw PolyCoreError.invalidOperation("Integer overflow in domain conversion.")
+                }
+                return .int(integer)
+            case .bool:
+                let all = to == .face || to == .edge && from != .face || from == .corner
+                return .bool(all ? mean.x == 1 : mean.x > 0)
+            case .vec3: return .vec3(SIMD3(mean.x, mean.y, mean.z))
+            case .color: return .color(mean)
+            }
+        }
+    }
+}

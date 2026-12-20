@@ -1,0 +1,311 @@
+import Foundation
+
+public enum GeometryFieldType: String, Codable, Sendable, Hashable {
+    case float, int, bool, vec3, color
+
+    public var numeric: Bool { self == .int || self == .float }
+}
+
+public extension NodeValue {
+    var fieldType: GeometryFieldType? {
+        switch self {
+        case .float: .float
+        case .int: .int
+        case .bool: .bool
+        case .vec3: .vec3
+        case .color: .color
+        case .string: nil
+        }
+    }
+
+    var isFiniteValue: Bool {
+        switch self {
+        case .float(let x): x.isFinite
+        case .vec3(let p): p.isFinite
+        case .color(let p): p.x.isFinite && p.y.isFinite && p.z.isFinite && p.w.isFinite
+        default: true
+        }
+    }
+}
+
+private func fieldFailure(_ text: String) -> PolyCoreError { .invalidOperation(text) }
+
+public extension GeometryFieldProgram {
+    func validate() throws { _ = try nodeTypes() }
+
+    func nodeTypes(in groupID: String? = nil) throws -> [String: GeometryFieldType] {
+        var requested: [String: GeometryFieldType]?
+        guard version == 1, groups.count <= 64, !outputs.isEmpty, outputs.count <= 128,
+              nodes.count + groups.reduce(0, { $0 + $1.nodes.count }) <= 1024 else {
+            throw fieldFailure("Unsupported field version, empty output or excessive field graph size.")
+        }
+        var registry: [String: GeometryFieldGroup] = [:]
+        for group in groups {
+            guard group.id != "root", validIdentifier(group.id), registry.updateValue(group, forKey: group.id) == nil else {
+                throw fieldFailure("Invalid or duplicate group ID '\(group.id)'.")
+            }
+        }
+        var groupTypes: [String: GeometryFieldType] = [:]
+        var building: [String] = []
+        var depth = 0
+
+        func groupType(_ group: GeometryFieldGroup) throws -> GeometryFieldType {
+            if let cached = groupTypes[group.id] { return cached }
+            guard building.count < 12, !building.contains(group.id) else {
+                throw fieldFailure("Recursive or deeply nested group path: \((building + [group.id]).joined(separator: " → ")).")
+            }
+            building.append(group.id)
+            defer { building.removeLast() }
+            let types = try scope(group.nodes, sockets: group.sockets, name: group.id)
+            if group.id == groupID { requested = types }
+            guard let result = types[group.output] else {
+                throw fieldFailure("Missing output '\(group.id).\(group.output)'.")
+            }
+            groupTypes[group.id] = result
+            return result
+        }
+
+        func scope(_ nodes: [GeometryFieldNode], sockets: [GeometryFieldSocket], name: String) throws -> [String: GeometryFieldType] {
+            var inputs: [String: GeometryFieldType] = [:]
+            var local: [String: GeometryFieldNode] = [:]
+            var captures: [String: String] = [:]
+            var types: [String: GeometryFieldType] = [:]
+            var active = Set<String>()
+            var path: [String] = []
+            guard sockets.count <= 128 else { throw fieldFailure("Too many sockets on '\(name)'.") }
+            for socket in sockets {
+                guard validIdentifier(socket.id), socket.value.isFiniteValue, let type = socket.value.fieldType,
+                      inputs.updateValue(type, forKey: socket.id) == nil else {
+                    throw fieldFailure("Invalid or duplicate input socket '\(name).\(socket.id)'.")
+                }
+            }
+            for node in nodes {
+                guard validIdentifier(node.id), local.updateValue(node, forKey: node.id) == nil else {
+                    throw fieldFailure("Invalid or duplicate field node '\(name).\(node.id)'.")
+                }
+                guard node.inputs.count <= 128, node.inputs.keys.allSatisfy(validIdentifier),
+                      node.inputs.values.allSatisfy(validIdentifier), node.key.map(validIdentifier) ?? true,
+                      node.value?.isFiniteValue != false else {
+                    throw fieldFailure("Invalid or excessive field inputs on '\(name).\(node.id)'.")
+                }
+                if node.op == .capture, let key = node.key {
+                    guard validIdentifier(key), captures.updateValue(node.id, forKey: key) == nil else {
+                        throw fieldFailure("Invalid or duplicate attribute '\(name).\(key)'.")
+                    }
+                }
+            }
+            func infer(_ id: String) throws -> GeometryFieldType {
+                if let type = types[id] { return type }
+                guard let node = local[id] else {
+                    throw fieldFailure("Missing field source '\(id)' at \(path.last ?? name).")
+                }
+                let label = "\(name).\(id)"
+                guard depth < 96, active.insert(id).inserted else {
+                    throw fieldFailure("Field cycle or depth limit: \((path + [label]).joined(separator: " → ")).")
+                }
+                depth += 1
+                defer {
+                    depth -= 1
+                    active.remove(id)
+                }
+                var used = Set<String>()
+                func input(_ port: String) throws -> GeometryFieldType {
+                    used.insert(port)
+                    guard let target = node.inputs[port] else { throw fieldFailure("Missing socket '\(label).\(port)'.") }
+                    path.append("\(label).\(port)")
+                    defer { path.removeLast() }
+                    return try infer(target)
+                }
+                func check(_ condition: Bool, _ expected: String) throws {
+                    if !condition { throw fieldFailure("Invalid field '\(label)' (\(node.op.rawValue)). Expected \(expected).") }
+                }
+                let type: GeometryFieldType
+                switch node.op {
+                case .constant:
+                    guard let value = node.value, value.isFiniteValue, let t = value.fieldType else {
+                        throw fieldFailure("Invalid constant '\(label)'.")
+                    }
+                    type = t
+                case .input:
+                    guard let key = node.key, let t = inputs[key] else { throw fieldFailure("Missing socket on '\(label)'.") }
+                    type = t
+                case .index, .elementID, .materialIndex: type = .int
+                case .position, .normal, .uv: type = .vec3
+                case .mask, .faceArea, .edgeLength: type = .float
+                case .random:
+                    try check(try input("seed") == .int, "an integer seed")
+                    type = .float
+                case .add, .subtract, .multiply, .divide, .minimum, .maximum, .lessThan, .greaterThan:
+                    try check(try input("a").numeric && input("b").numeric, "numeric a and b")
+                    type = node.op == .lessThan || node.op == .greaterThan ? .bool : .float
+                case .equal:
+                    try check(try input("a") == input("b"), "matching a and b")
+                    type = .bool
+                case .and, .or:
+                    try check(try input("a") == .bool && input("b") == .bool, "boolean a and b")
+                    type = .bool
+                case .not:
+                    try check(try input("value") == .bool, "a boolean")
+                    type = .bool
+                case .select:
+                    type = try input("a")
+                    try check(try input("b") == type && input("condition") == .bool, "matching a and b and a boolean condition")
+                case .x, .y, .z, .length:
+                    try check(try input("vector") == .vec3, "a 3D vector")
+                    type = .float
+                case .mixColor:
+                    try check(try input("a") == .color && input("b") == .color && input("factor").numeric, "colors and numeric factor")
+                    type = .color
+                case .capture:
+                    type = try input("value")
+                case .attribute:
+                    guard let key = node.key, let source = captures[key] else { throw fieldFailure("Unknown attribute on '\(label)'.") }
+                    path.append("\(label).attribute")
+                    type = try infer(source)
+                    path.removeLast()
+                case .group, .repeatZone, .simulationZone:
+                    guard let key = node.key, let body = registry[key] else { throw fieldFailure("Missing group on '\(label)'.") }
+                    type = try groupType(body)
+                    if node.op != .group {
+                        try check(try input("initial") == type && body.sockets.contains { $0.id == "state" && $0.value.fieldType == type },
+                                  "matching initial, state and result types")
+                        try check(!body.sockets.contains { $0.id == "initial" }, "a body without a reserved initial socket")
+                        if node.op == .repeatZone { try check((0...4096).contains(node.iterations ?? -1), "0–4096 iterations") }
+                        if node.op == .simulationZone { try check(name == "root", "a top-level simulation zone") }
+                    }
+                    for socket in body.sockets {
+                        if node.op != .group && socket.id == "state" { continue }
+                        if node.op != .group && socket.id == "step" {
+                            try check(socket.value.fieldType == .int, "an integer step")
+                        } else if node.inputs[socket.id] != nil {
+                            try check(try input(socket.id) == socket.value.fieldType, "matching group socket '\(socket.id)'")
+                        }
+                    }
+                }
+                try check(used == Set(node.inputs.keys), "only declared input sockets. Check \(node.inputs.keys.sorted())")
+                if node.muted {
+                    let bypass = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"]
+                    guard let bypass, try infer(bypass) == type else { throw fieldFailure("No compatible mute bypass on '\(label)'.") }
+                }
+                types[id] = type
+                return type
+            }
+            for node in nodes { _ = try infer(node.id) }
+            return types
+        }
+
+        for group in groups { _ = try groupType(group) }
+        let types = try scope(nodes, sockets: sockets, name: "root")
+        for (port, source) in outputs {
+            guard validIdentifier(port), let type = types[source] else { throw fieldFailure("Invalid viewer link '\(source) → \(port)'.") }
+            switch port {
+            case "selection" where type != .bool, "color" where type != .color,
+                 "density" where !type.numeric, "scale" where !type.numeric:
+                throw fieldFailure("Wrong output type \(type.rawValue) for '\(port)'.")
+            default: break
+            }
+        }
+        if groupID == nil { return types }
+        guard let requested else { throw fieldFailure("Unknown field group.") }
+        return requested
+    }
+
+    private func validIdentifier(_ id: String) -> Bool {
+        !id.isEmpty && id.utf8.count <= 128 && id.utf8.allSatisfy { b in
+            (48...57).contains(b) || (65...90).contains(b) || (97...122).contains(b) || b == 45 || b == 95
+        }
+    }
+}
+
+public extension GeometryNodeKind {
+    var inputSockets: [String: NodeSocketType] {
+        switch self {
+        case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline: [:]
+        case .instanceOnPoints: ["Points": .points, "Instance": .geometry]
+        case .joinGeometry, .booleanOp: ["GeometryA": .geometry, "GeometryB": .geometry]
+        default: ["Geometry": .geometry]
+        }
+    }
+
+    var outputSockets: [String: NodeSocketType] {
+        switch self {
+        case .groupOutput: [:]
+        case .distributePointsOnFaces: ["Points": .points]
+        default: ["Geometry": .geometry]
+        }
+    }
+
+    var bypassSocket: String? {
+        if outputSockets["Geometry"] != .geometry { return nil }
+        if inputSockets["Geometry"] == .geometry { return "Geometry" }
+        if inputSockets["GeometryA"] == .geometry { return "GeometryA" }
+        return nil
+    }
+}
+
+public extension GeometryNodeGraph {
+    func canonicalData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+
+    func validateForEvaluation() throws {
+        guard (1...2).contains(formatVersion), nodes.count <= 16384, links.count <= 65536,
+              Set(links.map(\.id)).count == links.count else {
+            throw fieldFailure("Unsupported geometry graph version, size or duplicate link.")
+        }
+        if case .failure(let cycle) = topologicalOrder() { throw fieldFailure(cycle.message) }
+        let byID = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+        for node in nodes {
+            guard node.canvasPosition.x.isFinite, node.canvasPosition.y.isFinite,
+                  node.parameters.values.allSatisfy(\.isFiniteValue) else { throw fieldFailure("Non-finite value at '\(node.name)'.") }
+            if formatVersion == 1 {
+                guard node.fields == nil, !node.muted, node.kind != .realizeInstances else {
+                    throw fieldFailure("Upgrade the graph to version 2 to use '\(node.name)'.")
+                }
+                continue
+            }
+            if node.muted, node.kind.bypassSocket == nil { throw fieldFailure("No geometry bypass for '\(node.name)'.") }
+            if let fields = node.fields {
+                guard [.distributePointsOnFaces, .instanceOnPoints].contains(node.kind) else {
+                    throw fieldFailure("Field program attached to unsupported node '\(node.name)'.")
+                }
+                try fields.validate()
+            }
+            if node.kind == .realizeInstances {
+                for key in ["start", "count"] {
+                    guard let value = node.parameters[key] else { continue }
+                    guard case .int(let n) = value, n >= 0 else { throw fieldFailure("Invalid '\(node.name).\(key)' range.") }
+                }
+            }
+        }
+        if formatVersion == 1 { return }
+        var incoming: [NodeID: Set<String>] = [:]
+        for link in links {
+            let from = byID[link.fromNodeID], to = byID[link.toNodeID]
+            guard let output = from?.kind.outputSockets[link.fromSocket],
+                  output == to?.kind.inputSockets[link.toSocket],
+                  incoming[link.toNodeID, default: []].insert(link.toSocket).inserted else {
+                throw fieldFailure("Missing, incompatible or duplicate geometry link \(from?.name ?? "?").\(link.fromSocket) → \(to?.name ?? "?").\(link.toSocket).")
+            }
+        }
+    }
+}
+
+public extension GeometryFieldNode {
+    func inputSocketIDs(in program: GeometryFieldProgram) -> [String] {
+        switch op {
+        case .random: ["seed"]
+        case .add, .subtract, .multiply, .divide, .minimum, .maximum, .lessThan, .greaterThan, .equal, .and, .or: ["a", "b"]
+        case .not, .capture: ["value"]
+        case .select: ["condition", "a", "b"]
+        case .x, .y, .z, .length: ["vector"]
+        case .mixColor: ["a", "b", "factor"]
+        case .group: program.groups.first { $0.id == key }?.sockets.map(\.id) ?? []
+        case .repeatZone, .simulationZone:
+            ["initial"] + (program.groups.first { $0.id == key }?.sockets.map(\.id).filter { $0 != "state" && $0 != "step" } ?? [])
+        default: []
+        }
+    }
+}

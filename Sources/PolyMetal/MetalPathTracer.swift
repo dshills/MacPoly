@@ -182,6 +182,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         let maxEntries: Int = 256
     }
 
+    /// The shading buffers are shared by all TLAS instances. Moving emitters,
+    /// changing density or editing materials does not require repacking geometry.
+    private struct PackedGeometry: @unchecked Sendable {
+        let hashes: [String]
+        let vertices: any MTLBuffer
+        let indices: any MTLBuffer
+    }
+    private let packedGeometry = OSAllocatedUnfairLock<PackedGeometry?>(initialState: nil)
+
     private let blasLock = OSAllocatedUnfairLock(initialState: BLASCacheState())
 
     /// Prepared GPU scene buffers and TLAS for a single `RenderPacket`.
@@ -885,11 +894,37 @@ public final class MetalPathTracer: @unchecked Sendable {
         var flatVertices: [PTVertex] = []
         var flatIndices: [UInt32] = []
         var flatSubmeshes: [PTSubmeshMeta] = []
-        var flatInstances: [PTInstanceMeta] = []
+        // Write directly to shared Metal storage. Only the TLAS descriptors
+        // and per-hit shading metadata scale with the placement count.
+        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
+            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
+        func visible(_ host: RenderInstance) -> Bool { forRender ? host.renderVisible : host.viewportVisible }
+        var capacity = 0
+        var geometryKeys: [String] = []
+        var seen = Set<String>()
+        for (host, placements) in hosts where visible(host) && placements?.isEmpty != true {
+            guard let mesh = packet.meshes[host.contentKey] else { continue }
+            capacity += placements?.count ?? 1
+            if seen.insert(mesh.evaluatedMeshHash).inserted { geometryKeys.append(mesh.evaluatedMeshHash) }
+        }
+        let keys = geometryKeys
+        let previous = packedGeometry.withLock { $0?.hashes == keys ? $0 : nil }
+        var vertexOffset: UInt32 = 0, indexOffset: UInt32 = 0
+        capacity = max(capacity, 1)
+        guard let instanceBuffer = resourceCache.makeInstanceBuffer(
+            length: capacity * MemoryLayout<PTInstanceMeta>.stride, label: "MacPoly.PT.Instances"),
+              let instDescBuffer = resourceCache.makeInstanceBuffer(
+            length: capacity * MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride,
+            label: "MacPoly.PT.TLASInstances") else {
+            throw PolyMetalError.commandExecutionFailed("Not enough GPU memory for path tracing instances.")
+        }
+        let metadata = instanceBuffer.contents().bindMemory(to: PTInstanceMeta.self, capacity: capacity)
+        let descriptors = instDescBuffer.contents().bindMemory(to: MTLAccelerationStructureInstanceDescriptor.self,
+                                                               capacity: capacity)
+        var instanceCount = 0
         var flatMaterials: [PTMaterial] = []
         var materialIndexByID: [MaterialID: UInt32] = [:]
         var defaultMaterialIndex: UInt32? = nil
-        var tlasDescriptors: [MTLAccelerationStructureInstanceDescriptor] = []
         var baseColorImages: [ImageResource] = []
         var baseColorSliceBySHA: [String: Int32] = [:]
         var normalImages: [ImageResource] = []
@@ -955,9 +990,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return newIdx
         }
 
-        for instance in packet.instances {
-            let visible = forRender ? instance.renderVisible : instance.viewportVisible
-            guard visible else { continue }
+        for (instance, placements) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
             guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh) else { continue }
 
@@ -973,12 +1006,13 @@ public final class MetalPathTracer: @unchecked Sendable {
                 referencedBLASes.append(blasEntry.blas)
                 blasIndexByHash[meshHash] = blasIndex
 
-                let vOff = UInt32(flatVertices.count)
-                let iOff = UInt32(flatIndices.count)
-                flatVertices.append(contentsOf: blasEntry.vertices)
-                flatIndices.append(contentsOf: blasEntry.indices)
-
-                meshOffsets = (vOff, iOff, blasEntry.submeshes)
+                if previous == nil {
+                    flatVertices.append(contentsOf: blasEntry.vertices)
+                    flatIndices.append(contentsOf: blasEntry.indices)
+                }
+                meshOffsets = (vertexOffset, indexOffset, blasEntry.submeshes)
+                vertexOffset += UInt32(blasEntry.vertices.count)
+                indexOffset += UInt32(blasEntry.indices.count)
                 meshOffsetsByHash[meshHash] = meshOffsets
             }
 
@@ -992,48 +1026,70 @@ public final class MetalPathTracer: @unchecked Sendable {
                 ))
             }
 
-            let m = instance.cameraRelativeModelMatrix
-            let nm = instance.normalMatrix
-            flatInstances.append(PTInstanceMeta(
-                modelMatrix: m,
-                normalMatrixCol0: SIMD4<Float>(nm.columns.0, 0.0),
-                normalMatrixCol1: SIMD4<Float>(nm.columns.1, 0.0),
-                normalMatrixCol2: SIMD4<Float>(nm.columns.2, 0.0),
-                submeshBaseIndex: submeshBaseIndex,
-                submeshCount: UInt32(meshOffsets.submeshes.count),
-                flags: instance.hasNegativeScale ? PTInstanceMeta.flagNegativeScale : 0
-            ))
-
-            var instDesc = MTLAccelerationStructureInstanceDescriptor()
-            instDesc.accelerationStructureIndex = UInt32(blasIndex)
-            instDesc.intersectionFunctionTableOffset = 0
-            instDesc.mask = 0xFF
-            instDesc.options = .opaque
-            instDesc.transformationMatrix = MTLPackedFloat4x3(columns: (
-                MTLPackedFloat3Make(m.columns.0.x, m.columns.0.y, m.columns.0.z),
-                MTLPackedFloat3Make(m.columns.1.x, m.columns.1.y, m.columns.1.z),
-                MTLPackedFloat3Make(m.columns.2.x, m.columns.2.y, m.columns.2.z),
-                MTLPackedFloat3Make(m.columns.3.x, m.columns.3.y, m.columns.3.z)
-            ))
-            tlasDescriptors.append(instDesc)
+            func appendInstance(_ placement: RenderPlacement?) {
+                let m: simd_float4x4
+                let nm: simd_float3x3
+                let negative: Bool
+                if let placement {
+                    m = instance.cameraRelativeModelMatrix * placement.localMatrix
+                    let basis = simd_float3x3(columns: (
+                        SIMD3(m.columns.0.x, m.columns.0.y, m.columns.0.z),
+                        SIMD3(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                        SIMD3(m.columns.2.x, m.columns.2.y, m.columns.2.z)
+                    ))
+                    nm = basis.inverse.transpose
+                    negative = basis.determinant < 0
+                } else {
+                    m = instance.cameraRelativeModelMatrix
+                    nm = instance.normalMatrix
+                    negative = instance.hasNegativeScale
+                }
+                let color = placement?.color ?? .one
+                metadata[instanceCount] = PTInstanceMeta(
+                    modelMatrix: m,
+                    normalMatrixCol0: SIMD4<Float>(nm.columns.0, color.x),
+                    normalMatrixCol1: SIMD4<Float>(nm.columns.1, color.y),
+                    normalMatrixCol2: SIMD4<Float>(nm.columns.2, color.z),
+                    submeshBaseIndex: submeshBaseIndex,
+                    submeshCount: UInt32(meshOffsets.submeshes.count),
+                    flags: negative ? PTInstanceMeta.flagNegativeScale : 0,
+                    pad0: color.w.bitPattern
+                )
+                var descriptor = MTLAccelerationStructureInstanceDescriptor()
+                descriptor.accelerationStructureIndex = UInt32(blasIndex)
+                descriptor.intersectionFunctionTableOffset = 0
+                descriptor.mask = 0xFF
+                descriptor.options = .opaque
+                descriptor.transformationMatrix = MTLPackedFloat4x3(columns: (
+                    MTLPackedFloat3Make(m.columns.0.x, m.columns.0.y, m.columns.0.z),
+                    MTLPackedFloat3Make(m.columns.1.x, m.columns.1.y, m.columns.1.z),
+                    MTLPackedFloat3Make(m.columns.2.x, m.columns.2.y, m.columns.2.z),
+                    MTLPackedFloat3Make(m.columns.3.x, m.columns.3.y, m.columns.3.z)
+                ))
+                descriptors[instanceCount] = descriptor
+                instanceCount += 1
+            }
+            if let placements {
+                for placement in placements { appendInstance(placement) }
+            } else {
+                appendInstance(nil)
+            }
         }
 
         // Empty scene fallback
-        let hasGeometry = !tlasDescriptors.isEmpty
+        let hasGeometry = instanceCount > 0
         let tlas: any MTLAccelerationStructure
         let boundBLASes: [any MTLAccelerationStructure]
 
         if hasGeometry {
-            let instDescBuffer = try makeSharedBuffer(array: tlasDescriptors, label: "MacPoly.PT.TLASInstances")
             let tlasDesc = MTLInstanceAccelerationStructureDescriptor()
             tlasDesc.instancedAccelerationStructures = referencedBLASes
-            tlasDesc.instanceCount = tlasDescriptors.count
+            tlasDesc.instanceCount = instanceCount
             tlasDesc.instanceDescriptorBuffer = instDescBuffer
             tlasDesc.instanceDescriptorStride = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
 
             let tlasSizes = device.accelerationStructureSizes(descriptor: tlasDesc)
-            guard let builtTLAS = device.makeAccelerationStructure(size: max(tlasSizes.accelerationStructureSize, 256)),
-                  let scratch = device.makeBuffer(length: max(tlasSizes.buildScratchBufferSize, 256), options: .storageModePrivate),
+            guard let (builtTLAS, scratch) = resourceCache.makePlacementAcceleration(sizes: tlasSizes),
                   let cmdBuf = commandQueue.makeCommandBuffer(),
                   let accelEncoder = cmdBuf.makeAccelerationStructureCommandEncoder() else {
                 throw PolyMetalError.commandExecutionFailed("Failed to allocate Metal TLAS.")
@@ -1055,21 +1111,26 @@ public final class MetalPathTracer: @unchecked Sendable {
             boundBLASes = [dummyBLAS]
         }
 
-        let vertexBuffer = try makeSharedBuffer(
-            array: flatVertices.isEmpty ? [PTVertex(positionAndU: .zero, normalAndV: SIMD4<Float>(0, 1, 0, 0))] : flatVertices,
-            label: "MacPoly.PT.Vertices"
-        )
-        let indexBuffer = try makeSharedBuffer(
-            array: flatIndices.isEmpty ? [UInt32(0), 0, 0] : flatIndices,
-            label: "MacPoly.PT.Indices"
-        )
+        let vertexBuffer: any MTLBuffer
+        let indexBuffer: any MTLBuffer
+        if let previous {
+            vertexBuffer = previous.vertices
+            indexBuffer = previous.indices
+        } else {
+            vertexBuffer = try makeSharedBuffer(
+                array: flatVertices.isEmpty ? [PTVertex(positionAndU: .zero, normalAndV: SIMD4<Float>(0, 1, 0, 0))] : flatVertices,
+                label: "MacPoly.PT.Vertices"
+            )
+            indexBuffer = try makeSharedBuffer(
+                array: flatIndices.isEmpty ? [UInt32(0), 0, 0] : flatIndices,
+                label: "MacPoly.PT.Indices"
+            )
+            let packed = PackedGeometry(hashes: keys, vertices: vertexBuffer, indices: indexBuffer)
+            packedGeometry.withLock { $0 = packed }
+        }
         let submeshBuffer = try makeSharedBuffer(
             array: flatSubmeshes.isEmpty ? [PTSubmeshMeta(vertexOffset: 0, indexOffset: 0, materialIndex: 0)] : flatSubmeshes,
             label: "MacPoly.PT.Submeshes"
-        )
-        let instanceBuffer = try makeSharedBuffer(
-            array: flatInstances.isEmpty ? [PTInstanceMeta(modelMatrix: matrix_identity_float4x4, normalMatrixCol0: SIMD4<Float>(1, 0, 0, 0), normalMatrixCol1: SIMD4<Float>(0, 1, 0, 0), normalMatrixCol2: SIMD4<Float>(0, 0, 1, 0), submeshBaseIndex: 0, submeshCount: 1, flags: 0)] : flatInstances,
-            label: "MacPoly.PT.Instances"
         )
         let materialBuffer = try makeSharedBuffer(
             array: flatMaterials.isEmpty ? [Self.packMaterial(MaterialResource(name: "Default"))] : flatMaterials,

@@ -1753,9 +1753,7 @@ public enum DocumentReducer {
                 guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
                     throw PolyCoreError.objectNotFound(objectID)
                 }
-                if let graph, case .failure(let cyc) = graph.topologicalOrder() {
-                    throw PolyCoreError.invalidOperation(cyc.message)
-                }
+                try graph?.validateForEvaluation()
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj

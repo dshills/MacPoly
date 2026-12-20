@@ -630,6 +630,505 @@
       },
       "additionalProperties": true
     },
+    "fieldValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "float": {
+              "type": "object",
+              "properties": {
+                "_0": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "float"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "int": {
+              "type": "object",
+              "properties": {
+                "_0": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "int"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "bool": {
+              "type": "object",
+              "properties": {
+                "_0": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "bool"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "vec3": {
+              "type": "object",
+              "properties": {
+                "_0": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "vec3"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "color": {
+              "type": "object",
+              "properties": {
+                "_0": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 4,
+                  "maxItems": 4
+                }
+              },
+              "required": [
+                "_0"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "color"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "fieldSocket": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/fieldValue"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "fieldNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "op": {
+          "enum": [
+            "constant",
+            "input",
+            "index",
+            "elementID",
+            "position",
+            "normal",
+            "mask",
+            "uv",
+            "materialIndex",
+            "edgeLength",
+            "faceArea",
+            "random",
+            "add",
+            "subtract",
+            "multiply",
+            "divide",
+            "minimum",
+            "maximum",
+            "lessThan",
+            "greaterThan",
+            "equal",
+            "and",
+            "or",
+            "not",
+            "select",
+            "x",
+            "y",
+            "z",
+            "length",
+            "mixColor",
+            "capture",
+            "attribute",
+            "group",
+            "repeatZone",
+            "simulationZone"
+          ]
+        },
+        "inputs": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "maxProperties": 128
+        },
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "value": {
+          "$ref": "#/$defs/fieldValue"
+        },
+        "domain": {
+          "enum": [
+            "vertex",
+            "edge",
+            "face",
+            "corner",
+            "point",
+            "instance"
+          ]
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096
+        },
+        "muted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "op",
+        "inputs",
+        "muted"
+      ],
+      "additionalProperties": false
+    },
+    "fieldGroup": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sockets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldSocket"
+          },
+          "maxItems": 128
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldNode"
+          },
+          "maxItems": 1024
+        },
+        "output": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,128}$"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "sockets",
+        "nodes",
+        "output"
+      ],
+      "additionalProperties": false
+    },
+    "fieldProgram": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "sockets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldSocket"
+          },
+          "maxItems": 128
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldNode"
+          },
+          "maxItems": 1024
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fieldGroup"
+          },
+          "maxItems": 64
+        },
+        "outputs": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "maxProperties": 128,
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "version",
+        "sockets",
+        "nodes",
+        "groups",
+        "outputs"
+      ],
+      "additionalProperties": false
+    },
+    "geometryNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "groupInput",
+            "groupOutput",
+            "primitiveCube",
+            "primitiveSphere",
+            "primitiveCone",
+            "primitiveCylinder",
+            "primitiveGrid",
+            "primitiveTorus",
+            "curveSpline",
+            "transform",
+            "setPositionNoise",
+            "extrudeMesh",
+            "mergeByDistance",
+            "hairStrands",
+            "distributePointsOnFaces",
+            "instanceOnPoints",
+            "realizeInstances",
+            "joinGeometry",
+            "booleanOp",
+            "subdivide",
+            "setMaterial"
+          ]
+        },
+        "canvasPosition": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "enum": [
+                  "float",
+                  "int",
+                  "bool",
+                  "vec3",
+                  "color",
+                  "string"
+                ]
+              },
+              "value": {}
+            },
+            "required": [
+              "type",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "muted": {
+          "type": "boolean"
+        },
+        "fields": {
+          "$ref": "#/$defs/fieldProgram"
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": true
+    },
+    "geometryLink": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "fromNodeID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "fromSocket": {
+          "type": "string"
+        },
+        "toNodeID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "toSocket": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "fromNodeID",
+        "fromSocket",
+        "toNodeID",
+        "toSocket"
+      ],
+      "additionalProperties": true
+    },
+    "geometryGraph": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "formatVersion": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/geometryNode"
+          },
+          "maxItems": 16384
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/geometryLink"
+          },
+          "maxItems": 65536
+        }
+      },
+      "required": [
+        "id",
+        "nodes",
+        "links"
+      ],
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "required": [
+                "formatVersion"
+              ],
+              "properties": {
+                "formatVersion": {
+                  "const": 2
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "nodes": {
+                "items": {
+                  "properties": {
+                    "muted": {
+                      "const": false
+                    },
+                    "fields": false,
+                    "kind": {
+                      "not": {
+                        "const": "realizeInstances"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "sceneObject": {
       "type": "object",
       "description": "An object node in the scene tree. Each object belongs to exactly one collection and has at most one transform parent (SCN-02).",
@@ -683,6 +1182,7 @@
           "type": "boolean",
           "default": false
         },
+        "geometryGraph": { "$ref": "#/$defs/geometryGraph" },
         "meshID": {
           "description": "UUID referencing meshes/<meshID>.mpmesh (required when kind == 'mesh'). Multiple mesh objects may share the same meshID for linked instancing.",
           "$ref": "#/$defs/nullableUUID"

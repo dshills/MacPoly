@@ -1434,7 +1434,7 @@ public enum PackageCodec {
                     oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
                 }
                 if let geometryGraph = m.geometryGraph {
-                    oObj["geometryGraph"] = encodeGeometryNodeGraph(geometryGraph)
+                    oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
                 }
             case .camera(let cam):
                 oObj["kind"] = .string("camera")
@@ -1853,7 +1853,7 @@ public enum PackageCodec {
                 }
                 let geometryGraph: GeometryNodeGraph?
                 if let ggVal = oObj["geometryGraph"], !ggVal.isNull {
-                    geometryGraph = try decodeGeometryNodeGraph(ggVal, member: member)
+                    geometryGraph = try decodeGeometryNodeGraph(ggVal, member: member, limits: limits, lossless: &lossless)
                 } else {
                     geometryGraph = nil
                 }
@@ -3008,8 +3008,9 @@ public enum PackageCodec {
         return NodeLink(id: id, fromNodeID: fromID, fromSocket: fromSocket, toNodeID: toID, toSocket: toSocket)
     }
 
-    private static func encodeGeometryNodeGraph(_ graph: GeometryNodeGraph) -> CanonicalJSONValue {
-        let nodeValues: [CanonicalJSONValue] = graph.nodes.map { node in
+    private static func encodeGeometryNodeGraph(_ graph: GeometryNodeGraph, limits: StorageLimits) throws -> CanonicalJSONValue {
+        try graph.validateForEvaluation()
+        let nodeValues: [CanonicalJSONValue] = try graph.nodes.map { node in
             var paramsObj: [String: CanonicalJSONValue] = [:]
             paramsObj.reserveCapacity(node.parameters.count)
             for k in node.parameters.keys.sorted() {
@@ -3017,28 +3018,44 @@ public enum PackageCodec {
                     paramsObj[k] = encodeNodeValue(v)
                 }
             }
-            return .object([
+            var properties: [String: CanonicalJSONValue] = [
                 "id": .string(node.id.uuidString),
                 "name": .string(node.name),
                 "kind": .string(node.kind.rawValue),
                 "canvasPosition": .array([.double(node.canvasPosition.x), .double(node.canvasPosition.y)]),
                 "parameters": .object(paramsObj)
-            ])
+            ]
+            if node.muted { properties["muted"] = .bool(true) }
+            if let fields = node.fields {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                let payload = try encoder.encode(fields)
+                properties["fields"] = .object(try CanonicalJSONParser.parseObject(data: payload,
+                    memberName: "scene.json", limits: limits))
+            }
+            return .object(properties)
         }
-        return .object([
+        var encoded: [String: CanonicalJSONValue] = [
             "id": .string(graph.id.uuidString),
             "name": .string(graph.name),
             "nodes": .array(nodeValues),
             "links": .array(graph.links.map { encodeNodeLink($0) })
-        ])
+        ]
+        if graph.formatVersion != 1 { encoded["formatVersion"] = .int64(Int64(graph.formatVersion)) }
+        return .object(encoded)
     }
 
-    private static func decodeGeometryNodeGraph(_ value: CanonicalJSONValue, member: String) throws -> GeometryNodeGraph {
+    private static func decodeGeometryNodeGraph(_ value: CanonicalJSONValue, member: String,
+                                                limits: StorageLimits, lossless: inout Bool) throws -> GeometryNodeGraph {
         guard let obj = value.objectValue,
               let idStr = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idStr),
               let nodesArr = obj["nodes"]?.arrayValue,
-              let linksArr = obj["links"]?.arrayValue else {
+              let linksArr = obj["links"]?.arrayValue, nodesArr.count <= 16384, linksArr.count <= 65536 else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'geometryGraph' object.")
+        }
+        let version = obj["formatVersion"]?.intValue ?? (obj["formatVersion"] == nil ? 1 : -1)
+        guard (1...2).contains(version) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported geometry graph version.")
         }
         let name = obj["name"]?.stringValue ?? "Geometry Nodes"
         var nodes: [GeometryNode] = []
@@ -3064,14 +3081,51 @@ public enum PackageCodec {
                     params[pk] = try decodeNodeValue(pv, member: member, path: "geometryGraph.nodes[\(idx)].parameters.\(pk)")
                 }
             }
-            nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos, parameters: params))
+            var fields: GeometryFieldProgram?
+            if let raw = nObj["fields"] {
+                let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)
+                do {
+                    fields = try JSONDecoder().decode(GeometryFieldProgram.self, from: bytes)
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid fields on '\(nName)'.")
+                }
+            }
+            guard nObj["muted"] == nil || nObj["muted"]?.boolValue != nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid mute state on '\(nName)'.")
+            }
+            nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos,
+                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)
         for item in linksArr {
             links.append(try decodeNodeLink(item, member: member))
         }
-        return GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links)
+        let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version)
+        let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
+        // Protect nested additions by newer readers, including socket defaults
+        // and group definitions that Codable would otherwise drop on resave.
+        func hasUnknown(_ input: CanonicalJSONValue, _ output: CanonicalJSONValue) -> Bool {
+            switch (input, output) {
+            case (.array(let a), .array(let b)):
+                return a.count != b.count || zip(a,b).contains { hasUnknown($0, $1) }
+            case (.object(let a), .object(let b)):
+                return a.contains { key, value in
+                    guard let known = b[key] else { return true }
+                    return hasUnknown(value, known)
+                }
+            default: return false
+            }
+        }
+        var normalized = obj
+        if version == 1 { normalized["formatVersion"] = nil }
+        normalized["nodes"] = .array(nodesArr.map { value in
+            guard var node = value.objectValue, node["muted"]?.boolValue == false else { return value }
+            node["muted"] = nil
+            return .object(node)
+        })
+        if hasUnknown(.object(normalized), encoded) { lossless = false }
+        return graph
     }
 
     private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph) -> CanonicalJSONValue {

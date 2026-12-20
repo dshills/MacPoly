@@ -68,6 +68,8 @@ public struct PrintPrepReport: Sendable {
 
 public enum STLExchange {
 
+    private static let placementWarning = "STL needs physical geometry. Use Realize Instances on all visible placements before printing."
+
     // MARK: - Export (Binary & ASCII STL)
 
     public static func exportSTL(
@@ -78,6 +80,12 @@ public enum STLExchange {
         let eval = options.evaluator ?? SceneEvaluator()
         let packet = eval.evaluate(snapshot: snapshot, clipID: snapshot.renderSettings.activeClipID, frame: 0, quality: .full)
 
+        if packet.hasBlockingErrors {
+            throw ExchangeError.blocked(ExchangeConversionReport(errors: packet.diagnostics.filter { $0.severity == .error }))
+        }
+        if packet.instanceBatches.contains(where: { $0.prototype.renderVisible && !$0.placements.isEmpty }) {
+            throw ExchangeError.unsupportedFeature(placementWarning)
+        }
         let scale = options.unitScale
         var triangles: [(n: SIMD3<Float>, v0: SIMD3<Float>, v1: SIMD3<Float>, v2: SIMD3<Float>)] = []
 
@@ -316,7 +324,12 @@ public enum STLExchange {
         var totalVolCC = 0.0
         var cMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
         var cMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
-        var allWatertight = true
+        var allWatertight = !packet.hasBlockingErrors
+        warnings.append(contentsOf: packet.diagnostics.filter { $0.severity == .error }.map(\.message))
+        if packet.instanceBatches.contains(where: { $0.prototype.renderVisible && !$0.placements.isEmpty }) {
+            allWatertight = false
+            warnings.append(placementWarning)
+        }
 
         for inst in packet.instances {
             guard inst.renderVisible,

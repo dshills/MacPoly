@@ -19,6 +19,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
     let xRay: Bool
     private let pages: [(any MTLBuffer)?]
     private let nextID: UInt32
+    private let directPicking: Bool
     fileprivate var pending: [String: GPUMeshBuffers] = [:]
     private static let pageSize = 128
 
@@ -33,12 +34,17 @@ public struct ViewportDrawTable: @unchecked Sendable {
         var hashes: [ObjectID: String] = [:]
         var next = prior?.nextID ?? 1
         // Retire removed IDs without retaining tombstones. A wrap starts a fresh table.
-        let reset = packet.instances.count >= Int(UInt32.max - next)
+        // Procedural batches use contiguous packet IDs. Use that namespace
+        // for regular draws too, avoiding a per-placement GPU ID remap.
+        let direct = !packet.instanceBatches.isEmpty
+        let reset = direct || prior?.directPicking == true || packet.instances.count >= Int(UInt32.max - next)
         if reset { next = 1 }
         for instance in packet.instances {
             let id = instance.objectID
             let pick: UInt32
-            if !reset, let stable = prior?.pickIDs[id] {
+            if direct {
+                pick = instance.pickID
+            } else if !reset, let stable = prior?.pickIDs[id] {
                 pick = stable
             } else {
                 pick = next
@@ -70,7 +76,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
         }
         return Self(packetIdentity: packet.packetIdentity, documentID: packet.documentID,
                     visible: visible, pickIDs: pickIDs, packetIDs: packetIDs, meshHashes: hashes,
-                    previousHashes: prior?.meshHashes ?? [:], xRay: xRay, pages: pages, nextID: next)
+                    previousHashes: prior?.meshHashes ?? [:], xRay: xRay, pages: pages, nextID: next, directPicking: direct)
     }
 
     /// Keep speculative buffers local to this draw. Other views and pick passes
@@ -493,6 +499,89 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         ))
     }
 
+    // MSL also accepts ordinary instance pages. Bind a dummy resource for
+    // the unused placement argument so Metal validation remains enabled.
+    private static func bindOrdinary(_ encoder: any MTLRenderCommandEncoder, fragment: Bool = false) {
+        var dummy = GPUPlacement(RenderPlacement(localMatrix: matrix_identity_float4x4, stableID: 0))
+        encoder.setVertexBytes(&dummy, length: MemoryLayout<GPUPlacement>.stride, index: ShaderBufferIndex.placements)
+        if fragment {
+            encoder.setFragmentBytes(&dummy, length: MemoryLayout<GPUPlacement>.stride, index: ShaderBufferIndex.placements)
+        }
+    }
+
+    private enum BatchPass { case shaded, shadow, wire, pick, overlay }
+
+    @discardableResult
+    private func drawBatches(
+        _ pass: BatchPass, _ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, table: ViewportDrawTable?,
+        forRender: Bool = false, includeSelectionTint: Bool = false, xRay: Bool = false,
+        shadow: (any MTLTexture)? = nil, skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false
+    ) -> PassMetrics {
+        let wire = pass == .wire || pass == .overlay
+        var metrics = PassMetrics()
+        for batch in packet.instanceBatches {
+            let host = batch.prototype
+            guard forRender ? host.renderVisible : host.viewportVisible,
+                  !skipLocked || !host.locked, only == nil || only == host.objectID,
+                  let mesh = packet.meshes[host.contentKey],
+                  let gpu = buffers(for: mesh, object: host.objectID, table: table),
+                  let indexBuffer = wire ? gpu.wireIndexBuffer : gpu.indexBuffer,
+                  let page = cache.placementPage(batch, documentID: packet.documentID) else { continue }
+            if outlinesOnly && !host.isSelected && !host.hasInvalidModifier && page.selectedPlacement == nil { continue }
+            var inst = Self.makeInstanceUniforms(instance: host, includeSelectionTint: includeSelectionTint,
+                                                 xRay: xRay, pickMode: 0)
+            // A host can be the active object while only one placement is selected.
+            if !host.isSelected && host.isActive && !host.hasInvalidModifier {
+                inst.flags &= ~InstanceUniforms.flagActive
+                inst.selectionTint = .zero
+            }
+            inst.flags |= InstanceUniforms.flagProcedural
+            if includeSelectionTint { inst.flags |= InstanceUniforms.flagSelectionTint }
+            if outlinesOnly { inst.flags |= InstanceUniforms.flagOutlineOnly }
+            if pass == .overlay && !outlinesOnly && inst.selectionTint.w == 0 {
+                inst.selectionTint = SIMD4<Float>(0.12, 0.14, 0.18, 0.45)
+            }
+            encoder.setVertexBuffer(gpu.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+            encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            if pass == .shaded {
+                encoder.setFragmentBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+            }
+            for mirrored in [false, true] {
+                let count = mirrored ? page.negativeCount : page.positiveCount
+                guard count > 0 else { continue }
+                let offset = mirrored ? page.positiveCount * MemoryLayout<GPUPlacement>.stride : 0
+                encoder.setVertexBuffer(page.buffer, offset: offset, index: ShaderBufferIndex.placements)
+                if wire {
+                    guard gpu.wireIndexCount > 0 else { continue }
+                    encoder.drawIndexedPrimitives(type: .line, indexCount: gpu.wireIndexCount, indexType: .uint32,
+                                                  indexBuffer: indexBuffer, indexBufferOffset: 0, instanceCount: count)
+                    metrics.drawCalls += 1
+                    metrics.triangleCount += mesh.triangleCount * count
+                    continue
+                }
+                if pass == .shaded {
+                    encoder.setFragmentBuffer(page.buffer, offset: offset, index: ShaderBufferIndex.placements)
+                }
+                encoder.setFrontFacing(host.hasNegativeScale != mirrored ? .clockwise : .counterClockwise)
+                for range in gpu.submeshes where range.indexCount > 0 {
+                    let material = resolveMaterial(for: host, slot: range.materialSlot, in: packet)
+                    var mu = bindMaterialTextures(encoder: encoder, material: material, images: packet.images,
+                                                  shadowTexture: shadow ?? fallbackShadowTexture,
+                                                  baseColorOnly: pass != .shaded)
+                    encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
+                    encoder.setCullMode(material.doubleSided || xRay ? .none : .back)
+                    encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32,
+                                                  indexBuffer: indexBuffer,
+                                                  indexBufferOffset: range.indexOffset * MemoryLayout<UInt32>.stride,
+                                                  instanceCount: count)
+                    metrics.drawCalls += 1
+                    metrics.triangleCount += (range.indexCount / 3) * count
+                }
+            }
+        }
+        return metrics
+    }
+
     // MARK: - Pass 1: Directional Shadow Map Pass
 
     public func encodeShadowPass(
@@ -513,6 +602,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return }
         encoder.label = "MacPoly.ShadowPass"
         encoder.setRenderPipelineState(pipelines.shadowPipeline)
+        Self.bindOrdinary(encoder)
         encoder.setDepthStencilState(pipelines.depthLessWrite)
         encoder.setDepthBias(1.5, slopeScale: 2.0, clamp: 0.02)
 
@@ -556,6 +646,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
+        drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender)
         encoder.endEncoding()
     }
 
@@ -627,6 +718,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         if shadingMode == .wireframe {
             encoder.setRenderPipelineState(pipelines.wireframeHDRPipeline)
+            Self.bindOrdinary(encoder)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
 
@@ -665,11 +757,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 metrics.triangleCount += evalMesh.triangleCount * count
             }
 
+            let extra = drawBatches(.wire, encoder, packet: packet, table: table, forRender: forRender,
+                                    includeSelectionTint: includeSelectionTint, xRay: xRay)
+            metrics.drawCalls += extra.drawCalls
+            metrics.triangleCount += extra.triangleCount
             encoder.endEncoding()
             return metrics
         }
 
         encoder.setRenderPipelineState(xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline)
+        Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
 
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
@@ -733,6 +830,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
+        let extra = drawBatches(.shaded, encoder, packet: packet, table: table, forRender: forRender,
+                                includeSelectionTint: includeSelectionTint, xRay: xRay, shadow: boundShadow)
+        metrics.drawCalls += extra.drawCalls
+        metrics.triangleCount += extra.triangleCount
         encoder.endEncoding()
         return metrics
     }
@@ -864,7 +965,22 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if opts.showAxes {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
         }
+        // Selection was recorded while filling the placement buffer. Looking
+        // up its overlay never scans the million-element array on camera moves.
+        var focused: (mesh: EvaluatedRenderMesh, world: simd_double4x4)?
+        if (opts.showOrigin || opts.showNormals), overlayContext.selection.activePlacementID != nil {
+            for batch in packet.instanceBatches where batch.prototype.isActive && batch.prototype.viewportVisible {
+                guard let matrix = cache.placementPage(batch, documentID: packet.documentID)?.selectedPlacement,
+                      let mesh = packet.meshes[batch.prototype.contentKey] else { continue }
+                focused = (mesh, batch.prototype.worldMatrix * matrix.placementMatrix)
+                break
+            }
+        }
         if opts.showOrigin {
+            if let focused {
+                Self.appendCrosshair(to: &depthLines, center: focused.world.transformPoint(.zero),
+                                     halfSize: 0.08, color: SIMD4(1, 0.72, 0.18, 1), cameraPos: camPos)
+            }
             Self.appendOriginsAndCursor(
                 to: &depthLines,
                 packet: packet,
@@ -876,7 +992,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             Self.appendSceneIcons(to: &depthLines, icons: overlayContext.sceneIcons, cameraPos: camPos)
         }
         if opts.showNormals {
-            Self.appendMeshNormals(to: &depthLines, packet: packet)
+            Self.appendMeshNormals(to: &depthLines, packet: packet, focused: focused)
         }
 
         if !depthLines.isEmpty {
@@ -889,6 +1005,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // 2. Selection outlines & V3.2 Wireframe-on-Shaded topology overlay
         if opts.showOutlines || opts.showWireframeOverlay {
             encoder.setRenderPipelineState(pipelines.overlayWireframeBGRA8Pipeline)
+            Self.bindOrdinary(encoder)
             encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
 
@@ -921,6 +1038,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     )
                 }
             }
+            drawBatches(.overlay, encoder, packet: packet, table: table,
+                        includeSelectionTint: opts.showOutlines, xRay: xRay, outlinesOnly: !opts.showWireframeOverlay)
         }
 
         // 3. Edit mode color-coded cage edges, translucent selected face fills, & circular vertex points
@@ -1056,6 +1175,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return false }
         encoder.label = "MacPoly.PickPass"
         encoder.setRenderPipelineState(pipelines.pickPipeline)
+        Self.bindOrdinary(encoder)
         encoder.setDepthStencilState(pipelines.depthLessWrite)
 
         var frame = FrameUniforms(
@@ -1118,6 +1238,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
 
+        if pickMode == 0 {
+            drawBatches(.pick, encoder, packet: packet, table: table, skipLocked: skipLocked, only: activeObjectOnly)
+        }
         encoder.endEncoding()
         return true
     }
@@ -1371,6 +1494,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     ) {
         let camPos = packet.cameraPositionWorld
         for inst in packet.instances where inst.viewportVisible && (inst.isSelected || inst.isActive) {
+            if inst.isActive && selection.activePlacementID != nil { continue }
             let o = SIMD3<Double>(inst.worldMatrix.columns.3.x, inst.worldMatrix.columns.3.y, inst.worldMatrix.columns.3.z)
             let s = 0.08
             let col = inst.isActive ? SIMD4<Float>(1.0, 0.72, 0.18, 1.0) : SIMD4<Float>(0.95, 0.50, 0.15, 0.9)
@@ -1489,24 +1613,32 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
     }
 
-    private static func appendMeshNormals(to lines: inout [OverlayVertex], packet: RenderPacket) {
+    private static func appendMeshNormals(
+        to lines: inout [OverlayVertex], packet: RenderPacket, focused: (mesh: EvaluatedRenderMesh, world: simd_double4x4)?
+    ) {
         let camPos = packet.cameraPositionWorld
         let col = SIMD4<Float>(0.25, 0.88, 0.95, 0.85)
-        for inst in packet.instances where inst.viewportVisible && (inst.isSelected || inst.isActive) {
-            guard let evalMesh = packet.meshes[inst.contentKey] else { continue }
+        func append(_ evalMesh: EvaluatedRenderMesh, world: simd_double4x4, bounds: BoundingBox3d) {
             let dm = evalMesh.displayMesh
             let verts = dm.vertices
             let step = max(1, verts.count / 1000)
-            let nLen = max(0.05, min(0.25, inst.worldBounds.diagonal * 0.04))
+            let nLen = max(0.05, min(0.25, bounds.diagonal * 0.04))
             for i in stride(from: 0, to: verts.count, by: step) {
                 let v = verts[i]
                 let lp = SIMD3<Double>(Double(v.position.x), Double(v.position.y), Double(v.position.z))
                 let ln = SIMD3<Double>(Double(v.normal.x), Double(v.normal.y), Double(v.normal.z))
-                let wp = inst.worldMatrix.transformPoint(lp)
-                let wn = inst.worldMatrix.transformNormal(ln)
+                let wp = world.transformPoint(lp)
+                let wn = world.transformNormal(ln)
                 lines.append(OverlayVertex(position: relPos(wp, camPos), color: col))
                 lines.append(OverlayVertex(position: relPos(wp + wn * nLen, camPos), color: col))
             }
+        }
+        for inst in packet.instances where inst.viewportVisible && (inst.isSelected || inst.isActive) {
+            guard let mesh = packet.meshes[inst.contentKey], !inst.isActive || focused == nil else { continue }
+            append(mesh, world: inst.worldMatrix, bounds: inst.worldBounds)
+        }
+        if let focused {
+            append(focused.mesh, world: focused.world, bounds: focused.mesh.localBounds.transformed(by: focused.world))
         }
     }
 

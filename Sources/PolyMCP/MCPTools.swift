@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + [
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
@@ -4270,6 +4270,11 @@ internal struct MCPToolRegistry: Sendable {
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
 
             // V1.6 Procedural Geometry & Shader Node Graphs
+            case "geo_nodes_create_forest", "geo_nodes_edit_fields", "geo_nodes_spreadsheet", "geo_nodes_realize":
+                let snapshot = await host.readSnapshot()
+                let (object, _, input) = try resolveMeshObject(requireString("object", in: arguments), in: snapshot)
+                return try await handleGeometryFields(name, arguments, object: object, input: input,
+                                                       revision: snapshot.revision)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
             case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)
@@ -8109,6 +8114,13 @@ internal struct MCPToolRegistry: Sendable {
                     message: "Object '\(obj.name)' does not have an attached geometry node graph.",
                     suggestedAction: "Attach one with geo_nodes_create_scatter or geo_nodes_create_noise_displace."
                 )
+            }
+            if graph.formatVersion >= 2 {
+                do { try graph.validateForEvaluation() }
+                catch {
+                    return .json(.object(["source": .string("geometryGraph"), "isValid": .bool(false),
+                                          "reason": .string(error.localizedDescription)]))
+                }
             }
             let nodeNames = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.name) })
             let nodeKeys = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0.id.uuidString) })
@@ -15165,6 +15177,8 @@ internal struct MCPToolRegistry: Sendable {
         let preset = try requireString("preset", in: args)
         let outID = NodeID()
         let graph: GeometryNodeGraph
+        // Preserve V9.5 graph semantics. In particular, the old Extrude Spike
+        // node pokes each face. V2 region extrusion needs an open boundary.
         switch preset {
         case "helixSpline":
             let splineID = NodeID()
@@ -15174,7 +15188,8 @@ internal struct MCPToolRegistry: Sendable {
                     GeometryNode(id: splineID, name: "3D Helix Spline", kind: .curveSpline, canvasPosition: SIMD2(80, 120), parameters: ["radius": .float(0.85), "turns": .float(2.5), "height": .float(2.2), "bevelRadius": .float(0.085), "samples": .int(28)]),
                     GeometryNode(id: outID, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(360, 120))
                 ],
-                links: [NodeLink(fromNodeID: splineID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")]
+                links: [NodeLink(fromNodeID: splineID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")],
+                formatVersion: 1
             )
         case "spikedTorus":
             let torusID = NodeID()
@@ -15189,7 +15204,8 @@ internal struct MCPToolRegistry: Sendable {
                 links: [
                     NodeLink(fromNodeID: torusID, fromSocket: "Geometry", toNodeID: extID, toSocket: "Geometry"),
                     NodeLink(fromNodeID: extID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")
-                ]
+                ],
+                formatVersion: 1
             )
         case "grassyGrid":
             let gridID = NodeID()
@@ -15204,7 +15220,8 @@ internal struct MCPToolRegistry: Sendable {
                 links: [
                     NodeLink(fromNodeID: gridID, fromSocket: "Geometry", toNodeID: hairID, toSocket: "Geometry"),
                     NodeLink(fromNodeID: hairID, fromSocket: "Geometry", toNodeID: outID, toSocket: "Geometry")
-                ]
+                ],
+                formatVersion: 1
             )
         default:
             throw MCPToolError(code: "INVALID_GEONODE_PRESET", message: "Unknown V9.5 Geometry Node preset '\(preset)'.")

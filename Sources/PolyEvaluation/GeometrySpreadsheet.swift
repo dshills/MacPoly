@@ -1,0 +1,151 @@
+import Foundation
+import simd
+import PolyCore
+
+/// Bounded, stable-ID ordered pages shared by the node editor and automation.
+/// Mesh rows inspect the selected distribution node's actual input surface.
+/// Points and instances inspect evaluated placement data, without realization.
+public struct GeometrySpreadsheet: Sendable {
+    public struct Row: Identifiable, Sendable, Equatable {
+        public let id: UInt64
+        public let values: [String: NodeValue]
+    }
+
+    public let columns: [String]
+    public let total: Int
+    public let offset: Int
+    public let rows: [Row]
+    public let checkpoint: GeometryFieldCheckpoint?
+
+    public static func inspect(graph: GeometryNodeGraph, input: MeshHandle, nodeID: NodeID,
+                               domain: GeometryFieldDomain, frame: Int = 0,
+                               resume: GeometryFieldCheckpoint? = nil,
+                               offset: Int = 0, limit: Int = 64, stableID: UInt64? = nil) throws -> Self {
+        guard (1...256).contains(limit), offset >= 0, frame >= 0 else {
+            throw PolyCoreError.invalidOperation("Enter a nonnegative frame and offset and a page size of 1–256.")
+        }
+        try graph.validateForEvaluation()
+        guard let node = graph.nodes.first(where: { $0.id == nodeID }) else {
+            throw PolyCoreError.invalidOperation("No matching geometry node.")
+        }
+        switch domain {
+        case .point, .instance:
+            let source: NodeID?
+            if domain == .point {
+                if node.kind == .distributePointsOnFaces {
+                    source = node.id
+                } else if node.kind == .instanceOnPoints,
+                          let edge = graph.links.first(where: { $0.toNodeID == node.id && $0.toSocket == "Points" }) {
+                    source = edge.fromNodeID
+                } else {
+                    throw PolyCoreError.invalidOperation("Choose a connected point distribution or instance node.")
+                }
+            } else { source = nil }
+            let pointFields = domain == .point && node.kind == .instanceOnPoints ? node.fields : nil
+            guard resume == nil || pointFields != nil else {
+                throw PolyCoreError.invalidOperation("Resume a simulation on its field domain.")
+            }
+            let evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: frame,
+                                                                 inspectionNodeID: source).get()
+            if domain == .point {
+                let points = evaluated.distributedPoints
+                if let pointFields {
+                    let fields = try GeometryFieldInterpreter.evaluate(pointFields, positions: points.map(\.position),
+                        ids: points.map(\.stableID), frame: frame, resume: resume)
+                    let columns = ["position", "normal"] + fields.columnNames.map { "field." + $0 }
+                    return try page(ids: fields.ids, columns: columns, offset: offset, limit: limit,
+                                    stableID: stableID, checkpoint: fields.checkpoint) { index in
+                        var values: [String: NodeValue] = ["position": .vec3(points[index].position),
+                                                          "normal": .vec3(points[index].normal)]
+                        for name in fields.columnNames { values["field." + name] = fields.value(name, at: index) }
+                        return values
+                    }
+                }
+                return try page(ids: points.map(\.stableID), columns: ["position", "normal", "scale", "rotationY"],
+                                offset: offset, limit: limit, stableID: stableID) { index in
+                    let point = points[index]
+                    return ["position": .vec3(point.position), "normal": .vec3(point.normal),
+                            "scale": .float(point.scale), "rotationY": .float(point.rotationY)]
+                }
+            }
+            // Avoid copying all placement transforms for a page of at most 256 rows.
+            let sets = evaluated.instanceSets
+            var ids: [UInt64] = []
+            ids.reserveCapacity(sets.reduce(0) { $0 + $1.placements.count })
+            var ends: [Int] = []
+            for set in sets {
+                for placement in set.placements { ids.append(placement.stableID) }
+                ends.append(ids.count)
+            }
+            return try page(ids: ids, columns: ["position", "scale", "color"],
+                            offset: offset, limit: limit, stableID: stableID) { index in
+                var low = 0, high = ends.count
+                while low < high {
+                    let mid = (low + high) / 2
+                    if ends[mid] <= index { low = mid + 1 } else { high = mid }
+                }
+                let item = sets[low].placements[index - (low > 0 ? ends[low - 1] : 0)]
+                let m = item.localMatrix
+                let p = m.columns.3
+                let scale = SIMD3(simd_length(m.columns.0), simd_length(m.columns.1), simd_length(m.columns.2))
+                return ["position": .vec3(SIMD3(Double(p.x), Double(p.y), Double(p.z))),
+                        "scale": .vec3(SIMD3<Double>(scale)), "color": .color(SIMD4<Double>(item.color))]
+            }
+        case .face, .edge, .vertex, .corner:
+            guard let program = node.fields, node.kind == .distributePointsOnFaces else {
+                throw PolyCoreError.invalidOperation("Choose a distribution field to inspect the source mesh.")
+            }
+            let surface = try surfaceInput(of: node, graph: graph, base: input, frame: frame)
+            let fields = try GeometryFieldInterpreter.evaluate(program, mesh: surface, domain: domain, frame: frame, resume: resume)
+            let columns = fields.columnNames
+            return try page(ids: fields.ids, columns: columns, offset: offset, limit: limit,
+                            stableID: stableID, checkpoint: fields.checkpoint) { index in
+                var values: [String: NodeValue] = [:]
+                for column in columns { values[column] = fields.value(column, at: index) }
+                return values
+            }
+        }
+    }
+
+    private static func surfaceInput(of node: GeometryNode, graph: GeometryNodeGraph,
+                                     base: MeshHandle, frame: Int) throws -> MeshHandle {
+        guard let link = graph.links.first(where: { $0.toNodeID == node.id && $0.toSocket == "Geometry" }),
+              let source = graph.nodes.first(where: { $0.id == link.fromNodeID }), source.kind != .groupInput
+        else { return base }
+        let incoming = Dictionary(grouping: graph.links, by: \.toNodeID)
+        var required = Set<NodeID>()
+        var stack = [source.id]
+        while let id = stack.popLast() {
+            guard required.insert(id).inserted else { continue }
+            for edge in incoming[id] ?? [] { stack.append(edge.fromNodeID) }
+        }
+        var subgraph = graph
+        subgraph.nodes.removeAll { !required.contains($0.id) }
+        subgraph.links.removeAll { !required.contains($0.toNodeID) }
+        let output = GeometryNode(name: "Inspection", kind: .groupOutput)
+        subgraph.nodes.append(output)
+        subgraph.links.append(NodeLink(fromNodeID: source.id, fromSocket: link.fromSocket,
+                                       toNodeID: output.id, toSocket: "Geometry"))
+        return try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame).get().mesh
+    }
+
+    private static func page(ids: [UInt64], columns: [String], offset: Int, limit: Int,
+                             stableID: UInt64?, checkpoint: GeometryFieldCheckpoint? = nil,
+                             values: (Int) -> [String: NodeValue]) throws -> Self {
+        let indices: [Int]
+        if let stableID {
+            guard let index = ids.firstIndex(of: stableID) else {
+                throw PolyCoreError.invalidOperation("The requested stable ID is not present at this frame.")
+            }
+            indices = [index]
+        } else {
+            let sorted = ids.indices.sorted { ids[$0] == ids[$1] ? $0 < $1 : ids[$0] < ids[$1] }
+            indices = Array(sorted.dropFirst(offset).prefix(limit))
+        }
+        let rows = try indices.map { index in
+            try Task.checkCancellation()
+            return Row(id: ids[index], values: values(index))
+        }
+        return Self(columns: columns, total: ids.count, offset: offset, rows: rows, checkpoint: checkpoint)
+    }
+}

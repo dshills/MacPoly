@@ -1,3 +1,4 @@
+import PolyEvaluation
 import Foundation
 import simd
 import PolyCore
@@ -331,12 +332,33 @@ public struct ViewportOverlayContext: Sendable {
 
 // MARK: - GPU Shared Uniform Structs (Exact MSL Alignment, 16-byte Multiples)
 
+/// 80 bytes per affine placement. The homogeneous row is always (0,0,0,1)
+/// and is reconstructed in MSL, leaving four lanes for a linear RGBA factor.
+struct GPUPlacement {
+    var matrix: simd_float4x4
+    var pickID: UInt32
+    var selected: UInt32
+    var unused0: UInt32 = 0
+    var unused1: UInt32 = 0
+
+    init(_ placement: RenderPlacement) {
+        matrix = placement.localMatrix
+        matrix.columns.0.w = placement.color.x
+        matrix.columns.1.w = placement.color.y
+        matrix.columns.2.w = placement.color.z
+        matrix.columns.3.w = placement.color.w
+        pickID = placement.pickID
+        selected = placement.isSelected ? 1 : 0
+    }
+}
+
 public enum ShaderBufferIndex {
     public static let vertices: Int = 0
     public static let frameUniforms: Int = 1
     public static let instanceUniforms: Int = 2
     public static let materialUniforms: Int = 3
     public static let lights: Int = 4
+    public static let placements: Int = 5
     public static let resolveUniforms: Int = 0
 }
 
@@ -469,6 +491,9 @@ public struct InstanceUniforms: Sendable {
     public static let flagActive: UInt32 = 1 << 2
     public static let flagInvalidModifier: UInt32 = 1 << 3
     public static let flagXRay: UInt32 = 1 << 4
+    static let flagProcedural: UInt32 = 1 << 5
+    static let flagSelectionTint: UInt32 = 1 << 6
+    static let flagOutlineOnly: UInt32 = 1 << 7
 
     public init(
         modelMatrix: simd_float4x4 = matrix_identity_float4x4,

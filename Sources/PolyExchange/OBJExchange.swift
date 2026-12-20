@@ -546,6 +546,7 @@ public enum OBJExchange {
         }
         let instancesByID = Dictionary(uniqueKeysWithValues: packet.instances.map { ($0.objectID, $0) })
 
+        let placementsByID = Dictionary(grouping: packet.instanceBatches, by: { $0.prototype.objectID })
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
         let scopeIDs: Set<ObjectID>
         if let selected = options.selectedObjectIDs {
@@ -601,7 +602,11 @@ public enum OBJExchange {
                     }
                 }
 
-                if obj.parentID != nil {
+                let batches = placementsByID[oid] ?? []
+                if batches.contains(where: { $0.placements.contains { $0.color != .one } }) {
+                    omittedMaterialNames.append("\(obj.name) placement colors")
+                }
+                if obj.parentID != nil || !batches.isEmpty {
                     flattenedHierarchyEntities.append(obj.name)
                 }
 
@@ -623,7 +628,7 @@ public enum OBJExchange {
                     ))
                     continue
                 }
-                guard let inst = instancesByID[oid] else {
+                guard let inst = instancesByID[oid] ?? batches.first?.prototype else {
                     errors.append(DiagnosticItem(
                         code: "OBJ_EVALUATION_FAILED",
                         severity: .error,
@@ -672,11 +677,15 @@ public enum OBJExchange {
             }
         }
 
+        errors.append(contentsOf: PlacementExport.preflight(
+            .obj, snapshot: snapshot, packet: packet, ids: Set(exportedMeshIDs),
+            frame: options.currentPoseFrame, notes: &informationalNotes))
+
         // Report losses per IO-02
         if !omittedMaterialNames.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .materials,
-                message: "Single-file OBJ export omits material libraries and embedded images.",
+                message: "Single-file OBJ export omits material libraries, embedded images and placement colors.",
                 affectedEntities: omittedMaterialNames
             ))
         }
@@ -740,7 +749,7 @@ public enum OBJExchange {
         if !flattenedHierarchyEntities.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .hierarchy,
-                message: "Wavefront OBJ export flattens object hierarchy and bakes world transforms into vertex positions.",
+                message: "Wavefront OBJ export flattens object hierarchy and shared placements, baking world transforms into vertex positions.",
                 affectedEntities: flattenedHierarchyEntities
             ))
         }
@@ -779,19 +788,15 @@ public enum OBJExchange {
         var nameAllocator = UniqueNameAllocator()
         var globalVertexOffset = 1 // 1-based Wavefront OBJ indexing
 
-        for oid in plan.exportedMeshIDs {
-            guard let inst = instancesByID[oid],
-                  let evalMesh = plan.packet.meshes[inst.contentKey] else { continue }
-
-            let dm = evalMesh.displayMesh
+        func write(_ name: String, mesh: EvaluatedRenderMesh, worldMatrix: simd_double4x4) {
+            let dm = mesh.displayMesh
             let vertices = dm.vertices
             let indices = dm.indices
-            guard !vertices.isEmpty && indices.count >= 3 else { continue }
+            guard !vertices.isEmpty && indices.count >= 3 else { return }
 
-            let sanitizedName = sanitizeOBJGroupName(nameAllocator.allocate(inst.name, fallback: "Mesh"))
+            let sanitizedName = sanitizeOBJGroupName(nameAllocator.allocate(name, fallback: "Mesh"))
             lines.append("g \(sanitizedName)")
 
-            let worldMatrix = inst.worldMatrix
             let upper3 = worldMatrix.upperLeft3x3
             let det = simd_determinant(upper3)
             let reverseWinding = det.isFinite && det < 0.0
@@ -831,6 +836,21 @@ public enum OBJExchange {
             }
 
             globalVertexOffset += vertices.count
+        }
+
+        let batches = Dictionary(grouping: plan.packet.instanceBatches, by: { $0.prototype.objectID })
+        for oid in plan.exportedMeshIDs {
+            if let inst = instancesByID[oid], let mesh = plan.packet.meshes[inst.contentKey] {
+                write(inst.name, mesh: mesh, worldMatrix: inst.worldMatrix)
+            }
+            for batch in batches[oid] ?? [] {
+                let host = batch.prototype
+                guard let mesh = plan.packet.meshes[host.contentKey] else { continue }
+                for p in batch.placements {
+                    write("\(host.name)_\(p.stableID)", mesh: mesh,
+                          worldMatrix: host.worldMatrix * p.localMatrix.placementMatrix)
+                }
+            }
         }
 
         lines.append("")

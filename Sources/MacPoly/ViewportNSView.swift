@@ -769,9 +769,10 @@ public final class ViewportMTKView: MTKView {
 
         switch editorState.selection.mode {
         case .object:
-            let outcome = renderer.pickObjectID(at: viewPt, expectedContext: token)
+            let outcome = renderer.visibleObjectSelection(at: viewPt, expectedContext: token)
             switch outcome {
-            case .hit(let pickedID):
+            case .hit(let hit):
+                let pickedID = hit.objectID
                 editorState.updateSelection { sel in
                     if toggle {
                         if let idx = sel.selectedObjectIDs.firstIndex(of: pickedID) {
@@ -786,6 +787,7 @@ public final class ViewportMTKView: MTKView {
                     } else {
                         sel.selectSingleObject(pickedID)
                     }
+                    sel.activePlacementID = sel.activeObjectID == pickedID ? hit.stableID : nil
                 }
                 return true
             case .empty:
@@ -836,6 +838,7 @@ public final class ViewportMTKView: MTKView {
                         sel.selectedObjectIDs = ids
                     }
                     sel.activeObjectID = sel.selectedObjectIDs.last
+                    sel.activePlacementID = nil
                 }
             case .empty:
                 if !additive { editorState.clearSelection() }

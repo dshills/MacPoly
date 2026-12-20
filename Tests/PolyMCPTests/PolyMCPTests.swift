@@ -4231,7 +4231,7 @@ final class PolyMCPTests: XCTestCase {
         let server = MacPolyMCPServer(host: host)
         _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V95GrandBlenderParity")])
 
-        XCTAssertEqual(GeometryNodeKind.allCases.count, 20, "Expected 20 Geometry Nodes in MacPoly V9.5!")
+        XCTAssertTrue(GeometryNodeKind.allCases.contains(.realizeInstances))
 
         // 1. Test all 3 V9.5 Geometry Node Presets (helixSpline, spikedTorus, grassyGrid)
         for (name, preset) in [("HelixNodeObj", "helixSpline"), ("SpikedNodeObj", "spikedTorus"), ("GrassNodeObj", "grassyGrid")] {
@@ -4251,6 +4251,9 @@ final class PolyMCPTests: XCTestCase {
             let oid = try XCTUnwrap(snap.objects.values.first { $0.name == name }?.id)
             let inst = try XCTUnwrap(pkt.instances.first { $0.objectID == oid })
             let m = try XCTUnwrap(pkt.meshes[inst.contentKey])
+            if name == "SpikedNodeObj" {
+                XCTAssertEqual(m.triangleCount, 20 * 10 * 4, "Each torus quad should form a four-sided spike")
+            }
             XCTAssertGreaterThan(m.triangleCount, 100, "Geometry Node preset '\(name)' should evaluate rich geometry")
         }
 
@@ -4288,7 +4291,59 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(reportRes.parsedText?["blenderParity"]?.stringValue, "unverified")
         XCTAssertEqual(reportRes.parsedText?["liveNonDestructiveModifiers"]?.intValue, 15)
         XCTAssertEqual(reportRes.parsedText?["cppProSculptBrushes"]?.intValue, 14)
-        XCTAssertEqual(reportRes.parsedText?["geometryNodeKinds"]?.intValue, 20)
+        XCTAssertEqual(reportRes.parsedText?["geometryNodeKinds"]?.intValue, GeometryNodeKind.allCases.count)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 278, "Expected 278+ native MCP tools in MacPoly V9.5!")
+    }
+}
+
+extension PolyMCPTests {
+    func testQ13ForestFieldsSpreadsheetAndRealizeViaMCP() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let created = try await callTool(server: server, name: "geo_nodes_create_forest", arguments: [
+            "object": .string("Cube"), "count": .int(12), "coverage": .double(1), "growth": .bool(true)
+        ])
+        XCTAssertFalse(created.isError, "\(created.parsedText ?? .null)")
+        let page = try await callTool(server: server, name: "geo_nodes_spreadsheet", arguments: [
+            "object": .string("Cube"), "limit": .int(2), "frame": .int(1), "includeCheckpoint": .bool(true)
+        ])
+        XCTAssertFalse(page.isError, "\(page.parsedText ?? .null)")
+        XCTAssertEqual(page.parsedText?["rows"]?.arrayValue?.count, 2)
+        let key = try XCTUnwrap(page.parsedText?["rows"]?.arrayValue?.first?["stableID"]?.stringValue)
+        let checkpoint = try XCTUnwrap(page.parsedText?["checkpointJSON"]?.stringValue)
+        let replay = try await callTool(server: server, name: "geo_nodes_spreadsheet", arguments: [
+            "object": .string("Cube"), "stableID": .string(key), "frame": .int(4), "checkpointJSON": .string(checkpoint)
+        ])
+        XCTAssertFalse(replay.isError, "\(replay.parsedText ?? .null)")
+        let rows = try XCTUnwrap(replay.parsedText?["rows"]?.arrayValue)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?["stableID"]?.stringValue, key)
+        XCTAssertEqual(try XCTUnwrap(rows.first?["values"]?["density"]?.doubleValue), 1.06, accuracy: 1e-10)
+        let changed = try await callTool(server: server, name: "geo_nodes_edit_fields", arguments: [
+            "object": .string("Cube"), "group": .string("growth"), "socket": .string("rate"),
+            "value": .double(0.02), "label": .string("Increment")
+        ])
+        XCTAssertFalse(changed.isError, "\(changed.parsedText ?? .null)")
+        let expected = await host.readSnapshot()
+        let wrongType = try await callTool(server: server, name: "geo_nodes_edit_fields", arguments: [
+            "object": .string("Cube"), "socket": .string("coverage"), "value": .bool(false)
+        ])
+        XCTAssertTrue(wrongType.isError)
+        let afterFailure = await host.readSnapshot()
+        XCTAssertEqual(afterFailure, expected)
+        let stale = try await callTool(server: server, name: "geo_nodes_spreadsheet", arguments: [
+            "object": .string("Cube"), "frame": .int(4), "checkpointJSON": .string(checkpoint)
+        ])
+        XCTAssertTrue(stale.isError)
+        let realized = try await callTool(server: server, name: "geo_nodes_realize", arguments: [
+            "object": .string("Cube"), "start": .int(1), "count": .int(2)
+        ])
+        XCTAssertFalse(realized.isError, "\(realized.parsedText ?? .null)")
+        XCTAssertGreaterThan(realized.parsedText?["realizedFaces"]?.intValue ?? 0, 6)
+        let muted = try await callTool(server: server, name: "geo_nodes_edit_fields", arguments: [
+            "object": .string("Cube"), "node": .string("Realize Instances"), "muted": .bool(true)
+        ])
+        XCTAssertFalse(muted.isError, "\(muted.parsedText ?? .null)")
+        XCTAssertEqual(muted.parsedText?["realizedFaces"]?.intValue, 6)
     }
 }

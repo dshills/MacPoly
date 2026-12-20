@@ -195,7 +195,15 @@ public struct GPUPickBufferSnapshot: Sendable {
 
 // MARK: - Pick Results
 
+public struct VisibleObjectSelection: Sendable, Equatable {
+    public let objectID: ObjectID
+    public let pickID: UInt32
+    /// Stable nested placement identity. Nil for ordinary object hits.
+    public let stableID: UInt64?
+}
+
 public struct ObjectPickHit: Sendable, Equatable {
+    public let stableID: UInt64?
     public let objectID: ObjectID
     public let pickID: UInt32
     public let worldPoint: SIMD3<Double>
@@ -209,8 +217,10 @@ public struct ObjectPickHit: Sendable, Equatable {
         worldPoint: SIMD3<Double>,
         worldNormal: SIMD3<Double>,
         distance: Double,
-        faceID: UInt64? = nil
+        faceID: UInt64? = nil,
+        stableID: UInt64? = nil
     ) {
+        self.stableID = stableID
         self.objectID = objectID
         self.pickID = pickID
         self.worldPoint = worldPoint
@@ -263,15 +273,36 @@ public enum PickService {
     /// geometry query for callers that consume a surface point or normal.
     static func visibleObjectID(at point: SIMD2<Double>, viewport: ViewportMetrics,
                                 packet: RenderPacket, buffer: GPUPickBufferSnapshot) -> PickOutcome<ObjectID> {
+        switch visibleObjectSelection(at: point, viewport: viewport, packet: packet, buffer: buffer) {
+        case .hit(let hit): return .hit(hit.objectID)
+        case .empty: return .empty
+        case .stale: return .stale
+        }
+    }
+
+    public static func visibleObjectSelection(
+        at point: SIMD2<Double>, viewport: ViewportMetrics,
+        packet: RenderPacket, buffer: GPUPickBufferSnapshot
+    ) -> PickOutcome<VisibleObjectSelection> {
         guard buffer.context == PickContextToken(packet: packet, viewport: viewport) else { return .stale }
         guard let pixel = viewport.toDrawablePixel(point) else { return .empty }
         guard buffer.covers(pixel) else { return .stale }
         let id = buffer.readID(pixelX: pixel.x, pixelY: pixel.y)
         guard id != 0 else { return .empty }
-        guard let object = packet.objectID(forPickID: id),
-              packet.instances.contains(where: { $0.pickID == id && $0.objectID == object && $0.viewportVisible && !$0.locked })
-        else { return .stale }
-        return .hit(object)
+        guard let object = packet.objectID(forPickID: id) else { return .stale }
+        if let placement = packet.placement(forPickID: id) {
+            guard let host = batchPrototype(for: id, in: packet), host.objectID == object,
+                  host.viewportVisible, !host.locked else { return .stale }
+            return .hit(.init(objectID: object, pickID: id, stableID: placement.stableID))
+        }
+        guard packet.instances.contains(where: {
+            $0.pickID == id && $0.objectID == object && $0.viewportVisible && !$0.locked
+        }) else { return .stale }
+        return .hit(.init(objectID: object, pickID: id, stableID: nil))
+    }
+
+    private static func batchPrototype(for id: UInt32, in packet: RenderPacket) -> RenderInstance? {
+        packet.batch(forPickID: id)?.prototype
     }
 
     public static func pickObject(
@@ -308,8 +339,21 @@ public enum PickService {
             // Background and alpha-discarded pixels are authoritative in a valid
             // GPU readback. A geometric hit here could select an invisible object.
             guard pid != 0 else { return .empty }
+            if let placement = packet.placement(forPickID: pid) {
+                guard let host = batchPrototype(for: pid, in: packet), host.viewportVisible,
+                      !host.locked, let mesh = packet.meshes[host.contentKey] else { return .stale }
+                let world = host.worldMatrix * placement.localMatrix.placementMatrix
+                if let ray, let hit = raycastPlacement(placement, host: host, mesh: mesh.meshHandle, world: world,
+                                                       origin: ray.origin, direction: ray.direction) {
+                    return .hit(hit)
+                }
+                let center = world.transformPoint(mesh.localBounds.center)
+                return .hit(.init(objectID: host.objectID, pickID: pid, worldPoint: center,
+                                  worldNormal: -packet.activeCamera.forward,
+                                  distance: simd_distance(center, packet.cameraPositionWorld), stableID: placement.stableID))
+            }
             if let oid = packet.objectID(forPickID: pid),
-               let inst = packet.instances.first(where: { $0.objectID == oid }),
+               let inst = packet.instances.first(where: { $0.pickID == pid && $0.objectID == oid }),
                inst.viewportVisible,
                (includeLocked || !inst.locked) {
                 if let ray, let hit = raycastInstance(inst, in: packet, rayOrigin: ray.origin, rayDir: ray.direction) {
@@ -349,7 +393,64 @@ public enum PickService {
             }
         }
 
+        // Slab tests in host space avoid inverting a matrix or traversing
+        // prototype triangles for placements that the ray cannot reach.
+        for batch in packet.instanceBatches {
+            let host = batch.prototype
+            guard host.viewportVisible, includeLocked || !host.locked,
+                  let mesh = packet.meshes[host.contentKey] else { continue }
+            let inverse = host.worldMatrix.inverse
+            guard inverse.isFinite else { continue }
+            let origin = inverse.transformPoint(ray.origin)
+            let direction = inverse.transformDirection(ray.direction)
+            let bounds = mesh.localBounds
+            for placement in batch.placements {
+                let local = placement.localMatrix.placementMatrix
+                guard intersects(bounds: bounds, transform: local, origin: origin, direction: direction,
+                                 limit: bestHit.map { $0.distance + 1e-6 } ?? .infinity) else { continue }
+                guard let hit = raycastPlacement(placement, host: host, mesh: mesh.meshHandle,
+                                                  world: host.worldMatrix * local, origin: ray.origin,
+                                                  direction: ray.direction) else { continue }
+                if let previous = bestHit, hit.distance >= previous.distance - 1e-6,
+                   abs(hit.distance - previous.distance) > 1e-6 || hit.pickID >= previous.pickID { continue }
+                bestHit = hit
+            }
+        }
         return bestHit.map { .hit($0) } ?? .empty
+    }
+
+    private static func intersects(bounds: BoundingBox3d, transform: simd_double4x4,
+                                   origin: SIMD3<Double>, direction: SIMD3<Double>, limit: Double) -> Bool {
+        let center = transform.transformPoint(bounds.center)
+        let extent = (bounds.max - bounds.min) * 0.5
+        let e = simd_abs(transform.columns.0) * extent.x + simd_abs(transform.columns.1) * extent.y
+            + simd_abs(transform.columns.2) * extent.z
+        var near = 0.0, far = limit
+        for i in 0..<3 {
+            let delta = center[i] - origin[i]
+            let radius = e[i] + 1e-7
+            if direction[i] == 0 {
+                if abs(delta) > radius { return false }
+                continue
+            }
+            let a = (delta - radius) / direction[i], b = (delta + radius) / direction[i]
+            near = max(near, min(a, b))
+            far = min(far, max(a, b))
+            if near > far { return false }
+        }
+        return true
+    }
+
+    private static func raycastPlacement(
+        _ placement: RenderPlacement, host: RenderInstance, mesh: MeshHandle,
+        world: simd_double4x4, origin: SIMD3<Double>, direction: SIMD3<Double>
+    ) -> ObjectPickHit? {
+        let inverse = world.inverse
+        guard inverse.isFinite, let hit = raycastMeshLocal(mesh: mesh, worldMatrix: world, invWorld: inverse,
+                                                          rayOrigin: origin, rayDir: direction) else { return nil }
+        return .init(objectID: host.objectID, pickID: placement.pickID, worldPoint: hit.worldPoint,
+                     worldNormal: hit.worldNormal, distance: hit.worldDistance,
+                     faceID: hit.faceID, stableID: placement.stableID)
     }
 
     // MARK: - Component Picking (Vertex / Edge / Face, 6-pt tolerance, X-ray, tie-breaking)
@@ -555,9 +656,18 @@ public enum PickService {
             }
 
             let packetIDs = Set(hitPickIDs.map(gpuBuf.packetID))
-            let ordered = packet.instances.compactMap { inst -> ObjectID? in
+            var ordered = packet.instances.compactMap { inst -> ObjectID? in
                 guard inst.viewportVisible, (includeLocked || !inst.locked) else { return nil }
                 return packetIDs.contains(inst.pickID) ? inst.objectID : nil
+            }
+            let hosts = Set(packetIDs.compactMap { id -> ObjectID? in
+                guard let instance = batchPrototype(for: id, in: packet),
+                      instance.viewportVisible, includeLocked || !instance.locked else { return nil }
+                return instance.objectID
+            })
+            var seen = Set(ordered)
+            for batch in packet.instanceBatches where hosts.contains(batch.prototype.objectID) {
+                if seen.insert(batch.prototype.objectID).inserted { ordered.append(batch.prototype.objectID) }
             }
             return ordered.isEmpty ? .empty : .hit(ordered)
         }
@@ -566,11 +676,7 @@ public enum PickService {
         let vp = packet.activeCamera.viewProjMatrix
         var selected: [ObjectID] = []
 
-        for inst in packet.instances {
-            guard inst.viewportVisible else { continue }
-            if !includeLocked && inst.locked { continue }
-            guard let evalMesh = packet.meshes[inst.contentKey] else { continue }
-
+        func intersectsBox(_ evalMesh: EvaluatedRenderMesh, world: simd_double4x4) -> Bool {
             let dm = evalMesh.displayMesh
             let verts = dm.vertices
             let indices = dm.indices
@@ -581,9 +687,9 @@ public enum PickService {
                 let v0 = verts[Int(indices[i])]
                 let v1 = verts[Int(indices[i + 1])]
                 let v2 = verts[Int(indices[i + 2])]
-                let w0 = inst.worldMatrix.transformPoint(SIMD3<Double>(Double(v0.position.x), Double(v0.position.y), Double(v0.position.z)))
-                let w1 = inst.worldMatrix.transformPoint(SIMD3<Double>(Double(v1.position.x), Double(v1.position.y), Double(v1.position.z)))
-                let w2 = inst.worldMatrix.transformPoint(SIMD3<Double>(Double(v2.position.x), Double(v2.position.y), Double(v2.position.z)))
+                let w0 = world.transformPoint(SIMD3<Double>(Double(v0.position.x), Double(v0.position.y), Double(v0.position.z)))
+                let w1 = world.transformPoint(SIMD3<Double>(Double(v1.position.x), Double(v1.position.y), Double(v1.position.z)))
+                let w2 = world.transformPoint(SIMD3<Double>(Double(v2.position.x), Double(v2.position.y), Double(v2.position.z)))
 
                 if let p0 = CameraMath.project(worldPoint: w0, viewProjection: vp, viewportSize: viewport.logicalSize),
                    let p1 = CameraMath.project(worldPoint: w1, viewProjection: vp, viewportSize: viewport.logicalSize),
@@ -601,8 +707,37 @@ public enum PickService {
                 i += 3
             }
 
-            if intersects {
-                selected.append(inst.objectID)
+            return intersects
+        }
+        for inst in packet.instances where inst.viewportVisible && (includeLocked || !inst.locked) {
+            guard let mesh = packet.meshes[inst.contentKey] else { continue }
+            if intersectsBox(mesh, world: inst.worldMatrix) { selected.append(inst.objectID) }
+        }
+        var seen = Set(selected)
+        for batch in packet.instanceBatches {
+            let host = batch.prototype
+            guard host.viewportVisible, includeLocked || !host.locked, !seen.contains(host.objectID),
+                  let mesh = packet.meshes[host.contentKey] else { continue }
+            // Pull the box sides into host space once. A projected placement
+            // outside any plane needs no prototype triangle tests.
+            let rows = (vp * host.worldMatrix).transpose.columns
+            let left = rows.0 - rows.3 * (2 * minX / viewport.boundsWidth - 1)
+            let right = rows.3 * (2 * maxX / viewport.boundsWidth - 1) - rows.0
+            let bottom = rows.1 - rows.3 * (1 - 2 * maxY / viewport.boundsHeight)
+            let top = rows.3 * (1 - 2 * minY / viewport.boundsHeight) - rows.1
+            let planes = [left, right, top, bottom]
+            let center = SIMD4<Double>(mesh.localBounds.center, 1)
+            let radius = SIMD4<Double>(mesh.localBounds.extents * 0.5, 0)
+            if batch.placements.contains(where: { placement in
+                let transform = placement.localMatrix.placementMatrix
+                for plane in planes {
+                    let local = transform.transpose * plane
+                    if simd_dot(local, center) + simd_dot(simd_abs(local), radius) < -1e-7 { return false }
+                }
+                return intersectsBox(mesh, world: host.worldMatrix * transform)
+            }) {
+                selected.append(host.objectID)
+                seen.insert(host.objectID)
             }
         }
 

@@ -42,7 +42,7 @@ public enum NodeValue: Sendable, Hashable, Codable {
     public var intValue: Int? {
         switch self {
         case .int(let i): return i
-        case .float(let v): return Int(v.rounded())
+        case .float(let v): return Int(exactly: v.rounded())
         default: return nil
         }
     }
@@ -121,6 +121,7 @@ public enum GeometryNodeKind: String, CaseIterable, Codable, Sendable, Hashable 
     case hairStrands
     case distributePointsOnFaces
     case instanceOnPoints
+    case realizeInstances
     case joinGeometry
     case booleanOp
     case subdivide
@@ -133,19 +134,35 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
     public var kind: GeometryNodeKind
     public var canvasPosition: SIMD2<Double>
     public var parameters: [String: NodeValue]
+    public var fields: GeometryFieldProgram?
+    public var muted: Bool
 
     public init(
         id: NodeID = NodeID(),
         name: String,
         kind: GeometryNodeKind,
         canvasPosition: SIMD2<Double> = .zero,
-        parameters: [String: NodeValue] = [:]
+        parameters: [String: NodeValue] = [:],
+        fields: GeometryFieldProgram? = nil,
+        muted: Bool = false
     ) {
         self.id = id
         self.name = name
         self.kind = kind
         self.canvasPosition = canvasPosition
         self.parameters = parameters
+        self.fields = fields
+        self.muted = muted
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(NodeID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  kind: try c.decode(GeometryNodeKind.self, forKey: .kind),
+                  canvasPosition: try c.decode(SIMD2<Double>.self, forKey: .canvasPosition),
+                  parameters: try c.decode([String: NodeValue].self, forKey: .parameters),
+                  fields: try c.decodeIfPresent(GeometryFieldProgram.self, forKey: .fields),
+                  muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false)
     }
 }
 
@@ -154,22 +171,37 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var nodes: [GeometryNode]
     public var links: [NodeLink]
+    public var formatVersion: Int
 
     public init(
         id: NodeGraphID = NodeGraphID(),
         name: String = "Geometry Nodes",
         nodes: [GeometryNode] = [],
-        links: [NodeLink] = []
+        links: [NodeLink] = [],
+        formatVersion: Int = 2
     ) {
         self.id = id
         self.name = name
         self.nodes = nodes
         self.links = links
+        self.formatVersion = formatVersion
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(NodeGraphID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  nodes: try c.decode([GeometryNode].self, forKey: .nodes),
+                  links: try c.decode([NodeLink].self, forKey: .links),
+                  formatVersion: try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1)
+        try validateForEvaluation()
     }
 
     /// Validates that the graph is a DAG, returning topological execution order or exact cycle ports.
     public func topologicalOrder() -> Result<[NodeID], NodeGraphCycleError> {
-        NodeGraphTopology.topologicalOrder(
+        guard Set(nodes.map(\.id)).count == nodes.count else {
+            return .failure(NodeGraphCycleError(cycleNodeIDs: [], cyclePorts: [], message: "Duplicate geometry node identifier."))
+        }
+        return NodeGraphTopology.topologicalOrder(
             nodeIDs: nodes.map(\.id),
             nodeNames: Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0.name) }),
             links: links
@@ -246,7 +278,7 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
                     name: "Instance on Points",
                     kind: .instanceOnPoints,
                     canvasPosition: SIMD2<Double>(500, 220),
-                    parameters: ["seed": .int(seed + 17), "minScale": .float(minScale), "maxScale": .float(maxScale), "alignNormal": .bool(true)]
+                    parameters: ["seed": .int(seed &+ 17), "minScale": .float(minScale), "maxScale": .float(maxScale), "alignNormal": .bool(true)]
                 ),
                 GeometryNode(id: joinID, name: "Join Geometry", kind: .joinGeometry, canvasPosition: SIMD2<Double>(740, 140)),
                 GeometryNode(id: outputID, name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2<Double>(960, 140))
@@ -258,7 +290,8 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
                 NodeLink(fromNodeID: inputID, fromSocket: "Geometry", toNodeID: joinID, toSocket: "GeometryA"),
                 NodeLink(fromNodeID: instPtsID, fromSocket: "Geometry", toNodeID: joinID, toSocket: "GeometryB"),
                 NodeLink(fromNodeID: joinID, fromSocket: "Geometry", toNodeID: outputID, toSocket: "Geometry")
-            ]
+            ],
+            formatVersion: 1
         )
     }
 }

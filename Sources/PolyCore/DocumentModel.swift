@@ -717,6 +717,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             case .empty:
                 feedTag("empty")
             case .mesh(let m):
+                if let graph = m.geometryGraph, graph.formatVersion >= 2 {
+                    feedTag("geometryGraph")
+                    if let bytes = try? graph.canonicalData() { hasher.update(data: bytes) }
+                }
                 feedTag("mesh")
                 feedString(m.meshID.uuidString)
                 feedInt64(Int64(m.materialSlots.count))

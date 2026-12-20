@@ -81,11 +81,19 @@ public struct MeshComponentSelection: Sendable, Hashable, Codable {
 }
 
 public struct SelectionState: Sendable, Hashable, Codable {
-    public var mode: InteractionMode
+    public var mode: InteractionMode {
+        didSet { if mode != .object { activePlacementID = nil } }
+    }
     public var domain: ComponentDomain
     /// Ordered unique selected object IDs.
-    public var selectedObjectIDs: [ObjectID]
-    public var activeObjectID: ObjectID?
+    public var selectedObjectIDs: [ObjectID] {
+        didSet { if selectedObjectIDs != oldValue { activePlacementID = nil } }
+    }
+    public var activeObjectID: ObjectID? {
+        didSet { if activeObjectID != oldValue { activePlacementID = nil } }
+    }
+    /// Stable graph element ID scoped to the active object. Never a frame-local GPU pick ID.
+    public var activePlacementID: UInt64?
     public var selectedVertexIDs: Set<UInt64>
     public var selectedEdgeIDs: Set<UInt64>
     public var selectedFaceIDs: Set<UInt64>
@@ -105,7 +113,8 @@ public struct SelectionState: Sendable, Hashable, Codable {
         selectedFaceIDs: Set<UInt64> = [],
         selectedCornerIDs: Set<UInt64> = [],
         activeElementID: UInt64? = nil,
-        cursor3D: SIMD3<Double> = .zero
+        cursor3D: SIMD3<Double> = .zero,
+        activePlacementID: UInt64? = nil
     ) {
         self.mode = mode
         self.domain = domain
@@ -117,6 +126,7 @@ public struct SelectionState: Sendable, Hashable, Codable {
         self.selectedCornerIDs = selectedCornerIDs
         self.activeElementID = activeElementID
         self.cursor3D = cursor3D
+        self.activePlacementID = mode == .object && activeObjectID != nil ? activePlacementID : nil
     }
 
     public func components(for object: ObjectID) -> MeshComponentSelection {
@@ -213,6 +223,7 @@ public struct SelectionState: Sendable, Hashable, Codable {
     }
 
     public mutating func selectSingleObject(_ id: ObjectID) {
+        activePlacementID = nil
         selectedObjectIDs = [id]
         activeObjectID = id
         clearComponentSelection()

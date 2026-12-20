@@ -6,6 +6,7 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case geometryFields = "geometry-fields.v2"
     case sceneLayout = "scene-layout.v1"
     case surfaceModifiers = "surface-modifiers.v1"
     case geometrySources = "geometry-sources.v1"
@@ -14,6 +15,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .geometryFields: return "1.4.0"
         case .geometrySources, .surfaceModifiers, .sceneLayout: return "1.3.0"
         case .extendedModifiers: return "1.2.0"
         case .linkedImages: return "1.1.0"
@@ -22,6 +24,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .geometryFields: return "Evaluate typed geometry fields and shared instance graphs."
         case .sceneLayout: return "Preserve scene membership, collection instances and layer visibility."
         case .surfaceModifiers: return "Evaluate surface-dependent modifiers."
         case .geometrySources: return "Keep editable geometry and typography alongside their derived meshes."
@@ -51,6 +54,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        var typedGraph = false
+        for object in snapshot.objects.values {
+            if let graph = object.kind.meshData?.geometryGraph {
+                try graph.validateForEvaluation()
+                if graph.formatVersion >= 2 { typedGraph = true }
+            }
+        }
+        if typedGraph { features.append(.geometryFields) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }

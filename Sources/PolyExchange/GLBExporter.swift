@@ -254,6 +254,11 @@ public enum GLBExporter {
         }
 
         // Pull in required transform ancestors as empty nodes
+        errors.append(contentsOf: PlacementExport.preflight(
+            .glb, snapshot: snapshot, packet: packet, ids: activeExportIDs,
+            frame: options.currentPoseFrame, notes: &informationalNotes))
+        let prototypesByID = Dictionary(packet.instanceBatches.map { ($0.prototype.objectID, $0.prototype) },
+                                        uniquingKeysWith: { first, _ in first })
         var includedIDs = activeExportIDs
         var ancestorOnlyIDs = Set<ObjectID>()
         for oid in activeExportIDs {
@@ -433,7 +438,7 @@ public enum GLBExporter {
                         break
                     }
 
-                    guard let instance = instancesByID[oid] else {
+                    guard let instance = instancesByID[oid] ?? prototypesByID[oid] else {
                         errors.append(DiagnosticItem(
                             code: "GLB_EVALUATION_MISSING",
                             severity: .error,
@@ -491,7 +496,7 @@ public enum GLBExporter {
                     }
 
                     if evalMesh.displayMesh.indexCount > 0 {
-                        meshContentKey = instance.contentKey
+                        meshContentKey = instancesByID[oid]?.contentKey
                         if options.currentPoseFrame == nil {
                             if let sb = meshData.skinBinding,
                                let skel = snapshot.skeletons[sb.skeletonID],
@@ -2202,6 +2207,74 @@ public enum GLBExporter {
             }
 
             nodesJSON.append(nodeObj)
+        }
+
+        // A glTF mesh owns its primitive materials. Keep one set of vertex/index
+        // accessors per prototype and vary only the lightweight mesh declarations.
+        var tintMaterials: [PlacementExport.Tint: Int] = [:]
+        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>) -> Int? {
+            let key = PlacementExport.Tint(material: id, color: color)
+            if let cached = tintMaterials[key] { return cached }
+            let original = ensureMaterial(id)
+            if color == .one { return original }
+            var mat = original.map { materialsJSON[$0] } ?? [:]
+            var pbr = mat["pbrMetallicRoughness"] as? [String: Any] ?? [
+                "roughnessFactor": 0.5, "metallicFactor": 0.0
+            ]
+            let base = pbr["baseColorFactor"] as? [Double] ?? [1, 1, 1, 1]
+            pbr["baseColorFactor"] = (0..<4).map { base[$0] * Double(color[$0]) }
+            mat["pbrMetallicRoughness"] = pbr
+            mat["name"] = materialNameAllocator.allocate("Tint_\(materialsJSON.count)", fallback: "Tint")
+            if color.w < 1 && mat["alphaMode"] as? String != "MASK" { mat["alphaMode"] = "BLEND" }
+            let index = materialsJSON.count
+            tintMaterials[key] = index
+            materialsJSON.append(mat)
+            return index
+        }
+        var prototypes: [String: [[String: Any]]] = [:]
+        for batch in plan.packet.instanceBatches where !batch.placements.isEmpty {
+            let host = batch.prototype
+            guard let parent = nodeIndexByObjectID[host.objectID],
+                  plan.nodes[host.objectID]?.isAncestorOnlyEmpty == false,
+                  let mesh = plan.packet.meshes[host.contentKey] else { continue }
+            let slots = PlacementExport.slots(mesh)
+            if prototypes[host.contentKey] == nil {
+                prototypes[host.contentKey] = buildPrimitives(
+                    displayMesh: mesh.displayMesh, resolvedMaterials: [], skinBinding: nil,
+                    jointCount: 0, shapeKeys: [], builder: &builder)
+            }
+            guard let primitives = prototypes[host.contentKey], primitives.count == slots.count else {
+                throw ExchangeError.invalidInput("Cannot attach all prototype materials on '\(host.name)'.")
+            }
+            var children = nodesJSON[parent]["children"] as? [Int] ?? []
+            var variants: [SIMD4<Float>: Int] = [:]
+            for p in batch.placements {
+                let variant: Int
+                if let existing = variants[p.color] {
+                    variant = existing
+                } else {
+                    var parts = primitives
+                    for i in slots.indices {
+                        let material = PlacementExport.material(host, slot: slots[i])
+                        if let index = tintedMaterial(material, color: p.color) {
+                            parts[i]["material"] = index
+                        }
+                    }
+                    variant = meshesJSON.count
+                    let name = meshNameAllocator.allocate("Prototype_\(variant)", fallback: "Prototype")
+                    meshesJSON.append(["name": name, "primitives": parts])
+                    variants[p.color] = variant
+                }
+                let matrix = (0..<4).flatMap { column in (0..<4).map { p.localMatrix[column][$0] } }
+                let extras: [String: Any] = [
+                    "macpolyStableID": String(p.stableID),
+                    "macpolyColor": [p.color.x, p.color.y, p.color.z, p.color.w]
+                ]
+                children.append(nodesJSON.count)
+                nodesJSON.append(["name": "Placement_\(p.stableID)", "mesh": variant,
+                                  "matrix": matrix, "extras": extras])
+            }
+            nodesJSON[parent]["children"] = children
         }
 
         // Emit skeleton joint nodes & skins (V1.5: zero emitted when no referenced skeletons exist)

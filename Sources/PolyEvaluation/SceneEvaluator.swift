@@ -373,6 +373,8 @@ public final class SceneEvaluator: Sendable {
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
+        let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
+        let frame = TimeClock.nearestFrame(forTicks: tick, fps: fps)
         var diagnostics = animResult.diagnostics
         let effectiveAspect = aspectRatio ?? snapshot.renderSettings.aspectRatio
         var evaluatedSkeletons: [EvaluatedSkeleton] = []
@@ -439,6 +441,10 @@ public final class SceneEvaluator: Sendable {
 
         var packetMeshes: [String: EvaluatedRenderMesh] = [:]
         var instances: [RenderInstance] = []
+        var instanceBatches: [RenderInstanceBatch] = []
+        var realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:]
+        var placementCount = 0
+        var prototypeBytes = 0
         var pickIDToObjectID: [UInt32: ObjectID] = [:]
         var sceneBounds = BoundingBox3d.empty
 
@@ -457,7 +463,7 @@ public final class SceneEvaluator: Sendable {
         let prepare: @Sendable (ObjectID) -> Branch? = { [self] oid in
             prepareBranch(oid: oid, snapshot: snapshot, pose: pose, quality: quality,
                           worldMatrices: worldMatrices, evaluatedSkeletonsByID: skeletons,
-                          timeSeconds: timeSeconds, scope: scope, maxTriangles: maxTriangles, epoch: epoch, reference: reference)
+                          timeSeconds: timeSeconds, frame: frame, scope: scope, maxTriangles: maxTriangles, epoch: epoch, reference: reference)
         }
         let branches: [ObjectID: Branch]
         let wait: Double
@@ -663,10 +669,67 @@ public final class SceneEvaluator: Sendable {
                 }
             }
 
+            if !stackResult.realizedSources.isEmpty { realizedSources[oid] = stackResult.realizedSources }
+            for set in stackResult.instanceSets where !set.placements.isEmpty {
+                guard set.placements.count <= GeometryInstanceSet.limit - placementCount else {
+                    diagnostics.append(DiagnosticItem(code: "EVAL_PLACEMENT_LIMIT", severity: .error,
+                        message: "Document exceeds one million placements.", targetEntity: oid.uuidString))
+                    if relevantForOutput { hasBlockingErrors = true }
+                    break
+                }
+                let hash = set.prototype.contentHashHex
+                let key = "prototype:" + hash
+                protectedDisplayKeys.insert(scope + hash)
+                if packetMeshes[key] == nil {
+                    guard let display = resolveDisplayMesh(
+                        mesh: set.prototype, meshHash: scope + hash, documentID: snapshot.documentID,
+                        reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes,
+                        displayTriangulations: &displayTriangulations, displayCacheHits: &displayCacheHits,
+                        diagnostics: &diagnostics) else {
+                        if relevantForOutput { hasBlockingErrors = true }
+                        continue
+                    }
+                    packetMeshes[key] = EvaluatedRenderMesh(contentKey: key, evaluatedMeshHash: hash,
+                        meshHandle: set.prototype, displayMesh: display.displayMesh, localBounds: set.prototype.bounds,
+                        triangleCount: display.triangleCount, vertexCount: set.prototype.vertexCount,
+                        isReadOnlyPreview: set.prototype.isReadOnlyPreview)
+                    prototypeBytes += set.prototype.estimatedMemoryBytes
+                }
+                let batchBounds = set.bounds.transformed(by: worldMatrix)
+                if visibleInMode {
+                    visibleTriangleCount += (packetMeshes[key]?.triangleCount ?? 0) * set.placements.count
+                    sceneBounds = sceneBounds.union(batchBounds)
+                }
+                let selectedID = isActive ? selection.activePlacementID : nil
+                let prototype = RenderInstance(
+                    objectID: oid, pickID: nextPickID, name: obj.name, contentKey: key, worldMatrix: worldMatrix,
+                    cameraRelativeModelMatrix: cameraRelModel, normalMatrix: normalMat, hasNegativeScale: hasNegativeScale,
+                    worldBounds: batchBounds, materialSlots: meshData.materialSlots, viewportVisible: viewportVisible,
+                    renderVisible: renderVisible, locked: locked, isSelected: isSelected && selectedID == nil,
+                    isActive: isActive, hasInvalidModifier: false, firstFailingModifierID: nil,
+                    usedReducedViewportLevel: false, editCageContentKey: nil)
+                var signature = Hasher()
+                signature.combine(set.generation)
+                signature.combine(nextPickID)
+                signature.combine(selectedID)
+                signature.combine(isSelected)
+                var placed = set.placements
+                for i in placed.indices {
+                    placed[i].pickID = nextPickID
+                    placed[i].isSelected = isSelected && (selectedID == nil || selectedID == placed[i].stableID)
+                    nextPickID += 1
+                }
+                instanceBatches.append(RenderInstanceBatch(prototype: prototype, placements: placed,
+                    generation: UInt64(truncatingIfNeeded: signature.finalize())))
+                placementCount += placed.count
+            }
+            if stackResult.mesh.faceCount == 0 && meshData.geometryGraph != nil { continue }
             let pickID = nextPickID
             nextPickID &+= 1
             if viewportVisible { pickIDToObjectID[pickID] = oid }
 
+            let singlePlacement = isActive && selection.mode == .object && selection.activePlacementID != nil &&
+                stackResult.instanceSets.contains { set in set.placements.contains { $0.stableID == selection.activePlacementID } }
             instances.append(RenderInstance(
                 objectID: oid,
                 pickID: pickID,
@@ -681,8 +744,8 @@ public final class SceneEvaluator: Sendable {
                 viewportVisible: viewportVisible,
                 renderVisible: renderVisible,
                 locked: locked,
-                isSelected: isSelected,
-                isActive: isActive,
+                isSelected: isSelected && !singlePlacement,
+                isActive: isActive && !singlePlacement,
                 hasInvalidModifier: !stackResult.isValid,
                 firstFailingModifierID: stackResult.firstFailingModifierID,
                 usedReducedViewportLevel: stackResult.usedViewportReducedLevel,
@@ -723,6 +786,9 @@ public final class SceneEvaluator: Sendable {
             estimatedCacheBytes: estimatedCacheBytes
         )
 
+        stats.placementCount = placementCount
+        stats.placementBytes = placementCount * MemoryLayout<RenderPlacement>.stride
+        stats.prototypeBytes = prototypeBytes
         stats.deformationEvaluations = deformations
         stats.deformationCacheHits = deformationHits
         stats.transformEvaluations = plan.recomputed
@@ -755,7 +821,7 @@ public final class SceneEvaluator: Sendable {
             stats: stats,
             evaluatedPose: pose,
             worldMatrices: worldMatrices,
-            skeletons: evaluatedSkeletons
+            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources
         )
     }
 
@@ -832,7 +898,7 @@ public final class SceneEvaluator: Sendable {
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
-        timeSeconds: Double, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool
+        timeSeconds: Double, frame: Int, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool
     ) -> Branch? {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
               let baseMesh = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
@@ -892,7 +958,8 @@ public final class SceneEvaluator: Sendable {
         let stackKeyBaseHash: String
         if let geoGraph = meshData.geometryGraph {
             let graphHash = GeometryNodeEvaluator.graphContentHash(geoGraph)
-            stackKeyBaseHash = "\(baseMeshHash):geograph:\(graphHash)"
+            let tickKey = geoGraph.nodes.contains(where: { $0.fields?.usesSimulation == true }) ? ":frame=\(frame)" : ""
+            stackKeyBaseHash = "\(baseMeshHash):geograph:\(graphHash)" + tickKey
         } else {
             stackKeyBaseHash = baseMeshHash
         }
@@ -923,7 +990,7 @@ public final class SceneEvaluator: Sendable {
             evaluatedMeshHash = hit.evaluatedMeshHash
             localBounds = hit.localBounds
         } else {
-            let evaluated: EvaluatedStackResult
+            var evaluated: EvaluatedStackResult
             let prefixScope = scope + "prefix:" + String(maxTriangles) + ":"
             let prefixes: ModifierStackEvaluator.PrefixCache? = reference || maxCacheBytes == 0 ? nil : .init(
                 lookup: { [self] key in lookupStackCache(key: prefixScope + key)?.result },
@@ -935,11 +1002,14 @@ public final class SceneEvaluator: Sendable {
                                     evaluatedMeshHash: key, localBounds: result.mesh.bounds, epoch: epoch)
                 }, reused: { reusedStages = $0 })
             if let geoGraph = meshData.geometryGraph {
-                switch GeometryNodeEvaluator.evaluate(
-                    graph: geoGraph,
-                    inputMesh: effectiveBaseMesh,
-                    maxTriangles: maxTriangles
-                ) {
+                let nodeResult = GeometryNodeEvaluator.evaluate(graph: geoGraph, inputMesh: effectiveBaseMesh,
+                    maxTriangles: maxTriangles, frame: frame)
+                switch nodeResult.flatMap({ result -> Result<GeometryGraphEvaluationResult, PolyCoreError> in
+                    if (!result.instanceSets.isEmpty || !result.realizedSources.isEmpty) && meshData.modifiers.contains(where: \.enabled) {
+                        return .failure(.invalidOperation("Apply mesh modifiers to the original prototype before scattering."))
+                    }
+                    return .success(result)
+                }) {
                 case .success(let geoResult):
                     let modResult = ModifierStackEvaluator.evaluateStages(
                         baseMesh: geoResult.mesh,
@@ -967,6 +1037,8 @@ public final class SceneEvaluator: Sendable {
                             contentKey: stackKey
                         )
                     }
+                    evaluated.instanceSets = geoResult.instanceSets
+                    evaluated.realizedSources = geoResult.realizedSources
                 case .failure(let geoErr):
                     let failDiag = DiagnosticItem(
                         code: "GEONODE_EVAL_FAILED",
@@ -1062,7 +1134,7 @@ public final class SceneEvaluator: Sendable {
         let trace = Self.geometryTrace
         let interval = trace.beginInterval("CacheHandoff", id: trace.makeSignpostID())
         defer { trace.endInterval("CacheHandoff", interval) }
-        let bytes = max(64, result.mesh.estimatedMemoryBytes)
+        let bytes = max(64, result.residentBytes)
         state.withLock { s in
             guard s.epoch == epoch, s.maxCacheBytes > 0,
                   let reservation = retainCache(bytes: bytes, documentID: documentID) else { return }
@@ -1440,7 +1512,7 @@ public extension RenderPacket {
         if activeCamera != reference.activeCamera || cameraPositionWorld != reference.cameraPositionWorld ||
             lights != reference.lights || environment != reference.environment { failures.append("lighting or camera") }
         if materials != reference.materials || images != reference.images { failures.append("materials or images") }
-        if instances != reference.instances || sceneBounds != reference.sceneBounds ||
+        if realizedSources != reference.realizedSources || instances != reference.instances || instanceBatches != reference.instanceBatches || sceneBounds != reference.sceneBounds ||
             pickIDToObjectID != reference.pickIDToObjectID { failures.append("instances") }
         if hasBlockingErrors != reference.hasBlockingErrors ||
             !diagnostics.elementsEqual(reference.diagnostics, by: {

@@ -30,6 +30,11 @@ public struct EvaluatedStackResult: Sendable {
     public let mesh: MeshHandle
     /// Unmodified base cage mesh.
     public let baseCage: MeshHandle
+    public internal(set) var instanceSets: [GeometryInstanceSet] = []
+    public internal(set) var realizedSources: [RealizedGeometry.Source] = []
+    var residentBytes: Int {
+        instanceSets.reduce(mesh.estimatedMemoryBytes) { $0 + $1.placementBytes + $1.prototype.estimatedMemoryBytes }
+    }
     /// False if any enabled modifier failed; final outputs depending on this mesh must be blocked.
     public let isValid: Bool
     /// ID of the first enabled modifier that failed, if any.

@@ -43,6 +43,11 @@ struct PTInstanceMeta {
     uint pad0;
 };
 
+// RGB occupies the spare fourth lane of each normal column, alpha the padding word.
+inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
+    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
+}
+
 // Packed PBR 2.0 material (112 bytes, 16-byte aligned)
 struct PTMaterial {
     float4 baseColor;                // rgb = linear base color, a = alpha
@@ -2496,6 +2501,7 @@ kernel void pathtrace_rows_kernel(
                 uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                 sm = submeshes[inst.submeshBaseIndex + geomIdx];
                 mat = materials[sm.materialIndex];
+                mat.baseColor *= ptInstanceColor(inst);
 
                 if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u) {
                     float2 mUV = ptInterpolateHitUV(sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
@@ -2808,6 +2814,7 @@ kernel void pathtrace_rows_kernel(
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
                             PTMaterial sMat = materials[sSm.materialIndex];
+                            sMat.baseColor *= ptInstanceColor(sInst);
                             if ((sMat.materialFlags & kPTMatFlagAlphaMask) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)

@@ -1,0 +1,276 @@
+import XCTest
+import Metal
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+final class PlacementMetalTests: XCTestCase {
+    private let viewport = ViewportMetrics(boundsWidth: 128, boundsHeight: 128, drawableWidth: 128, drawableHeight: 128)
+
+    private func packet(locked: Bool = false, selected: Bool = false, count: Int = 2) throws -> RenderPacket {
+        let root = CollectionID()
+        let cube = MeshHandle.cube(size: .one)
+        let host = SceneObject(name: "Host", collectionID: root, transform: Transform(translation: SIMD3(0.5, 0, 0)),
+                               locked: locked, kind: .mesh(.init(meshID: cube.meshID)))
+        let cam = SceneObject(name: "Camera", collectionID: root,
+                              transform: CameraMath.cameraWorldTransform(eye: SIMD3(0, 0, 6), target: .zero),
+                              kind: .camera(CameraData(projection: .orthographic(width: 4))))
+        let doc = DocumentSnapshot(
+            rootCollectionID: root,
+            collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [host.id, cam.id])],
+            objects: [host.id: host, cam.id: cam], objectOrder: [host.id, cam.id], meshes: [cube.meshID: cube])
+        let packet = SceneEvaluator().evaluate(snapshot: doc, aspectRatio: 1)
+        let proto = try XCTUnwrap(packet.instances.first)
+        var placements = [RenderPlacement]()
+        placements.reserveCapacity(count)
+        for i in 0..<count {
+            var m = matrix_identity_float4x4
+            let mirrored = !i.isMultiple(of: 2)
+            if mirrored { m.columns.0.x = -1 }
+            if count == 2 {
+                // Centers project to (32,64) and (96,64).
+                m.columns.3.x = Float(i * 2) - 1.5
+            } else {
+                // Every placement covers exactly one pixel center on a
+                // 1000² target. Adjacent columns alternate winding.
+                let step = Float(4) / 1000
+                let size = step * 0.9
+                m.columns.0.x *= size
+                m.columns.1.y = size
+                m.columns.2.z = size
+                m.columns.3.x = (Float(i % 1000) + 0.5) * step - 2.5
+                m.columns.3.y = 2 - (Float(i / 1000) + 0.5) * step
+            }
+            let color: SIMD4<Float> = mirrored ? SIMD4(0, 1, 0, 1) : SIMD4(1, 0, 0, 1)
+            placements.append(RenderPlacement(localMatrix: m, stableID: 1001 + UInt64(i),
+                                              color: color, isSelected: selected && i == 1,
+                                              pickID: UInt32(i + 7)))
+        }
+        let batch = RenderInstanceBatch(prototype: proto, placements: placements, generation: UInt64(count))
+        return RenderPacket(
+            documentID: packet.documentID, documentRevision: packet.documentRevision, packetSerial: packet.packetSerial,
+            evaluatedTick: packet.evaluatedTick, clipID: packet.clipID, quality: packet.quality,
+            cameraPositionWorld: packet.cameraPositionWorld, activeCamera: packet.activeCamera, lights: packet.lights,
+            environment: packet.environment, meshes: packet.meshes, instances: [], pickIDToObjectID: [:],
+            materials: packet.materials, images: packet.images, sceneBounds: packet.sceneBounds,
+            hasBlockingErrors: false, diagnostics: [], stats: packet.stats, evaluatedPose: packet.evaluatedPose,
+            worldMatrices: packet.worldMatrices, instanceBatches: [batch])
+    }
+
+    private func assertPicks(_ packet: RenderPacket, buffer: GPUPickBufferSnapshot? = nil) throws {
+        let host = try XCTUnwrap(packet.instanceBatches.first?.prototype.objectID)
+        for i in 0..<2 {
+            let point = SIMD2(Double(32 + 64 * i), 64)
+            guard case .hit(let hit) = PickService.pickObject(at: point, viewport: viewport, packet: packet,
+                                                            gpuPickBuffer: buffer) else { return XCTFail("Missed placement") }
+            XCTAssertEqual(hit.pickID, UInt32(7 + i))
+            XCTAssertEqual(hit.objectID, host)
+            XCTAssertEqual(hit.stableID, 1001 + UInt64(i))
+            XCTAssertEqual(hit.worldPoint.x, Double(i * 2 - 1), accuracy: 1e-4)
+            XCTAssertEqual(hit.worldNormal.z, 1, accuracy: 1e-5)
+            XCTAssertNotNil(hit.faceID)
+            if let buffer {
+                guard case .hit(let fast) = PickService.visibleObjectSelection(at: point, viewport: viewport,
+                        packet: packet, buffer: buffer) else { return XCTFail("Missing GPU selection") }
+                XCTAssertEqual(fast.stableID, hit.stableID)
+                XCTAssertEqual(fast.objectID, host)
+            }
+        }
+        let box = CGRect(x: 5, y: 5, width: 118, height: 118)
+        guard case .hit(let selection) = PickService.boxSelectObjects(rect: box, viewport: viewport, packet: packet,
+                                                                      gpuPickBuffer: buffer) else { return XCTFail("Missing box selection") }
+        XCTAssertEqual(selection, [host])
+    }
+
+    func testPlacementRaySelectionAndLockedExclusion() throws {
+        XCTAssertEqual(MemoryLayout<GPUPlacement>.stride, 80)
+        try assertPicks(packet())
+        let locked = try packet(locked: true)
+        guard case .empty = PickService.pickObject(at: SIMD2(32, 64), viewport: viewport, packet: locked) else {
+            return XCTFail("Hit a locked placement")
+        }
+    }
+
+    func testVisiblePlacementIDsColorsAndResidentReuse() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let p = try packet()
+        let renderer = try OffscreenRenderer(device: device)
+        let buffer = try renderer.renderObjectPickIDBuffer(packet: p, viewport: viewport)
+        try assertPicks(p, buffer: buffer)
+        let stats = renderer.cache.stats()
+        XCTAssertEqual(stats.cachedMeshCount, 1)
+        XCTAssertEqual(stats.instanceUploadBytes, 160)
+        XCTAssertEqual(stats.residentPlacementBytes, 160)
+        let bytes = try renderer.renderRGBA8SRGB(packet: p, width: 128, height: 128, shadingMode: .solid)
+        let left = 4 * (64 * 128 + 32), right = left + 4 * 64
+        XCTAssertGreaterThan(Int(bytes[left]), Int(bytes[left+1]) + 40)
+        XCTAssertGreaterThan(Int(bytes[right+1]), Int(bytes[right]) + 40)
+        _ = try renderer.renderRGBA8SRGB(packet: p, width: 128, height: 128, shadingMode: .wireframe)
+        XCTAssertEqual(renderer.cache.stats().meshUploadBytes, stats.meshUploadBytes)
+        XCTAssertEqual(renderer.cache.stats().instanceUploadBytes, stats.instanceUploadBytes)
+        XCTAssertEqual(renderer.cache.stats().uploadFailures, 0)
+        renderer.cache.clearAll()
+        XCTAssertEqual(renderer.cache.stats().residentPlacementBytes, 0)
+    }
+
+    func testViewportHighlightsOnlyTheChosenPlacement() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        func texture(_ format: MTLPixelFormat) throws -> any MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: 128,
+                                                              height: 128, mipmapped: false)
+            d.storageMode = format == .depth32Float ? .private : .shared
+            d.usage = [.renderTarget, .shaderRead]
+            return try XCTUnwrap(device.makeTexture(descriptor: d))
+        }
+        let target = try texture(.rgba16Float)
+        let depth = try texture(.depth32Float)
+        let overlay = try texture(.bgra8Unorm)
+        let encoder = renderer.sceneEncoder
+        func draw(selected: Bool) throws -> [Float16] {
+            let p = try packet(selected: selected)
+            let setup = encoder.buildLightingAndFrame(packet: p, width: 128, height: 128, shadingMode: .solid)
+            let table = ViewportDrawTable.prepare(packet: p, xRay: false, previous: nil, cache: renderer.cache)
+            let command = try XCTUnwrap(renderer.commandQueue.makeCommandBuffer())
+            let metrics = encoder.encodeScenePass(commandBuffer: command, packet: p, frameUniforms: setup.frame,
+                lights: setup.lights, colorTarget: target, depthTarget: depth, shadowMap: nil, shadingMode: .solid,
+                xRay: false, forRender: false, includeSelectionTint: true, viewportTable: table)
+            XCTAssertEqual(metrics.drawCalls, 2)
+            XCTAssertEqual(metrics.triangleCount, 24)
+            encoder.encodeOverlaysPass(commandBuffer: command, packet: p, frameUniforms: setup.frame,
+                colorTarget: overlay, depthTarget: depth, overlayContext: ViewportOverlayContext(),
+                xRay: false, viewportTable: table)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            var row = Array(repeating: Float16(0), count: 128 * 4)
+            row.withUnsafeMutableBytes { data in
+                target.getBytes(data.baseAddress!, bytesPerRow: data.count, from: MTLRegionMake2D(0, 64, 128, 1), mipmapLevel: 0)
+            }
+            return row
+        }
+        let base = try draw(selected: false)
+        let focused = try draw(selected: true)
+        let left = 4 * 32, right = 4 * 96
+        XCTAssertEqual(base[left..<(left + 4)], focused[left..<(left + 4)])
+        XCTAssertGreaterThan(focused[right], base[right] + 0.1)
+    }
+
+    func testPlacementLeaseOutlivesCacheAndRefusalCannotPublish() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let p = try packet()
+        let batch = try XCTUnwrap(p.instanceBatches.first)
+        let broker = ResourceBroker()
+        let cache = try GPUResourceCache(device: device, resourceBroker: broker)
+        try autoreleasepool {
+            let page = try XCTUnwrap(cache.placementPage(batch, documentID: p.documentID))
+            XCTAssertEqual(page.positiveCount, 1)
+            XCTAssertEqual(page.negativeCount, 1)
+            cache.clearAll()
+            withExtendedLifetime(page.buffer) {
+                XCTAssertEqual(cache.stats().residentPlacementBytes, 0)
+                XCTAssertEqual(broker.snapshot.activeLeases, 1)
+                XCTAssertGreaterThanOrEqual(broker.snapshot.usage.gpuResidencyBytes, 160)
+            }
+        }
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        let refused = ResourceBroker(limits: ResourceRequest(gpuResidencyBytes: 1))
+        let limited = try GPUResourceCache(device: device, resourceBroker: refused)
+        XCTAssertNil(limited.placementPage(batch, documentID: p.documentID))
+        XCTAssertGreaterThan(limited.stats().uploadFailures, 0)
+        XCTAssertEqual(limited.stats().residentPlacementBytes, 0)
+        XCTAssertEqual(limited.stats().instanceUploadBytes, 0)
+        XCTAssertEqual(refused.snapshot.activeLeases, 0)
+    }
+
+    func testMixedForestViewportStableSelectionAndPrototypeReuse() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        var doc = DocumentSnapshot.makeEmpty()
+        let root = doc.rootCollectionID
+        let terrain = MeshHandle.plane(width: 4, depth: 4, segX: 4, segZ: 4)
+        let data = MeshObjectData(meshID: terrain.meshID,
+                                  geometryGraph: .makeForestPreset(seed: 421, count: 32, coverage: 1, density: 1))
+        let host = SceneObject(name: "Forest", collectionID: root, kind: .mesh(data))
+        let cam = SceneObject(name: "Camera", collectionID: root,
+                              transform: CameraMath.cameraWorldTransform(eye: SIMD3(0, 7, 2), target: .zero),
+                              kind: .camera(CameraData(projection: .orthographic(width: 5))))
+        doc.objects = [host.id: host, cam.id: cam]
+        doc.objectOrder = [host.id, cam.id]
+        doc.collections[root]?.objectIDs = doc.objectOrder
+        doc.meshes[terrain.meshID] = terrain
+        let evaluator = SceneEvaluator()
+        let p = evaluator.evaluate(snapshot: doc, aspectRatio: 1)
+        let ordinary = try XCTUnwrap(p.instances.first)
+        let pick = try renderer.renderObjectPickIDBuffer(packet: p, viewport: viewport)
+        let initial = renderer.cache.stats()
+        XCTAssertEqual(initial.cachedMeshCount, 2)
+        XCTAssertTrue(pick.ids.contains(ordinary.pickID))
+        let i = try XCTUnwrap(pick.ids.firstIndex { p.placement(forPickID: $0) != nil })
+        let point = SIMD2(Double(i % 128) + 0.5, Double(i / 128) + 0.5)
+        guard case .hit(let hit) = PickService.visibleObjectSelection(at: point, viewport: viewport,
+                                                                       packet: p, buffer: pick) else {
+            return XCTFail("No visible forest instance")
+        }
+        let stable = try XCTUnwrap(hit.stableID)
+        XCTAssertEqual(hit.objectID, host.id)
+        let selection = SelectionState(selectedObjectIDs: [host.id], activeObjectID: host.id, activePlacementID: stable)
+        let selected = evaluator.evaluate(snapshot: doc, selection: selection, aspectRatio: 1)
+        guard case .stale = PickService.visibleObjectSelection(at: point, viewport: viewport, packet: selected,
+                                                              buffer: pick) else { return XCTFail("Reused stale IDs") }
+        let batch = try XCTUnwrap(selected.instanceBatches.first)
+        let active = try XCTUnwrap(batch.placements.first { $0.stableID == stable })
+        let page = try XCTUnwrap(renderer.cache.placementPage(batch, documentID: doc.documentID))
+        XCTAssertEqual(page.selectedPlacement, active.localMatrix)
+        let pickedAgain = try renderer.renderObjectPickIDBuffer(packet: selected, viewport: viewport)
+        XCTAssertEqual(pickedAgain.ids, pick.ids)
+        XCTAssertEqual(renderer.cache.stats().meshUploadBytes, initial.meshUploadBytes)
+        XCTAssertGreaterThan(renderer.cache.stats().instanceUploadBytes, initial.instanceUploadBytes)
+    }
+
+    func testRayTracingUsesBothPlacementsAndPerHitColor() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Hardware ray tracing unavailable")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let p = try packet()
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false)
+        let frame = try tracer.renderFrame(packet: p, width: 64, height: 64, settings: settings, transparentBackground: true)
+        let bytes = frame.rgba8SRGBBytes
+        func dominant(x: Int, channel: Int) -> Int {
+            (28..<36).reduce(0) { accum, row in
+                accum + Int(bytes[4 * (64 * row + x) + channel])
+            }
+        }
+        XCTAssertGreaterThan(dominant(x: 16, channel: 0), dominant(x: 16, channel: 1))
+        XCTAssertGreaterThan(dominant(x: 48, channel: 1), dominant(x: 48, channel: 0))
+    }
+
+    func testLargePlacementPageResidency() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let viewport = ViewportMetrics(boundsWidth: 1000, boundsHeight: 1000, drawableWidth: 1000, drawableHeight: 1000)
+        for count in [100_000, 1_000_000] {
+            let p = try packet(count: count)
+            let renderer = try OffscreenRenderer(device: device)
+            let result = try renderer.renderObjectPickIDBuffer(packet: p, viewport: viewport)
+            for i in 0..<1_000_000 {
+                let expected = i < count ? UInt32(i + 7) : 0
+                let actual = result.readID(pixelX: i % 1000, pixelY: i / 1000)
+                guard actual == expected else {
+                    return XCTFail("Placement pixel \(i) expected \(expected), found \(actual)")
+                }
+            }
+            let stats = renderer.cache.stats()
+            XCTAssertTrue(p.instances.isEmpty)
+            XCTAssertEqual(stats.cachedMeshCount, 1)
+            XCTAssertEqual(stats.residentPlacementBytes, count * 80)
+            XCTAssertEqual(stats.instanceUploadBytes, UInt64(count * 80))
+            let repeated = try renderer.renderObjectPickIDBuffer(packet: p, viewport: viewport)
+            XCTAssertEqual(repeated.ids, result.ids)
+            XCTAssertEqual(renderer.cache.stats().instanceUploadBytes, stats.instanceUploadBytes)
+            XCTAssertEqual(renderer.cache.stats().meshUploadBytes, stats.meshUploadBytes)
+            print("Q14 placementCount=\(count) prototypeBytes=\(stats.meshUploadBytes) placementBytes=\(stats.residentPlacementBytes)")
+        }
+    }
+}
