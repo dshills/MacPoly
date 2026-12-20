@@ -20,6 +20,7 @@ public struct BlendInventory: Codable, Sendable {
     public let resources: [Resource]
     public let structures: [String:Int]
     public let controls: [Control]
+    public fileprivate(set) var remappedPaths: [BlendPathEdit]?
     public let conversionLosses: [String]
 }
 
@@ -33,7 +34,7 @@ public struct BlendChanges: Codable, Sendable {
 }
 
 /// One validated archive and a whitelist of typed, fixed-size control edits.
-/// No embedded scripts, drivers, library files or asset paths are opened.
+/// Inspection never opens a linked file or runs embedded content.
 public struct BlendProject {
     private struct Binding {
         enum Kind { case short, int, float, scale, key }
@@ -157,17 +158,23 @@ public struct BlendProject {
                           conversionLosses:losses.sorted())
     }
 
-    /// Copy-only writes stay next to the original so relative references do
-    /// not change their base. Re-open and verify correspondence before publish.
+    /// Keep the sibling rule unless the user explicitly authorizes a project
+    /// directory for both files and all remapped targets. Never replace a file.
     @discardableResult
-    public func writeCopy(_ changes: BlendChanges, to url: URL) throws -> BlendInventory {
-        try BlendLimits.check(changes.sourceSHA256 == archive.digest && !changes.values.isEmpty,
+    public func writeCopy(_ changes: BlendChanges, to url: URL, relativeRemapRoot: URL? = nil) throws -> BlendInventory {
+        try BlendLimits.check(changes.sourceSHA256 == archive.digest && (!changes.values.isEmpty || relativeRemapRoot != nil),
                               "Supply edits against this exact source SHA-256.")
-        try BlendLimits.check(url.pathExtension.lowercased() == "blend" && url.isFileURL &&
-            source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path ==
-            url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path,
-            "Choose a new sibling .blend file to preserve relative links.")
+        try BlendLimits.check(url.pathExtension.lowercased() == "blend" && url.isFileURL, "Choose a local .blend file.")
         try BlendLimits.check(archive.data.count <= BlendLimits.packed, "Uncompressed copy exceeds the reread budget.")
+        let remap: BlendRelativeRemap?
+        if let root = relativeRemapRoot {
+            remap = try BlendRelativeRemap(archive:archive,source:source,destination:url,authorizedRoot:root)
+        } else {
+            try BlendLimits.check(source.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path ==
+                url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path,
+                "Choose a new sibling .blend file or explicitly authorize relative path remapping.")
+            remap = nil
+        }
         var updated = archive.data
         var touched = Set<Int>()
         func write<T:FixedWidthInteger>(_ value:T, at offset:Int) throws {
@@ -199,6 +206,7 @@ public struct BlendProject {
                 }
             }
         }
+        try remap?.apply(to:&updated,excluding:touched)
         let copy = try BlendProject(source:url,data:updated)
         try BlendLimits.check(copy.archive.blocks.count == archive.blocks.count && copy.bindings.count == bindings.count &&
                               copy.inventory.resources.map(\.id) == inventory.resources.map(\.id))
@@ -208,7 +216,10 @@ public struct BlendProject {
         }
         try BlendLimits.check(BlendLimits.hash(ExchangeFiles.read(source,limit:BlendLimits.packed)) == archive.digest,
                               "The source changed since inspection. Reopen before editing.")
+        try remap?.verify(copy.archive)
         try ExchangeFiles(url).publish(updated,overwrite:false)
-        return copy.inventory
+        var result = copy.inventory
+        result.remappedPaths = remap?.edits.map(\.path)
+        return result
     }
 }

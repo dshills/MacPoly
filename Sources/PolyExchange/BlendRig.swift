@@ -106,7 +106,7 @@ extension BlendProject {
                 let name = try a.record(library).string("name")
                 try BlendLimits.check(name.hasPrefix("//") && name.lowercased().hasSuffix(".blend") &&
                                       !name.hasPrefix("///"),"Require a relative Blender library reference.")
-                let bytes = try root.read(String(name.dropFirst(2)),relativeTo:source,maximumBytes:64 << 20)
+                let bytes = try root.read(BlendRelativeRemap.referenceToken(name),relativeTo:source,maximumBytes:64 << 20)
                 let linked = try BlendArchive(bytes)
                 var available = [String:BlendRecord]()
                 for b in linked.blocks where b.code == "OB" {

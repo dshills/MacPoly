@@ -9,7 +9,7 @@ enum BlendCommand {
         let usage = """
         macpoly blend inspect source.blend
         macpoly blend convert source.blend copy.macpoly [--accept-losses] [--library-root directory]
-        macpoly blend edit source.blend changes.json sibling.blend
+        macpoly blend edit source.blend changes.json copy.blend [--relative-remap project-root]
         """
         if arguments == ["--help"] { CLIIO.writeStdout(usage+"\n"); return .ok }
         guard arguments.count >= 2 else { CLIIO.writeStderr(usage+"\n"); return .usage }
@@ -39,13 +39,14 @@ enum BlendCommand {
                 let doc = try project.convert(acceptLosses:approved,libraryRoot:library)
                 try PackageMigration.saveMigratedCopy(snapshot:doc,from:source,to:destination)
                 inventory = project.inventory
-            case "edit" where arguments.count == 4:
+            case "edit" where arguments.count == 4 || (arguments.count == 6 && arguments[4] == "--relative-remap"):
+                let remap = arguments.count == 6 ? URL(fileURLWithPath:arguments[5],isDirectory:true) : nil
                 let plan = URL(fileURLWithPath:arguments[2])
                 let root = try ExchangeRoot(plan.deletingLastPathComponent().resolvingSymlinksInPath())
                 let name = plan.lastPathComponent.addingPercentEncoding(withAllowedCharacters:.alphanumerics) ?? ""
                 let data = try root.read(name,relativeTo:plan,maximumBytes:4 << 20)
                 let changes = try JSONDecoder().decode(BlendChanges.self,from:data)
-                inventory = try project.writeCopy(changes,to:URL(fileURLWithPath:arguments[3]))
+                inventory = try project.writeCopy(changes,to:URL(fileURLWithPath:arguments[3]),relativeRemapRoot:remap)
             default:
                 CLIIO.writeStderr(usage+"\n")
                 return .usage

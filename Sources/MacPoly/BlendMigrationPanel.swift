@@ -33,7 +33,7 @@ extension StudioWindowController {
             summary.accessoryView = scroll
             summary.addButton(withTitle:"Convert to MacPoly…")
             summary.addButton(withTitle:"Cancel")
-            if !info.controls.isEmpty { summary.addButton(withTitle:"Edit Blender Copy…") }
+            summary.addButton(withTitle:"Save Blender Copy…")
             switch summary.runModal() {
             case .alertFirstButtonReturn:
                 let target = NSSavePanel()
@@ -48,32 +48,53 @@ extension StudioWindowController {
                 }
             case .alertThirdButtonReturn:
                 let editor = NSAlert()
-                editor.messageText = "Edit a control in a sibling copy"
-                editor.informativeText = "Values use Blender axes and units. Choose a new filename next to the original. Embedded scripts remain in the copy."
+                editor.messageText = "Save a new Blender copy"
+                editor.informativeText = "Default copies need a control edit and a sibling filename. For another folder, enable remapping and choose a common directory for both files and the original images and libraries. Embedded scripts remain in the copy."
                 let choice = NSPopUpButton(frame:.init(x:0,y:0,width:480,height:26))
                 choice.addItems(withTitles:info.controls.prefix(2000).map { "\($0.path)  =  \($0.value)" })
                 let number = NSTextField(string:"")
-                number.placeholderString = "New numeric value"
-                let controls = NSStackView(views:[choice,number])
+                number.placeholderString = "New value in Blender units · optional with remapping"
+                number.isEnabled = !info.controls.isEmpty
+                choice.isEnabled = !info.controls.isEmpty
+                let remap = NSButton(checkboxWithTitle:"Remap relative links in a project directory…",target:nil,action:nil)
+                if info.controls.isEmpty { remap.state = .on }
+                let controls = NSStackView(views:[choice,number,remap])
                 controls.orientation = .vertical
                 controls.alignment = .leading
                 number.widthAnchor.constraint(equalToConstant:480).isActive = true
-                controls.frame = NSRect(x:0,y:0,width:480,height:62)
+                controls.frame = NSRect(x:0,y:0,width:480,height:94)
                 editor.accessoryView = controls
                 editor.addButton(withTitle:"Choose Destination…")
                 editor.addButton(withTitle:"Cancel")
                 guard editor.runModal() == .alertFirstButtonReturn else { return }
-                guard let value = Double(number.stringValue), info.controls.indices.contains(choice.indexOfSelectedItem) else {
-                    throw ExchangeError.invalidInput("Select a control and enter its new value.")
+                var values = [String:Double]()
+                if !number.stringValue.isEmpty || remap.state != .on {
+                    guard let value = Double(number.stringValue), info.controls.indices.contains(choice.indexOfSelectedItem) else {
+                        throw ExchangeError.invalidInput("Select a control and enter a value, or enable relative remapping.")
+                    }
+                    values[info.controls[choice.indexOfSelectedItem].path] = value
                 }
-                let control = info.controls[choice.indexOfSelectedItem]
+                var root: URL?
+                if remap.state == .on {
+                    let folder = NSOpenPanel()
+                    folder.title = "Authorize Blender Project Directory"
+                    folder.message = "MacPoly checks that relative image and library links resolve to ordinary files under this directory. It does not copy these files or run embedded code."
+                    folder.canChooseDirectories = true
+                    folder.canChooseFiles = false
+                    folder.resolvesAliases = false
+                    folder.directoryURL = url.deletingLastPathComponent()
+                    guard folder.runModal() == .OK, let directory = folder.url else { return }
+                    root = directory
+                }
                 let target = NSSavePanel()
-                target.directoryURL = url.deletingLastPathComponent()
+                target.directoryURL = root ?? url.deletingLastPathComponent()
                 target.nameFieldStringValue = url.deletingPathExtension().lastPathComponent+"-edited.blend"
                 target.allowedContentTypes = panel.allowedContentTypes
                 guard target.runModal() == .OK, let destination = target.url else { return }
-                try project.writeCopy(.init(sourceSHA256:info.sourceSHA256,values:[control.path:value]),to:destination)
-                macPolyDocument.editorState.statusBannerMessage = "Wrote \(destination.lastPathComponent)"
+                let result = try project.writeCopy(.init(sourceSHA256:info.sourceSHA256,values:values),
+                                                   to:destination,relativeRemapRoot:root)
+                let detail = result.remappedPaths.map { " · \($0.count) links verified" } ?? ""
+                macPolyDocument.editorState.statusBannerMessage = "Wrote \(destination.lastPathComponent)"+detail
             default: break
             }
         } catch { NSApp.presentError(error) }

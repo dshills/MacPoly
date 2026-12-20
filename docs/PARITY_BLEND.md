@@ -2,7 +2,7 @@
 
 This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observed in build `02f0899d78e3`. The reader checks the file header, block lengths, schema digest, SDNA field sizes and scoped address references. Unknown layouts and versions stop with an explicit diagnostic. MacPoly uses no Blender runtime or Python code for this route.
 
-Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
+Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
 ## Command line
 
@@ -30,7 +30,30 @@ For copy edits, use the exact `sourceSHA256` and control paths returned by inspe
 }
 ```
 
-Copy edits use Blender's axes and units. The scalar inventory covers object and pose-channel locations and scales, viewport and render subdivision levels, scene end frames, action curve key values and Shader Value node outputs. Moving a curve key vertically moves both handles by the same amount. Every write requires an unchanged source digest, a new sibling path, finite values in range and distinct typed data ranges. Reopening verifies resource identities and all control values before exclusive publication. An existing destination or stale plan fails. Copy output is uncompressed. It preserves unrelated decoded bytes in place. It cannot add or remove blocks, replace topology or serialize an arbitrary new Blender project.
+Copy edits use Blender's axes and units. The scalar inventory covers object and pose-channel locations and scales, viewport and render subdivision levels, scene end frames, action curve key values and Shader Value node outputs. Moving a curve key vertically moves both handles by the same amount. Every write requires an unchanged source digest, a fresh destination, finite values in range and distinct typed data ranges. Reopening verifies resource identities and all control values before exclusive publication. An existing destination or stale plan fails. Copy output is uncompressed. It preserves unrelated decoded bytes in place. It cannot add or remove blocks, replace topology or serialize an arbitrary new Blender project.
+
+## Copy to another folder
+
+Choose **Inspect Blender Project → Save Blender Copy** and enable **Remap relative links in a project directory**. Pick a real directory containing the source, new destination and all referenced files. Leave the number field empty to copy without a control edit. The project root authorizes checking file locations. MacPoly does not import external file contents, copy assets or remove the source during this operation.
+
+The CLI accepts the same option on `blend edit`. Use the digest from `inspect` in the changes file. An empty `values` object is allowed with remapping. Without this flag, edits still require a new sibling filename and at least one control change.
+
+```sh
+macpoly blend inspect Project/Author/Stage.blend
+macpoly blend edit Project/Author/Stage.blend changes.json Project/Review/Take.blend --relative-remap Project
+```
+
+The returned inventory includes `remappedPaths` entries with the resource ID and its `before` and `after` paths. For example, `//assets/Grain.png` becomes `//../Author/assets/Grain.png`. Percent signs are literal. MacPoly restricts edits to the 1,024-byte SDNA path fields of local single-file images and direct Blender libraries. It zeroes unused bytes in those fields. Bare scene render and bake output defaults (`//`) stay unchanged. Before exclusive publication it parses the result and verifies both paths against the original target under the authorized directory.
+
+The profile accepts up to 4,096 direct references and 128 components per path. Use local Blender-relative links. Missing files, symbolic links, root escapes, overlong names, absolute or network references, packed data, multiview or tiled images and unclassified `//` markers can block remapping. This conservative check can also reject an unrelated marker in text or binary data. Use a sibling copy in those cases. Indirect dependencies inside referenced libraries and filenames synthesized by scripts are outside this check. External files can still change after verification. Keep auto-execution disabled when opening untrusted copies.
+
+Reproduce the two-folder check with Blender 5.3.1 and the Release CLI.
+
+```sh
+python3 Scripts/Parity/blend_remap.py --output .build/parity/blend-remap.json
+```
+
+The Q32 probe starts with a Blender-authored project. An independent Blender process saves an oracle copy with `relative_remap=True` and another reopens the original, oracle, native copy, edited Zstandard-source copy and return trip. Build `6dba84d904e6` reported matching paths, 4×4 image pixels, linked rig, action and inert script. The edited scene end frame changed from 40 to 55. The plain copy changed only the two path fields. Seventeen refusals including stale plans, existing destinations and unknown output links preserved the destination state. These checks cover the supported references only.
 
 ## Conversion coverage
 
@@ -43,11 +66,11 @@ Copy edits use Blender's axes and units. The scalar inventory covers object and 
 | Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
 | Motion | Single-layer, single-slot root location and scale curves at integral fps. Preserves constant, linear and weighted cubic controls. | Rotation channels, NLA, drivers, constraints and multi-slot actions stay in Blender. |
 | Rigs | Rest hierarchy, bind transforms, direct authorized linked armatures and four strongest normalized vertex weights | Rig poses, constraints, masks and live external resync stay in Blender. Binding assumes aligned armature and mesh space. |
-| Bundled scripts | Text stays inert in the original or sibling copy. Native conversion excludes code. | No Python execution or third-party add-on compatibility is inferred. |
+| Bundled scripts | Text stays inert in the original or Blender copy. Native conversion excludes code. | No Python execution or third-party add-on compatibility is inferred. |
 
 ## Native Zstandard decoding
 
-The application and command line link the decompression-only C implementation of [Zstandard 1.6.0](https://github.com/meta/zstd/tree/v1.6.0) through PolyGeometry. No library lookup, runtime package manager or external converter is required. The sizing pass checks up to 4,096 frames, including Blender's skippable seek table, before allocating the exact output size. Unknown expansion sizes, excessive declared sizes, incomplete frames, invalid checksums and trailing junk fail closed. Copy edits always use the digest of the original packed file and write a separate uncompressed sibling.
+The application and command line link the decompression-only C implementation of [Zstandard 1.6.0](https://github.com/meta/zstd/tree/v1.6.0) through PolyGeometry. No library lookup, runtime package manager or external converter is required. The sizing pass checks up to 4,096 frames, including Blender's skippable seek table, before allocating the exact output size. Unknown expansion sizes, excessive declared sizes, incomplete frames, invalid checksums and trailing junk fail closed. Copy edits always use the digest of the original packed file and write a separate uncompressed file.
 
 The vendored file is the unchanged single-file decoder generated from the upstream tag, renamed to `Sources/PolyGeometry/src/vendor/zstd/zstddeclib.h` for inclusion by `pg_zstd.c`. Its SHA-256 is `4cfed1bbf0c884e2974c6a1229f22f9ed9e9181254bae6208e3844c579437b6c`. To reproduce in an empty scratch directory, use the following commands.
 
