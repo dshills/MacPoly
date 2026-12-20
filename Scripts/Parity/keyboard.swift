@@ -124,6 +124,37 @@ struct KeyboardSmoke {
         try require(editor.string == input && field.stringValue == input, "Typed offset mismatch")
     }
 
+    static func checkStudios(_ scene: DocumentSnapshot) throws {
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        let other = DocumentEditorState(initialSnapshot: scene)
+        let panels = try [
+            host(SimulationBakeView(editor: editor)),
+            host(CollectionExportSheet(snapshot: scene, selection: scene.defaultInitialSelection, frame: 0)),
+            host(ExchangeStudioView(snapshot: scene, selection: scene.defaultInitialSelection, frame: 0, close: {}))
+        ]
+        defer { panels.forEach { $0.orderOut(nil) } }
+        try require(editor.snapshot == scene && !editor.canUndo, "Opening studios changed the scene")
+        let reports = try host(InfoReportsView(editor: editor, showDiagnostic: {}))
+        defer { reports.orderOut(nil) }
+        let passes = try host(ShaderAOVPanel(editor: editor))
+        defer { passes.orderOut(nil) }
+        try keyboard(passes, code: 36, text: "\r", shortcut: true)
+        try wait("Shader pass did not reach the document and reports") {
+            editor.snapshot.shaderAOVs == [ShaderAOV(name: "Paint", kind: .color, source: .baseColor)] &&
+            editor.sessionReports.entries.contains { $0.title == "Edit Shader Passes" }
+        }
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.shaderAOVs.isEmpty && !editor.canUndo, "Shader pass undo failed")
+        let drawing = try host(DrawingStudioView(editor: editor))
+        defer { drawing.orderOut(nil) }
+        try keyboard(drawing, code: 36, text: "\r", shortcut: true)
+        try wait("Apply to Document did not commit the drawing") { editor.snapshot.drawing != nil }
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.drawing == nil && !editor.canUndo, "Drawing undo failed")
+        try require(other.snapshot == scene && other.sessionReports.entries.allSatisfy { $0.kind != .operation } &&
+                    !other.canUndo && !NSApp.isActive, "Editor session leaked or activated")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -141,6 +172,7 @@ struct KeyboardSmoke {
         let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
+        try checkStudios(scene)
         let a = DocumentEditorState(initialSnapshot: scene)
         let b = DocumentEditorState(initialSnapshot: scene)
         try require(a.preferences.isIsolated && b.preferences.isIsolated, "Expected isolated defaults")
@@ -195,7 +227,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

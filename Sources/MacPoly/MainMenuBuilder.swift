@@ -311,6 +311,7 @@ public enum MainMenuBuilder {
         let diag = NSMenuItem(title: "Toggle Local Diagnostics Panel", action: #selector(StudioWindowController.toggleDiagnosticsPanelAction(_:)), keyEquivalent: "d")
         diag.keyEquivalentModifierMask = [.command, .option]
         menu.addItem(diag)
+        menu.addItem(withTitle: "Info & Reports…", action: #selector(StudioWindowController.infoReportsAction(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())
         let fullScreen = NSMenuItem(title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")

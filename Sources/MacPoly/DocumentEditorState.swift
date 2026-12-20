@@ -140,6 +140,8 @@ public enum ViewportDetailMode: String, CaseIterable, Sendable {
 public final class DocumentEditorState {
     // Core immutable/transactional engines
     public let history: TransactionHistory
+    public let sessionReports: SessionReportLog
+    public var showInfoReports = false
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
     @ObservationIgnored private var playbackEvaluation: Task<Void, Never>?
@@ -326,7 +328,9 @@ public final class DocumentEditorState {
         preferences: UserPreferences = .shared
     ) {
         self.preferences = preferences
-        self.history = TransactionHistory(initialSnapshot: initialSnapshot)
+        let history = TransactionHistory(initialSnapshot: initialSnapshot)
+        self.history = history
+        self.sessionReports = history.enableReports()
         self.evaluator = SceneEvaluator()
         self.snapshot = initialSnapshot
         self.selection = initialSnapshot.defaultInitialSelection
@@ -622,6 +626,9 @@ public final class DocumentEditorState {
             ))
         }
         self.diagnostics = mergedDiags
+        if !hasActivePreview {
+            sessionReports.observeDiagnostics(mergedDiags, scene: history.committedSnapshot)
+        }
 
         onRequestViewportRedraw?()
     }
@@ -928,7 +935,7 @@ public final class DocumentEditorState {
             throw PolyCoreError.invalidOperation(warning.message)
 
         case .failed(let error):
-            reportTransientError(error.localizedDescription)
+            displayError(error.localizedDescription)
             throw error
         }
     }
@@ -963,7 +970,7 @@ public final class DocumentEditorState {
             return false
 
         case .failed(let error):
-            reportTransientError(error.localizedDescription)
+            displayError(error.localizedDescription)
             return false
         }
     }
@@ -3923,6 +3930,12 @@ public final class DocumentEditorState {
         }
         switch id {
         case "app.commandPalette": isCommandPalettePresented.toggle()
+        case "view.infoReports":
+            // Allow the palette sheet to finish dismissal before presenting another sheet.
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.showInfoReports = true
+            }
         case "edit.undo": performUndo()
         case "edit.redo": performRedo()
         case "viewport.frameSelection": frameSelection()
@@ -4002,6 +4015,11 @@ public final class DocumentEditorState {
     // MARK: - Helpers
 
     public func reportTransientError(_ message: String) {
+        sessionReports.editorRejected(revision: history.committedSnapshot.revision)
+        displayError(message)
+    }
+
+    private func displayError(_ message: String) {
         statusBannerMessage = message
         NSSound.beep()
     }

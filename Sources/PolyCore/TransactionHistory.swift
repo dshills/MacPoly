@@ -118,6 +118,15 @@ public final class TransactionHistory: @unchecked Sendable {
     public private(set) var currentSelection: SelectionState
     public private(set) var savedRevision: UInt64
     public private(set) var previewSession: PreviewSession?
+    public private(set) var reports: SessionReportLog?
+
+    /// Installed only by interactive document owners. No recording in batch jobs.
+    public func enableReports(capacity: Int = 500) -> SessionReportLog {
+        if let reports { return reports }
+        let log = SessionReportLog(capacity:capacity)
+        reports = log
+        return log
+    }
 
     private let owner = UUID()
     private var requestSerial: UInt64 = 0
@@ -209,8 +218,13 @@ public final class TransactionHistory: @unchecked Sendable {
         command: DocumentCommand,
         policy: OversizedEditPolicy = .warn
     ) -> HistoryCommitResult {
+        let baseRevision = currentSnapshot.revision
+        func recorded(_ result: HistoryCommitResult) -> HistoryCommitResult {
+            reports?.completed(result,revision:baseRevision,command:command)
+            return result
+        }
         if previewSession != nil {
-            return .failed(.invalidPreviewState("Apply or cancel the active preview before running a conflicting edit."))
+            return recorded(.failed(.invalidPreviewState("Apply or cancel the active preview before running a conflicting edit.")))
         }
 
         let allocatedRevision = nextRevisionCounter
@@ -221,12 +235,12 @@ public final class TransactionHistory: @unchecked Sendable {
             nextRevision: allocatedRevision
         ) {
         case .failure(let error):
-            return .failed(error)
+            return recorded(.failed(error))
         case .success(let outcome):
             var patches: [TilePaintPatch]?
             if case .paintTiles(_, let edits) = command { patches = edits }
-            return finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection,
-                                  policy: policy, paint: patches)
+            return recorded(finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection,
+                                           policy: policy, paint: patches))
         }
     }
 
@@ -269,6 +283,7 @@ public final class TransactionHistory: @unchecked Sendable {
         switch result {
         case .success(let outcome):
             requestSerial &+= 1
+            reports?.preview(command,outcome)
             session.latestOutcome = outcome
             previewSession = session
             return .success(outcome)
@@ -281,6 +296,7 @@ public final class TransactionHistory: @unchecked Sendable {
     /// available for commit. Keep the base capture alive for the next update.
     func invalidatePreviewResult(for token: HistoryRequest) {
         guard accepts(token), var session = previewSession else { return }
+        reports?.cancelPreview()
         session.latestOutcome = nil
         previewSession = session
         requestSerial &+= 1
@@ -311,6 +327,7 @@ public final class TransactionHistory: @unchecked Sendable {
         if case .committed = commitResult {
             previewSession = nil
         }
+        reports?.completed(commitResult,revision:session.baseRevision)
         return commitResult
     }
 
@@ -323,6 +340,7 @@ public final class TransactionHistory: @unchecked Sendable {
         currentSnapshot = session.baseSnapshot
         currentSnapshot.generation = generation
         currentSelection = session.baseSelection
+        reports?.cancelPreview()
         previewSession = nil
     }
 
@@ -346,6 +364,7 @@ public final class TransactionHistory: @unchecked Sendable {
         redoStack.append(entry)
         publish(DocumentChangeSet(from: prior, to: currentSnapshot, bytes: entry.estimatedBytes))
         currentSelection = entry.beforeSelection
+        reports?.moved(undo:true,from:prior.revision,to:currentSnapshot.revision)
         return .success(entry.label)
     }
 
@@ -367,6 +386,7 @@ public final class TransactionHistory: @unchecked Sendable {
         undoStack.append(entry)
         publish(entry.changes)
         currentSelection = entry.afterSelection
+        reports?.moved(undo:false,from:prior.revision,to:currentSnapshot.revision)
         return .success(entry.label)
     }
 

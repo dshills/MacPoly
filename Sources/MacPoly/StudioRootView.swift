@@ -17,6 +17,7 @@ public struct StudioRootView: View {
     @Bindable var jobManager: RenderJobManager
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
     @State private var showingDiagnosticsPopover: Bool = false
+    @State private var revealAfterInfo = false
     @State private var showingAssetLibraryPopover: Bool = false
     @State private var showingPostFXPopover: Bool = false
     @State private var showingLensPopover: Bool = false
@@ -164,6 +165,14 @@ public struct StudioRootView: View {
         .frame(minWidth: 1024, minHeight: 700)
         .sheet(isPresented: $editorState.isCommandPalettePresented) {
             CommandPaletteView(editorState: editorState)
+        }
+        .sheet(isPresented: $editorState.showInfoReports, onDismiss: {
+            if revealAfterInfo {
+                revealAfterInfo = false
+                showingDiagnosticsPopover = true
+            }
+        }) {
+            InfoReportsView(editor: editorState) { revealAfterInfo = true }
         }
         .sheet(isPresented: $editorState.isShortcutOverlayPresented) {
             ShortcutOverlayView(preferences: editorState.preferences)
@@ -2324,6 +2333,15 @@ public struct StudioRootView: View {
         .accessibilityIdentifier("macpoly.status.strip")
     }
 
+    private var diagnosticsForInspection: [DiagnosticItem] {
+        let all = editorState.diagnostics
+        guard let selection = editorState.selectedDiagnostic,
+              let first = all.first(where: { $0.id == selection.id ||
+                  ($0.code == selection.code && $0.targetEntity == selection.targetEntity && $0.severity == selection.severity) })
+        else { return all }
+        return [first] + all.filter { $0.id != first.id }
+    }
+
     private var diagnosticsPopoverContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -2339,6 +2357,12 @@ public struct StudioRootView: View {
 
             Divider()
 
+            Button("Info & Reports…") {
+                showingDiagnosticsPopover = false
+                editorState.executeCommand(id: "view.infoReports")
+            }
+            .accessibilityIdentifier("macpoly.diagnostics.info")
+
             if editorState.diagnostics.isEmpty {
                 Text("No active errors or warnings.")
                     .font(.callout)
@@ -2347,7 +2371,7 @@ public struct StudioRootView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(editorState.diagnostics, id: \.id) { item in
+                        ForEach(diagnosticsForInspection, id: \.id) { item in
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
                                     Image(systemName: item.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")

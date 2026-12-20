@@ -618,6 +618,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func shadingPathTracedAction(_ sender: Any?) { state.shadingMode = .pathTraced; state.reevaluateScene() }
     @objc public func toggleXRayAction(_ sender: Any?) { state.xRayEnabled.toggle(); state.reevaluateScene() }
     @objc public func toggleViewportOnlyAction(_ sender: Any?) { state.viewportOnly.toggle() }
+    @objc public func infoReportsAction(_ sender: Any?) {
+        state.executeCommand(id: "view.infoReports")
+    }
+
     @objc public func toggleDiagnosticsPanelAction(_ sender: Any?) {
         state.showDiagnosticsPanel.toggle()
         state.preferences.showDiagnosticsPanel = state.showDiagnosticsPanel

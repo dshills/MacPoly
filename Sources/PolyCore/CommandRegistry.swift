@@ -283,6 +283,16 @@ public final class CommandRegistry: @unchecked Sendable {
         ))
 
         reg.register(CommandDescriptor(
+            id: "view.infoReports",
+            title: "Info & Reports",
+            category: "View",
+            tooltip: "Search this session’s operator log and diagnostics. Review eligible edits for replay.",
+            scope: .global,
+            defaultShortcut: nil,
+            menuPath: "View > Info & Reports"
+        ))
+
+        reg.register(CommandDescriptor(
             id: "edit.undo",
             title: "Undo",
             category: "Edit",
