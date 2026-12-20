@@ -1,0 +1,80 @@
+{
+  "baseUnchanged": true,
+  "blender": "5.3.1",
+  "build": "6dba84d904e6",
+  "fields": [
+    {
+      "base": {
+        "active": 128,
+        "peak": 0.99072265625,
+        "pitch": 0.125
+      },
+      "detail": {
+        "active": 2867,
+        "maxBlockRange": 1.08984375,
+        "peak": 1.6748046875,
+        "pitch": 0.0625
+      },
+      "frame": 1
+    },
+    {
+      "base": {
+        "active": 244,
+        "peak": 0.98779296875,
+        "pitch": 0.125
+      },
+      "detail": {
+        "active": 3314,
+        "maxBlockRange": 1.18310546875,
+        "peak": 1.673828125,
+        "pitch": 0.0625
+      },
+      "frame": 2
+    },
+    {
+      "base": {
+        "active": 348,
+        "peak": 0.9775390625,
+        "pitch": 0.125
+      },
+      "detail": {
+        "active": 3796,
+        "maxBlockRange": 1.18115234375,
+        "peak": 1.68359375,
+        "pitch": 0.0625
+      },
+      "frame": 3
+    },
+    {
+      "base": {
+        "active": 480,
+        "peak": 0.9755859375,
+        "pitch": 0.125
+      },
+      "detail": {
+        "active": 4333,
+        "maxBlockRange": 1.44024658203125,
+        "peak": 1.75390625,
+        "pitch": 0.0625
+      },
+      "frame": 4
+    }
+  ],
+  "states": [
+    {
+      "data": true,
+      "noise": false,
+      "op": "FLUID_OT_bake_data"
+    },
+    {
+      "data": true,
+      "noise": true,
+      "op": "FLUID_OT_bake_noise"
+    },
+    {
+      "data": true,
+      "noise": false,
+      "op": "FLUID_OT_free_noise"
+    }
+  ]
+}

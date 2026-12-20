@@ -72,8 +72,18 @@ public struct SparseVolume: Codable, Equatable, Sendable {
 public extension FluidState {
     func volume() throws -> SparseVolume {
         try validate()
-        let n = settings.resolution
-        let spacing = settings.cellSize
+        return try SparseVolume.fromCells(packed, frame: frame, resolution: settings.resolution,
+                                          origin: settings.origin, spacing: settings.cellSize,
+                                          gas: settings.medium == .gas)
+    }
+}
+
+extension SparseVolume {
+    static func fromCells(_ packed: Data, frame: Int, resolution n: Int, origin: SIMD3<Double>,
+                          spacing: Double, gas: Bool) throws -> Self {
+        guard (1...96).contains(n), packed.count == n*n*n*MemoryLayout<PGFluidCell>.stride else {
+            throw SimulationCacheError("Invalid fluid voxel buffer.")
+        }
         var density = SparseVolumeGrid(units: "fraction", components: 1)
         var temperature = SparseVolumeGrid(units: "K above ambient", components: 1)
         var fuel = SparseVolumeGrid(units: "relative", components: 1)
@@ -109,8 +119,8 @@ public extension FluidState {
                 }
             }
         }
-        if settings.medium == .gas { density.units = "relative" }
-        let result = SparseVolume(frame: frame, resolution: n, origin: settings.origin + spacing*0.5,
+        if gas { density.units = "relative" }
+        let result = SparseVolume(frame: frame, resolution: n, origin: origin + spacing*0.5,
                                   spacing: spacing, grids: ["density":density, "temperature":temperature,
                                                             "fuel":fuel, "flame":flame, "velocity":velocity])
         try result.validate()

@@ -66,6 +66,21 @@ typedef struct PGFluidStats {
 PGStatus pg_fluid_step(PGFluidCell* cells, size_t count,
                        const PGFluidStep* settings, PGFluidStats* stats);
 
+// Refine one slab of gas cells using the previous transported signal.
+// A null previous signal initializes the field. All fine grids have
+// (resolution * factor)^3 elements. Discard the entire output on error.
+typedef struct PGGasDetail {
+    int32_t resolution, factor;
+    float delta, cellSize, strength, wavelength, renewal;
+    float obstacle[4]; // center and radius in fine voxels
+    uint64_t seed;
+} PGGasDetail;
+
+PGStatus pg_gas_detail_plane(const PGFluidCell* base, size_t count,
+                             const float* previous, size_t fineCount,
+                             PGFluidCell* fine, float* signal,
+                             const PGGasDetail* settings, int32_t plane);
+
 typedef enum PGDomain {
     PG_DOMAIN_VERTEX = 0,
     PG_DOMAIN_EDGE = 1,

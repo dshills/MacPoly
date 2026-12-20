@@ -177,6 +177,38 @@ public final class SimulationCache: Sendable {
         return try SimulationIdentity.digest(Link(previous: previous, frame: frame, dependencies: values))
     }
 
+    /// Hold a stable source timeline while a separate derived cache runs.
+    /// Validate dependencies in one forward pass rather than rescan every
+    /// preceding frame for each read. Check the actual bytes before use.
+    func withFrames<S: SimulationSolver,T>(_ solver: S, through frame: Int, options: SimulationBakeOptions,
+                                          cancelled: () -> Bool,
+                                          _ body: ([SimulationChunk], @Sendable (Int) throws -> S.State) throws -> T) throws -> T {
+        try locked(false) {
+            let id = try key(solver, frame, options)
+            guard let manifest = try openIndex()?.0, manifest.identity == id, manifest.options == options else {
+                throw SimulationCacheError("Bake matching base data before computing detail.")
+            }
+            let chunks = manifest.chunks
+            var chain = try SimulationIdentity.digest(SimulationManifest(version: 1, identity: id, options: options, chunks: []))
+            for n in 0...frame {
+                if cancelled() || Task.isCancelled { throw CancellationError() }
+                guard n < chunks.count, chunks[n].frame == n else {
+                    throw SimulationCacheError("Missing base frame \(n). Increase the quota, clear the base cache and bake all source frames.")
+                }
+                chain = try advance(solver, chain, n)
+                guard chunks[n].dependencyChain == chain else {
+                    throw SimulationCacheError("Base inputs changed at frame \(n). Rebake base data before detail.")
+                }
+                // Even a complete derivative must not mask a corrupt base.
+                _ = try chunkData(chunks[n])
+            }
+            return try body(chunks) { n in
+                guard (0...frame).contains(n) else { throw SimulationCacheError("Outside the validated base range.") }
+                return try solver.restore(self.chunkData(chunks[n]))
+            }
+        }
+    }
+
     /// Random reads validate the cumulative dependencies, then decode only the
     /// requested state. Scrubbing never advances a solver or returns a stale frame.
     public func read<S: SimulationSolver>(_ solver: S, frame: Int,

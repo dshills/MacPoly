@@ -39,6 +39,7 @@ private struct BakeParameters: Equatable, Sendable {
     var iterations = 8
     var selfCollision = true
     var resolution = 16
+    var noise = GasDetailSettings()
     var viscosity = 0.001
     var buoyancy = 1.5
     var burnRate = 0.5
@@ -69,13 +70,16 @@ private struct BakeParameters: Equatable, Sendable {
     }
 }
 
-private enum BakeAction: Sendable { case bake, read, invalidate, clear }
+private enum BakeAction: Sendable { case bake, read, invalidate, clear, bakeNoise, readNoise, freeNoise, recallNoise }
 
 private struct BakeResult: Sendable {
     let message: String
     var commands: [DocumentCommand] = []
     var fluid: FluidState?
+    var noise: GasDetailState?
+    var recalled: GasDetailSettings?
     var picture: Data?
+    var hasVolume: Bool { fluid != nil || noise != nil }
 }
 
 private struct BakeRequest: Sendable {
@@ -92,10 +96,17 @@ private struct BakeRequest: Sendable {
         }
         let cache = try SimulationCache(directory: p.directory(snapshot.documentID), diskQuotaBytes: p.quotaMiB << 20)
         switch action {
+        case .recallNoise:
+            return BakeResult(message: "Restored noise controls.", recalled: try cache.cachedGasNoiseSettings())
+        case .freeNoise:
+            try cache.gasNoiseCache().clear()
+            return BakeResult(message: "Freed noise. Base gas frames are unchanged.")
         case .clear:
+            if p.mode == .gas { try cache.gasNoiseCache().clear() }
             try cache.clear()
             return BakeResult(message: "Cleared the \(p.mode.rawValue.lowercased()) cache for this document.")
         case .invalidate:
+            if p.mode == .gas { try cache.gasNoiseCache().invalidate(from: p.frame) }
             try cache.invalidate(from: p.frame)
             return BakeResult(message: "Removed cached frames from \(p.frame) onward.")
         default: break
@@ -159,7 +170,28 @@ private struct BakeRequest: Sendable {
                                 state.contacts,state.kineticEnergy,1000 * state.maxPinDrift)
             return BakeResult(message:message + "\n" + detail,commands:try solver.commands(for:state))
         }
-        let (state,message) = try solve(FluidSimulation(settings:p.fluidSettings()))
+        let fluid = try FluidSimulation(settings:p.fluidSettings())
+        if action == .bakeNoise || action == .readNoise {
+            let bake = try GasDetailBake(base: cache, fluid: fluid, settings: p.noise)
+            let state: GasDetailState
+            let message: String
+            if action == .readNoise {
+                state = try bake.read(frame: p.frame, options: p.options)
+                message = "Loaded noise frame \(p.frame)."
+            } else {
+                let output = try bake.bake(through: p.frame, options: p.options, progress: progress)
+                state = output.state
+                let stats = output.statistics
+                let resumed = stats.restoredFrame.map { "Resumed at \($0). " } ?? ""
+                let size = ByteCountFormatter.string(fromByteCount: Int64(stats.diskBytes), countStyle: .file)
+                message = "\(resumed)Computed \(stats.computedFrames) noise frames. \(size) on disk."
+            }
+            try Task.checkCancellation()
+            let preview = try state.volume().preview(width: 360, height: 240)
+            return BakeResult(message: "\(message)\n\(state.resolution)³ · base frames unchanged.",
+                              noise: state, picture: try CompositeIO.png(preview))
+        }
+        let (state,message) = try solve(fluid)
         try Task.checkCancellation()
         let metrics = state.metrics
         let detail = p.mode == .liquid
@@ -181,6 +213,7 @@ struct SimulationBakeView: View {
     @State private var result: BakeResult?
     @State private var sourceRevision: UInt64?
     @State private var clearPrompt = false
+    @State private var freeNoisePrompt = false
     @State private var runID = UUID()
 
     var body: some View {
@@ -204,7 +237,8 @@ struct SimulationBakeView: View {
                     TextField("Gravity (m/s²)",value:$settings.gravity,format:.number)
                     if settings.mode.solid != nil { solids } else { fluids }
                     Divider()
-                    TextField("Disk quota (MiB)",value:$settings.quotaMiB,format:.number)
+                    TextField(settings.mode == .gas ? "MiB per cache" : "Disk quota (MiB)",
+                              value:$settings.quotaMiB,format:.number)
                     TextField("Checkpoint interval",value:$settings.options.checkpointInterval,format:.number)
                     }
                 }
@@ -227,6 +261,14 @@ struct SimulationBakeView: View {
                             Button("Read Frame") { run(.read) }
                         }
                     }
+                    if settings.mode == .gas {
+                        HStack {
+                            Button("Bake Noise") { run(.bakeNoise) }
+                                .accessibilityIdentifier("macpoly.simulation.bakeNoise")
+                            Button("Read Noise") { run(.readNoise) }
+                            Button("Free Noise…") { freeNoisePrompt = true }
+                        }.disabled(task != nil)
+                    }
                     HStack {
                         Button("Invalidate From Frame") { run(.invalidate) }
                         Button("Clear Cache…") { clearPrompt = true }
@@ -237,9 +279,9 @@ struct SimulationBakeView: View {
             HStack {
                 Text("Applying one frame creates a single undoable edit.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if result?.fluid != nil { Button("Export Volume…") { exportVolume() }.disabled(task != nil) }
-                Button(result?.fluid != nil ? "Add Surface" : "Apply Frame") { apply() }
-                    .disabled(task != nil || (result?.fluid == nil && result?.commands.isEmpty != false))
+                if result?.hasVolume == true { Button("Export Volume…") { exportVolume() }.disabled(task != nil) }
+                Button(result?.hasVolume == true ? "Add Surface" : "Apply Frame") { apply() }
+                    .disabled(task != nil || (result?.hasVolume != true && result?.commands.isEmpty != false))
             }
         }
         .padding(20)
@@ -253,6 +295,9 @@ struct SimulationBakeView: View {
         .onDisappear { runID = UUID(); task?.cancel() }
         .confirmationDialog("Clear the cache for this solver and document?",isPresented:$clearPrompt) {
             Button("Clear Cache",role:.destructive) { run(.clear) }
+        }
+        .confirmationDialog("Free noise and retain the base gas bake?", isPresented: $freeNoisePrompt) {
+            Button("Free Noise", role: .destructive) { run(.freeNoise) }
         }
         .accessibilityIdentifier("macpoly.simulation.bake")
     }
@@ -308,6 +353,23 @@ struct SimulationBakeView: View {
             TextField("Buoyancy",value:$settings.buoyancy,format:.number)
             TextField("Turbulence",value:$settings.turbulence,format:.number)
             TextField("Burn rate",value:$settings.burnRate,format:.number)
+            Divider()
+            Text("Gas detail").font(.headline)
+            Text("Bake through the frame first. Noise uses a separate cache and reads all base gas frames.")
+                .font(.caption).foregroundStyle(.secondary)
+            Stepper("Noise scale · \(settings.noise.factor)×", value: $settings.noise.factor, in: 2...4)
+            TextField("Noise strength", value: $settings.noise.strength, format: .number)
+            TextField("Size (base cells)", value: $settings.noise.wavelength, format: .number)
+            TextField("Renewal per second", value: $settings.noise.renewal, format: .number)
+            TextField("Noise seed", value: $settings.noise.seed, format: .number)
+            Button("Restore Cached Noise Settings") { run(.recallNoise) }
+            if let n = try? settings.noise.resolution(for: settings.fluidSettings()) {
+                let bytes = ByteCountFormatter.string(fromByteCount: Int64(n*n*n*32+8), countStyle: .file)
+                Text("\(n)³ · \(bytes) per noise frame").font(.caption)
+            } else {
+                Text("Limit the fine grid to 96³, strength to 0–2, size to 1–8 and renewal to 0–10.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
         } else { Toggle("Moving obstacle",isOn:$settings.obstacle) }
     }
 
@@ -336,6 +398,7 @@ struct SimulationBakeView: View {
                                                                    onCancel:{ worker.cancel() })
                 try Task.checkCancellation()
                 status = output.message
+                if let recalled = output.recalled { settings.noise = recalled }
                 result = output
                 progress = 1
             } catch is CancellationError {
@@ -349,9 +412,9 @@ struct SimulationBakeView: View {
             status = "The document changed. Read or bake the current frame again."
             return
         }
-        if let state = result.fluid {
+        if result.hasVolume {
             do {
-                let mesh = try state.surfaceMesh()
+                guard let mesh = try result.noise?.surfaceMesh() ?? result.fluid?.surfaceMesh() else { return }
                 let name = editor.makeUniqueName("\(settings.mode.rawValue) \(settings.frame)")
                 let object = SceneObject(name:name,collectionID:editor.snapshot.rootCollectionID,kind:.mesh(.init(meshID:mesh.meshID)))
                 if editor.commit(.addObject(object:object,mesh:mesh,meshName:name)) { dismiss() }
@@ -362,14 +425,17 @@ struct SimulationBakeView: View {
     }
 
     private func exportVolume() {
-        guard let fluid = result?.fluid else { return }
+        guard let result, result.hasVolume else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "frame-\(settings.frame).mpvolume"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         task = Task {
             defer { task = nil }
             do {
-                try await Task.detached(priority:.userInitiated) { try fluid.volume().write(to:url) }.value
+                try await Task.detached(priority:.userInitiated) {
+                    let volume = try result.noise?.volume() ?? result.fluid?.volume()
+                    try volume?.write(to:url)
+                }.value
                 status = "Saved \(url.lastPathComponent)"
             } catch { status = error.localizedDescription }
         }
