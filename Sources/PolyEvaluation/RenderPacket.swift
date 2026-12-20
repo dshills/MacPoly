@@ -472,6 +472,7 @@ public struct RenderPacket: Sendable {
     public let cameraPositionWorld: SIMD3<Double>
     public let activeCamera: EvaluatedCamera
     public let lights: [EvaluatedLight]
+    public let shaderAOVs: [ShaderAOV]
     public let filmColor: FilmColorConfiguration?
     public let calibratedLighting: Bool
     public let environment: EnvironmentSettings
@@ -504,6 +505,7 @@ public struct RenderPacket: Sendable {
         activeCamera: EvaluatedCamera,
         lights: [EvaluatedLight],
         environment: EnvironmentSettings,
+        shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
         meshes: [String: EvaluatedRenderMesh],
@@ -532,6 +534,7 @@ public struct RenderPacket: Sendable {
         self.lights = lights
         self.environment = environment
         self.calibratedLighting = calibratedLighting
+        self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
         self.meshes = meshes
         self.instances = instances

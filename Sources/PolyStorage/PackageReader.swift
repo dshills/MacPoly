@@ -609,7 +609,7 @@ extension PackageCodec.DecodedScenePayload {
             sceneLayout: self.sceneLayout,
             libraryLinks: self.libraryLinks,
             drawing: self.drawing,
-            filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
+            shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
             compositeGraph: self.compositeGraph,
             propertyAnimation: self.propertyAnimation,
             tracking: self.tracking,

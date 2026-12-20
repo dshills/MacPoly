@@ -79,6 +79,10 @@ public struct MaterialProgram: Codable, Sendable, Hashable {
     /// Flatten calls to immutable registers. Validate disconnected definitions as
     /// well as the active output so a later reconnection cannot expose a cycle.
     public func lower() throws -> (instructions: [Instruction], output: Int) {
+        try lowerForPass(nil)
+    }
+
+    func lowerForPass(_ node: String?) throws -> (instructions: [Instruction], output: Int) {
         func error(_ detail: String) -> PolyCoreError { .invalidOperation("Material graph. \(detail)") }
         func valid(_ id: String) -> Bool { !id.isEmpty && id.utf8.count <= 128 }
         func type(_ value: NodeValue) throws -> MaterialType {
@@ -188,11 +192,11 @@ public struct MaterialProgram: Codable, Sendable, Hashable {
             guard let result = registers[output] else { throw error("Missing output \(output).") }
             return result
         }
-        let result = try scope(nodes, output: output, args: [:], depth: 0)
+        let result = try scope(nodes, output: node ?? output, args: [:], depth: 0)
         for group in groups where !reached.contains(group.id) {
             _ = try scope([.init("check", .group, key: group.id)], output: "check", args: [:], depth: 0)
         }
-        guard code[result].type == .closure else { throw error("The output must be a surface or world closure.") }
+        guard node != nil || code[result].type == .closure else { throw error("The output must be a surface or world closure.") }
         return (code, result)
     }
 }

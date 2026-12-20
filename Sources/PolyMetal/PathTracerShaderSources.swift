@@ -2580,6 +2580,68 @@ inline void ptRecordPasses(device float4* planes, constant PTFrameUniforms& para
     }
 }
 
+// Mirrors ShaderPassProgram.Word. Host validation bounds the instruction list
+// and ensures that all operands refer to a preceding register.
+struct PTShaderWord { uint4 op; float4 literal; };
+
+inline float3 ptEvalPass(device const PTShaderWord* code, uint count,
+                         float2 uv, float3 position, float3 normal) {
+    float4 r[16];
+    r[0] = float4(0);
+    for (uint j=0u; j<count; ++j) {
+        PTShaderWord word = code[j];
+        uint4 op = word.op;
+        float4 a = r[op.y], b = r[op.z], c = r[op.w];
+        float4 v = float4(0);
+        switch (op.x) {
+            case 0u: v = word.literal; break;
+            case 1u: v = float4(uv,0,0); break;
+            case 2u: v = float4(position,0); break;
+            case 3u: v = float4(normal,0); break;
+            case 4u: v = a*b+c; break;
+            case 5u: v.x = a.x; break;
+            case 6u: v.x = a.y; break;
+            case 7u: {
+                float3 p = floor(a.xyz*b.x);
+                v.x = abs(fmod(p.x+p.y+p.z,2.f));
+                break;
+            }
+            case 8u: v.x = a.x+b.x; break;
+            case 9u: v.x = a.x-b.x; break;
+            case 10u: v.x = a.x*b.x; break;
+            case 11u: v.x = abs(b.x)<1e-12f ? 0.f : a.x/b.x; break;
+            case 12u: v.x = a.w; break;
+            case 13u: v = a+(b-a)*saturate(c.x); break;
+        }
+        r[j] = v;
+    }
+    return r[count-1u].xyz;
+}
+
+inline void ptShaderPasses(device float4* planes, device const PTShaderWord* code,
+                           constant PTFrameUniforms& params, uint2 gid, bool visible,
+                           uint material, float3 base, float3 emission, float metallic,
+                           float roughness, float2 uv, float3 position, float3 normal) {
+    float weight = 1.f / float(params.sampleIndex+1u);
+    for (uint i=12u; i<params.passInfo.x; ++i) {
+        uint4 h = code[i-12u].op;
+        float4 v = float4(0);
+        if (visible && (!h.y || h.y == material)) {
+            v.a = 1.f;
+            switch (h.x) {
+                case 1u: v.rgb = base; break;
+                case 2u: v.rgb = emission; break;
+                case 3u: v.x = metallic; break;
+                case 4u: v.x = roughness; break;
+                case 5u: v.rgb = ptEvalPass(code+h.z,h.w,uv,position,normal); break;
+            }
+        }
+        if (!all(isfinite(v))) v = float4(0);
+        uint index = i*params.passInfo.y + gid.y*params.width + gid.x;
+        planes[index] = params.sampleIndex == 0u ? v : mix(planes[index],v,weight);
+    }
+}
+
 kernel void pathtrace_rows_kernel(
     uint3 localPixel [[thread_position_in_grid]],
     device uint2* visibility [[buffer(11)]],
@@ -2587,6 +2649,7 @@ kernel void pathtrace_rows_kernel(
     constant uint& visibilityMode [[buffer(13)]],
     constant uint& firstRow [[buffer(8)]],
     device float4* passes [[buffer(25)]],
+    device const PTShaderWord* shaderCode [[buffer(14)]],
     device const float2* coordinates [[buffer(9)]],
     device const uint2* tiles [[buffer(10)]],
     texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
@@ -2718,7 +2781,8 @@ kernel void pathtrace_rows_kernel(
     float4 primaryNormal = float4(0.0f); // xyz = world normal, w = 1 if primary hit
     float primaryDepth = 0.0f;
     bool calibrated = params.passInfo.w != 0u;
-    bool record = params.passInfo.x == 12u;
+    bool record = params.passInfo.x >= 12u;
+    bool wroteShaderPasses = false;
     PTContributions layers = {};
 
     intersector<triangle_data, instancing> inter;
@@ -2974,6 +3038,14 @@ kernel void pathtrace_rows_kernel(
                 layers.position = worldP + params.cameraWorld.xyz;
                 layers.materialID = sm.pad0;
                 layers.objectID = inst.flags >> 1u;
+                if (params.passInfo.x > 12u) {
+                    float2 hitUV = float2(v0.positionAndU.w,v0.normalAndV.w)*w0
+                                 + float2(v1.positionAndU.w,v1.normalAndV.w)*w1
+                                 + float2(v2.positionAndU.w,v2.normalAndV.w)*w2;
+                    ptShaderPasses(passes,shaderCode,params,gid,true,sm.pad0,baseColor,emissive,
+                                   metallic,roughness,hitUV,layers.position,N);
+                    wroteShaderPasses = true;
+                }
                 float4 now = params.viewProjMatrix * float4(worldP, 1);
                 float4 later = params.nextViewProjMatrix * float4(worldP, 1);
                 if (abs(now.w) > 1e-6f && abs(later.w) > 1e-6f) {
@@ -3483,6 +3555,10 @@ kernel void pathtrace_rows_kernel(
 
     // Progressive running average accumulation into RGBA32Float beauty & AOV textures
     // aovAlbedo.a tracks a running MAD-based standard deviation proxy for V3.7 Adaptive Sampling
+    if (!wroteShaderPasses && params.passInfo.x > 12u) {
+        ptShaderPasses(passes,shaderCode,params,gid,false,0u,float3(0),float3(0),
+                       0.f,0.f,float2(0),float3(0),float3(0));
+    }
     if (record) ptRecordPasses(passes, params, gid, layers, radiance, passScale);
     float4 sampleBeauty = float4(radiance, alpha);
     if (params.sampleIndex == 0u) {

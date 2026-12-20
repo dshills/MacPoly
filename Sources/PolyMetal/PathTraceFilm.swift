@@ -109,6 +109,13 @@ public extension PathTraceTile {
         }
         for (key, values) in passes {
             let name = layer + "." + key
+            if let output = shaderAOVs.first(where: { $0.name == key }) {
+                switch output.kind {
+                case .color: film.setRGBA(name, values)
+                case .value: film.channels[name + ".X"] = .float(values.map(\.x))
+                }
+                continue
+            }
             switch key {
             case "ObjectID", "MaterialID":
                 let codes = values.map { $0.x.bitPattern }

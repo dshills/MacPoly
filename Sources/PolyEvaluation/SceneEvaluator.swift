@@ -403,7 +403,7 @@ public final class SceneEvaluator: Sendable {
             return RenderPacket(
                 documentID: snapshot.documentID, documentRevision: snapshot.revision, packetSerial: serial,
                 evaluatedTick: tick, clipID: clipID, quality: quality, cameraPositionWorld: camera.position,
-                activeCamera: camera, lights: [], environment: snapshot.environment, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, meshes: [:],
+                activeCamera: camera, lights: [], environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting, meshes: [:],
                 instances: [], pickIDToObjectID: [:], materials: snapshot.materials, images: snapshot.images,
                 sceneBounds: .empty, hasBlockingErrors: true, diagnostics: diagnostics,
                 stats: EvaluationStats(lastEvaluationMilliseconds: (CFAbsoluteTimeGetCurrent() - startTime) * 1000),
@@ -859,7 +859,7 @@ public final class SceneEvaluator: Sendable {
             cameraPositionWorld: cameraPosWorld,
             activeCamera: activeCamera,
             lights: lights,
-            environment: snapshot.environment, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting,
+            environment: snapshot.environment, shaderAOVs: snapshot.shaderAOVs, filmColor: snapshot.filmColor, calibratedLighting: snapshot.calibratedLighting,
             meshes: packetMeshes,
             instances: instances,
             pickIDToObjectID: pickIDToObjectID,

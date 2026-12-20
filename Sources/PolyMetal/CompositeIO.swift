@@ -113,7 +113,10 @@ struct CompositePlanes {
             required = ["X", "Y"]
             if film.channels[channel("Z")] != nil { required += ["Z", "W"] }
         case .depth: required = ["Z"]
-        case .mask: required = [film.channels[channel("Z")] != nil ? "Z" : "R"]
+        case .mask:
+            if film.channels[channel("Z")] != nil { required = ["Z"] }
+            else if film.channels[channel("X")] != nil { required = ["X"] }
+            else { required = ["R"] }
         case .id: required = ["ID"]
         case .crypto: required = ["R","G","B","A"]
         case .straight, .display8: throw CompositeError("Use a conversion node for this type.")

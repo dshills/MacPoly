@@ -120,10 +120,12 @@ private struct CPUIntegrator: Sendable {
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
     let calibrated: Bool
+    let shaderPasses: ShaderPassProgram
     let hasAreaLight: Bool
 
     init(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
          isCancelled: @Sendable () -> Bool) throws {
+        shaderPasses = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
         self.packet = packet
         self.settings = settings
         self.plan = plan
@@ -270,7 +272,7 @@ private struct CPUIntegrator: Sendable {
         return sum
     }
 
-    func trace(_ x: Int, _ y: Int, _ sample: Int) -> Contribution {
+    func trace(_ x: Int, _ y: Int, _ sample: Int, passes: UnsafeMutablePointer<Pixel>?) -> Contribution {
         var result = Contribution()
         var rng = RaySampler(x,y,sample)
         var (o,d) = ray(x,y,&rng)
@@ -338,6 +340,10 @@ private struct CPUIntegrator: Sendable {
                 result.material = m.code
                 result.position = p
                 result.depth = simd_distance(p, RGB(packet.activeCamera.position))
+                if let passes {
+                    shaderPasses.accumulate(into: passes, material: m.code, base: color, emission: m.light,
+                        metallic: m.metal, roughness: m.rough, uv: hit.uv, position: p, normal: n)
+                }
                 result.albedo = color
             } else {
                 result.recordIndirect(throughput*m.light, from:firstLobe)
@@ -480,6 +486,11 @@ private struct CPUIntegrator: Sendable {
         let rows = work.height+2*halo
         let scale = 1 / Float(settings.samplesPerPixel)
         // Each worker owns one row. No pointers escape concurrentPerform.
+        let count = shaderPasses.outputs.count
+        let planes = UnsafeMutableBufferPointer<Pixel>.allocate(capacity: rows*stride*count)
+        planes.initialize(repeating: .zero)
+        defer { planes.deinitialize(); planes.deallocate() }
+        nonisolated(unsafe) let values = count > 0 ? planes.baseAddress : nil
         var samples = Array(repeating:Contribution(),count:rows*stride)
         try samples.withUnsafeMutableBufferPointer { buffer in
             nonisolated(unsafe) let pixels = buffer.baseAddress!
@@ -488,10 +499,11 @@ private struct CPUIntegrator: Sendable {
                     if stop() { return }
                     for x in 0..<stride {
                         let px = work.filmX+x-halo, py = work.filmY+y-halo
+                        let custom = values?.advanced(by: (y*stride+x)*count)
                         var value = Contribution()
                         for i in 0..<settings.samplesPerPixel {
                             if i % 64 == 0 && stop() { return }
-                            value.accumulate(trace(px,py,plan.sampleStart+i))
+                            value.accumulate(trace(px,py,plan.sampleStart+i,passes:custom))
                         }
                         pixels[y*stride+x] = value
                     }
@@ -545,6 +557,9 @@ private struct CPUIntegrator: Sendable {
                 rgba.append(encode(color.z))
                 rgba.append(UInt8(clamping:Int((alpha*255).rounded())))
                 if settings.enableAOVExport {
+                    for i in shaderPasses.outputs.indices {
+                        passes[shaderPasses.outputs[i].name,default:[]].append(planes[offset*count+i]*scale)
+                    }
                     passes["Direct",default:[]].append(Pixel(c.direct*scale,alpha))
                     passes["Indirect",default:[]].append(Pixel(c.indirect*scale,alpha))
                     passes["Glossy",default:[]].append(Pixel(c.glossy*scale,alpha))
@@ -559,7 +574,7 @@ private struct CPUIntegrator: Sendable {
             }
         }
         return PathTraceTile(x:work.x,y:work.y,width:work.width,height:work.height,beauty:beauty,
-                             albedo:albedo,normal:normal,depth:depth,rgba8:rgba,passes:passes)
+                             albedo:albedo,normal:normal,depth:depth,rgba8:rgba,passes:passes,shaderAOVs:shaderPasses.outputs)
     }
 }
 
@@ -583,8 +598,9 @@ public struct CPUPathTracer: Sendable {
         return try plan.render(packet:packet,settings:settings,engine:"cpu-v3",initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
-            let padded = (work.width+2)*(work.height+2)*MemoryLayout<Contribution>.stride
-            let output = work.width*work.height*(settings.enableAOVExport ? 512 : 72)
+            let extra = 16 * integrator.shaderPasses.outputs.count
+            let padded = (work.width+2)*(work.height+2)*(MemoryLayout<Contribution>.stride + extra)
+            let output = work.width*work.height*(settings.enableAOVExport ? 512 + 2*extra : 72)
             guard padded+output <= plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("CPU tile exceeds memory budget. Reduce tile size.")
             }

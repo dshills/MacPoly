@@ -464,6 +464,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let work: PathTraceTileWork
         let plan: PathTraceTilePlan
         let prepared: PreparedScene
+        let shader: ShaderPassProgram
         let left, top: Int
     }
 
@@ -484,6 +485,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
         let start = ProcessInfo.processInfo.systemUptime
         var metrics = PathTraceTileMetrics()
+        let shader = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
         let previous = blasLock.withLock { Set($0.entries.keys) }
         let prepared = try prepareScene(packet: packet, forRender: true, transport: plan.transport)
         let hashes = Set((packet.instances + packet.instanceBatches.map(\.prototype)).compactMap {
@@ -518,7 +520,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let width = min(plan.width + plan.overscan, work.filmX + work.width + halo) - left
             let height = min(plan.height + plan.overscan, work.filmY + work.height + halo) - top
             let pixels = width * height
-            let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel : 0
+            let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*shader.outputs.count : 0
             let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
             let gpu = pixels * (80 + passBytes) + auditBytes + 512 * 1024
             let cpu = pixels * (128 + 2 * passBytes)
@@ -529,7 +531,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }
-            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, left: left, top: top)
+            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let output = try TraceBatchFailure.replay(budget: budget, cancelled: isCancelled, retry: {
@@ -592,7 +594,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             beauty: read(beauty, zero: SIMD4<Float>.zero),
             albedo: read(albedo, zero: SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
             normal: read(normal, zero: SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
-            depth: read(depth, zero: Float.zero), rgba8: color.withUnsafeBytes { Array($0) }, passes: cropped)
+            depth: read(depth, zero: Float.zero), rgba8: color.withUnsafeBytes { Array($0) }, passes: cropped,
+            shaderAOVs: passes?.outputs ?? [])
     }
 
     func renderRows(
@@ -638,7 +641,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
-                                  calibrated: packet.calibratedLighting || resident.plan.calibrated)
+                                  calibrated: packet.calibratedLighting || resident.plan.calibrated,
+                                  shader: resident.shader)
         }
 
         let accumBeauty = try makeTexture(
@@ -1745,6 +1749,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setBuffer(prepared.instanceBuffer, offset: 0, index: 5)
         encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
         encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
+        encoder.setBuffer(passes?.program ?? dummyPasses.buffer, offset: 0, index: 14)
         encoder.setBuffer((passes ?? dummyPasses).buffer, offset: 0, index: 25)
         var visibilityMode: UInt32 = audit == nil ? 0 : (verifySamples > 0 ? 2 : 1)
         encoder.setBuffer(audit?.buffer ?? dummyPasses.buffer, offset: audit == nil ? 0 : 256, index: 11)

@@ -47,7 +47,7 @@ public enum TemporalTransport {
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height
-            let scratch = n * (settings.enableAOVExport ? 592 : 144)
+            let scratch = n * (settings.enableAOVExport ? 592 + 48*opening.shaderAOVs.count : 144)
             guard scratch < plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Temporal accumulation exceeds the tile budget. Reduce the tile size.")
             }
@@ -143,7 +143,8 @@ public enum TemporalTransport {
                 bytes = pixels
             }
             return PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
-                beauty: beauty, albedo: albedo, normal: normal, depth: depth, rgba8: bytes, passes: passes)
+                beauty: beauty, albedo: albedo, normal: normal, depth: depth, rgba8: bytes, passes: passes,
+                                 shaderAOVs: packet.shaderAOVs.filter { passes[$0.name] != nil })
         }
     }
 }

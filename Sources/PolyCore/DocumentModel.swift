@@ -173,6 +173,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
     public var drawing: DrawingProject?
+    public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
     public var calibratedLighting: Bool
     public var compositeGraph: CompositeGraph?
@@ -208,6 +209,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
         drawing: DrawingProject? = nil,
+        shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
         compositeGraph: CompositeGraph? = nil,
@@ -241,6 +243,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
         self.drawing = drawing
+        self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
         self.calibratedLighting = calibratedLighting
         self.compositeGraph = compositeGraph
@@ -661,6 +664,17 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let drawing {
             feedTag("drawing.v1")
             feedString(drawing.digest)
+        }
+        if !shaderAOVs.isEmpty {
+            feedTag("shader-aovs.v1")
+            feedString(String(shaderAOVs.count))
+            for output in shaderAOVs {
+                feedString(output.name)
+                feedString(output.kind.rawValue)
+                feedString(output.source.rawValue)
+                feedString(output.materialID?.uuidString ?? "")
+                feedString(output.nodeID ?? "")
+            }
         }
         if calibratedLighting { feedTag("calibrated-lighting.v1") }
         if let filmColor {

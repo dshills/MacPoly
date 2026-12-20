@@ -100,6 +100,7 @@ public enum DocumentCommand: Sendable {
     // edits on the constrained stack of a cooperative worker.
     indirect case applyLibrary(LibraryTransition)
     case setDrawing(DrawingProject?)
+    case setShaderAOVs([ShaderAOV])
     case setFilmColor(FilmColorConfiguration?)
     case setCalibratedLighting(Bool)
     case setCompositeGraph(CompositeGraph?)
@@ -230,6 +231,7 @@ public enum DocumentCommand: Sendable {
         case .applyLibrary(let transition): return transition.label
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setDrawing: return "Edit Drawing"
+        case .setShaderAOVs: return "Edit Shader Passes"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
         case .setCompositeGraph: return "Edit Compositor"
@@ -983,6 +985,9 @@ public enum DocumentReducer {
                 case .setDrawing(let drawing):
                     _ = try drawing?.encoded()
                     next.drawing = drawing
+
+                case .setShaderAOVs(let outputs):
+                    next.shaderAOVs = outputs
 
                 case .setFilmColor(let color):
                     try color?.validate()
@@ -2000,7 +2005,7 @@ public enum DocumentReducer {
                  .deleteObjects, .duplicateObjects, .setTransform, .transformObjects, .reparentObject:
                 try editObjects()
             case .setOrigin, .applyObjectTransform, .makeMeshUnique, .setVisibility, .setRenderIncluded,
-                 .setLocked, .createCollection, .setDrawing, .setFilmColor, .setCalibratedLighting,
+                 .setLocked, .createCollection, .setDrawing, .setShaderAOVs, .setFilmColor, .setCalibratedLighting,
                  .setCompositeGraph, .setPropertyAnimation, .setTracking, .setGroom, .applyLibrary,
                  .setSceneLayout, .renameCollection, .reparentCollection, .moveObjectToCollection,
                  .setCollectionFlags, .setDisplayUnit:
@@ -2110,6 +2115,9 @@ public enum DocumentReducer {
                     }
                 }
                 try next.validateSculpts()
+            }
+            if !next.shaderAOVs.isEmpty {
+                try ShaderAOV.validate(next.shaderAOVs, materials: next.materials)
             }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
@@ -2425,6 +2433,9 @@ public enum DocumentReducer {
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0
             bytes += (try? after.drawing?.encoded().count) ?? 0
+        }
+        if before.shaderAOVs != after.shaderAOVs {
+            bytes += (before.shaderAOVs.count + after.shaderAOVs.count) * 320
         }
         if before.filmColor != after.filmColor {
             bytes += (before.filmColor?.cube.count ?? 0) + (after.filmColor?.cube.count ?? 0)

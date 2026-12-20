@@ -1380,7 +1380,7 @@ public enum PackageCodec {
     private static let sceneKnownKeys: Set<String> = [
         "drawing", "tracking", "sequenceTimeline",
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "filmColor", "calibratedLighting",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1670,6 +1670,10 @@ public enum PackageCodec {
         if !snapshot.geometrySources.isEmpty {
             sceneObj["geometrySources"] = try encodeGeometrySources(snapshot, limits: limits)
         }
+        if !snapshot.shaderAOVs.isEmpty {
+            sceneObj["shaderAOVs"] = try CanonicalJSONParser.parse(
+                data: JSONEncoder().encode(snapshot.shaderAOVs), memberName: member, limits: limits)
+        }
         if snapshot.calibratedLighting { sceneObj["calibratedLighting"] = .bool(true) }
         if let drawing = snapshot.drawing {
             sceneObj["drawing"] = .object(try CanonicalJSONParser.parseObject(
@@ -1730,6 +1734,7 @@ public enum PackageCodec {
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
+        let shaderAOVs: [ShaderAOV]
         let calibratedLighting: Bool
         let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
@@ -2321,6 +2326,19 @@ public enum PackageCodec {
             }
             filmColor = color
         } else { filmColor = nil }
+        let shaderAOVs: [ShaderAOV]
+        if let item = dict["shaderAOVs"] {
+            guard case .array(let values) = item, (1...ShaderAOV.limit).contains(values.count) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Expected 1–4 named shader passes.")
+            }
+            let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+            guard let outputs = try? JSONDecoder().decode([ShaderAOV].self, from: bytes) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Malformed shader passes.")
+            }
+            let canonical = try CanonicalJSONParser.parse(data: JSONEncoder().encode(outputs), memberName: member, limits: limits)
+            if item != canonical { lossless = false }
+            shaderAOVs = outputs
+        } else { shaderAOVs = [] }
         if let flag = dict["calibratedLighting"], flag.boolValue == nil {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid lighting units.")
         }
@@ -2435,7 +2453,7 @@ public enum PackageCodec {
             sceneLayout: layout,
             libraryLinks: libraryLinks,
             drawing: drawing,
-            filmColor: filmColor, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
+            filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
             compositeGraph: compositeGraph,
             propertyAnimation: propertyAnimation,
             tracking: tracking,

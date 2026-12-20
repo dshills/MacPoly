@@ -1,0 +1,12 @@
+{
+  "blender": "5.3.1",
+  "build": "6dba84d904e6",
+  "center": {
+    "ViewLayer.Mask.X": 0.375,
+    "ViewLayer.Tint.A": 1.0,
+    "ViewLayer.Tint.B": 0.75,
+    "ViewLayer.Tint.G": 0.5,
+    "ViewLayer.Tint.R": 0.25
+  },
+  "partial": 102
+}

@@ -9,22 +9,36 @@ final class PTTransportPasses: @unchecked Sendable {
     static let names = ["Direct", "Indirect", "Glossy", "Transmission", "Emission", "Volume",
                         "Shadow", "Diffuse", "Position", "Vector", "ObjectID", "MaterialID"]
     static let bytesPerPixel = names.count * MemoryLayout<SIMD4<Float>>.stride
+    let outputs: [ShaderAOV]
+    let program: MTLBuffer?
     let buffer: MTLBuffer
     let info: SIMD4<UInt32>
 
-    init(device: MTLDevice, width: Int, height: Int, enabled: Bool, calibrated: Bool) throws {
+    init(device: MTLDevice, width: Int, height: Int, enabled: Bool, calibrated: Bool,
+         shader: ShaderPassProgram? = nil) throws {
+        outputs = enabled ? (shader?.outputs ?? []) : []
+        let planeCount = Self.names.count + outputs.count
+        let bytesPerPixel = planeCount * MemoryLayout<SIMD4<Float>>.stride
+        if let shader, !shader.words.isEmpty, enabled {
+            guard let code = shader.words.withUnsafeBytes({ raw in
+                device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+            }) else {
+                throw PolyCoreError.invalidOperation("Unable to allocate shader pass instructions.")
+            }
+            program = code
+        } else { program = nil }
         let (count, overflow) = width.multipliedReportingOverflow(by: height)
-        guard width > 0, height > 0, !overflow, count <= Int(UInt32.max) / Self.names.count,
-              !enabled || count <= device.maxBufferLength / Self.bytesPerPixel else {
+        guard width > 0, height > 0, !overflow, count <= Int(UInt32.max) / planeCount,
+              !enabled || count <= device.maxBufferLength / bytesPerPixel else {
             throw PolyCoreError.invalidOperation("Transport tile exceeds the Metal buffer limit. Choose a smaller tile.")
         }
-        let bytes = enabled ? count * Self.bytesPerPixel : 16
+        let bytes = enabled ? count * bytesPerPixel : 32
         guard let target = device.makeBuffer(length: bytes, options: .storageModeShared) else {
             throw PolyCoreError.invalidOperation("Unable to allocate transport passes. Choose a smaller tile.")
         }
         buffer = target
         buffer.label = "Transport passes"
-        info = [enabled ? UInt32(Self.names.count) : 0, UInt32(count), 0, calibrated ? 1 : 0]
+        info = [enabled ? UInt32(planeCount) : 0, UInt32(count), 0, calibrated ? 1 : 0]
     }
 
     func readback() -> [String:[SIMD4<Float>]] {
@@ -32,7 +46,7 @@ final class PTTransportPasses: @unchecked Sendable {
         let n = Int(info.y)
         let base = buffer.contents().assumingMemoryBound(to: SIMD4<Float>.self)
         var output = [String:[SIMD4<Float>]]()
-        for (i,name) in Self.names.enumerated() {
+        for (i,name) in (Self.names + outputs.map(\.name)).enumerated() {
             output[name] = Array(UnsafeBufferPointer(start: base.advanced(by: i * n), count: n))
         }
         return output

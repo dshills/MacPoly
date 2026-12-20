@@ -18,6 +18,7 @@ public struct RenderWorkspaceView: View {
     @State private var submissionFeedback: String?
     @State private var showTracking = false
     @State private var showTimeline = false
+    @State private var showingShaderPasses = false
     @State private var showingCompositorStudio: Bool = false
 
     public init(editorState: DocumentEditorState, jobManager: RenderJobManager = .shared) {
@@ -199,6 +200,10 @@ public struct RenderWorkspaceView: View {
                                     .controlSize(.small)
                                     .accessibilityIdentifier("macpoly.render.pathTracer.focusDistanceField")
                                 }
+
+                                Button("Shader AOVs & Multilayer EXR…") { showingShaderPasses = true }
+                                    .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
+                                    .accessibilityIdentifier("macpoly.render.shaderPasses")
 
                                 Toggle("Export AOV Passes + 32-bit Linear HDR TIFF", isOn: $editorState.pathTracerSettings.enableAOVExport)
                                     .font(.caption)

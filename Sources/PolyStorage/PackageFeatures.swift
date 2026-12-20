@@ -14,6 +14,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case sequenceTimeline = "sequence-timeline.v1"
     case compositeDenoise = "composite-denoise.v1"
     case compositeGraph = "composite-graph.v1"
+    case shaderAOVs = "shader-aovs.v1"
     case filmColor = "film-color.v1"
     case calibratedLighting = "calibrated-lighting.v1"
     case layeredActions = "layered-actions.v1"
@@ -42,6 +43,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "1.10.0"
         case .compositeDenoise: return "1.12.0"
         case .compositeGraph: return "1.9.0"
+        case .shaderAOVs: return "1.12.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
         case .connectedBones: return "1.12.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
@@ -65,6 +67,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeDenoise: return "Read denoise operations and surface guidance passes."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
+        case .shaderAOVs: return "Preserve named shader passes and their material bindings."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
         case .layeredActions: return "Evaluate action strips, weighted channels and rational frame rates."
@@ -130,6 +133,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             if graph.nodes.contains(where: { $0.operation.requiresDenoiseReader }) {
                 features.append(.compositeDenoise)
             }
+        }
+        if !snapshot.shaderAOVs.isEmpty {
+            try ShaderAOV.validate(snapshot.shaderAOVs, materials: snapshot.materials)
+            features.append(.shaderAOVs)
         }
         if let color = snapshot.filmColor {
             try color.validate()

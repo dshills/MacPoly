@@ -812,6 +812,21 @@ internal struct MCPToolRegistry: Sendable {
             )
         ),
 
+        MCPToolSchema(
+            name: "scene_shader_aovs",
+            description: "List shader passes or atomically replace them for tiled EXR rendering. Use an empty array to clear. Omit outputs to inspect.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "outputs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.object(properties: [
+                    "name": MCPSchemaBuilder.string("Unique EXR pass name."),
+                    "kind": MCPSchemaBuilder.string("Pass type.", enumValues: ["color","value"]),
+                    "source": MCPSchemaBuilder.string("Surface channel or shader output.",
+                                                      enumValues: ["baseColor","emission","roughness","metallic","shaderNode"]),
+                    "material": MCPSchemaBuilder.string("Material name or UUID. Required for shaderNode."),
+                    "nodeID": MCPSchemaBuilder.string("Top-level typed shader node ID, for shaderNode only.")
+                ], required: ["name","kind","source"]), description: "Up to four shader passes.")
+            ])
+        ),
+
         // 52-57: V1.5 Character Rigging, Skinning, IK & Shape Keys
         MCPToolSchema(
             name: "rig_create_skeleton",
@@ -4310,6 +4325,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
+            case "scene_shader_aovs": return try await handleShaderAOVs(arguments)
             case "rig_extrude_bone": return try await handleRigExtrudeBone(arguments)
             case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
@@ -7467,6 +7483,42 @@ internal struct MCPToolRegistry: Sendable {
             "jointIDs": .object(jointIDMap),
             "joints": .array(jointsJSON)
         ]))
+    }
+
+    private func handleShaderAOVs(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        var outputs = snapshot.shaderAOVs
+        if let items = args["outputs"] {
+            guard case .array(let list) = items, list.count <= ShaderAOV.limit else {
+                throw MCPToolError(code: "INVALID_PASSES", message: "Use an array with up to four passes.")
+            }
+            outputs = try list.map { item in
+                guard case .object(let fields) = item,
+                      let kind = ShaderAOV.Kind(rawValue: try requireString("kind", in: fields)),
+                      let source = ShaderAOV.Source(rawValue: try requireString("source", in: fields)),
+                      fields["material"] == nil || fields["material"]?.stringValue != nil,
+                      fields["nodeID"] == nil || fields["nodeID"]?.stringValue != nil else {
+                    throw MCPToolError(code: "INVALID_PASSES", message: "Check shader pass kind, source, material and node ID.")
+                }
+                let material = try fields["material"]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
+                return ShaderAOV(name: try requireString("name", in: fields), kind: kind, source: source,
+                                 materialID: material, nodeID: fields["nodeID"]?.stringValue)
+            }
+            try ShaderAOV.validate(outputs, materials: snapshot.materials)
+            let label = "Edit Shader Passes"
+            _ = try await host.applyCommand(.batch(commands: [
+                .requireRevision(documentID: snapshot.documentID, revision: snapshot.revision),
+                .setShaderAOVs(outputs)
+            ], label: label), label: label)
+        }
+        let entries: [JSONValue] = outputs.map { pass in
+            var fields: [String:JSONValue] = ["name": .string(pass.name), "kind": .string(pass.kind.rawValue),
+                                              "source": .string(pass.source.rawValue)]
+            if let id = pass.materialID { fields["material"] = .string(id.uuidString) }
+            if let node = pass.nodeID { fields["nodeID"] = .string(node) }
+            return .object(fields)
+        }
+        return .json(.object(["outputs": .array(entries)]))
     }
 
     private func handleRigExtrudeBone(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
