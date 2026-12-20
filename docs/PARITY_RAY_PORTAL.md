@@ -33,3 +33,31 @@ cmp /tmp/portal.json Fixtures/Parity/RayPortal/reference.json
 Two CPU captures matched byte for byte. The Cycles probe uses 8×8 orthographic frames with one sample, zero ordinary bounces and eight transparent bounces. The native probe uses 32×32 frames with one sample and one ordinary surface evaluation. Flat emitters and uniform regions isolate the transport behavior. The maximum native CPU absolute channel error across combined RGBA and emission RGB was zero over nine center samples. The cases cover unlinked inputs, a fixed exit, a relative exit, zero direction, an angled redirect, reversal, a transparent miss, a cycle and a two-portal chain. A separate Cycles control reduced transparent bounces to one and stopped that chain.
 
 `RayPortalTests` also verifies eight versus nine crossings, crop, checkpoint resume and invalidation after edits. `PortalMetalTests` runs the same transport checks on hardware with ray tracing. On M4 Pro the Metal test passed the same nine center comparisons within 0.00001 per channel and the eight- and nine-crossing limits. These checks use uniform targets and do not cover arbitrary materials or off-center samples. `RayPortalProgramTests`, `RayPortalStorageTests`, `RayPortalToolTests` and `RayPortalExchangeTests` cover validation, persistence, undo, automation and export losses.
+
+## Elsewhere
+
+[Watch Sol](milestones/Elsewhere.mp4) · [View the still](milestones/Elsewhere.png) · [Open the native scene](milestones/Elsewhere.macpoly)
+
+The arch sits in front of an opaque terracotta wall. Its material shifts hit positions 32 m along X and sends the rays along negative Z toward a separate set of hills, water, sun and birds. The shot animates the camera, sun, flock and glints over 72 frames at 24 fps. Use path tracing to see through the arch. Both geometry sets and the shader graph are in the package.
+
+Build Release first. Generate a fresh scene with `bash Scripts/Parity/elsewhere.sh .build/new-gallery Release` or render the published package as follows. Use a new output directory. To check restart, repeat the still command with the same checkpoint folder and a different PNG filename.
+
+```sh
+cli=.build/DerivedData/Build/Products/Release/macpoly
+scene=docs/milestones/Elsewhere.macpoly
+out=.build/gallery-check
+mkdir "$out"
+"$cli" render-tiles "$scene" --frame 46 --width 1600 --height 1080 --spp 160 --bounces 8 \
+  --tile-size 192 --checkpoint-dir "$out/tiles" --output "$out/print.png" --json > "$out/print.json"
+"$cli" render "$scene" --clip Sol --range 0:71 --width 960 --height 648 --format mp4 \
+  --engine pathtracer --spp 24 --bounces 5 --output "$out/passage.mp4"
+for engine in cpu metal
+do
+  "$cli" render-tiles "$scene" --output "$out/$engine.exr" --engine "$engine" \
+    --width 400 --height 270 --frame 46 --tile-size 128 --no-denoise --bounces 4 \
+    --passes --spp 8 --json > "$out/$engine-passes.json"
+done
+"$py" Scripts/Parity/elsewhere_verify.py "$out"
+```
+
+Use Blender’s bundled Python for `py`. The independent EXR reader checks the material-specific Solar RGBA and scene-wide Polish X passes. Solar records the sun beyond the portal. Both renderers returned linear RGB (5.9, 3.94, 1.33) times coverage within 0.000002. CPU recorded 1,550 nonzero pixels and Metal 1,554. Their summed coverages were 1,497.625 and 1,496.5 respectively. Polish peaked at 0.90 and was zero at the sampled sun center. The still needed three tile retries. Replaying all 54 checkpoints reproduced the identical PNG. FFmpeg decoded 72 distinct movie frames.
