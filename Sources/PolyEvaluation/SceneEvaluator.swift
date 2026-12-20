@@ -264,15 +264,21 @@ public final class SceneEvaluator: Sendable {
             } else {
                 stackKeyBaseHash = baseMeshHash
             }
-            // V9.0 Build live ModifierSceneContext if any enabled Boolean modifier references a scene target object
+            // V9.0/V9.3 Build live ModifierSceneContext if any enabled Boolean or ParticleEmitter modifier needs live targets/time
             let modSceneCtx: ModifierSceneContext? = {
                 var neededIDs: [ObjectID] = []
+                var needsTime = false
                 for mod in meshData.modifiers where mod.enabled {
-                    if case .boolean(_, let tid) = mod.kind, let tid, tid != oid {
-                        neededIDs.append(tid)
+                    switch mod.kind {
+                    case .boolean(_, let tid):
+                        if let tid, tid != oid { neededIDs.append(tid) }
+                    case .particleEmitter:
+                        needsTime = true
+                    default:
+                        break
                     }
                 }
-                guard !neededIDs.isEmpty else { return nil }
+                guard !neededIDs.isEmpty || needsTime else { return nil }
                 var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
                 for tid in neededIDs {
                     if let targetObj = snapshot.objects[tid],
@@ -286,7 +292,7 @@ public final class SceneEvaluator: Sendable {
                         )
                     }
                 }
-                return ModifierSceneContext(hostWorldMatrix: worldMatrix, targets: targets)
+                return ModifierSceneContext(hostWorldMatrix: worldMatrix, targets: targets, timeSeconds: timeSeconds)
             }()
 
             let stackKey = ModifierStackEvaluator.contentKey(

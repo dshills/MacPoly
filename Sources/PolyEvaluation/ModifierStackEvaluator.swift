@@ -139,10 +139,12 @@ public struct ModifierTargetMeshInfo: Sendable {
 public struct ModifierSceneContext: Sendable {
     public let hostWorldMatrix: simd_double4x4
     public let targets: [ObjectID: ModifierTargetMeshInfo]
+    public let timeSeconds: Double
 
-    public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo]) {
+    public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo], timeSeconds: Double = 0.0) {
         self.hostWorldMatrix = hostWorldMatrix
         self.targets = targets
+        self.timeSeconds = timeSeconds
     }
 }
 
@@ -310,6 +312,18 @@ public struct ModifierStackEvaluator: Sendable {
                 feedInt64(Int64(steps))
                 feedDouble(screwOffset)
                 feedTag(axis.rawValue)
+
+            case .hairStrands(let count, let length, let rootR, let segs, let grav, let curl, let seed, let keep):
+                feedTag("hairStrands")
+                feedInt64(Int64(count)); feedDouble(length); feedDouble(rootR); feedInt64(Int64(segs))
+                feedDouble(grav); feedDouble(curl); feedInt64(Int64(bitPattern: seed)); feedBool(keep)
+
+            case .particleEmitter(let preset, let count, let speed, let spread, let grav, let pSize, let life, let seed, let keep):
+                feedTag("particleEmitter")
+                feedTag(preset.rawValue)
+                feedInt64(Int64(count)); feedDouble(speed); feedDouble(spread); feedDouble(grav)
+                feedDouble(pSize); feedDouble(life); feedInt64(Int64(bitPattern: seed)); feedBool(keep)
+                feedDouble(sceneContext?.timeSeconds ?? 0.0)
             }
         }
 
@@ -783,6 +797,45 @@ public struct ModifierStackEvaluator: Sendable {
 
         case .screw(let angleDegrees, let steps, let screwOffset, let axis):
             return applyScrewModifier(mesh: mesh, modifier: modifier, angleDegrees: angleDegrees, steps: steps, screwOffset: screwOffset, axis: axis, maxTriangles: maxTriangles)
+
+        case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, let seed, let keepBase):
+            switch HairStrandBuilder.generateStrands(
+                on: mesh,
+                count: count,
+                length: length,
+                rootRadius: rootRadius,
+                segments: segments,
+                gravity: gravity,
+                curl: curl,
+                seed: seed,
+                keepBaseMesh: keepBase
+            ) {
+            case .success(let out):
+                return .success(mesh: out, diagnostics: [])
+            case .failure(let err):
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+            }
+
+        case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            let tSec = sceneContext?.timeSeconds ?? 0.0
+            switch ParticleEmitterBuilder.generateParticles(
+                from: mesh,
+                preset: preset,
+                count: count,
+                speed: speed,
+                spreadDegrees: spreadDegrees,
+                gravity: gravity,
+                particleSize: particleSize,
+                lifetime: lifetime,
+                timeSeconds: tSec,
+                seed: seed,
+                keepBaseMesh: keepBase
+            ) {
+            case .success(let out):
+                return .success(mesh: out, diagnostics: [])
+            case .failure(let err):
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+            }
         }
     }
 

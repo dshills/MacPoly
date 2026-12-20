@@ -2195,6 +2195,27 @@ public enum PackageCodec {
             obj["steps"] = .int64(Int64(steps))
             obj["screwOffset"] = .double(screwOffset)
             obj["axis"] = .string(axis.rawValue)
+        case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, let seed, let keepBase):
+            obj["type"] = .string("hairStrands")
+            obj["count"] = .int64(Int64(count))
+            obj["length"] = .double(length)
+            obj["rootRadius"] = .double(rootRadius)
+            obj["segments"] = .int64(Int64(segments))
+            obj["gravity"] = .double(gravity)
+            obj["curl"] = .double(curl)
+            obj["seed"] = .int64(Int64(bitPattern: seed))
+            obj["keepBase"] = .bool(keepBase)
+        case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            obj["type"] = .string("particleEmitter")
+            obj["preset"] = .string(preset.rawValue)
+            obj["count"] = .int64(Int64(count))
+            obj["speed"] = .double(speed)
+            obj["spreadDegrees"] = .double(spreadDegrees)
+            obj["gravity"] = .double(gravity)
+            obj["particleSize"] = .double(particleSize)
+            obj["lifetime"] = .double(lifetime)
+            obj["seed"] = .int64(Int64(bitPattern: seed))
+            obj["keepBase"] = .bool(keepBase)
         }
         return .object(obj)
     }
@@ -2320,6 +2341,27 @@ public enum PackageCodec {
             let offset = obj["screwOffset"]?.doubleValue ?? 0.0
             let axis = obj["axis"]?.stringValue.flatMap { Axis3D(rawValue: $0) } ?? .y
             kind = .screw(angleDegrees: angle, steps: steps, screwOffset: offset, axis: axis)
+        case "hairStrands":
+            let count = Int(obj["count"]?.int64Value ?? 240)
+            let length = obj["length"]?.doubleValue ?? 0.45
+            let rootR = obj["rootRadius"]?.doubleValue ?? 0.025
+            let segs = Int(obj["segments"]?.int64Value ?? 4)
+            let grav = obj["gravity"]?.doubleValue ?? 0.28
+            let curl = obj["curl"]?.doubleValue ?? 0.12
+            let seed = UInt64(bitPattern: obj["seed"]?.int64Value ?? 42)
+            let keep = obj["keepBase"]?.boolValue ?? true
+            kind = .hairStrands(count: count, length: length, rootRadius: rootR, segments: segs, gravity: grav, curl: curl, seed: seed, keepBase: keep)
+        case "particleEmitter":
+            let preset = obj["preset"]?.stringValue.flatMap(ParticlePresetKind.init(rawValue:)) ?? .fountain
+            let count = Int(obj["count"]?.int64Value ?? 160)
+            let speed = obj["speed"]?.doubleValue ?? 3.2
+            let spread = obj["spreadDegrees"]?.doubleValue ?? 28.0
+            let grav = obj["gravity"]?.doubleValue ?? -9.8
+            let pSize = obj["particleSize"]?.doubleValue ?? 0.09
+            let life = obj["lifetime"]?.doubleValue ?? 2.4
+            let seed = UInt64(bitPattern: obj["seed"]?.int64Value ?? 101)
+            let keep = obj["keepBase"]?.boolValue ?? false
+            kind = .particleEmitter(preset: preset, count: count, speed: speed, spreadDegrees: spread, gravity: grav, particleSize: pSize, lifetime: life, seed: seed, keepBase: keep)
         default:
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
         }
@@ -3061,6 +3103,12 @@ public enum PackageCodec {
             dict["speedDegreesPerSecond"] = .double(speed)
             dict["axis"] = .string(axis.rawValue)
             dict["phaseDegrees"] = .double(phase)
+        case .followPath(let controlPoints, let cyclic, let speed, let phase, let align):
+            dict["controlPoints"] = .array(controlPoints.map { .vec3($0) })
+            dict["cyclic"] = .bool(cyclic)
+            dict["speed"] = .double(speed)
+            dict["phase"] = .double(phase)
+            dict["alignToTangent"] = .bool(align)
         }
         return .object(dict)
     }
@@ -3118,6 +3166,21 @@ public enum PackageCodec {
             let ax = d["axis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y
             let ph = d["phaseDegrees"]?.doubleValue ?? 0.0
             kind = .orbitAround(targetObjectID: targetID, radius: r, speedDegreesPerSecond: sp, axis: ax, phaseDegrees: ph)
+        case "followPath":
+            var pts: [SIMD3<Double>] = []
+            if let arr = d["controlPoints"]?.arrayValue {
+                for item in arr {
+                    if let c = item.arrayValue, c.count == 3,
+                       let x = c[0].doubleValue, let y = c[1].doubleValue, let z = c[2].doubleValue {
+                        pts.append(SIMD3<Double>(x, y, z))
+                    }
+                }
+            }
+            let cyclic = d["cyclic"]?.boolValue ?? false
+            let speed = d["speed"]?.doubleValue ?? 0.2
+            let phase = d["phase"]?.doubleValue ?? 0.0
+            let align = d["alignToTangent"]?.boolValue ?? true
+            kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
         default:
             return nil
         }

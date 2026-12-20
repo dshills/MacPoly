@@ -1773,6 +1773,14 @@ public enum DocumentReducer {
             guard angleDegrees.isFinite, abs(angleDegrees) <= 3600.0, (3...128).contains(steps), screwOffset.isFinite, abs(screwOffset) <= 100.0 else {
                 throw PolyCoreError.invalidOperation("Screw requires angle in [-3600, 3600]°, steps in 3...128, and finite offset.")
             }
+        case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, _, _):
+            guard (4...2500).contains(count), length.isFinite, length > 0.01, rootRadius.isFinite, rootRadius > 0.001, (2...8).contains(segments), gravity.isFinite, curl.isFinite else {
+                throw PolyCoreError.invalidOperation("Hair strands require count 4..2500, positive length/radius, and segments 2..8.")
+            }
+        case .particleEmitter(_, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, _, _):
+            guard (4...1200).contains(count), speed.isFinite, spreadDegrees.isFinite, gravity.isFinite, particleSize.isFinite, particleSize > 0.002, lifetime.isFinite, lifetime > 0.1 else {
+                throw PolyCoreError.invalidOperation("Particle emitter requires count 4..1200, positive size/lifetime, and finite physics parameters.")
+            }
         }
     }
 

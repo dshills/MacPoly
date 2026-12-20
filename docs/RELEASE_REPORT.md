@@ -1,7 +1,7 @@
-# MacPoly 9.2 Release Verification Report
+# MacPoly 9.3 Release Verification Report
 
 **Date:** 20 December 2026  
-**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.2  
+**Baseline:** `SPEC.md` 1.0 · `PLAN.md` M0–M11 · `ACCEPTANCE.md` T00–T22 · Post-1.0 Releases V1.1–V9.3  
 **Machine:** Apple M4 Pro (arm64, 14 CPU cores, 20 GPU cores, 64.0 GiB unified memory)  
 **OS:** macOS 27.2.1 (Build `26B131`)  
 **Toolchain:** Xcode 27.2 (`27B52`) · macOS SDK `27.2` · Apple Swift `6.4.2` (strict concurrency) · XcodeGen `2.49.1`
@@ -150,6 +150,7 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - `Examples/NonDestructiveModifierAtelier.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX + Kodak 2383** Path-Traced `.png`) — **65th Flagship Showcase celebrating MacPoly V9.0 (Blender Non-Destructive Modifier Stack Parity — 13 Live Modifiers!)**: five museum pedestals showcasing live non-destructive **Cross-Object CSG Boolean Difference** (Brushed Rose-Gold cube carved cleanly by a hidden sphere cutter with automatic cutter-motion cache invalidation), **Wireframe Hexagonal Struts** (Cyan Titanium geodesic strut cage), **Helical Screw / Lathe Revolution** (24k Gold helical spire), **Subdivide + 3D Noise Displace + Laplacian Smooth** (organic Imperial Jade totem), and **Voxel Remesh + QEM Decimate** (iridescent Cobalt Titanium faceted torus).
 - `Examples/EditModeCrystalSculptureStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **AgX** Path-Traced `.png`) — **66th Flagship Showcase celebrating MacPoly V9.1 (Blender Edit-Mode & Proportional Editing Parity · 263 Native MCP Tools!)**: museum gallery beneath an iridescent titanium **Proportional-Edited Wave Canopy** (`smooth` + `sphere` falloffs + live Solidify), featuring a **Spike-Poked Starburst Gold Crystal** (`mesh_subdivide_faces` + `mesh_poke_faces`), **Circularized Jade Orb** (`mesh_to_sphere` + `mesh_shrink_fatten` + `mesh_smooth_vertices`), **Proportional-Sculpted Crimson Torus**, and **Symmetrized Sapphire Wing** (`mesh_symmetrize` +X→−X).
 - `Examples/KineticOrreryTrackedCameraStudio.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Cosmic Nebula** Path-Traced `.png`) — **67th Flagship Showcase celebrating MacPoly V9.2 (Blender Animation Constraints & F-Curve Graph Editor Parity · 268 Native MCP Tools!)**: brass-filigree celestial solar orrery driven live by chained **Object Constraints** (`OrbitAround` Ruby/Sapphire/Emerald planets, `CopyLocation` iridescent Saturn ring & solar point light, `TrackTo` Hero Camera & Key Area Light locked onto the bobbing `Ping-Pong` `EaseInOut` Solar Core).
+- `Examples/EnchantedSplineMeadowFountain.macpoly` (+ `.usdz` + 96-spp 8-Bounce **Enchanted Biolum Forest** Path-Traced `.png`) — **68th Flagship Showcase celebrating MacPoly V9.3 (Blender 3D Curves/Splines, Groomed Hair/Fur/Grass & Live Physics Particle Emitters · 15 Live Modifiers · 272 Native MCP Tools!)**: 56,316-triangle enchanted garden rendered in 1.79 s showcasing watertight **3D Beveled Catmull-Rom Spline** Gold Arch & intertwining Cyan Vine, **Procedural Hair/Fur/Grass Modifier (#14)** emerald meadow grass beds & twin golden fur topiaries (2,000+ tapered curved strands), **Live Time-Animated Particle Emitter Modifier (#15)** ballistic crystal fountain & swirling golden fireflies, and a **Follow-Path + Track-To** cinema camera.
 - `Examples/Windmill.glb` — SHA-256 `ea67549d5bb87006a9625d41d0fd8f40d93113a055f3ff11826bf175561495cb` (9/9 Windmill animation oracle frames `0.0 m` / `0.0°` error, terminal key at `t = 2.0 s`).
 - `Examples/Windmill.usdz` — SHA-256 `f1d0f38f316e819c26fe45e0e0ea45a2856e7d35e12fab479aad3c360e9abb69` (64-byte-aligned uncompressed Quick Look / RealityKit USDZ archive with `UsdPreviewSurface`, embedded PNG texture, and animated rotor `timeSamples`).
 - `Examples/Tower.obj` — SHA-256 `bdd55047a50cb21f113c6404948f9d749c4401c1fa68669f292e9a2cb18c8ff7` (exact `2.0 × 4.0 × 2.0 m` bounds resting on `Y = 0`, positive signed volume `14.874832 m³`).
@@ -237,3 +238,14 @@ Measured via `./Scripts/benchmark.sh` (`.build/reports/benchmark.json`):
 - **268 Native MCP Tools (`MCPTools.swift`)**: Added `constraint_add`, `constraint_list`, `constraint_remove`, `fcurve_apply_easing`, and `fcurve_set_extrapolation`.
 - **67th Visually-Verified Flagship Showcase**: `Examples/KineticOrreryTrackedCameraStudio.macpoly` (+ `.usdz` + 96-spp `.png`).
 - **Verification**: Full `./Scripts/check.sh all` — **100% PASS** (`1m28s`, zero failures) including `testV92BlenderParityObjectConstraintsAndFCurveEasingExtrapolation268Tools`.
+
+---
+
+## 13. MacPoly V9.3 — Blender Functional Parity Phase P4: 3D Spline Curves, Hair/Fur Grooming & Particle Emitters (15 Live Modifiers · 272 MCP Tools)
+
+- **First-Class 3D Catmull-Rom / Bezier Spline Curves (`CurvesHairParticles.swift`, `MCPTools.swift`)**: Watertight rotation-minimizing Bishop-frame beveled 3D tubular curves with arbitrary control points, cyclic loop toggle, `profileSides`, `subdivisionsPerSegment`, and independent start/end taper, plus a live **`Follow Path`** spline animation constraint (`ObjectConstraintKind.followPath`).
+- **Live Non-Destructive Hair / Fur / Grass Grooming Modifier #14 (`CurvesHairParticles.swift`, `ModifierStackEvaluator.swift`, `PackageSchema.swift`, `InspectorView.swift`)**: Uniform area-weighted CDF surface distribution of tapered, gravity-draped, curled 3D watertight hair/fur/grass prisms with live Inspector sliders and full `.macpoly` v1.0 persistence.
+- **Live Time-Animated Physics Particle Emitter Modifier #15 (`CurvesHairParticles.swift`, `ModifierStackEvaluator.swift`, `SceneEvaluator.swift`, `InspectorView.swift`)**: Deterministic 5-preset particle simulator (`Water Fountain`, `Welding Sparks`, `Gentle Snowfall`, `Rising Embers`, `Floating Fireflies`) driven live by `ModifierSceneContext.timeSeconds` with automatic per-frame cache invalidation.
+- **272 Native MCP Tools (`MCPTools.swift`)**: Added `object_add_spline_curve`, `object_add_hair_fur`, `object_add_particle_emitter`, and `constraint_add_follow_path`.
+- **68th Visually-Verified Flagship Showcase**: `Examples/EnchantedSplineMeadowFountain.macpoly` (+ `.usdz` + 96-spp `.png`).
+- **Verification**: Full `./Scripts/check.sh all` — **100% PASS** (`1m39s`, zero failures) including `testV93BlenderParitySplineCurvesHairFurParticleEmittersFollowPath272Tools`.

@@ -4095,6 +4095,78 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object", "extrapolation"]
             )
+        ),
+        // V9.3 Blender Parity 3D Spline Curves, Groomed Hair/Fur/Grass & Live Particle Emitters (272 Native MCP Tools!)
+        MCPToolSchema(
+            name: "object_add_spline_curve",
+            description: "Create a smooth 3D Catmull-Rom / Bezier spline tube object with watertight Bishop frames, bevel radius, cyclic closed loop, and optional start/end taper.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "name": MCPSchemaBuilder.string("Object name (default SplineCurve)."),
+                    "controlPoints": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D control point [x,y,z]"), description: "Array of at least 2 3D control points [[x,y,z], ...]."),
+                    "bevelRadius": MCPSchemaBuilder.number("Tube bevel radius in meters (default 0.08)."),
+                    "profileSides": MCPSchemaBuilder.integer("Cross-section sides 3..32 (default 12)."),
+                    "subdivisionsPerSegment": MCPSchemaBuilder.integer("Smoothness subdivisions per control segment 2..32 (default 10)."),
+                    "cyclic": MCPSchemaBuilder.boolean("Close spline into a smooth continuous loop (default false)."),
+                    "taperStart": MCPSchemaBuilder.number("Start radius scale factor (default 1.0)."),
+                    "taperEnd": MCPSchemaBuilder.number("End radius scale factor (default 1.0)."),
+                    "material": MCPSchemaBuilder.string("Optional material name or UUID."),
+                    "translation": MCPSchemaBuilder.vec3("Optional world position [x,y,z].")
+                ],
+                required: ["controlPoints"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_hair_fur",
+            description: "Attach a live non-destructive Procedural Hair / Fur / Grass Strand Grooming modifier (#14) to any mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Host mesh object name or UUID."),
+                    "count": MCPSchemaBuilder.integer("Strand count 4..2500 (default 320)."),
+                    "length": MCPSchemaBuilder.number("Strand length in meters (default 0.45)."),
+                    "rootRadius": MCPSchemaBuilder.number("Base radius of each strand in meters (default 0.025)."),
+                    "segments": MCPSchemaBuilder.integer("Segments per strand 2..8 (default 4)."),
+                    "gravity": MCPSchemaBuilder.number("Downward gravity droop strength (default 0.28)."),
+                    "curl": MCPSchemaBuilder.number("Organic wave/curl amplitude (default 0.14)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic random seed (default 42)."),
+                    "keepBase": MCPSchemaBuilder.boolean("Keep host emitter surface visible underneath strands (default true).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "object_add_particle_emitter",
+            description: "Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Emitter mesh object name or UUID."),
+                    "preset": MCPSchemaBuilder.string("Particle physics preset.", enumValues: ["fountain", "sparks", "snow", "embers", "fireflies"]),
+                    "count": MCPSchemaBuilder.integer("Particle count 4..1200 (default 180)."),
+                    "speed": MCPSchemaBuilder.number("Initial emission velocity in m/s (default 3.4)."),
+                    "spreadDegrees": MCPSchemaBuilder.number("Emission cone half-angle in degrees (default 28)."),
+                    "gravity": MCPSchemaBuilder.number("Vertical gravity acceleration m/s^2 (default -9.8)."),
+                    "particleSize": MCPSchemaBuilder.number("Particle radius in meters (default 0.09)."),
+                    "lifetime": MCPSchemaBuilder.number("Particle lifetime in seconds (default 2.4)."),
+                    "seed": MCPSchemaBuilder.integer("Deterministic random seed (default 101)."),
+                    "keepBase": MCPSchemaBuilder.boolean("Keep emitter base geometry visible (default false).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "constraint_add_follow_path",
+            description: "Attach a live 3D Catmull-Rom Follow-Path spline constraint to any camera, light, or mesh object.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Object or camera name or UUID."),
+                    "controlPoints": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D path point [x,y,z]"), description: "Array of 3D path control points."),
+                    "cyclic": MCPSchemaBuilder.boolean("Loop path continuously (default true)."),
+                    "speed": MCPSchemaBuilder.number("Normalized path speed in loops per second (default 0.25)."),
+                    "phase": MCPSchemaBuilder.number("Starting normalized path offset 0..1 (default 0.0)."),
+                    "alignToTangent": MCPSchemaBuilder.boolean("Align object -Z forward along spline tangent (default true).")
+                ],
+                required: ["object", "controlPoints"]
+            )
         )
     ]
 
@@ -4520,6 +4592,12 @@ internal struct MCPToolRegistry: Sendable {
             case "constraint_remove": return try await handleConstraintRemove(arguments)
             case "fcurve_apply_easing": return try await handleFCurveApplyEasing(arguments)
             case "fcurve_set_extrapolation": return try await handleFCurveSetExtrapolation(arguments)
+
+            // V9.3 Blender Parity Curves, Hair/Fur & Live Particle Emitters (272 Native MCP Tools!)
+            case "object_add_spline_curve": return try await handleObjectAddSplineCurve(arguments)
+            case "object_add_hair_fur": return try await handleObjectAddHairFur(arguments)
+            case "object_add_particle_emitter": return try await handleObjectAddParticleEmitter(arguments)
+            case "constraint_add_follow_path": return try await handleConstraintAddFollowPath(arguments)
 
             default:
                 return .error(
@@ -17088,6 +17166,157 @@ internal struct MCPToolRegistry: Sendable {
             "clipID": .string(clip.id.uuidString),
             "trackID": .string(track.id.uuidString),
             "extrapolation": .string(extrap.rawValue)
+        ]))
+    }
+
+    // MARK: - V9.3 3D Spline Curves, Groomed Hair/Fur & Live Particle Emitter Handlers
+
+    private func parseVec3Array(_ key: String, in args: [String: JSONValue]) throws -> [SIMD3<Double>] {
+        guard case .array(let items) = args[key] else {
+            throw MCPToolError(code: "MISSING_CONTROL_POINTS", message: "Parameter '\(key)' must be an array of [x,y,z] points.")
+        }
+        let pts = items.compactMap(\.vec3Value)
+        guard pts.count >= 2 else {
+            throw MCPToolError(code: "INSUFFICIENT_POINTS", message: "'\(key)' requires at least 2 valid [x,y,z] control points.")
+        }
+        return pts
+    }
+
+    private func handleObjectAddSplineCurve(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let pts = try parseVec3Array("controlPoints", in: args)
+        let bevelRadius = args["bevelRadius"]?.doubleValue ?? 0.08
+        let profileSides = Int(args["profileSides"]?.intValue ?? 12)
+        let subs = Int(args["subdivisionsPerSegment"]?.intValue ?? 10)
+        let cyclic = args["cyclic"]?.boolValue ?? false
+        let taperStart = args["taperStart"]?.doubleValue ?? 1.0
+        let taperEnd = args["taperEnd"]?.doubleValue ?? 1.0
+        let name = makeUniqueName(base: args["name"]?.stringValue ?? "SplineCurve", in: snapshot)
+
+        let mesh = try SplineCurveBuilder.buildBeveledSpline(
+            controlPoints: pts,
+            bevelRadius: bevelRadius,
+            profileSides: profileSides,
+            subdivisionsPerSegment: subs,
+            cyclic: cyclic,
+            taperStart: taperStart,
+            taperEnd: taperEnd
+        ).get()
+
+        var matID: MaterialID? = snapshot.materials.keys.sorted().first
+        if let matRef = args["material"]?.stringValue, !matRef.isEmpty {
+            matID = try resolveMaterial(matRef, in: snapshot).id
+        }
+        let translation = args["translation"]?.vec3Value ?? .zero
+        let obj = SceneObject(
+            name: name,
+            collectionID: snapshot.rootCollectionID,
+            transform: Transform(translation: translation),
+            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [matID]))
+        )
+        _ = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: "\(name)_Mesh"), label: "Add 3D Spline Curve")
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "name": .string(obj.name),
+            "controlPointCount": .int(Int64(pts.count)),
+            "cyclic": .bool(cyclic),
+            "vertexCount": .int(Int64(mesh.vertexCount)),
+            "faceCount": .int(Int64(mesh.faceCount))
+        ]))
+    }
+
+    private func handleObjectAddHairFur(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let count = Int(args["count"]?.intValue ?? 320)
+        let length = args["length"]?.doubleValue ?? 0.45
+        let rootRadius = args["rootRadius"]?.doubleValue ?? 0.025
+        let segments = Int(args["segments"]?.intValue ?? 4)
+        let gravity = args["gravity"]?.doubleValue ?? 0.28
+        let curl = args["curl"]?.doubleValue ?? 0.14
+        let seed = UInt64(max(1, args["seed"]?.intValue ?? 42))
+        let keepBase = args["keepBase"]?.boolValue ?? true
+
+        let mod = ModifierSpec(kind: .hairStrands(
+            count: count,
+            length: length,
+            rootRadius: rootRadius,
+            segments: segments,
+            gravity: gravity,
+            curl: curl,
+            seed: seed,
+            keepBase: keepBase
+        ))
+        _ = try await host.applyCommand(.addModifier(objectID: obj.id, modifier: mod), label: "Add Hair / Fur / Grass")
+        return .json(.object([
+            "modifierID": .string(mod.id.uuidString),
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "strandCount": .int(Int64(count)),
+            "length": .double(length)
+        ]))
+    }
+
+    private func handleObjectAddParticleEmitter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let presetStr = (args["preset"]?.stringValue ?? "fountain")
+        guard let preset = ParticlePresetKind(rawValue: presetStr) else {
+            throw MCPToolError(code: "INVALID_PARTICLE_PRESET", message: "Unknown particle preset '\(presetStr)'.")
+        }
+        let count = Int(args["count"]?.intValue ?? 180)
+        let speed = args["speed"]?.doubleValue ?? 3.4
+        let spread = args["spreadDegrees"]?.doubleValue ?? 28.0
+        let gravity = args["gravity"]?.doubleValue ?? -9.8
+        let pSize = args["particleSize"]?.doubleValue ?? 0.09
+        let lifetime = args["lifetime"]?.doubleValue ?? 2.4
+        let seed = UInt64(max(1, args["seed"]?.intValue ?? 101))
+        let keepBase = args["keepBase"]?.boolValue ?? false
+
+        let mod = ModifierSpec(kind: .particleEmitter(
+            preset: preset,
+            count: count,
+            speed: speed,
+            spreadDegrees: spread,
+            gravity: gravity,
+            particleSize: pSize,
+            lifetime: lifetime,
+            seed: seed,
+            keepBase: keepBase
+        ))
+        _ = try await host.applyCommand(.addModifier(objectID: obj.id, modifier: mod), label: "Add Particle Emitter")
+        return .json(.object([
+            "modifierID": .string(mod.id.uuidString),
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "preset": .string(preset.rawValue),
+            "particleCount": .int(Int64(count))
+        ]))
+    }
+
+    private func handleConstraintAddFollowPath(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
+        let pts = try parseVec3Array("controlPoints", in: args)
+        let cyclic = args["cyclic"]?.boolValue ?? true
+        let speed = args["speed"]?.doubleValue ?? 0.25
+        let phase = args["phase"]?.doubleValue ?? 0.0
+        let align = args["alignToTangent"]?.boolValue ?? true
+
+        let constraint = ObjectConstraint(kind: .followPath(
+            controlPoints: pts,
+            cyclic: cyclic,
+            speed: speed,
+            phase: phase,
+            alignToTangent: align
+        ))
+        _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add Follow Path")
+        return .json(.object([
+            "constraintID": .string(constraint.id.uuidString),
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "controlPointCount": .int(Int64(pts.count)),
+            "cyclic": .bool(cyclic)
         ]))
     }
 

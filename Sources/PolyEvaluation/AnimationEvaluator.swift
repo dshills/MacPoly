@@ -1104,6 +1104,16 @@ public enum ConstraintEvaluator {
                         let upRef = upAxis.unitVector
                         let lookRot = buildTrackToQuaternion(aimDir: aimDir, trackAxis: trackAxis, upRef: upRef)
                         rot = Quatd.slerp(rot, lookRot, t: w)
+
+                    case .followPath(let controlPoints, let cyclic, let speed, let phase, let alignToTangent):
+                        guard controlPoints.count >= 2 else { continue }
+                        let t = phase + speed * timeSeconds
+                        let (pt, tan) = SplineCurveBuilder.samplePointAndTangent(controlPoints: controlPoints, cyclic: cyclic, t: t)
+                        pos = pos + (pt - pos) * w
+                        if alignToTangent {
+                            let pathRot = buildTrackToQuaternion(aimDir: tan, trackAxis: .negZ, upRef: SIMD3<Double>(0, 1, 0))
+                            rot = Quatd.slerp(rot, pathRot, t: w)
+                        }
                     }
                 }
                 worldMatrices[oid] = Transform(translation: pos, rotation: rot, scale: scl).matrix

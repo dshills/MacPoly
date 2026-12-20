@@ -215,6 +215,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
     case limitLocation(min: SIMD3<Double>?, max: SIMD3<Double>?)
     case limitRotation(minDegrees: SIMD3<Double>?, maxDegrees: SIMD3<Double>?)
     case orbitAround(targetObjectID: ObjectID?, radius: Double, speedDegreesPerSecond: Double, axis: Axis3D, phaseDegrees: Double)
+    case followPath(controlPoints: [SIMD3<Double>], cyclic: Bool, speed: Double, phase: Double, alignToTangent: Bool)
 
     public var displayName: String {
         switch self {
@@ -225,6 +226,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
         case .limitLocation: return "Limit Location"
         case .limitRotation: return "Limit Rotation"
         case .orbitAround: return "Orbit Around"
+        case .followPath: return "Follow Path"
         }
     }
 
@@ -237,6 +239,7 @@ public enum ObjectConstraintKind: Sendable, Hashable, Codable {
         case .limitLocation: return "limitLocation"
         case .limitRotation: return "limitRotation"
         case .orbitAround: return "orbitAround"
+        case .followPath: return "followPath"
         }
     }
 }

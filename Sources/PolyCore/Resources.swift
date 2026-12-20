@@ -144,6 +144,10 @@ public enum ModifierKind: Sendable, Hashable, Codable {
     case wireframe(thickness: Double, replaceOriginal: Bool)
     /// V9.0 non-destructive helical Screw / Lathe revolution modifier.
     case screw(angleDegrees: Double, steps: Int, screwOffset: Double, axis: Axis3D)
+    /// V9.3 non-destructive procedural Hair / Fur / Grass strand grooming modifier.
+    case hairStrands(count: Int, length: Double, rootRadius: Double, segments: Int, gravity: Double, curl: Double, seed: UInt64, keepBase: Bool)
+    /// V9.3 non-destructive time-animated physics Particle Emitter modifier.
+    case particleEmitter(preset: ParticlePresetKind, count: Int, speed: Double, spreadDegrees: Double, gravity: Double, particleSize: Double, lifetime: Double, seed: UInt64, keepBase: Bool)
 
     public var defaultName: String {
         switch self {
@@ -160,6 +164,8 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .smooth: return "Smooth"
         case .wireframe: return "Wireframe"
         case .screw: return "Screw"
+        case .hairStrands: return "Hair / Fur / Grass"
+        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particles (\(preset.displayName))"
         }
     }
 }

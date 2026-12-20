@@ -695,6 +695,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedTag("wireframe"); feedDouble(thickness); feedBool(replaceOriginal)
                     case .screw(let angle, let steps, let offset, let axis):
                         feedTag("screw"); feedDouble(angle); feedInt64(Int64(steps)); feedDouble(offset); feedString(axis.rawValue)
+                    case .hairStrands(let count, let length, let rootR, let segs, let grav, let curl, let seed, let keep):
+                        feedTag("hairStrands"); feedInt64(Int64(count)); feedDouble(length); feedDouble(rootR); feedInt64(Int64(segs)); feedDouble(grav); feedDouble(curl); feedInt64(Int64(bitPattern: seed)); feedBool(keep)
+                    case .particleEmitter(let preset, let count, let speed, let spread, let grav, let pSize, let life, let seed, let keep):
+                        feedTag("particleEmitter"); feedString(preset.rawValue); feedInt64(Int64(count)); feedDouble(speed); feedDouble(spread); feedDouble(grav); feedDouble(pSize); feedDouble(life); feedInt64(Int64(bitPattern: seed)); feedBool(keep)
                     }
                 }
             case .camera(let cam):

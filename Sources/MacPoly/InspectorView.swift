@@ -792,6 +792,13 @@ public struct InspectorView: View {
                             Button("Screw / Lathe") {
                                 _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .screw(angleDegrees: 360.0, steps: 24, screwOffset: 0.0, axis: .y))))
                             }
+                            Divider()
+                            Button("Hair / Fur / Grass Strands") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .hairStrands(count: 260, length: 0.45, rootRadius: 0.025, segments: 4, gravity: 0.28, curl: 0.12, seed: 42, keepBase: true))))
+                            }
+                            Button("Particle Emitter (Fountain)") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .particleEmitter(preset: .fountain, count: 160, speed: 3.2, spreadDegrees: 28.0, gravity: -9.8, particleSize: 0.09, lifetime: 2.4, seed: 101, keepBase: false))))
+                            }
                         }
                         Section("Deform & Surface") {
                             Button("Simple Deform (Twist)") {
@@ -1300,6 +1307,98 @@ public struct InspectorView: View {
                 }
             ), in: 3...64)
             .font(.caption)
+
+        case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, let seed, let keepBase):
+            HStack {
+                Text("Strands: \(count)").font(.caption.monospacedDigit())
+                Slider(value: Binding(
+                    get: { Double(count) },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .hairStrands(count: Int(v.rounded()), length: length, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: curl, seed: seed, keepBase: keepBase)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 16...1200)
+            }
+            HStack {
+                Text("Length: \(String(format: "%.2fm", length))").font(.caption.monospacedDigit())
+                Slider(value: Binding(
+                    get: { length },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .hairStrands(count: count, length: v, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: curl, seed: seed, keepBase: keepBase)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.05...2.5)
+            }
+            HStack {
+                Text("Curl: \(String(format: "%.2f", curl))").font(.caption.monospacedDigit())
+                Slider(value: Binding(
+                    get: { curl },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .hairStrands(count: count, length: length, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: v, seed: seed, keepBase: keepBase)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.0...1.0)
+            }
+            Toggle("Keep Emitter Surface", isOn: Binding(
+                get: { keepBase },
+                set: { kb in
+                    var copy = modifier
+                    copy.kind = .hairStrands(count: count, length: length, rootRadius: rootRadius, segments: segments, gravity: gravity, curl: curl, seed: seed, keepBase: kb)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ))
+            .font(.caption)
+
+        case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            Picker("Preset", selection: Binding(
+                get: { preset },
+                set: { p in
+                    var copy = modifier
+                    copy.kind = .particleEmitter(preset: p, count: count, speed: speed, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: particleSize, lifetime: lifetime, seed: seed, keepBase: keepBase)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            )) {
+                ForEach(ParticlePresetKind.allCases, id: \.self) { pk in
+                    Text(pk.displayName).tag(pk)
+                }
+            }
+            .controlSize(.mini)
+            HStack {
+                Text("Count: \(count)").font(.caption.monospacedDigit())
+                Slider(value: Binding(
+                    get: { Double(count) },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .particleEmitter(preset: preset, count: Int(v.rounded()), speed: speed, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: particleSize, lifetime: lifetime, seed: seed, keepBase: keepBase)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 16...600)
+            }
+            HStack {
+                Text("Speed: \(String(format: "%.1f", speed))").font(.caption.monospacedDigit())
+                Slider(value: Binding(
+                    get: { speed },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .particleEmitter(preset: preset, count: count, speed: v, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: particleSize, lifetime: lifetime, seed: seed, keepBase: keepBase)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.2...10.0)
+            }
+            HStack {
+                Text("Size: \(String(format: "%.2fm", particleSize))").font(.caption.monospacedDigit())
+                Slider(value: Binding(
+                    get: { particleSize },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .particleEmitter(preset: preset, count: count, speed: speed, spreadDegrees: spreadDegrees, gravity: gravity, particleSize: v, lifetime: lifetime, seed: seed, keepBase: keepBase)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.02...0.5)
+            }
         }
     }
 

@@ -4074,4 +4074,86 @@ final class PolyMCPTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 268, "Expected 268+ native MCP tools in MacPoly V9.2!")
     }
+
+    func testV93BlenderParitySplineCurvesHairFurParticleEmittersFollowPath272Tools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V93CurvesHairParticles")])
+
+        // 1. 3D Cyclic Beveled Spline Curve
+        let splineRes = try await callTool(server: server, name: "object_add_spline_curve", arguments: [
+            "name": .string("RibbonLoop"),
+            "controlPoints": .array([
+                .array([.double(-2), .double(0), .double(0)]),
+                .array([.double(0), .double(2), .double(-1)]),
+                .array([.double(2), .double(0), .double(0)]),
+                .array([.double(0), .double(-1), .double(1)])
+            ]),
+            "bevelRadius": .double(0.12),
+            "cyclic": .bool(true)
+        ])
+        XCTAssertFalse(splineRes.isError, "object_add_spline_curve failed: \(splineRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(splineRes.parsedText?["faceCount"]?.intValue ?? 0, 200)
+
+        // 2. Live Non-Destructive Hair / Fur / Grass Modifier (#14)
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("uvSphere"),
+            "name": .string("FurryOrb"),
+            "radius": .double(0.8)
+        ])
+        let hairRes = try await callTool(server: server, name: "object_add_hair_fur", arguments: [
+            "object": .string("FurryOrb"),
+            "count": .int(120),
+            "length": .double(0.35),
+            "curl": .double(0.18)
+        ])
+        XCTAssertFalse(hairRes.isError, "object_add_hair_fur failed: \(hairRes.parsedText ?? .null)")
+
+        // 3. Live Time-Animated Physics Particle Emitter Modifier (#15)
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("cylinder"),
+            "name": .string("FountainNozzle"),
+            "radius": .double(0.25),
+            "height": .double(0.2)
+        ])
+        let partRes = try await callTool(server: server, name: "object_add_particle_emitter", arguments: [
+            "object": .string("FountainNozzle"),
+            "preset": .string("fountain"),
+            "count": .int(80),
+            "speed": .double(3.5)
+        ])
+        XCTAssertFalse(partRes.isError, "object_add_particle_emitter failed: \(partRes.parsedText ?? .null)")
+
+        // 4. Follow-Path Spline Constraint on Camera
+        let fpRes = try await callTool(server: server, name: "constraint_add_follow_path", arguments: [
+            "object": .string("Camera"),
+            "controlPoints": .array([
+                .array([.double(-5), .double(2), .double(6)]),
+                .array([.double(0), .double(3), .double(8)]),
+                .array([.double(5), .double(2), .double(6)])
+            ]),
+            "cyclic": .bool(true),
+            "speed": .double(0.25)
+        ])
+        XCTAssertFalse(fpRes.isError, "constraint_add_follow_path failed: \(fpRes.parsedText ?? .null)")
+
+        // Evaluate across two frames: particles & follow-path camera MUST advance deterministically!
+        let snap = await host.readSnapshot()
+        let eval = SceneEvaluator()
+        let p0 = eval.evaluate(snapshot: snap, frame: 0, quality: .full)
+        let p24 = eval.evaluate(snapshot: snap, frame: 24, quality: .full)
+
+        let furID = try XCTUnwrap(snap.objects.values.first { $0.name == "FurryOrb" }?.id)
+        let furInst = try XCTUnwrap(p0.instances.first { $0.objectID == furID })
+        let furMesh = try XCTUnwrap(p0.meshes[furInst.contentKey])
+        XCTAssertGreaterThan(furMesh.triangleCount, 1200, "Hair/Fur modifier should generate dense strand geometry")
+
+        let nozID = try XCTUnwrap(snap.objects.values.first { $0.name == "FountainNozzle" }?.id)
+        let noz0 = try XCTUnwrap(p0.instances.first { $0.objectID == nozID })
+        let noz24 = try XCTUnwrap(p24.instances.first { $0.objectID == nozID })
+        XCTAssertNotEqual(noz0.contentKey, noz24.contentKey, "Animated particle emitter must update mesh cache between frames")
+        XCTAssertGreaterThan(simd_length(p24.activeCamera.position - p0.activeCamera.position), 0.5, "Follow-Path camera must glide along spline")
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 272, "Expected 272+ native MCP tools in MacPoly V9.3!")
+    }
 }
