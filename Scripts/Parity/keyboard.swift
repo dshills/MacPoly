@@ -300,6 +300,54 @@ struct KeyboardSmoke {
         try require(!editor.canUndo && !NSApp.isActive, "History recall executed code or activated the host")
     }
 
+    static func checkMeshMenu() throws {
+        let document = MacPolyDocument()
+        let controller = StudioWindowController(document:document)
+        let state = document.editorState
+        let initial = state.committedSnapshot
+        let menu = MainMenuBuilder.buildMainMenu(appDelegate:AppDelegate())
+        func find(_ name:String, under menu:NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.title == name { return item }
+                if let sub = item.submenu, let result = find(name,under:sub) { return result }
+            }
+            return nil
+        }
+        func command(_ name:String) throws -> NSMenuItem {
+            guard let item = find(name,under:menu), item.action != nil else { throw Failure("Missing menu action "+name) }
+            return item
+        }
+        let smooth = try command("Shade Smooth")
+        let sharp = try command("Mark Sharp")
+        let sides = try command("Faces by Sides…")
+        let extrude = try command("Extrude Individual Faces")
+        try require(!controller.validateMenuItem(smooth) && !controller.validateMenuItem(sides),
+                    "Mesh controls available in Object mode")
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.face)
+        state.selectAll()
+        try require(controller.validateMenuItem(smooth) && controller.validateMenuItem(extrude)
+                    && !controller.validateMenuItem(sharp), "Face menu scope failed")
+        controller.meshShading(smooth)
+        try require(state.canUndo && state.activeMeshHandle?.faces.allSatisfy { $0.flags & 1 != 0 } == true,
+                    "Shading action did not update all selected faces")
+        _ = try state.performUndoThrowing()
+        try require(state.committedSnapshot.semanticHash() == initial.semanticHash(),"Shading undo changed the model")
+        controller.meshExtrudeIndividual(extrude)
+        try require(state.hasActivePreview && !controller.validateMenuItem(smooth),"Preview lost modal ownership")
+        state.cancelModalSession()
+        state.setComponentDomain(.edge)
+        state.selectAll()
+        try require(controller.validateMenuItem(sharp) && !controller.validateMenuItem(smooth),"Edge menu scope failed")
+        controller.meshShading(sharp)
+        try require(state.activeMeshHandle?.edges.allSatisfy { $0.flags & 1 != 0 } == true,"Sharp edge command failed")
+        _ = try state.performUndoThrowing()
+        controller.selectMeshTopology(try command("Non-Manifold"))
+        try require(state.selection.totalComponentCount == 0 && !state.canUndo &&
+                    state.committedSnapshot.semanticHash() == initial.semanticHash(),"Cube selection or undo failed")
+        try require(!NSApp.isActive,"Modeling smoke activated application")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -317,6 +365,7 @@ struct KeyboardSmoke {
         let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
+        try checkMeshMenu()
         try checkProject(scene)
         try checkConsole()
         try checkDocumentText()
@@ -376,7 +425,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

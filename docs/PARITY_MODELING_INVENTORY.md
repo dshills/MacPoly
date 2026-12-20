@@ -18,7 +18,7 @@ python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --verify
 
 Omit `--followup` to combine the original P15 decisions directly with these rows. Omit `--modeling` to reproduce the earlier review modes. The [separate checksum](../Fixtures/Parity/Catalogue/modeling.sha256) covers the canonical JSON. An unknown ID, overlap, reassignment, invalid test or ambiguous anchor stops the audit.
 
-## Scope
+## Original scope
 
 There are 33 candidate routes and 12 gaps among these 45 decisions. The combined review covers 263 of 18,212 IDs and leaves 17,949 unreviewed.
 
@@ -38,4 +38,14 @@ With both flags, the [modeling follow-up](../Fixtures/Parity/Catalogue/modeling_
 
 [Delete Loose Selected](PARITY_TOPOLOGY.md#delete-loose-selected) supports one domain per operation. [Dissolve Faces and Triangles to Quads](PARITY_FACE_MERGE.md) now have selected-region workflows with boundary protection. The original 45 decisions above remain available.
 
-The combined review now contains 258 scoped candidates and five gaps. Another 17,949 IDs await review. Zero operations qualify from the review.
+The latest follow-up adds five more candidate routes on this sample.
+
+| Action | Measured scope |
+| --- | --- |
+| [Grid Fill](PARITY_GRID_FILL.md) | Simple mode matched sampled rims. Smooth interpolation uses a different surface. |
+| [Dissolve Vertices](PARITY_VERTEX_DISSOLVE.md) | Default tested fans and chains. Protected attribute boundaries can block a merge. |
+| [Extrude Individual Faces](PARITY_INDIVIDUAL_EXTRUDE.md) | Local face normals with separate sidewalls. Adjacent faces can produce overlapping walls. |
+| [Rotate Edges](PARITY_EDGE_ROUTE.md) | Disjoint pairs. A reference rotation producing a zero-area face is rejected. |
+| [Connect Vertex Path](PARITY_EDGE_ROUTE.md) | Ordered waypoints with an unambiguous forward route. |
+
+With both flags the audit now contains 263 scoped candidates. Another **17,949 IDs await review**. These are sampled workflows with known limitations. Zero operations qualify from the review.
