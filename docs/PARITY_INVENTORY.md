@@ -69,9 +69,11 @@ The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revi
 | Assignment | New candidate workflows | Scope |
 | --- | --- | --- |
 | Q03 | [Child Of](PARITY_CHILD_OF.md) | World-space objects with inverse binding and animated influence |
+| Q13, Q14 | [Point spacing and realization depth](PARITY_GEOMETRY_SOCKETS.md) | Scalar inputs, seeded candidates and ordered placement ranges |
 | Q17, Q18 | [Sculpt subdivision and empty grooms](PARITY_BRUSH_OPERATORS.md) | Existing detail preservation, root planting and batch append |
+| Q19 | [Bone extrusion](PARITY_ARMATURE_EXTRUDE.md) | Single head or tail, connected joint motion and editable roll |
 | Q23 | [Guided denoise](PARITY_COMPOSITOR.md#denoise-a-render) | Spatial CPU and Metal filters on linear passes |
 | Q30 | [Motion capture](PARITY_MOTION_CAPTURE.md) | BVH read and write |
 | Q30 | [Editorial interchange](PARITY_OTIO.md) | Flat timeline read and write |
 
-This overlay changes eight of the 31 gaps into candidates. It leaves 23 recorded gaps, 195 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
+This overlay changes 11 of the 31 gaps into candidates. It leaves 20 recorded gaps, 198 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
