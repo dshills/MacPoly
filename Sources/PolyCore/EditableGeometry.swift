@@ -8,8 +8,9 @@ public enum GeometrySource: Sendable, Hashable, Codable {
     case loft(LoftSource)
     case metaballs(MetaballSource)
     case volume(VolumeSource)
+    case splats(SPZSource)
 
-    private enum Keys: String, CodingKey { case curve, text, loft, metaballs, volume }
+    private enum Keys: String, CodingKey { case curve, text, loft, metaballs, volume, splats }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: Keys.self)
@@ -18,6 +19,8 @@ public enum GeometrySource: Sendable, Hashable, Codable {
         }
         if values.contains(.curve) {
             self = .curve(try values.decode(CurveSource.self, forKey: .curve))
+        } else if values.contains(.splats) {
+            self = .splats(try values.decode(SPZSource.self, forKey: .splats))
         } else if values.contains(.volume) {
             self = .volume(try values.decode(VolumeSource.self, forKey: .volume))
         } else if values.contains(.metaballs) {
@@ -37,6 +40,7 @@ public enum GeometrySource: Sendable, Hashable, Codable {
         case .text(let source): try values.encode(source, forKey: .text)
         case .loft(let source): try values.encode(source, forKey: .loft)
         case .metaballs(let source): try values.encode(source, forKey: .metaballs)
+        case .splats(let source): try values.encode(source, forKey: .splats)
         case .volume(let source): try values.encode(source, forKey: .volume)
         }
     }
@@ -47,6 +51,7 @@ public enum GeometrySource: Sendable, Hashable, Codable {
         case .text(let source): try source.validate()
         case .loft(let source): try source.validate()
         case .metaballs(let source): try source.validate()
+        case .splats: break // Checked on immutable source initialization, including package decode.
         case .volume(let source): try source.validate()
         }
     }
@@ -57,11 +62,15 @@ public enum GeometrySource: Sendable, Hashable, Codable {
         case .text(let source): return try source.generateMesh(id: id)
         case .loft(let source): return try source.generateMesh(id: id)
         case .metaballs(let source): return try source.generateMesh(id: id)
+        case .splats(let source): return try source.proxy(id: id).mesh
         case .volume(let source): return try source.generateMesh(id: id)
         }
     }
 
     public var diagnostics: [DiagnosticItem] {
+        if case .splats = self {
+            return [.init(code: "SPZ_PROXY", severity: .warning, message: SPZSource.proxyMessage)]
+        }
         if case .text(let source) = self, let warning = source.fontDiagnostic { return [warning] }
         return []
     }

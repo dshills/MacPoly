@@ -243,3 +243,32 @@ final class GeometrySourceTests: XCTestCase {
         XCTAssertThrowsError(try filled.generateMesh())
     }
 }
+
+extension GeometrySourceTests {
+    func testSPZRoundTripReaderGateAndUndoableProxyConversion() throws {
+        let packed = try XCTUnwrap(Data(base64Encoded: "H4sIAAAAAAAA//NzDw5gZmBgYARiBh4GBGj4ICGxoCEPyDoAAGIu1CIkAAAA"))
+        let source = GeometrySource.splats(try SPZSource(packed: packed))
+        let doc = DocumentSnapshot.makeEmpty(), mesh = MeshID()
+        let object = SceneObject(name: "Splat", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: mesh)))
+        let history = TransactionHistory(initialSnapshot: doc)
+        XCTAssertTrue(history.commit(command: .addGeometry(object: object, source: source)).isCommitted)
+        let url = try package()
+        let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+        XCTAssertEqual(saved.manifest.minimumReaderVersion, "1.12.0")
+        XCTAssertEqual(Set(saved.manifest.requiredFeatures), ["geometry-sources.v1", "spz-cloud.v1"])
+        var altered = saved.manifest
+        altered.requiredFeatures = ["geometry-sources.v1"]
+        XCTAssertThrowsError(try PackageFeature.validate(manifest: altered, snapshot: history.currentSnapshot, limits: .default))
+        let read = try PackageReader().read(at: url)
+        XCTAssertEqual(read.snapshot.geometrySources[mesh], source)
+        XCTAssertFalse(read.snapshot.isReadOnly)
+        XCTAssertEqual(read.snapshot.semanticHash(), history.currentSnapshot.semanticHash())
+        let edit = TransactionHistory(initialSnapshot: read.snapshot)
+        XCTAssertTrue(edit.commit(command: .convertGeometry(objectID: object.id, duplicate: false)).isCommitted)
+        XCTAssertNil(edit.currentSnapshot.geometrySources[mesh])
+        _ = try edit.undo().get()
+        XCTAssertEqual(edit.currentSnapshot.geometrySources[mesh], source)
+        _ = try edit.redo().get()
+        XCTAssertNil(edit.currentSnapshot.geometrySources[mesh])
+    }
+}

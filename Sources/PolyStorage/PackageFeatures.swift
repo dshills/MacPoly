@@ -30,6 +30,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryFields = "geometry-fields.v2"
     case sceneLayout = "scene-layout.v1"
     case surfaceModifiers = "surface-modifiers.v1"
+    case spzCloud = "spz-cloud.v1"
     case geometrySources = "geometry-sources.v1"
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
@@ -51,6 +52,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .grooms, .multires: return "1.6.0"
         case .materialPrograms, .surfaceLayers: return "1.5.0"
         case .geometryFields: return "1.4.0"
+        case .spzCloud: return "1.12.0"
         case .geometrySources, .surfaceModifiers, .sceneLayout: return "1.3.0"
         case .extendedModifiers: return "1.2.0"
         case .linkedImages: return "1.1.0"
@@ -83,6 +85,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .geometryFields: return "Evaluate typed geometry fields and shared instance graphs."
         case .sceneLayout: return "Preserve scene membership, collection instances and layer visibility."
         case .surfaceModifiers: return "Evaluate surface-dependent modifiers."
+        case .spzCloud: return "Preserve complete SPZ Gaussian clouds alongside viewport proxies."
         case .geometrySources: return "Keep editable geometry and typography alongside their derived meshes."
         case .extendedModifiers: return "Evaluate budgeted expansion and crease or corner rules."
         case .linkedImages: return "Preserve image source identities and their embedded offline copies."
@@ -217,6 +220,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Geometry source has no generated mesh.")
             }
             features.append(.geometrySources)
+            if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
+                features.append(.spzCloud)
+            }
         }
         let minimum = features.compactMap { SemanticVersion(parsing: $0.minimumReader) }.max()
         return (minimum?.description ?? PolyStorageModule.currentMinimumReaderVersion, features.map(\.rawValue).sorted())

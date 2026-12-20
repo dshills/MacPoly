@@ -935,7 +935,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("geometrySources")
             for mid in geometrySources.keys.sorted() {
                 feedString(mid.uuidString)
-                if let data = try? geometrySources[mid]?.encoded() { hasher.update(data: data) }
+                if case .splats(let source) = geometrySources[mid] {
+                    feedTag("spz-cloud.v1")
+                    hasher.update(data: source.packed)
+                } else if let data = try? geometrySources[mid]?.encoded() { hasher.update(data: data) }
             }
         }
         feedTag("meshes")

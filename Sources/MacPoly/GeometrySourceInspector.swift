@@ -14,6 +14,7 @@ struct GeometrySourceInspector: View {
                 Button { editing = true } label: {
                     switch source {
                     case .curve: Label("Edit Curve", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    case .splats: Label("Gaussian Splats", systemImage: "circle.hexagongrid.fill")
                     case .volume: Label("Edit Volume", systemImage: "cube")
                     case .metaballs: Label("Edit Metaballs", systemImage: "circle.hexagongrid")
                     case .loft: Label("Edit Loft", systemImage: "square.stack.3d.up")
@@ -47,7 +48,11 @@ struct GeometrySourceInspector: View {
             .disabled(editorState.hasActivePreview || editorState.snapshot.isReadOnly)
             .padding(10)
             .sheet(isPresented: $editing) {
-                GeometrySourceEditor(editor: editorState, objectID: object.id, source: source)
+                if case .splats(let splats) = source {
+                    SplatStudioView(source: splats)
+                } else {
+                    GeometrySourceEditor(editor: editorState, objectID: object.id, source: source)
+                }
             }
             Divider()
         }
@@ -73,6 +78,7 @@ private struct GeometrySourceEditor: View {
         self.objectID = objectID
         if case .text = source { isText = true } else { isText = false }
         switch source {
+        case .splats: title = "Gaussian Splats"
         case .volume(let input):
             title = "Edit Volume"
             _volume = State(initialValue: input)

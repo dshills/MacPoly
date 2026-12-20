@@ -13,6 +13,12 @@ public enum ExchangeRegistry {
     public static func profile(_ format: ExchangeFormat, direction: ExchangeDirection) -> ExchangeProfile {
         let axis = "Right handed, +Y up"
         switch format {
+        case .spz:
+            let reading = direction == .read
+            return ExchangeProfile(format: format, direction: direction, units: "source units as m", axes: axis,
+                native: [], partial: reading ? [.geometry, .colors, .alpha, .compressed] : [],
+                notes: reading ? ["SPZ 2–4, up to one million splats and 32 MiB. No vendor extensions. The native package retains the original SPZ.", SPZSource.proxyMessage] :
+                    ["SPZ is an import profile. Keep the native package or extract its unmodified source."], available: reading)
         case .glb, .gltf:
             var partial: Set<ExchangeCapability> = [.normals,.uvSets,.materials,.alpha,.cameras,
                 .animation,.skin,.morph,.instances,.timing]
@@ -63,6 +69,9 @@ public enum ExchangeRegistry {
     static func authoringResources(_ snapshot: DocumentSnapshot) -> [String] {
         var extras = [String]()
         if !snapshot.libraryLinks.isEmpty { extras.append("Library links and local overrides") }
+        if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
+            extras.append("Gaussian splats (sampled opaque proxy mesh only, no opacity or spherical harmonics)")
+        }
         if snapshot.drawing != nil { extras.append("Drawing layers and exposures") }
         if snapshot.tracking != nil { extras.append("Tracking markers and solves") }
         if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }
@@ -140,6 +149,7 @@ public enum ExchangeRegistry {
                             authorizedRoot: URL? = nil) throws -> ExchangeImportResult {
         let title = url.deletingPathExtension().lastPathComponent
         switch format {
+        case .spz: return try SplatImport.read(url)
         case .glb: return try GLBImporter.importGLB(data: ExchangeFiles.read(url), name: title)
         case .gltf: return try GLTFExchange.read(from: url, authorizedRoot: authorizedRoot)
         case .obj:

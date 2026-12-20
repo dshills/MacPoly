@@ -260,6 +260,22 @@
           {
             "type": "object",
             "properties": {
+              "splats": {
+                "description": "Original bounded SPZ stream. Requires spz-cloud.v1.",
+                "type": "object",
+                "properties": {
+                  "packed": { "type": "string", "contentEncoding": "base64", "maxLength": 44739244 }
+                },
+                "required": ["packed"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["splats"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
               "volume": {
                 "$ref": "#/$defs/volumeSource"
               }

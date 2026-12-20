@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 public enum ExchangeFormat: String, Sendable, CaseIterable, Codable {
-    case glb, gltf, obj, usd, usda, usdc, usdz, stl, ply, abc, fbx, svg, vdb
+    case glb, gltf, obj, usd, usda, usdc, usdz, stl, ply, abc, fbx, svg, vdb, spz
 }
 
 public enum ExchangeDirection: String, Sendable, CaseIterable, Codable { case read, write }

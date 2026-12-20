@@ -527,6 +527,7 @@ public struct InspectorView: View {
                 case .curve: return ("point.topleft.down.to.point.bottomright.curvepath", AppleStudioPalette.meshTint, "Curve")
                 case .loft: return ("square.stack.3d.up", AppleStudioPalette.meshTint, "Loft")
                 case .text: return ("textformat", AppleStudioPalette.meshTint, "Text")
+                case .splats: return ("circle.hexagongrid.fill", AppleStudioPalette.meshTint, "Gaussian splat proxy")
                 case .volume: return ("cube", AppleStudioPalette.meshTint, "Volume")
                 case .metaballs: return ("circle.hexagongrid", AppleStudioPalette.meshTint, "Metaballs")
                 case nil: return ("cube.fill", AppleStudioPalette.meshTint, "Mesh")

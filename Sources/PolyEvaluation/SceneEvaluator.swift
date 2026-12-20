@@ -380,6 +380,9 @@ public final class SceneEvaluator: Sendable {
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
         let frame = clipID.flatMap { snapshot.clips[$0]?.nearestFrame(atTick: tick) } ?? TimeClock.nearestFrame(forTicks: tick, fps: fps)
         var diagnostics = animResult.diagnostics
+        if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
+            diagnostics.append(.init(code: "SPZ_PROXY", severity: .warning, message: SPZSource.proxyMessage))
+        }
         let effectiveAspect = aspectRatio ?? snapshot.renderSettings.aspectRatio
         var evaluatedSkeletons: [EvaluatedSkeleton] = []
         var evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton] = [:]

@@ -1193,6 +1193,7 @@ internal enum CLIArgumentParser {
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly automate <package.macpoly> --request <file.json|-> [--output <copy.macpoly>] [--json]
               macpoly exchange profiles|preflight|export|import|collection-preflight|collection-export [options]
+              macpoly splats <source.spz|scene.macpoly> <image.png|original.spz> [options]
               macpoly sequence <edit.mpsequence> --output <directory> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]

@@ -9,6 +9,9 @@ import Darwin
 // and PolyJobs services as the MacPoly desktop app.
 
 private func runCLI() -> CLIExitCode {
+    if CommandLine.arguments.dropFirst().first == "splats" {
+        return SplatCommand.run(Array(CommandLine.arguments.dropFirst(2)))
+    }
     if CommandLine.arguments.dropFirst().first == "blend" {
         return BlendCommand.run(Array(CommandLine.arguments.dropFirst(2)))
     }
