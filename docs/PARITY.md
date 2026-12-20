@@ -664,3 +664,18 @@ Exit 3 records the unverified decision. See [remaining release requirements](PAR
 The kernel reuses validation of the unchanged original in a disjoint replica array only at the original geometric tolerance. When the combined bounds increase the tolerance, the original is checked again. Every transformed copy still undergoes geometric checks. Regression tests isolate a distant array in which only the original edges are too short, and a nearby array in which only the second copy collapses. AddressSanitizer and UndefinedBehaviorSanitizer exercised the topology and map checks plus 100,000 seeded operations.
 
 The [new paired captures](milestones/Replica-Replay.json) repeat the same six isolated cases, 20 blocks per Blender version. Replay checked raw CSV rows, coordinates and per-process build identities. All six passed the timing threshold against 5.3.0. Against 5.3.1, 128² Mirror improved to 0.2020 ms versus 0.2484 ms and an upper ratio bound of 0.8659. Both subdivision cases and 32² Mirror also passed. Array remains inconclusive against 5.3.1 at both sizes. Its 32² upper bound was 1.0135 and its 128² upper bound was 1.0030. Both point estimates were below 1.00. The previous captures are retained. W01 remains unqualified.
+
+### P03 triangle and quad validation replay
+
+The validator now specializes its fixed-size triangle and quad loops. Larger faces use the existing general path. The standalone sanitizer build also links mesh layers. All 100,000 sanitizer cases passed, including 25,000 corrupt inputs. The [paired replay](milestones/Topology-Replay.json) records the two clean runs at `e095a97`. Each used 20 fresh process blocks per application and verified all six grid cases against raw captures. Values are median milliseconds and upper ratio bounds. Lower is better.
+
+| Grid | Operation | MacPoly / 5.3.0 | Upper | MacPoly / 5.3.1 | Upper |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 32² | Mirror | 0.0374 / 0.3075 | 0.1247 | 0.0364 / 0.0616 | 0.6097 |
+| 32² | Array | 0.0612 / 0.3126 | 0.1993 | 0.0597 / 0.0680 | 0.8992 |
+| 32² | Subdivision | 0.2262 / 1.5963 | 0.1424 | 0.2231 / 1.3415 | 0.1683 |
+| 128² | Mirror | 0.1862 / 0.4951 | 0.4025 | 0.1869 / 0.2482 | 0.8624 |
+| 128² | Array | 0.3502 / 0.6046 | 0.6022 | 0.3370 / 0.3606 | 0.9843 |
+| 128² | Subdivision | 2.7478 / 19.0618 | 0.1454 | 2.7136 / 18.6816 | 0.1478 |
+
+Both Array sizes cleared the threshold on this run. The 128² bound is close to one, and the previous capture was inconclusive. The comparison covers the C++ modifier entry point and the Blender evaluated mesh on one M4 Pro. End-to-end stack editing and additional hardware remain open under W01.
