@@ -31,6 +31,8 @@ The first shot retains the original passes. The second writes the filtered color
 
 This is a spatial joint bilateral filter. It compares straight linear colors relative to the dimmer sample, weights covered energy by color, distance, coverage and optional surface guides, and restores center alpha. It preserves signed HDR values and excludes transparent neighbors. Each frame runs independently. Fine grain can remain in a highly noisy image, and the filter has no temporal history or learned model.
 
+**Albedo, normal and isolated highlight removal** adds a test for single bright samples before smoothing. It requires at least six neighbors with matching coverage, albedo and normal, and a peak above 2.5 times the brightest covered neighbor plus 0.08 in scene-linear units. The strength slider blends in their coverage-weighted mean. This mode can remove a real pinprick reflection or a distant star. Use **Albedo and normal** to retain these highlights. Both modes leave the source passes intact.
+
 ## Preview and compatibility
 
 `CompositeProcessor.render` accepts a region and tile size. Neighborhood filters expand upstream support before computing the requested pixels. The processor switches to full-frame evaluation for transforms, distortion, tracked offsets, groups and legacy grades. Transparent border samples contribute zero. Clamp repeats the nearest canvas pixel. Cache entries include node parameters, ordered upstream fingerprints, source channel precision and contents, relevant frame, canvas and region. The CPU kernel is the reference. A supplied Metal kernel can delegate individual operations to the CPU.

@@ -22,10 +22,10 @@ public enum CompositeSocket: String, Codable, Sendable, Hashable {
 
 /// Guide passes contain surface properties, independent of beauty alpha.
 public enum CompositeGuidance: String, Codable, CaseIterable, Sendable, Hashable {
-    case image, albedo, normal, both
+    case image, albedo, normal, both, suppressOutliers
 
-    public var usesAlbedo: Bool { self == .albedo || self == .both }
-    public var usesNormal: Bool { self == .normal || self == .both }
+    public var usesAlbedo: Bool { self == .albedo || self == .both || self == .suppressOutliers }
+    public var usesNormal: Bool { self == .normal || self == .both || self == .suppressOutliers }
 }
 
 public enum CompositeEdge: String, Codable, Sendable, Hashable {
@@ -101,7 +101,7 @@ public enum CompositeOperation: Codable, Sendable, Hashable {
             case .image: [("Image", .color)]
             case .albedo: [("Image", .color), ("Albedo", .albedo)]
             case .normal: [("Image", .color), ("Normal", .normal)]
-            case .both: [("Image", .color), ("Albedo", .albedo), ("Normal", .normal)]
+            case .both, .suppressOutliers: [("Image", .color), ("Albedo", .albedo), ("Normal", .normal)]
             }
         case .vectorBlur: [("Image", .color), ("Vector", .motion)]
         case .straightGrade, .premultiply: [("Image", .straight)]

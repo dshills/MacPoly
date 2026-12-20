@@ -137,7 +137,8 @@ public struct CompositeCPUKernel: CompositeKernel {
             let normal = guidance.usesNormal ? inputs[inputs.count-1] : nil
             return map { x, y in
                 denoise(inputs[0], albedo: albedo, normal: normal, x: x, y: y,
-                        radius: radius, strength: strength, canvas: canvas)
+                        radius: radius, strength: strength, canvas: canvas,
+                        suppressOutliers: guidance == .suppressOutliers)
             }
         case .defocus(let focus, let aperture, let radius):
             return map { x,y in
@@ -216,7 +217,8 @@ public struct CompositeCPUKernel: CompositeKernel {
     // Joint bilateral filter. Compare straight colors in an exposure-relative
     // metric, average covered energy and restore the center's exact coverage.
     private func denoise(_ image: CompositeTile, albedo: CompositeTile?, normal: CompositeTile?,
-                         x: Int, y: Int, radius: Int, strength: Float, canvas: CompositeCanvas) -> Pixel {
+                         x: Int, y: Int, radius: Int, strength: Float, canvas: CompositeCanvas,
+                         suppressOutliers: Bool) -> Pixel {
         func direction(_ v: RGB) -> RGB {
             let n = simd_length_squared(v)
             return n > 1e-8 ? v / sqrtf(n) : .zero
@@ -229,6 +231,29 @@ public struct CompositeCPUKernel: CompositeKernel {
         let peak = simd_abs(c).max()
         let a = albedo?.at(x,y).rgb ?? .zero
         let n = direction(normal?.at(x,y).rgb ?? .zero)
+        // Only remove a positive spike with no bright neighbor. Require
+        // six matching surface samples and never extrapolate across a crop.
+        if suppressOutliers, let albedo, let normal, c.max() > 0.15, n != .zero {
+            var brightest: Float = 0
+            var neighbors = Pixel.zero
+            var matches = 0
+            for j in max(0,y-1)...min(canvas.height-1,y+1) {
+                for i in max(0,x-1)...min(canvas.width-1,x+1) where i != x || j != y {
+                    let q = image.at(i,j)
+                    guard q.w >= 1e-8 else { continue }
+                    brightest = max(brightest, q.rgb.max() / q.w)
+                    guard abs(q.w - p.w) < 0.01,
+                          simd_distance_squared(albedo.at(i,j).rgb, a) < 0.01,
+                          simd_dot(direction(normal.at(i,j).rgb), n) > 0.97 else { continue }
+                    neighbors += q
+                    matches += 1
+                }
+            }
+            if matches >= 6 && c.max() > 2.5 * brightest + 0.08 {
+                let replacement = neighbors.rgb * (p.w / neighbors.w)
+                return Pixel(p.rgb * (1-strength) + replacement * strength, p.w)
+            }
+        }
         let spatial = 2 / Float(radius*radius)
         var sum = p
         for j in max(0,y-radius)...min(canvas.height-1,y+radius) {

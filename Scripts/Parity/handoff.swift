@@ -75,7 +75,7 @@ import PolyStorage
             }
         }
         doc.propertyAnimation = PropertyAnimation(curves:curves)
-        let graph = CompositeGraph.denoising(canvas:.init(width:w,height:h),guidance:.both)
+        let graph = CompositeGraph.denoising(canvas:.init(width:w,height:h),guidance:.suppressOutliers)
         doc.compositeGraph = graph
         let project = out.appendingPathComponent("Crossing.macpoly")
         let result = try PackageWriter().write(snapshot:doc,to:project)

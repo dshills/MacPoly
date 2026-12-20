@@ -131,6 +131,7 @@ public final class MetalCompositeKernel: CompositeKernel, @unchecked Sendable {
                 mode = [25, UInt32(radius), guidance.usesAlbedo ? 1 : 0,
                         guidance.usesNormal ? (guidance.usesAlbedo ? 2 : 1) : 0]
                 a.x = strength
+                a.y = guidance == .suppressOutliers ? 1 : 0
             case .input, .group, .toDisplay8, .fromDisplay8, .legacyGrade: return nil
             }
             guard (0..<4).allSatisfy({ a[$0].isFinite && b[$0].isFinite && c[$0].isFinite && d[$0].isFinite }) else {

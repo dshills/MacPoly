@@ -153,13 +153,38 @@ final class CompositeDenoiseTests: XCTestCase {
         }
     }
 
+    func testIsolatedBrightSamplesAndConnectedHighlights() throws {
+        var image = fixture(noise: 0)
+        let isolated = 7 * canvas.width + 7
+        let detail = 7 * canvas.width + 13
+        let boundary = 7 * canvas.width + 17
+        let chan = "ViewLayer.Combined.R"
+        guard case .float(var red) = image.channels[chan] else { return XCTFail("Missing red") }
+        for i in [isolated, detail, detail+1, boundary] { red[i] = 80 }
+        image.channels[chan] = .float(red)
+        let standard = CompositeGraph.denoising(canvas:canvas, guidance:.both)
+        let cpu = CompositeProcessor(cacheBytes:0)
+        XCTAssertEqual(try plane(render(standard, image, cpu), "R")[isolated], 80)
+        let graph = CompositeGraph.denoising(canvas:canvas, guidance:.suppressOutliers)
+        let output = try render(graph, image, cpu, 7)
+        let planeR = try plane(output, "R")
+        XCTAssertEqual(planeR[isolated], 2, accuracy:1e-5)
+        for i in [detail, detail+1, boundary] { XCTAssertEqual(planeR[i], 80, accuracy:1e-5) }
+        XCTAssertEqual(try plane(output,"A"),try plane(image,"A"))
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let kernel = try MetalCompositeKernel(device:device)
+        let gpu = try render(graph,image,CompositeProcessor(cacheBytes:0,kernel:kernel),7)
+        try compare(gpu,output,tolerance:0.0001)
+        XCTAssertEqual(kernel.statistics.fallbacks,0)
+    }
+
     func testCPUPartitionAndCropSeams() throws { try checkPartitions(kernel: nil) }
 
     func testMetalDispatchAndSeamsAgainstCPURender() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal unavailable.") }
         let kernel = try MetalCompositeKernel(device: device)
         try checkPartitions(kernel: kernel)
-        XCTAssertEqual(kernel.statistics.operations, 1 + 4 * (1 + 24 + 15))
+        XCTAssertEqual(kernel.statistics.operations, 1 + CompositeGuidance.allCases.count * (1 + 24 + 15))
         XCTAssertEqual(kernel.statistics.fallbacks, 0)
     }
 }

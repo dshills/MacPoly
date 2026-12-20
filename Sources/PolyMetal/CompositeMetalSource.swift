@@ -60,6 +60,31 @@ inline float4 denoise_pixel(device const float4 *source, int2 point, constant Co
     float peak = max(abs(c.r),max(abs(c.g),abs(c.b)));
     float3 a = p.mode.z ? read_pixel(source,point,p.mode.z,p).rgb : float3(0);
     float3 n = p.mode.w ? guide_direction(read_pixel(source,point,p.mode.w,p).rgb) : float3(0);
+    float high = max(c.r,max(c.g,c.b));
+    if (p.a.y != 0 && high > 0.15f && any(n != 0.0f)) {
+        float brightest = 0;
+        float4 neighbors = 0;
+        int matches = 0;
+        for (int y=max(0,point.y-1); y<=min(p.canvas.y-1,point.y+1); ++y) {
+            for (int x=max(0,point.x-1); x<=min(p.canvas.x-1,point.x+1); ++x) {
+                int2 at = int2(x,y);
+                if (all(at == point)) continue;
+                float4 q = read_pixel(source,at,0,p);
+                if (q.a < 1e-8f) continue;
+                brightest = max(brightest,max(q.r,max(q.g,q.b)) / q.a);
+                float3 da = read_pixel(source,at,p.mode.z,p).rgb-a;
+                float3 other = guide_direction(read_pixel(source,at,p.mode.w,p).rgb);
+                if (abs(q.a-center.a)<0.01f && dot(da,da)<0.01f && dot(other,n)>0.97f) {
+                    neighbors += q;
+                    ++matches;
+                }
+            }
+        }
+        if (matches>=6 && high>2.5f*brightest+0.08f) {
+            float3 replacement = neighbors.rgb * (center.a/neighbors.a);
+            return float4(center.rgb*(1.0f-p.a.x)+replacement*p.a.x,center.a);
+        }
+    }
     int radius = int(p.mode.y);
     float spatial = 2.0f / float(radius*radius);
     float4 sum = center;

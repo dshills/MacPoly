@@ -214,9 +214,16 @@ struct CompositeStudio: View {
                         Button("Albedo") { setGuides(.albedo, on: node, source: ref) }
                         Button("Normal") { setGuides(.normal, on: node, source: ref) }
                         Button("Albedo and normal") { setGuides(.both, on: node, source: ref) }
+                        Button("Albedo, normal and isolated highlight removal") {
+                            setGuides(.suppressOutliers, on: node, source: ref)
+                        }
                     }
                 }
             }
+        }
+        if guidance == .suppressOutliers {
+            Text("Isolated highlight removal can soften a bright point on an otherwise uniform surface.")
+                .font(.caption).foregroundStyle(.secondary)
         }
         Text(guidance == .image
              ? "Image only. Choose passes from a linear EXR to protect material edges and surface detail."

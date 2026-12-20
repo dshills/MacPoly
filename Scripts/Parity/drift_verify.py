@@ -13,19 +13,24 @@ def decode(args, width, height):
     return np.frombuffer(subprocess.check_output(cmd), dtype=np.uint8).reshape(-1, height, width, 3)
 
 
-def check(directory, repeat=None):
-    path = directory / "Flight.mov"
+def check(directory, repeat=None, crossing=False):
+    name, extension = ("Clean", "mp4") if crossing else ("Flight", "mov")
+    path = directory / f"{name}.{extension}"
     stream = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                          "-count_frames", "-show_streams", "-of", "json", path]))["streams"][0]
     w, h, n = stream["width"], stream["height"], int(stream["nb_read_frames"])
-    assert (w, h, stream["r_frame_rate"]) == (800, 500, "24/1")
-    assert stream["codec_name"] == "prores" and stream["tags"]["timecode"] == "01:00:00:00"
+    timecode = stream.get("tags", {}).get("timecode")
+    assert (w, h, stream["r_frame_rate"]) == (800, 560 if crossing else 500, "24/1")
+    if crossing:
+        assert n == 96 and stream["codec_name"] == "h264" and float(stream["duration"]) == 4
+    else:
+        assert stream["codec_name"] == "prores" and timecode == "01:00:00:00"
     assert stream["color_transfer"] == "bt709"
     movie = decode(["-i", path], w, h)
-    frames = decode(["-framerate", "24", "-i", directory / "Flight-%04d.png"], w, h)
+    frames = decode(["-framerate", "24", "-i", directory / f"{name}-%04d.png"], w, h)
     assert movie.shape == frames.shape == (n, h, w, 3)
     if repeat:
-        again = decode(["-framerate", "24", "-i", repeat / "Flight-%04d.png"], w, h)
+        again = decode(["-framerate", "24", "-i", repeat / f"{name}-%04d.png"], w, h)
         assert again.shape == frames.shape
         difference = np.max(abs(again.astype(np.int16) - frames.astype(np.int16)), axis=3)
         print(json.dumps(dict(differentPixels=int(np.sum(difference > 0)), maxRGB=int(difference.max()),
@@ -46,12 +51,13 @@ def check(directory, repeat=None):
     assert np.array_equal(correlation.argmax(axis=1), np.arange(n)), "Frame content or order mismatch"
     assert np.min(correlation.diagonal()) > 0.98
     print(json.dumps(dict(frames=n, distinct=unique, duration=float(stream["duration"]),
-                          minCorrelation=float(np.min(correlation.diagonal())), timecode=stream["tags"]["timecode"])))
+                          minCorrelation=float(np.min(correlation.diagonal())), timecode=timecode)))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--repeat", type=Path)
+    parser.add_argument("--crossing", action="store_true", help="Verify the 4-second H.264 carrier change")
     args = parser.parse_args()
-    check(args.directory, args.repeat)
+    check(args.directory, args.repeat, args.crossing)
