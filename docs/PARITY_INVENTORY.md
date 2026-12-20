@@ -72,6 +72,7 @@ The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revi
 | Q13, Q14 | [Point spacing and realization depth](PARITY_GEOMETRY_SOCKETS.md) | Scalar inputs, seeded candidates and ordered placement ranges |
 | Q17, Q18 | [Sculpt subdivision and empty grooms](PARITY_BRUSH_OPERATORS.md) | Existing detail preservation, root planting and batch append |
 | Q19 | [Bone extrusion](PARITY_ARMATURE_EXTRUDE.md) | Single head or tail, connected joint motion and editable roll |
+| Q21 | [Named shader passes](PARITY_SHADER_AOV.md) | Per-sample color and scalar outputs on CPU and Metal |
 | Q23 | [Guided denoise](PARITY_COMPOSITOR.md#denoise-a-render) | Spatial CPU and Metal filters on linear passes |
 | Q30 | [Motion capture](PARITY_MOTION_CAPTURE.md) | BVH read and write |
 | Q30 | [Editorial interchange](PARITY_OTIO.md) | Flat timeline read and write |
@@ -79,5 +80,7 @@ The optional [follow-up review](../Fixtures/Parity/Catalogue/followup.json) revi
 | Q30 | [Vector drawing exchange](PARITY_DRAWING_VECTORS.md) | SVG read and write, multi-page PDF export |
 | Q30 | [Collection export](PARITY_COLLECTION_EXPORT.md) | Atomic export batches for five profiles |
 | Q30 | [SVG curves](PARITY_SVG_CURVES.md) | Editable path handles and restricted paint |
+| Q30 | [Gaussian splats](PARITY_SPLATS.md) | Read SPZ and inspect the source separately from the scene mesh |
+| Q33 | [Info & Reports](PARITY_INFO_REPORTS.md) | Session history, diagnostic filters and scoped replay |
 
-This overlay changes 17 of the 31 gaps into candidates. It leaves 14 recorded gaps, 204 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
+This overlay changes 20 of the 31 gaps into candidates. It leaves 11 recorded gaps, 207 candidates and 17,994 unreviewed IDs. A candidate still requires its own comparison, quality, performance and artist review. The inventory tool runs no application checks and awards no qualifications.
