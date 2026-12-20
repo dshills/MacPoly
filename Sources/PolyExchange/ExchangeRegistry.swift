@@ -74,7 +74,7 @@ public enum ExchangeRegistry {
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
                                  selection: SelectionState? = nil, frame: Int? = nil,
-                                 sidecars: Bool = false) -> ExchangeConversionReport {
+                                 sidecars: Bool = false, expandObjectSelection: Bool = true) -> ExchangeConversionReport {
         let id = profile(format, direction: .write)
         if !id.available || (sidecars && format != .obj) || (frame.map { !(-10_000_000...10_000_000).contains($0) } ?? false) {
             let message = !id.available ? id.notes.joined(separator: " ") :
@@ -84,9 +84,12 @@ public enum ExchangeRegistry {
         let ids = selection.map { Set($0.selectedObjectIDs) }
         switch format {
         case .glb, .gltf:
-            return GLBExporter.preflightGLBExport(snapshot: snapshot, options: .init(selectedObjectIDs: ids, currentPoseFrame: frame))
+            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame)
+            options.expandObjectSelection = expandObjectSelection
+            return GLBExporter.preflightGLBExport(snapshot: snapshot, options: options)
         case .obj:
-            let options = OBJExportOptions(currentPoseFrame: frame, selectedObjectIDs: ids)
+            var options = OBJExportOptions(currentPoseFrame: frame, selectedObjectIDs: ids)
+            options.expandObjectSelection = expandObjectSelection
             return sidecars ? OBJExchange.preflightWithMaterials(snapshot: snapshot, options: options) :
                               OBJExchange.preflightOBJExport(snapshot: snapshot, options: options)
         case .usd, .usda, .usdc, .usdz:
@@ -99,24 +102,27 @@ public enum ExchangeRegistry {
     public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL,
                              selection: SelectionState? = nil, frame: Int? = nil,
                              approved: Set<ExchangeLossCode> = [], sidecars: Bool = false,
-                             overwrite: Bool = false) throws -> ExchangeConversionReport {
+                             overwrite: Bool = false, expandObjectSelection: Bool = true) throws -> ExchangeConversionReport {
         guard url.pathExtension.lowercased() == format.rawValue else {
             throw ExchangeError.invalidInput("The destination extension does not match the selected profile.")
         }
-        let report = preflight(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars)
+        let report = preflight(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars,
+                               expandObjectSelection: expandObjectSelection)
         guard !report.isBlocked else { throw ExchangeError.blocked(report) }
         let missing = report.requiredLossCodes.subtracting(approved)
         guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }
         let ids = selection.map { Set($0.selectedObjectIDs) }
         switch format {
         case .glb,.gltf:
-            let options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved)
+            var options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved)
+            options.expandObjectSelection = expandObjectSelection
             if format == .gltf { return try GLTFExchange.write(snapshot, to: url, options: options, overwrite: overwrite) }
             let result = try GLBExporter.exportGLB(snapshot: snapshot, options: options)
             try ExchangeFiles(url).publish(result.data, overwrite: overwrite)
             return result.report
         case .obj:
-            let options = OBJExportOptions(currentPoseFrame: frame, selectedObjectIDs: ids, approvedLosses: approved)
+            var options = OBJExportOptions(currentPoseFrame: frame, selectedObjectIDs: ids, approvedLosses: approved)
+            options.expandObjectSelection = expandObjectSelection
             if sidecars { return try OBJExchange.exportWithMaterials(snapshot: snapshot, to: url, options: options, overwrite: overwrite) }
             let result = try OBJExchange.exportOBJ(snapshot: snapshot, options: options)
             try ExchangeFiles(url).publish(result.data, overwrite: overwrite)

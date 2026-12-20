@@ -236,8 +236,11 @@ public enum USDExporter {
             }
         }
 
-        // Check for corrupt/missing referenced images
-        for imgID in snapshot.referencedImages() {
+        // Referenced ancestors provide transforms, never their materials or textures.
+        if options.selectedObjectIDs != nil { materials = materials.filter { checked.contains($0.key) } }
+        let referenced = options.selectedObjectIDs == nil ? snapshot.referencedImages() :
+            Set(materials.values.flatMap(\.referencedImageIDs))
+        for imgID in referenced.sorted() {
             if let img = snapshot.images[imgID], img.isMissingOrCorrupt {
                 errors.append(DiagnosticItem(
                     code: "exchange.usd.corrupt_image",

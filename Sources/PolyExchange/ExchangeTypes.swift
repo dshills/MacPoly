@@ -92,6 +92,8 @@ public enum ExchangeError: Error, Sendable, Equatable, LocalizedError {
 public struct GLBExportOptions: Sendable {
     /// Selected object IDs (exported with their subtrees and required ancestor empty nodes). `nil` exports the whole active scene.
     public var selectedObjectIDs: Set<ObjectID>?
+    // Collection exports resolve membership themselves, independent of the object parent chain.
+    var expandObjectSelection = true
     /// When `nil`, exports rest geometry plus named transform animation clips.
     /// When non-nil, freezes the scene pose at the chosen frame without exporting animation clips.
     public var currentPoseFrame: Int?
@@ -222,6 +224,8 @@ public struct OBJExportOptions: Sendable {
     public var currentPoseFrame: Int?
     public var clipID: ClipID?
     public var selectedObjectIDs: Set<ObjectID>?
+    // Collection exports resolve membership themselves, independent of the object parent chain.
+    var expandObjectSelection = true
     public var approvedLosses: Set<ExchangeLossCode>
     public var axisProfile: OBJAxisProfile
     public var includeHiddenRenderEnabled: Bool

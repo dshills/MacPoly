@@ -91,6 +91,35 @@ final class PolyMCPTests: XCTestCase {
 
     // MARK: - 1. Protocol Handshake, Tools, Resources, Prompts & Error Handling
 
+    func testCollectionExportAllPreflightAndPublish() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let src = await host.readSnapshot()
+        let cube = try XCTUnwrap(src.defaultInitialSelection.activeObjectID)
+        let out = try makeTempDir().appendingPathComponent("Batch")
+        var args: [String: JSONValue] = ["recipe": .object(["version": .int(1), "jobs": .array([
+            .object(["collection": .string(src.rootCollectionID.uuidString), "format": .string("glb"),
+                     "stem": .string("Cube"), "descendants": .bool(false), "only": .array([.string(cube.uuidString)])])
+        ])])]
+        let review = try await callTool(server: server, name: "collection_export_all", arguments: args)
+        XCTAssertFalse(review.isError, "\(review.parsedText ?? .null)")
+        XCTAssertEqual(review.parsedText?["published"], .bool(false))
+        let row = try XCTUnwrap(review.parsedText?["batch"]?["entries"]?.arrayValue?.first)
+        XCTAssertEqual(row["members"], .array([.string(cube.uuidString)]))
+        let losses = try XCTUnwrap(row["conversion"]?["requiredLossCodes"])
+        args["outputDirectory"] = .string(out.path)
+        let denied = try await callTool(server: server, name: "collection_export_all", arguments: args)
+        XCTAssertTrue(denied.isError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
+        args["allowLoss"] = losses
+        let done = try await callTool(server: server, name: "collection_export_all", arguments: args)
+        XCTAssertFalse(done.isError, "\(done.parsedText ?? .null)")
+        XCTAssertEqual(done.parsedText?["published"], .bool(true))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent("Cube.glb").path))
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after, src)
+    }
+
     func testMCPProtocolHandshakeResourcesPromptsAndErrors() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)

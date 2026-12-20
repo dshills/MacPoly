@@ -582,6 +582,7 @@ public enum OBJExchange {
             var expanded = Set<ObjectID>()
             for oid in selected where snapshot.objects[oid] != nil {
                 expanded.insert(oid)
+                guard options.expandObjectSelection else { continue }
                 for desc in snapshot.descendantObjectIDs(of: oid) {
                     expanded.insert(desc)
                 }

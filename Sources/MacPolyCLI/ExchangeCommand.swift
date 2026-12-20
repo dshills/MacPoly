@@ -11,10 +11,18 @@ struct ExchangeOptions: Sendable, Equatable {
                    [--frame N] [--sidecars] [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory>] [--json]
 
+           macpoly exchange collection-preflight <scene.macpoly> --recipe <jobs.json> [--json]
+           macpoly exchange collection-export <scene.macpoly> --recipe <jobs.json>
+                   --output <new-directory> [--allow-loss code,code] [--json]
+
     Use --sidecars for OBJ material libraries and --root to authorize referenced assets.
     Import always creates a verified new package. Export requires explicit loss codes.
     """
-    enum Operation: String, Sendable { case profiles, preflight, export, `import` }
+    enum Operation: String, Sendable {
+        case profiles, preflight, export, `import`
+        case collectionPreflight = "collection-preflight", collectionExport = "collection-export"
+    }
+    var recipe: URL?
     let operation: Operation
     var input: URL?
     var output: URL?
@@ -45,13 +53,16 @@ struct ExchangeOptions: Sendable, Equatable {
             if token == "--overwrite", op == .export { overwrite = true; continue }
             guard let value = tokens.next(), !value.isEmpty, !value.hasPrefix("--") else { throw invalid }
             switch (op,token) {
+            case (.collectionPreflight, "--recipe"), (.collectionExport, "--recipe"):
+                recipe = URL(fileURLWithPath: value)
+            case (.collectionExport, "--output"): output = URL(fileURLWithPath: value, isDirectory: true)
             case (.import,"--root"): root = URL(fileURLWithPath: value, isDirectory: true)
             case (.import,"--output"),(.export,"--output"): output = URL(fileURLWithPath: value)
             case (.preflight,"--format"),(.export,"--format"): format = ExchangeFormat(rawValue: value.lowercased())
             case (.preflight,"--frame"),(.export,"--frame"):
                 guard let n = Int(value) else { throw invalid }
                 frame = n
-            case (.export,"--allow-loss"):
+            case (.export,"--allow-loss"), (.collectionExport, "--allow-loss"):
                 for item in value.components(separatedBy: ",") {
                     guard let code = ExchangeLossCode(rawValue: item), approved.insert(code).inserted else { throw invalid }
                 }
@@ -59,6 +70,10 @@ struct ExchangeOptions: Sendable, Equatable {
             }
         }
         if op == .profiles { return }
+        if op == .collectionPreflight || op == .collectionExport {
+            guard recipe != nil, op == .collectionPreflight || output != nil else { throw invalid }
+            return
+        }
         if op == .import {
             guard let input, output?.pathExtension.lowercased() == "macpoly" else { throw invalid }
             format = ExchangeFormat(rawValue: input.pathExtension.lowercased())
@@ -73,16 +88,18 @@ struct ExchangeCommandResult: Sendable, Encodable, Equatable {
     let operation: String
     let profiles: [ExchangeProfile]
     let report: ExchangeConversionReport?
+    let batch: CollectionExportReport?
 }
 
 enum ExchangeCommand {
     static func run(_ options: ExchangeOptions) -> CLIExitCode {
         var profiles = [ExchangeProfile]()
+        var batch: CollectionExportReport?
         var report: ExchangeConversionReport?
         var outputs = [CLIOutputRecord]()
         var hash: String?
         func finish(_ status: CLIExitCode, _ diagnostics: [CLIDiagnostic] = []) -> CLIExitCode {
-            let payload = ExchangeCommandResult(operation: options.operation.rawValue, profiles: profiles, report: report)
+            let payload = ExchangeCommandResult(operation: options.operation.rawValue, profiles: profiles, report: report, batch: batch)
             var warnings = (report?.warnings ?? []).map { CLIDiagnostic(code: $0.code, severity: .warning, message: $0.message) }
             for loss in report?.losses ?? [] {
                 warnings.append(.init(code: "exchange.loss", severity: .warning,
@@ -95,6 +112,9 @@ enum ExchangeCommand {
                 for loss in report?.losses ?? [] {
                     lines.append("[\(loss.code.rawValue)] " + loss.message + " " + loss.affectedEntities.joined(separator: ", "))
                 }
+                for item in batch?.entries ?? [] {
+                    lines.append("\(item.filename) · \(item.collectionName) · \(item.members.count) members · \(item.externalDependencies.count) external dependencies · \(item.skippedHidden) hidden")
+                }
                 lines.append(contentsOf: outputs.map(\.path))
                 return lines.joined(separator: "\n")
             }
@@ -105,7 +125,27 @@ enum ExchangeCommand {
                 profiles = ExchangeRegistry.profiles
                 return finish(.ok)
             }
-            guard let input = options.input, let format = options.format else { return finish(.usage) }
+            guard let input = options.input else { return finish(.usage) }
+            if let source = options.recipe {
+                let recipe = try CollectionExportRecipe.read(source)
+                let doc = try PackageReader().read(at: input)
+                guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package before exporting.") }
+                let plan = try CollectionExportPlan(snapshot: doc.snapshot, recipe: recipe)
+                batch = plan.report
+                hash = plan.report.documentHash
+                let check = plan.report.combined
+                report = check
+                if check.isBlocked { throw ExchangeError.blocked(check) }
+                if let dest = options.output {
+                    try plan.publish(to: dest, approved: options.approved)
+                    outputs = recipe.jobs.compactMap { job in
+                        guard let kind = CLIOutputKind(rawValue: job.format.rawValue) else { return nil }
+                        return .init(path: dest.appendingPathComponent(job.filename).path, kind: kind)
+                    }
+                }
+                return finish(.ok)
+            }
+            guard let format = options.format else { return finish(.usage) }
             profiles = [ExchangeRegistry.profile(format, direction: options.operation == .import ? .read : .write)]
             if options.operation == .import, let dest = options.output {
                 let imported = try ExchangeRegistry.read(format, from: input, authorizedRoot: options.root)

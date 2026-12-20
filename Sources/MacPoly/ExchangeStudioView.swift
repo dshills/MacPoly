@@ -24,6 +24,7 @@ struct ExchangeStudioView: View {
     @State private var imported: ExchangeImportResult?
     @State private var failure: String?
     @State private var busy = false
+    @State private var showBatch = false
 
     private var profile: ExchangeProfile { ExchangeRegistry.profile(format, direction: direction) }
     private var needsMTL: Bool { format == .obj && sidecars }
@@ -37,6 +38,7 @@ struct ExchangeStudioView: View {
                     Text("Import").tag(ExchangeDirection.read)
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
                 Spacer()
+                Button("Collection Batch…") { showBatch = true }
                 Picker("Format", selection: $format) {
                     ForEach(ExchangeFormat.allCases, id: \.self) { item in
                         Text(item.rawValue.uppercased()).tag(item)
@@ -117,6 +119,9 @@ struct ExchangeStudioView: View {
                 ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl)
             }.value
             if !Task.isCancelled { check = report }
+        }
+        .sheet(isPresented: $showBatch) {
+            CollectionExportSheet(snapshot: snapshot, selection: selection, frame: frame)
         }
         .accessibilityIdentifier("macpoly.exchange.profiles")
     }
