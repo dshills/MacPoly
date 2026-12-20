@@ -61,6 +61,7 @@ internal struct ExportOptions: Sendable, Equatable {
     let allowedLosses: Set<ExchangeLossCode>
     let overwrite: Bool
     let json: Bool
+    var useMotionPivots = false
 }
 
 internal struct RenderOptions: Sendable, Equatable {
@@ -373,6 +374,7 @@ internal enum CLIArgumentParser {
         var clipQuery: String?
         var allowedLosses = Set<ExchangeLossCode>()
         var overwrite = false
+        var pivots = false
         var json = false
         var stopFlags = false
 
@@ -409,6 +411,13 @@ internal enum CLIArgumentParser {
                 case "--object":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
                     objectQueries.append(val)
+
+                case "--motion-pivots":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(command: .export, code: "cli.unexpected_value",
+                            message: "'--motion-pivots' does not take a value.", suggestedAction: "Remove the assigned value.", jsonRequested: jsonHint)
+                    }
+                    pivots = true
 
                 case "--current-pose":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .export, jsonRequested: jsonHint)
@@ -509,6 +518,10 @@ internal enum CLIArgumentParser {
             )
         }
 
+        if pivots && (format != .glb || currentPoseFrame != nil) {
+            throw CLIUsageError(command: .export, code: "cli.invalid_motion_pivots",
+                message: "Use '--motion-pivots' only with animated GLB export.", suggestedAction: "Remove the pivot flag or select GLB animation.", jsonRequested: jsonHint)
+        }
         return ExportOptions(
             packagePath: positional[0],
             format: format,
@@ -519,7 +532,8 @@ internal enum CLIArgumentParser {
             clipQuery: clipQuery,
             allowedLosses: allowedLosses,
             overwrite: overwrite,
-            json: json
+            json: json,
+            useMotionPivots: pivots
         )
     }
 
@@ -1084,6 +1098,7 @@ internal enum CLIArgumentParser {
               --output <path>         Destination file path (required).
               --camera <name|uuid>    Validate/select camera by unique name or UUID.
               --object <name|uuid>    Export specific object subtree(s) (repeatable).
+              --motion-pivots          Add rigid parent nodes for eligible 30 Hz GLB motion.
               --current-pose <frame>  Freeze scene at frame instead of exporting clips.
               --clip <name|uuid>      Animation clip used with --current-pose.
               --allow-loss <code>     Approve conversion loss (repeatable):

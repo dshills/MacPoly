@@ -22,8 +22,37 @@ enum PlacementExport {
         instance.materialSlots.indices.contains(slot) ? instance.materialSlots[slot] : nil
     }
 
+    // Editable geometry is conveyed through its generated mesh. Restrict the
+    // examples to exported render payloads, excluding transform-only parents.
+    private static func tessellationNotes(_ snapshot: DocumentSnapshot, packet: RenderPacket,
+                                          ids: Set<ObjectID>) -> [String] {
+        guard !snapshot.geometrySources.isEmpty else { return [] }
+        var rendered = Set(packet.instances.map(\.objectID))
+        rendered.formUnion(packet.instanceBatches.map { $0.prototype.objectID })
+        var groups: [String:[String]] = [:]
+        for id in snapshot.objectOrder where ids.contains(id) && rendered.contains(id) {
+            guard let object = snapshot.objects[id], let data = object.kind.meshData,
+                  let source = snapshot.geometrySources[data.meshID] else { continue }
+            let kind: String
+            switch source {
+            case .curve: kind = "Curve"
+            case .loft: kind = "Loft"
+            case .metaballs: kind = "Metaball"
+            case .text: kind = "Text"
+            case .volume: kind = "Volume"
+            }
+            groups[kind, default: []].append(object.name)
+        }
+        return groups.keys.sorted().map { kind in
+            let names = groups[kind, default: []]
+            let examples = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? ", …" : "")
+            return "\(kind) geometry is tessellated for export (\(names.count) object\(names.count == 1 ? "" : "s") including \(examples)). Keep the native package to edit the source controls."
+        }
+    }
+
     static func preflight(_ format: Format, snapshot: DocumentSnapshot, packet: RenderPacket,
                           ids: Set<ObjectID>, frame: Int?, notes: inout [String]) -> [DiagnosticItem] {
+        notes.append(contentsOf: tessellationNotes(snapshot, packet: packet, ids: ids))
         func issue(_ id: ObjectID, _ reason: String, _ action: String) -> [DiagnosticItem] {
             let name = snapshot.objects[id]?.name ?? id.uuidString
             return [DiagnosticItem(code: format.rawValue + "_PLACEMENT_UNSUPPORTED", severity: .error,

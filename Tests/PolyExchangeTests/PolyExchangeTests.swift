@@ -468,6 +468,101 @@ final class PolyExchangeTests: XCTestCase {
 
     // MARK: - T11: Windmill Animation Oracle (Frames 0..48, 24 fps, Independent GLB Decoder)
 
+    func testRigidMotionPivotsSurviveCoarseResamplingWithoutChangingScale() throws {
+        let mill = makeWindmillScene()
+        var doc = mill.snapshot
+        let tower = try XCTUnwrap(doc.objects.values.first { $0.name == "Tower" }?.id)
+        let orientation = Quatd(axis: [1, 1, 0], angleDegrees: 39)
+        doc.objects[tower]?.transform.rotation = orientation
+        doc.objects[tower]?.transform.scale = [2, 3, 4]
+        let orbit = ObjectConstraintKind.orbitAround(targetObjectID: nil, radius: 3,
+            speedDegreesPerSecond: -90, axis: .z, phaseDegrees: 20)
+        let arc = ObjectConstraintKind.followPath(controlPoints: [[-3, 2, 4], [-1, 2, 0], [1, 2, 0], [3, 2, 4]],
+            cyclic: false, speed: 1.0/6, phase: 1.0/3, alignToTangent: false)
+        for kind in [orbit, arc] {
+            doc.objects[tower]?.constraints = [ObjectConstraint(kind: kind)]
+            let options = GLBExportOptions(approvedLosses: [.lighting], useMotionPivots: true)
+            let ordinary = GLBExportOptions(approvedLosses: [.lighting])
+            let before = try GLBExporter.exportGLB(snapshot: doc, options: ordinary).data
+            let (data, report) = try GLBExporter.exportGLB(snapshot: doc, options: options)
+            XCTAssertTrue(report.informationalNotes.contains { $0.contains("Tower_MotionPivot") })
+            XCTAssertEqual(before, try GLBExporter.exportGLB(snapshot: doc, options: ordinary).data)
+            XCTAssertEqual(doc.objects[tower]?.constraints.first?.kind, kind)
+            let file = try parseAndValidateGLBIndependently(data)
+            let nodes = try XCTUnwrap(file.json["nodes"] as? [[String: Any]])
+            let parent = try XCTUnwrap(nodes.firstIndex { $0["name"] as? String == "Tower_MotionPivot" })
+            let child = try XCTUnwrap(nodes.firstIndex { $0["name"] as? String == "Tower" })
+            XCTAssertEqual(nodes[parent]["children"] as? [Int], [child])
+            XCTAssertNil(nodes[parent]["scale"])
+            let clip = try XCTUnwrap((file.json["animations"] as? [[String: Any]])?.first)
+            let channels = try XCTUnwrap(clip["channels"] as? [[String: Any]])
+            let samplers = try XCTUnwrap(clip["samplers"] as? [[String: Any]])
+            let times = (0...60).map { Float($0) / 30 }
+            var positions = [Int: [SIMD3<Float>]](), rotations = [Int: [SIMD4<Float>]]()
+            for channel in channels {
+                let target = try XCTUnwrap(channel["target"] as? [String: Any])
+                let id = try XCTUnwrap(target["node"] as? Int)
+                guard id == parent || id == child else { continue }
+                let sampler = samplers[try XCTUnwrap(channel["sampler"] as? Int)]
+                let source = try file.readScalarFloat(accessorIndex: XCTUnwrap(sampler["input"] as? Int))
+                let index = try XCTUnwrap(sampler["output"] as? Int)
+                switch target["path"] as? String {
+                case "rotation":
+                    let q = try file.readVec4Float(accessorIndex: index)
+                    rotations[id] = times.map { SIMD4<Float>(sampleGLBQuatLinear(times: source, values: q, at: Double($0)).xyzw) }
+                case "translation":
+                    let p = try file.readVec3Float(accessorIndex: index)
+                    positions[id] = times.map { SIMD3<Float>(sampleGLBVec3Linear(times: source, values: p, at: Double($0))) }
+                case "scale":
+                    XCTAssertEqual(id, child)
+                    XCTAssertTrue(try file.readVec3Float(accessorIndex: index).allSatisfy { $0 == [2,3,4] })
+                default: XCTFail("Unexpected channel")
+                }
+            }
+            let reopened = try GLBImporter.importGLB(data: data).snapshot
+            let reopenedTower = try XCTUnwrap(reopened.objects.values.first { $0.name == "Tower" })
+            let clipID = try XCTUnwrap(reopened.clips.keys.first)
+            for frame in 0...48 {
+                let pose = AnimationEvaluator.evaluate(snapshot: reopened, clipID: clipID, frame: frame)
+                let sourcePose = AnimationEvaluator.evaluate(snapshot: doc, clipID: mill.clipID, frame: frame)
+                let actual = try XCTUnwrap(AnimationEvaluator.evaluatedWorldMatrices(snapshot: reopened, pose: pose)[reopenedTower.id])
+                let expected = try XCTUnwrap(AnimationEvaluator.evaluatedWorldMatrices(snapshot: doc, pose: sourcePose)[tower])
+                for column in 0..<4 {
+                    XCTAssertLessThan(simd_distance(actual[column], expected[column]), 0.0001)
+                }
+            }
+            for j in 0...420 {
+                let t = Double(j)/210
+                let r = try sampleGLBQuatLinear(times: times, values: XCTUnwrap(rotations[parent]), at: t)
+                let q = try sampleGLBQuatLinear(times: times, values: XCTUnwrap(rotations[child]), at: t)
+                let p = try sampleGLBVec3Linear(times: times, values: XCTUnwrap(positions[parent]), at: t)
+                let x = try sampleGLBVec3Linear(times: times, values: XCTUnwrap(positions[child]), at: t)
+                let theta = (20 - 90*t)*Double.pi/180
+                let expected: SIMD3<Double> = kind == orbit ? [3*cos(theta), 3*sin(theta), 0] : [t-1, 2, -t*(1-t/2)]
+                XCTAssertLessThan(simd_distance(p + r.rotate(x), expected), 0.0001)
+                XCTAssertLessThan((r*q).angularDistanceDegrees(to: orientation), 0.0001)
+            }
+        }
+    }
+
+    func testMotionPivotsRejectUnsupportedProfilesBeforeOverwriting() throws {
+        var doc = makeWindmillScene().snapshot
+        let tower = try XCTUnwrap(doc.objects.values.first { $0.name == "Tower" }?.id)
+        let path = ObjectConstraintKind.followPath(controlPoints: [[-3,2,4],[-1,2,0],[1,2,0],[3,2,5]],
+            cyclic: false, speed: 1.0/6, phase: 1.0/3, alignToTangent: false)
+        doc.objects[tower]?.constraints = [ObjectConstraint(kind: path)]
+        let options = GLBExportOptions(approvedLosses: [.lighting], useMotionPivots: true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".glb")
+        let sentinel = Data("Keep destination".utf8)
+        try sentinel.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertThrowsError(try GLBExporter.exportGLB(snapshot: doc, to: url, options: options))
+        XCTAssertEqual(try Data(contentsOf: url), sentinel)
+        XCTAssertFalse(GLBExporter.preflightGLBExport(snapshot: doc).isBlocked)
+        XCTAssertTrue(GLBExporter.preflightGLBExport(snapshot: doc, options: .init(
+            currentPoseFrame: 8, useMotionPivots: true)).isBlocked)
+    }
+
     func testQ04TargetDrivenConstraintNotes() throws {
         let mill = makeWindmillScene()
         var doc = mill.snapshot

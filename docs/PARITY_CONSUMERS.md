@@ -75,3 +75,39 @@ if source.append_from_file("user://Orbit.glb", state) == OK:
 ```
 
 At 30 samples per second the straight segment between samples on this 3 m orbit deviates from the true circle by about 1.03 mm halfway through a segment. Denser exported keys alone cannot remove interpolation error introduced by a second coarse bake. Inspect the per-track key counts in the two Godot result files. Recheck error for other speeds, radii and recipients. Do not generalize 240 samples per second to all assets.
+
+## Optional GLB motion pivots
+
+For a Godot runtime that uses its default bake rate, choose **Add rigid motion pivots for 30 Hz import** in the animated GLB export sheet. The CLI equivalent is `--motion-pivots`. Export to a new file and review the conversion notes. This option adds a named parent above each eligible moving root. The object keeps its name, scale and descendants. Local transforms and node paths change in this copy. Rebind scripts or state machines that address nodes by path. Leave the option off if consumers rely on the original hierarchy.
+
+```sh
+python3 Scripts/Parity/motion_pivots.py --output .build/parity/check-pivots
+.build/DerivedData/Build/Products/Release/macpoly export \
+  .build/parity/check-pivots/ordinary/relocated/Orbit.macpoly \
+  --format glb --output .build/parity/Orbit-pivot.glb --clip Turn --motion-pivots --allow-loss lighting --json
+```
+
+The first command reruns the original motion check, including save and relocation, and then repeats the same receiving-side checks with pivot copies of Orbit and Follow Path. Both Godot rates are mandatory for those copies. `ordinary/imports/summary.json` and `imports/summary.json` keep their results separate. Add `--require-default` to require the ordinary files to pass the default loader too. That stricter gate remains open. The checker also compares sampling schedules, re-exports the ordinary files byte for byte and tests refusal before overwrite. The original `motion.py`, reader scripts and thresholds remain unchanged.
+
+### Supported curves
+
+Use one clip spanning 0.1–10 seconds, no action or controlled rig bake, and a rigid unskinned root with positive constant scale, constant orientation and no keyed transforms. Each moving root must have exactly one active full-strength constraint. Pivot samples must lie within 16 m of the origin and be at most 1/24 second apart. The exporter refuses unsupported requests before replacing an existing file. Disable pivots and test a higher Godot bake rate for other curves.
+
+- **Orbit Around** uses a fixed axis through the origin, a radius from 0.001 to 16 m and a speed of 1–180°/s in either direction. The helper rotates the radial offset. The child's inverse rotation keeps its world orientation.
+- **Follow Path** supports a single unclamped quadratic Catmull–Rom segment with constant acceleration magnitude from 0.001 to 2 m/s², no wrap and no tangent alignment. At each source key, let the position be `p`, acceleration `a` and angular speed `ω = 1 rad/s`. Rotate a helper by `R` about an axis perpendicular to `a`. Set its translation to `p − a/ω²` and the child offset to `R⁻¹(a/ω²)`. Their composition gives `p`. Between samples the offset's interpolation error cancels the leading quadratic chord error. The remaining error depends on the sampler, floating-point precision and interval length. Neither helper uses animated scale.
+
+### Observations
+
+These are maximum Tower errors in millimeters from an isolated macOS CLI build. The schedules retained 3,072 Orbit samples and 1,920 Follow Path samples. Both copies retained the two-second duration. The default Godot motion channels still had 61 keys each.
+
+| Reader | Orbit ordinary | Orbit pivot | Path ordinary | Path pivot |
+|---|---:|---:|---:|---:|
+| Godot 4.8 default | 1.047945 | 0.000944 | 0.151945 | 0.001057 |
+| Godot 4.8 at 240 fps | 0.040334 | 0.001206 | 0.013620 | 0.000396 |
+| Blender 5.3.0 and 5.3.1 | 0.025288 | 0.001648 | 0.013611 | 0.000473 |
+
+The GLBs had zero Khronos warnings or errors. The pivot runs also passed the original Tip, Rotor and scale checks. Scale error stayed below 0.0000011 per axis. USDZ and frozen poses use the ordinary exports. These measurements cover the generated Windmill scenes and the tested loaders only. They leave general-purpose path fidelity, editor-specific import optimizations and full Q03/Q04 qualification open.
+
+### Integrated replay after the P16 freeze
+
+The Release export extension was tested against both 5.3.0 and 5.3.1. Both runs reproduced the two ordinary Godot default failures before the pivot exports passed every sampled reader. Tests also exercised refusal without destination replacement. Enabling the option changes node paths. Existing code or rigs that depend on those paths should continue to use the ordinary profile and verify their import rates.

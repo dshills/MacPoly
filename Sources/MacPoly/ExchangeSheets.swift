@@ -15,6 +15,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var useAtlas = false
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
+    @State private var useMotionPivots = false
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
     @State private var preflightReport: ExchangeConversionReport = ExchangeConversionReport()
@@ -83,6 +84,13 @@ public struct ExchangeSheetContainerView: View {
             if case .exportGLB = kind {
                 Toggle("Include Viewport-Hidden Render-Enabled Objects", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+                if !currentPose {
+                    Toggle("Add rigid motion pivots for 30 Hz import", isOn: $useMotionPivots)
+                        .onChange(of: useMotionPivots) { _, _ in runPreflight() }
+                        .accessibilityIdentifier("macpoly.exchange.motionPivots")
+                    Text("Adds parent nodes in the GLB copy for supported orbits and quadratic paths. This changes node paths and local keys.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             if editorState.committedSnapshot.materials.values.contains(where: {
@@ -318,7 +326,8 @@ public struct ExchangeSheetContainerView: View {
             clipID: currentPose ? editorState.activeClip?.id : nil,
             includeHiddenRenderEnabled: includeHiddenRenderEnabled,
             approvedLosses: approvedLosses,
-            evaluator: editorState.evaluator
+            evaluator: editorState.evaluator,
+            useMotionPivots: useMotionPivots
         )
     }
 

@@ -141,7 +141,8 @@ internal enum ExportCommand {
                     clipID: resolvedClipID,
                     includeHiddenRenderEnabled: true,
                     approvedLosses: options.allowedLosses,
-                    evaluator: evaluator
+                    evaluator: evaluator,
+                    useMotionPivots: options.useMotionPivots
                 )
                 (exportData, report) = try GLBExporter.exportGLB(snapshot: snapshot, options: glbOpts)
 
@@ -231,12 +232,16 @@ internal enum ExportCommand {
         }
 
         // 6. Compute summary counts & diagnostics
-        let counts = computeExportCounts(
+        var counts = computeExportCounts(
             snapshot: snapshot,
             format: options.format,
             selectedObjectIDs: selectedObjectIDs,
             currentPoseFrame: options.currentPoseFrame
         )
+        if options.useMotionPivots {
+            // The profile requires exactly one clip. A moving root can have no authored tracks.
+            counts.clips = 1
+        }
         let sha256 = CLIIO.sha256Hex(exportData)
         let appliedLosses = report.requiredLossCodes.map(\.rawValue).sorted()
 
@@ -290,7 +295,8 @@ internal enum ExportCommand {
         )
 
         CLIIO.emitEnvelope(envelope, jsonMode: options.json) {
-            "EXPORTED \(options.format.rawValue.uppercased()): \(options.outputPath) (\(exportData.count) bytes, sha256=\(sha256), objects=\(counts.objects), meshes=\(counts.meshes), materials=\(counts.materials), clips=\(counts.clips))"
+            let note = options.useMotionPivots ? "\nRigid motion pivots changed node paths and local transforms in this GLB." : ""
+            return "EXPORTED \(options.format.rawValue.uppercased()): \(options.outputPath) (\(exportData.count) bytes, sha256=\(sha256), objects=\(counts.objects), meshes=\(counts.meshes), materials=\(counts.materials), clips=\(counts.clips))\(note)"
         }
         return .ok
     }

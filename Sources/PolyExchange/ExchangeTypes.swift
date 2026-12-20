@@ -104,6 +104,8 @@ public struct GLBExportOptions: Sendable {
     public var approvedLosses: Set<ExchangeLossCode>
     /// Optional shared `SceneEvaluator` to reuse cached modifier and display mesh evaluations.
     public var evaluator: SceneEvaluator?
+    /// Opt in to extra rigid parents for compatible curves on readers that resample at 30 Hz.
+    public var useMotionPivots: Bool
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
@@ -111,7 +113,8 @@ public struct GLBExportOptions: Sendable {
         clipID: ClipID? = nil,
         includeHiddenRenderEnabled: Bool = true,
         approvedLosses: Set<ExchangeLossCode> = [],
-        evaluator: SceneEvaluator? = nil
+        evaluator: SceneEvaluator? = nil,
+        useMotionPivots: Bool = false
     ) {
         self.selectedObjectIDs = selectedObjectIDs
         self.currentPoseFrame = currentPoseFrame
@@ -119,6 +122,7 @@ public struct GLBExportOptions: Sendable {
         self.includeHiddenRenderEnabled = includeHiddenRenderEnabled
         self.approvedLosses = approvedLosses
         self.evaluator = evaluator
+        self.useMotionPivots = useMotionPivots
     }
 }
 

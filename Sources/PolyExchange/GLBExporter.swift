@@ -108,6 +108,7 @@ public enum GLBExporter {
 
     private enum ExportAnimationTarget: Hashable {
         case object(ObjectID)
+        case pivot(ObjectID)
         case joint(SkeletonID, JointID)
     }
 
@@ -130,6 +131,11 @@ public enum GLBExporter {
         let tracks: [BakedTrackPlan]
     }
 
+    private struct PivotNode {
+        let name: String
+        let origin: SIMD3<Double>
+    }
+
     private struct ExportPlan {
         let snapshot: DocumentSnapshot
         let options: GLBExportOptions
@@ -139,6 +145,7 @@ public enum GLBExporter {
         let rootNodeIDs: [ObjectID]
         let referencedSkeletonIDs: [SkeletonID]
         let clips: [BakedClipPlan]
+        let pivots: [ObjectID: PivotNode]
         let report: ExchangeConversionReport
     }
 
@@ -344,7 +351,7 @@ public enum GLBExporter {
                 for id in snapshot.skeletons.keys { motionScope.skeletons[id]?.ikConstraints = [] }
             }
             errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(motionScope, ids: includedIDs))
-            if !moving.isEmpty && !snapshot.clips.isEmpty {
+            if !moving.isEmpty && !snapshot.clips.isEmpty && !options.useMotionPivots {
                 informationalNotes.append("Constrained motion is baked. Coarse import resampling can change the path. For the Windmill orbit use 240 fps in Godot and verify other assets separately.")
             }
             if snapshot.clips.isEmpty {
@@ -740,6 +747,11 @@ public enum GLBExporter {
 
         var opticsTrackEntities: [String] = []
         var animatedClipNames: [String] = []
+        var pivots = [ObjectID: PivotNode]()
+        if options.useMotionPivots && (options.currentPoseFrame != nil || moving.isEmpty || sortedClips.count != 1) {
+            errors.append(DiagnosticItem(code: "GLB_PIVOT_SCOPE", severity: .error,
+                message: "Motion pivots require a moving root constraint, one clip and animated GLB export. Disable pivots for ordinary animation or a single pose."))
+        }
         var bakedClips: [BakedClipPlan] = []
         var clipNameAllocator = UniqueNameAllocator()
 
@@ -762,6 +774,11 @@ public enum GLBExporter {
         for original in sortedClips {
             let bake = options.currentPoseFrame == nil && (!controlled.isEmpty || driven || original.requiresActionBake)
             let clip: AnimationClip
+            if bake && options.useMotionPivots {
+                errors.append(DiagnosticItem(code: "GLB_PIVOT_BAKE", severity: .error,
+                    message: "Disable motion pivots for actions, drivers or a controlled rig requiring a separate bake."))
+                continue
+            }
             if bake {
                 do {
                     var sample = try AnimationEvaluator.bakedAction(snapshot: snapshot, clipID: original.id)
@@ -820,10 +837,31 @@ public enum GLBExporter {
                             }
                         }
                         let target = ExportAnimationTarget.object(id)
+                        let translations: [SIMD3<Float>]
+                        let rotations: [SIMD4<Float>]
+                        if options.useMotionPivots, let obj = snapshot.objects[id], ConstrainedMotion.timeDriven(obj) {
+                            guard sortedClips.count == 1, nodes[id]?.skinBinding == nil,
+                                  !clip.tracks.contains(where: { $0.target.objectID == id && $0.target.isTransformChannel }) else {
+                                throw ExchangeError.invalidInput("Motion pivots require one clip and a rigid object without keyed transforms.")
+                            }
+                            let name = nameAllocator.allocate(obj.name + "_MotionPivot", fallback: "MotionPivot")
+                            let pivot = try RigidMotionPivot(object: obj, samples: samples)
+                            pivots[id] = PivotNode(name: name, origin: pivot.parent[0].translation)
+                            translations = pivot.child.map { SIMD3<Float>($0.translation) }
+                            rotations = pivot.child.map { normalizedFloatQuat($0.rotation) }
+                            bakedTracks.append(BakedTrackPlan(target: .pivot(id), path: "translation", interpolation: "LINEAR",
+                                times: times, values: .vec3(pivot.parent.map { SIMD3<Float>($0.translation) })))
+                            bakedTracks.append(BakedTrackPlan(target: .pivot(id), path: "rotation", interpolation: "LINEAR",
+                                times: times, values: .quat(pivot.parent.map { normalizedFloatQuat($0.rotation) })))
+                            informationalNotes.append("Added rigid parent ‘\(name)’ above ‘\(obj.name)’ for 30 Hz resampling. Node paths and local transforms change in the exported copy. Verify motion in the receiving application.")
+                        } else {
+                            translations = samples.map { SIMD3<Float>($0.transform.translation) }
+                            rotations = samples.map { normalizedFloatQuat($0.transform.rotation) }
+                        }
                         bakedTracks.append(BakedTrackPlan(target: target, path: "translation", interpolation: "LINEAR",
-                            times: times, values: .vec3(samples.map { SIMD3<Float>($0.transform.translation) })))
+                            times: times, values: .vec3(translations)))
                         bakedTracks.append(BakedTrackPlan(target: target, path: "rotation", interpolation: "LINEAR",
-                            times: times, values: .quat(samples.map { normalizedFloatQuat($0.transform.rotation) })))
+                            times: times, values: .quat(rotations)))
                         bakedTracks.append(BakedTrackPlan(target: target, path: "scale", interpolation: "LINEAR",
                             times: times, values: .vec3(samples.map { SIMD3<Float>($0.transform.scale) })))
                     }
@@ -988,6 +1026,7 @@ public enum GLBExporter {
             rootNodeIDs: rootNodeIDs,
             referencedSkeletonIDs: referencedSkeletonIDs,
             clips: bakedClips,
+            pivots: pivots,
             report: report
         )
     }
@@ -2493,6 +2532,19 @@ public enum GLBExporter {
             skinsJSON.append(skinObj)
         }
 
+        // Insert rigid helpers only above roots. Preserve rest placement even
+        // for readers that initially display the hierarchy without a clip.
+        var pivotIndex = [ObjectID: Int]()
+        for oid in plan.rootNodeIDs {
+            guard let pivot = plan.pivots[oid],
+                  let index = nodeIndexByObjectID[oid], let node = plan.nodes[oid] else { continue }
+            let origin = pivot.origin
+            let offset = node.localTransform.translation - origin
+            nodesJSON[index]["translation"] = [offset.x, offset.y, offset.z]
+            pivotIndex[oid] = nodesJSON.count
+            nodesJSON.append(["name": pivot.name, "children": [index], "translation": [origin.x, origin.y, origin.z]])
+        }
+
         // Animations
         var animationsJSON: [[String: Any]] = []
         for clipPlan in plan.clips {
@@ -2502,6 +2554,9 @@ public enum GLBExporter {
             for track in clipPlan.tracks {
                 let nodeIdx: Int
                 switch track.target {
+                case .pivot(let oid):
+                    guard let idx = pivotIndex[oid] else { throw ExchangeError.invalidInput("Missing motion pivot.") }
+                    nodeIdx = idx
                 case .object(let oid):
                     guard let idx = nodeIndexByObjectID[oid] else { continue }
                     nodeIdx = idx
@@ -2551,7 +2606,7 @@ public enum GLBExporter {
         builder.padTo4()
 
         // Assemble glTF 2.0 root JSON
-        var rootNodes = plan.rootNodeIDs.compactMap { nodeIndexByObjectID[$0] }
+        var rootNodes = plan.rootNodeIDs.compactMap { pivotIndex[$0] ?? nodeIndexByObjectID[$0] }
         if !extraRootJointNodes.isEmpty {
             rootNodes.append(contentsOf: extraRootJointNodes)
         }

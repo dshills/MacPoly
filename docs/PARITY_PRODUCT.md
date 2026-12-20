@@ -43,3 +43,7 @@ The path tracer produced the still with 96 samples per pixel and four bounces. T
 The recorded preflight omits a tessellation advisory. Keep the [native studio](milestones/P16-Maree.macpoly) for editable curves and lofts. The [GLB](milestones/P16-Maree.glb) and [USDZ](milestones/P16-Maree.usdz) contain generated meshes.
 
 This is scripted authoring evidence. It leaves interactive discovery, task timing, accessibility, paired benchmarks, comparable renderer quality, other formats and clean-machine runs open. Passing a single asset cannot qualify the Q05–Q16, W01–W05, Q24, Q30 or Q33 suites.
+
+### Preflight follow-up
+
+The Release preflight now discloses conversion of editable geometry to triangles. GLB, USDZ and OBJ each reported one curve (Bail) and 43 lofts in the saved studio. The note describes the exported payload and leaves explicit loss approval separate. Selection tests exclude unrelated geometry and transform-only parents. The original measurement file above retains the original preflight result.
