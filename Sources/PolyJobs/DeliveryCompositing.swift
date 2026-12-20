@@ -1,0 +1,120 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import PolyMetal
+
+/// Resolve graph references once. In particular the offset of a file sequence
+/// or source shot always means frames in the delivery time base.
+struct DeliveryCompositing {
+    let graphs: [String: CompositeGraph]
+    let schedule: DeliverySchedule
+    let dependencies: [String: String]
+    let files: DeliveryFiles
+    private let processor: CompositeProcessor
+    private let tracer: MetalPathTracer?
+
+    init(files: DeliveryFiles) throws {
+        self.files = files
+        let plan = files.plan
+        var graphs = [String: CompositeGraph]()
+        var hashes = [String: String]()
+        var links = [String: [DeliverySchedule.Link]]()
+        var requests = 0
+        func include(_ path: String) throws -> URL {
+            let url = try files.input(path)
+            if hashes[path] == nil { hashes[path] = try DeliveryFiles.digest(url) }
+            return url
+        }
+        for shot in plan.shots {
+            if let audio = shot.audio { _ = try include(audio) }
+            guard let path = shot.graph else { continue }
+            let url = try include(path)
+            let graph = try DeliveryFiles.decode(CompositeGraph.self, at: url, limit: 4 << 20)
+            try graph.validate()
+            let bindings = shot.inputs ?? [:]
+            let external = shot.files ?? [:]
+            guard Set(bindings.keys).isDisjoint(with: external.keys),
+                  Set(bindings.keys).union(external.keys) == Set(graph.inputs.map(\.source)),
+                  graph.canvas.width == plan.width, graph.canvas.height == plan.height,
+                  let output = graph.outputs.first(where: { $0.name == shot.output }),
+                  output.format == .viewer || output.format.rawValue == (shot.image ?? .png).rawValue else {
+                throw DeliveryError("Check bindings, size and output format for graph '\(shot.name)'.")
+            }
+            graphs[shot.name] = graph
+            var seen = Set<CompositeInput>()
+            for item in graph.inputs {
+                guard item.frameOffset.magnitude <= 100_000 else {
+                    throw DeliveryError("Invalid temporal offset at \(shot.name).")
+                }
+                if !seen.insert(.init(item.source, frameOffset: item.frameOffset)).inserted { continue }
+                requests += shot.end - shot.start + 1
+                guard requests <= 1_000_000 else { throw DeliveryError("Too many delivery input dependencies.") }
+                if let source = bindings[item.source] {
+                    links[shot.name, default: []].append(.init(source: source, offset: item.frameOffset))
+                } else if let template = external[item.source] {
+                    for frame in shot.start...shot.end {
+                        _ = try include(Self.filename(template, frame + item.frameOffset))
+                    }
+                }
+            }
+        }
+        dependencies = hashes
+        self.graphs = graphs
+        schedule = try .init(plan: plan, links: links)
+        // Reuse compiled kernels, tile cache and resident geometry across the whole job.
+        processor = try CompositeProcessor(kernel: graphs.isEmpty ? nil : MetalCompositeKernel())
+        tracer = try plan.shots.contains { $0.image == .exr && $0.graph == nil } ? MetalPathTracer() : nil
+    }
+
+    private static func filename(_ template: String, _ frame: Int) -> String {
+        template.replacingOccurrences(of: "{frame}", with: String(format: "%04d", frame))
+    }
+
+    func composite(shot: DeliveryShot, frame: Int, target: URL, cancellation: RenderCancellationToken,
+                   sourceURL: (DeliveryTaskID) -> URL) throws {
+        guard let graph = graphs[shot.name], let name = shot.output else {
+            throw DeliveryError("Missing graph output for \(shot.name).")
+        }
+        var inputs = [CompositeInput: LinearFilm]()
+        for reference in graph.inputs {
+            guard !cancellation.isCancelled else { throw RenderJobError.cancelled }
+            let key = CompositeInput(reference.source, frameOffset: reference.frameOffset)
+            if inputs[key] != nil { continue }
+            let at = frame + reference.frameOffset
+            let url: URL
+            if let source = shot.inputs?[reference.source] {
+                url = sourceURL(.init(shot: source, frame: at))
+            } else if let external = shot.files?[reference.source] {
+                let path = Self.filename(external, at)
+                url = try files.input(path)
+                guard try DeliveryFiles.digest(url) == dependencies[path] else {
+                    throw DeliveryError("External file changed during delivery: \(path).")
+                }
+            } else { throw DeliveryError("Unbound source \(reference.source).") }
+            inputs[key] = try CompositeIO.read(from: url)
+        }
+        let outputs = try processor.render(graph: graph, frame: frame, inputs: inputs,
+                                                       cancelled: { cancellation.isCancelled })
+        guard let output = outputs[name] else { throw DeliveryError("Missing composite result '\(name)'.") }
+        try CompositeIO.write(output, to: target)
+    }
+
+    func renderEXR(packet: RenderPacket, shot: DeliveryShot, at url: URL,
+                   cancellation: RenderCancellationToken) throws {
+        let plan = files.plan
+        let passes = shot.passes == true
+        let settings = PathTracerSettings(samplesPerPixel: plan.samples ?? 1, maxBounces: 4,
+                                          enableDenoiser: false, enableAOVExport: passes)
+        let tiles = PathTraceTilePlan(width: plan.width, height: plan.height,
+                                      transparentBackground: plan.transparent == true)
+        let writer = try EXRFilmWriter(url: url, width: plan.width, height: plan.height,
+                                       metadata: packet.filmColor?.metadata ?? [:])
+        let mattes = passes ? FilmMatteManifest(packet: packet) : nil
+        guard let tracer else { throw DeliveryError("No EXR renderer was prepared for this source.") }
+        _ = try tracer.renderTiles(packet: packet, settings: settings, plan: tiles,
+            isCancelled: { cancellation.isCancelled }, consume: { tile in
+                try writer.append(x: tile.x, y: tile.y, tile: tile.film(mattes: mattes))
+            })
+        try writer.finish()
+    }
+}

@@ -10,6 +10,8 @@ import PolyStorage
 
 // MARK: - Movie Export Request & Result (V1.1 Native Movie Export)
 
+public enum MovieTransfer: String, Sendable, Codable { case rec709, sRGB }
+
 public struct MovieExportRequest: Sendable {
     public var outputURL: URL
     public var format: MovieOutputFormat
@@ -17,6 +19,10 @@ public struct MovieExportRequest: Sendable {
     public var height: Int
     public var fps: Int
     public var overwrite: Bool
+    public var frameRate: RationalRate?
+    public var timecodeStart: Int?
+    public var audioURL: URL?
+    public var transfer: MovieTransfer = .rec709
 
     public init(
         outputURL: URL,
@@ -111,28 +117,51 @@ public final class MovieEncoder: Sendable {
         }
 
         let sourceDir = manifestURL.deletingLastPathComponent()
-        var framePNGs: [Data] = []
-        framePNGs.reserveCapacity(verifiedFrames.count)
+        guard Int128(manifest.endFrame) - Int128(manifest.startFrame) + 1 == Int128(verifiedFrames.count),
+              verifiedFrames.enumerated().allSatisfy({ manifest.startFrame + $0.offset == $0.element.frame }) else {
+            throw RenderJobError.invalidFrameRange("Repair missing or failed sequence frames before movie encoding.")
+        }
+        var frames = [URL]()
 
         for entry in verifiedFrames {
             guard RenderSequenceManifest.isValidSingleSegmentPNGFilename(entry.filename) else {
                 throw RenderJobError.ioError("Unsafe frame filename '\(entry.filename)' in render manifest.")
             }
             let frameURL = sourceDir.appendingPathComponent(entry.filename, isDirectory: false)
-            do {
-                let data = try Data(contentsOf: frameURL)
-                framePNGs.append(data)
-            } catch {
-                throw RenderJobError.ioError("Missing or unreadable sequence frame '\(entry.filename)': \(error.localizedDescription)")
+            let file = try computeFileSizeAndSHA256(at: frameURL)
+            guard file.bytes == entry.bytes, file.sha256 == entry.sha256 else {
+                throw RenderJobError.ioError("Frame '\(entry.filename)' changed after verification.")
             }
+            frames.append(frameURL)
         }
+        let urls = frames
+        return try await Task.detached {
+            try encodeFrames(urls, request: request)
+        }.value
+    }
 
-        return try await encodeSequence(framePNGs: framePNGs, request: request)
+    /// The worker reads a single frame at a time and polls cancellation while
+    /// waiting for AVFoundation, including during writer finalization.
+    public static func encodeFrames(_ frames: [URL], request: MovieExportRequest,
+                                    cancellation: RenderCancellationToken = .init()) throws -> MovieExportResult {
+        try validateRequest(request, frameCount: frames.count)
+        return try encodeStream(count: frames.count, request: request, cancellation: cancellation) { i in
+            try Data(contentsOf: frames[i], options: .mappedIfSafe)
+        }
     }
 
     // MARK: - Validation
 
     private static func validateRequest(_ request: MovieExportRequest, frameCount: Int) throws {
+        if let rate = request.frameRate, !(1...120).contains(rate.value) {
+            throw RenderJobError.invalidFrameRange("Unsupported rational movie rate.")
+        }
+        if let first = request.timecodeStart {
+            guard request.format == .proRes422 || request.format == .proRes4444,
+                  first >= 0, first <= Int(Int32.max) - frameCount else {
+                throw RenderJobError.invalidFrameRange("A non-negative embedded timecode requires QuickTime ProRes.")
+            }
+        }
         guard frameCount > 0 else {
             throw RenderJobError.invalidFrameRange("Cannot encode movie from zero frames.")
         }
@@ -192,6 +221,14 @@ public final class MovieEncoder: Sendable {
         framePNGs: [Data],
         request: MovieExportRequest
     ) throws -> MovieExportResult {
+        try encodeStream(count: framePNGs.count, request: request, cancellation: .init()) { framePNGs[$0] }
+    }
+
+    private static func encodeStream(
+        count: Int, request: MovieExportRequest, cancellation: RenderCancellationToken,
+        frame: (Int) throws -> Data
+    ) throws -> MovieExportResult {
+        let rate = try request.frameRate ?? RationalRate(request.fps)
         let fm = FileManager.default
         let fileSystem = LocalFileSystem()
         let parentDir = request.outputURL.deletingLastPathComponent()
@@ -244,7 +281,7 @@ public final class MovieEncoder: Sendable {
             codec: codecType,
             width: request.width,
             height: request.height,
-            fps: request.fps
+            fps: Int(rate.value.rounded()), transfer: request.transfer
         )
         let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         writerInput.expectsMediaDataInRealTime = false
@@ -264,52 +301,83 @@ public final class MovieEncoder: Sendable {
         guard writer.canAdd(writerInput) else {
             throw RenderJobError.ioError("AVAssetWriter cannot add video input for \(request.format.displayName).")
         }
+        writerInput.mediaTimeScale = CMTimeScale(rate.numerator)
+        writer.movieTimeScale = CMTimeScale(rate.numerator)
         writer.add(writerInput)
+        let tracks = try DeliveryTracks(request: request, rate: rate, count: count, writer: writer, video: writerInput)
 
         guard writer.startWriting() else {
             let reason = writer.error?.localizedDescription ?? "Unknown writer startup error"
             throw RenderJobError.ioError("AVAssetWriter failed to start writing: \(reason)")
         }
+        defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.startSession(atSourceTime: .zero)
+        try tracks.begin()
 
-        let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let colorSpace = CGColorSpace(name: request.transfer == .rec709 ? CGColorSpace.itur_709 : CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
-        for (index, pngData) in framePNGs.enumerated() {
-            let pixelBuffer = try decodePNGToPixelBuffer(
-                pngData: pngData,
-                width: request.width,
-                height: request.height,
-                preservesAlpha: preservesAlpha,
-                colorSpace: sRGBColorSpace,
-                pool: adaptor.pixelBufferPool,
-                frameIndex: index
-            )
-
-            while !writerInput.isReadyForMoreMediaData {
-                if writer.status == .failed || writer.status == .cancelled {
-                    let reason = writer.error?.localizedDescription ?? "Writer aborted before frame \(index)"
-                    throw RenderJobError.ioError("Video encoding failed at frame \(index): \(reason)")
-                }
-                Thread.sleep(forTimeInterval: 0.002)
-            }
-
-            let pts = CMTime(value: CMTimeValue(index), timescale: CMTimeScale(request.fps))
-            guard adaptor.append(pixelBuffer, withPresentationTime: pts) else {
-                let reason = writer.error?.localizedDescription ?? "Failed to append pixel buffer"
-                writer.cancelWriting()
-                throw RenderJobError.ioError("Video encoding failed appending frame \(index): \(reason)")
-            }
+        func time(_ index: Int) -> CMTime {
+            CMTime(value: Int64(index) * Int64(rate.denominator), timescale: CMTimeScale(rate.numerator))
         }
+        // AVAssetWriter interleaves asynchronously. Waiting on one input can
+        // deadlock a second input needed by the muxer. Drain whichever is ready.
+        var index = 0
+        var soundIndex = tracks.audio == nil ? count : 0
+        var deadline = ProcessInfo.processInfo.systemUptime + 30
+        while index < count || soundIndex < count {
+            guard !cancellation.isCancelled else { throw RenderJobError.cancelled }
+            guard writer.status == .writing else {
+                throw RenderJobError.ioError(writer.error?.localizedDescription ?? "Movie writer stopped.")
+            }
+            var advanced = false
+            if index < count && writerInput.isReadyForMoreMediaData {
+                try autoreleasepool {
+                    let pngData = try frame(index)
+                    let pixelBuffer = try decodePNGToPixelBuffer(
+                        pngData: pngData,
+                        width: request.width,
+                        height: request.height,
+                        preservesAlpha: preservesAlpha,
+                        colorSpace: colorSpace,
+                        pool: adaptor.pixelBufferPool,
+                        frameIndex: index
+                    )
 
-        writerInput.markAsFinished()
-        let endTime = CMTime(value: CMTimeValue(framePNGs.count), timescale: CMTimeScale(request.fps))
+                    let pts = time(index)
+                    guard adaptor.append(pixelBuffer, withPresentationTime: pts) else {
+                        let reason = writer.error?.localizedDescription ?? "Failed to append pixel buffer"
+                        writer.cancelWriting()
+                        throw RenderJobError.ioError("Video encoding failed appending frame \(index): \(reason)")
+                    }
+                }
+                index += 1
+                if index == count { writerInput.markAsFinished() }
+                advanced = true
+            }
+            if soundIndex < count && tracks.audio?.isReadyForMoreMediaData == true {
+                soundIndex += 1
+                try tracks.addAudio(through: soundIndex)
+                if soundIndex == count { tracks.finish() }
+                advanced = true
+            }
+            if advanced { deadline = ProcessInfo.processInfo.systemUptime + 30 }
+            else if ProcessInfo.processInfo.systemUptime > deadline {
+                throw RenderJobError.ioError("Movie writer stalled at video frame \(index) and audio frame \(soundIndex).")
+            } else { Thread.sleep(forTimeInterval: 0.002) }
+        }
+        let endTime = time(count)
         writer.endSession(atSourceTime: endTime)
 
         let finishSemaphore = DispatchSemaphore(value: 0)
         writer.finishWriting {
             finishSemaphore.signal()
         }
-        finishSemaphore.wait()
+        deadline = ProcessInfo.processInfo.systemUptime + 120
+        while finishSemaphore.wait(timeout: .now() + .milliseconds(20)) == .timedOut {
+            if cancellation.isCancelled { throw RenderJobError.cancelled }
+            if ProcessInfo.processInfo.systemUptime > deadline { throw RenderJobError.ioError("Movie finalization timed out.") }
+        }
+        guard !cancellation.isCancelled else { throw RenderJobError.cancelled }
 
         guard writer.status == .completed else {
             let reason = writer.error?.localizedDescription ?? "AVAssetWriter finished with status \(writer.status.rawValue)"
@@ -317,7 +385,7 @@ public final class MovieEncoder: Sendable {
         }
 
         // Flush temp movie file before atomic replacement
-        try? fileSystem.fsync(at: tempURL)
+        try fileSystem.fsync(at: tempURL)
 
         // Final collision guard immediately before publishing
         if !request.overwrite && fm.fileExists(atPath: request.outputURL.path) {
@@ -334,12 +402,12 @@ public final class MovieEncoder: Sendable {
         }
 
         let (byteCount, sha256) = try computeFileSizeAndSHA256(at: request.outputURL)
-        let durationSeconds = Double(framePNGs.count) / Double(request.fps)
+        let durationSeconds = Double(count) / rate.value
 
         return MovieExportResult(
             outputURL: request.outputURL,
             format: request.format,
-            frameCount: framePNGs.count,
+            frameCount: count,
             durationSeconds: durationSeconds,
             bytes: byteCount,
             sha256: sha256
@@ -370,7 +438,7 @@ public final class MovieEncoder: Sendable {
         codec: AVVideoCodecType,
         width: Int,
         height: Int,
-        fps: Int
+        fps: Int, transfer: MovieTransfer
     ) -> [String: Any] {
         var settings: [String: Any] = [
             AVVideoCodecKey: codec,
@@ -378,7 +446,7 @@ public final class MovieEncoder: Sendable {
             AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
                 AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoTransferFunctionKey: transfer == .rec709 ? AVVideoTransferFunction_ITU_R_709_2 : kCVImageBufferTransferFunction_sRGB as String,
                 AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2
             ]
         ]

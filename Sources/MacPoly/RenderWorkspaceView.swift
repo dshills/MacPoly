@@ -366,6 +366,8 @@ public struct RenderWorkspaceView: View {
                     .accessibilityIdentifier("macpoly.render.movieExportList")
                 }
 
+                DeliveryPanel(queue: jobManager.deliveries, editor: editorState)
+
                 // Global Render Job Queue (Survives closing document window per REND-03)
                 GroupBox("Render Jobs (\(jobManager.jobs.count))") {
                     VStack(alignment: .leading, spacing: 8) {

@@ -1,0 +1,159 @@
+import AVFoundation
+import Foundation
+import ImageIO
+import PolyCore
+import PolyStorage
+import XCTest
+@testable import PolyJobs
+
+final class DeliveryTests: XCTestCase {
+    private func fixture(count: Int = 48) throws -> (URL, DeliveryPlan) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        _ = try PackageWriter().write(snapshot: .makeDefault(), to: root.appendingPathComponent("Turn.macpoly"))
+        return (root, .init(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
+                          shots: [.init(name: "Turn", start: 0, end: count - 1)], rate: try .init(24)))
+    }
+
+    func testPathTracedSourceSampleRangeIsIndependentOfGraphOutputFormat() throws {
+        var (_, plan) = try fixture(count: 1)
+        plan.samples = 32
+        XCTAssertThrowsError(try plan.validate())
+        plan.shots[0].image = .exr
+        plan.shots.append(.init(name: "Grade", start: 0, end: 0, graph: "grade.json", output: "Result"))
+        XCTAssertNoThrow(try plan.validate())
+        plan.samples = 4097
+        XCTAssertThrowsError(try plan.validate())
+    }
+
+    func testTurn48InterruptAndResumeAtEveryFrameBoundary() throws {
+        let (root, initial) = try fixture()
+        let reference = try DeliveryRunner.run(initial, root: root, backend: MockFrameRenderBackend())
+        XCTAssertEqual(reference.frames, 48)
+        let cuts: [DeliveryBoundary] = [.beforeManifest, .afterManifest, .beforeFrame, .afterFrame, .beforeReceipt,
+                                        .afterReceipt, .beforeSeal, .afterSeal, .beforePublish, .afterPublish]
+        for cut in cuts {
+            var plan = initial
+            plan.generation = cut.rawValue
+            let token = RenderCancellationToken()
+            var completed = 0
+            XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, backend: MockFrameRenderBackend(),
+                cancellation: token, progress: { _, done, _, _ in completed = done }, boundary: { event in
+                    if event == cut && (completed == 16 ||
+                        ![DeliveryBoundary.beforeFrame, .afterFrame, .beforeReceipt, .afterReceipt].contains(event)) {
+                        token.cancel()
+                        if event == .afterPublish { throw CancellationError() }
+                    }
+                }))
+            let published = root.appendingPathComponent(plan.generation)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: published.path), cut == .afterPublish)
+            let retry = MockFrameRenderBackend()
+            let result = try DeliveryRunner.run(plan, root: root, resume: true, backend: retry)
+            XCTAssertEqual(result.reused + retry.renderedCallCount, 48)
+            if cut == .afterReceipt { XCTAssertEqual(result.reused, 17) }
+            if cut == .afterFrame { XCTAssertEqual(result.reused, 16) }
+            for frame in 0..<48 {
+                let file = String(format: "Turn-%04d.png", frame)
+                let expected = try Data(contentsOf: root.appendingPathComponent("Review/" + file))
+                XCTAssertEqual(try Data(contentsOf: published.appendingPathComponent(file)), expected)
+            }
+        }
+    }
+
+    func testRejectsStaleInputsCollisionsAndUnsafePathsAndRepairsPartialFrames() throws {
+        let (root, initial) = try fixture(count: 5)
+        var invalid = initial
+        invalid.filename = "frame"
+        XCTAssertThrowsError(try invalid.validate())
+        invalid.filename = "../shot-{frame}"
+        XCTAssertThrowsError(try invalid.validate())
+        let token = RenderCancellationToken()
+        XCTAssertThrowsError(try DeliveryRunner.run(initial, root: root, backend: MockFrameRenderBackend(),
+            cancellation: token, progress: { _, done, _, _ in if done == 4 { token.cancel() } }))
+        var changed = initial
+        changed.width *= 2
+        XCTAssertThrowsError(try DeliveryRunner.run(changed, root: root, resume: true, backend: MockFrameRenderBackend()))
+        XCTAssertThrowsError(try DeliveryRunner.run(initial, root: root, backend: MockFrameRenderBackend()))
+        let damaged = root.appendingPathComponent(".Review.partial/Turn-0001.png")
+        try Data([1, 2, 3]).write(to: damaged)
+        let retry = MockFrameRenderBackend()
+        let result = try DeliveryRunner.run(initial, root: root, resume: true, backend: retry)
+        XCTAssertEqual(result.reused, 3)
+        XCTAssertEqual(retry.renderedFrames, [1, 4])
+        XCTAssertThrowsError(try DeliveryRunner.run(initial, root: root, backend: retry))
+        _ = try PackageWriter().write(snapshot: .makeDefault(name: "Revision"), to: root.appendingPathComponent(initial.package))
+        XCTAssertThrowsError(try DeliveryRunner.run(initial, root: root, resume: true, backend: retry))
+    }
+
+    func testTemporalDependenciesCyclesMissingFramesAndSourceCuts() throws {
+        let (_, initial) = try fixture(count: 3)
+        var plan = initial
+        plan.shots.insert(.init(name: "Grade", start: 1, end: 2), at: 0)
+        let inputs = [DeliverySchedule.Link(source: "Turn", offset: -1), .init(source: "Turn", offset: 0)]
+        let schedule = try DeliverySchedule(plan: plan, links: ["Grade": inputs])
+        XCTAssertEqual(schedule.tasks.last, .init(shot: "Grade", frame: 2))
+        XCTAssertEqual(schedule.dependencies[.init(shot: "Grade", frame: 1)]?.map(\.frame), [0, 1])
+        XCTAssertThrowsError(try DeliverySchedule(plan: plan, links: ["Grade": [.init(source: "Turn", offset: 1)]]))
+        XCTAssertThrowsError(try DeliverySchedule(plan: plan, links: ["Grade": [.init(source: "Grade", offset: 0)]]))
+        let first = ObjectID(), second = ObjectID()
+        plan.shots[1].camera = first
+        plan.shots[1].cuts = [.init(frame: 1, camera: second)]
+        XCTAssertEqual(plan.shots[1].camera(at: 0), first)
+        XCTAssertEqual(plan.shots[1].camera(at: 1), second)
+    }
+
+    func testCompositeShotWithNeighborFrameRejectsChangedGraph() throws {
+        let (root, initial) = try fixture(count: 4)
+        var plan = initial
+        let source = CompositeNode(.input(.init("Base", frameOffset: -1)))
+        let grade = CompositeNode(.exposure(stops: -0.5))
+        let graph = CompositeGraph(canvas: .init(width: 64, height: 64), nodes: [source, grade],
+            links: [source.link(to: grade)], outputs: [.init("Review", node: grade.id, format: .png)])
+        let path = root.appendingPathComponent("graph.json")
+        try graph.encoded().write(to: path)
+        plan.shots.insert(.init(name: "Grade", start: 1, end: 4, graph: "graph.json",
+                                output: "Review", inputs: ["Base": "Turn"]), at: 0)
+        let result = try DeliveryRunner.run(plan, root: root, backend: MockFrameRenderBackend())
+        XCTAssertEqual(result.frames, 8)
+        let image = root.appendingPathComponent("Review/Grade-0004.png")
+        XCTAssertNotNil(CGImageSourceCreateWithURL(image as CFURL, nil))
+        var changed = graph
+        changed.nodes[1].operation = .exposure(stops: 0.5)
+        try changed.encoded().write(to: path)
+        XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, resume: true, backend: MockFrameRenderBackend()))
+    }
+}
+
+extension DeliveryTests {
+    func testMovieBoundaryRecoveryAndRationalTimecode() async throws {
+        let (root, initial) = try fixture(count: 6)
+        var plan = initial
+        plan.width = 192
+        plan.height = 128
+        plan.rate = try .init(24000, 1001)
+        plan.transparent = true
+        plan.shots[0].movie = .proRes4444
+        plan.shots[0].timecodeStart = 86400
+        for stage in [DeliveryBoundary.beforeMovie, .afterMovie] {
+            plan.generation = stage.rawValue
+            var reached = false
+            XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, backend: MockFrameRenderBackend(),
+                boundary: { if $0 == stage { reached = true; throw CancellationError() } }))
+            XCTAssertTrue(reached)
+            let retry = try DeliveryRunner.run(plan, root: root, resume: true, backend: MockFrameRenderBackend())
+            XCTAssertEqual(retry.reused, 6)
+            let movie = root.appendingPathComponent(stage.rawValue + "/Turn.mov")
+            let asset = AVURLAsset(url: movie)
+            let timing = try await asset.loadTracks(withMediaType: .timecode)
+            XCTAssertEqual(timing.count, 1)
+            let duration = try await asset.load(.duration)
+            XCTAssertEqual(CMTimeGetSeconds(duration), 6 * 1001 / 24000.0, accuracy: 0.0001)
+            let video = try await asset.loadTracks(withMediaType: .video)
+            let track = try XCTUnwrap(video.first)
+            let desc = try await track.load(.formatDescriptions)
+            let subtype = CMFormatDescriptionGetMediaSubType(try XCTUnwrap(desc.first))
+            XCTAssertEqual(subtype, kCMVideoCodecType_AppleProRes4444)
+        }
+    }
+}

@@ -1,0 +1,53 @@
+{
+  "filename": "{shot}-{frame}",
+  "generation": "DriftReview",
+  "height": 500,
+  "package": "P11-Drift.macpoly",
+  "rate": {
+    "denominator": 1,
+    "numerator": 24
+  },
+  "samples": 24,
+  "shots": [
+    {
+      "clip": "3e0a8fbe-c4cc-4f25-915e-b4fe79256030",
+      "end": 47,
+      "image": "exr",
+      "name": "Aurora",
+      "passes": true,
+      "scene": "03edb1ba-909b-4a46-a6f3-e6afd3dd5d93",
+      "start": 0
+    },
+    {
+      "clip": "3e0a8fbe-c4cc-4f25-915e-b4fe79256030",
+      "end": 47,
+      "image": "exr",
+      "name": "Distance",
+      "passes": true,
+      "scene": "65f1bcba-6625-4ccb-b8ad-b6678744e104",
+      "start": 0
+    },
+    {
+      "end": 47,
+      "files": {
+        "Plate": "P11-Sunrise.exr"
+      },
+      "graph": "P11-Drift.json",
+      "image": "png",
+      "inputs": {
+        "SceneA": "Aurora",
+        "SceneB": "Distance"
+      },
+      "movie": "proRes4444",
+      "name": "Flight",
+      "output": "Preview",
+      "passes": false,
+      "start": 0,
+      "timecodeStart": 86400,
+      "transfer": "rec709"
+    }
+  ],
+  "transparent": true,
+  "version": 1,
+  "width": 800
+}

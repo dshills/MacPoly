@@ -173,6 +173,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var sceneLayout: SceneLayout?
     public var filmColor: FilmColorConfiguration?
     public var calibratedLighting: Bool
+    public var compositeGraph: CompositeGraph?
     public var propertyAnimation: PropertyAnimation?
     public var grooms: [ObjectID: GroomResource]
     public var objects: [ObjectID: SceneObject]
@@ -203,6 +204,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         sceneLayout: SceneLayout? = nil,
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
+        compositeGraph: CompositeGraph? = nil,
         propertyAnimation: PropertyAnimation? = nil,
         grooms: [ObjectID: GroomResource] = [:],
         objects: [ObjectID: SceneObject] = [:],
@@ -231,6 +233,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.sceneLayout = sceneLayout
         self.filmColor = filmColor
         self.calibratedLighting = calibratedLighting
+        self.compositeGraph = compositeGraph
         self.propertyAnimation = propertyAnimation
         self.grooms = grooms
         self.objects = objects
@@ -652,6 +655,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
             feedString(filmColor.cubeDigest)
             feedString(String(filmColor.exposure))
+        }
+        if let compositeGraph {
+            feedTag("composite-graph.v1")
+            feedString((try? compositeGraph.encoded().base64EncodedString()) ?? "invalid")
         }
         if let propertyAnimation {
             feedTag("property-animation.v1")

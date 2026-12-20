@@ -6,6 +6,7 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case compositeGraph = "composite-graph.v1"
     case filmColor = "film-color.v1"
     case calibratedLighting = "calibrated-lighting.v1"
     case layeredActions = "layered-actions.v1"
@@ -24,6 +25,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .compositeGraph: return "1.9.0"
         case .filmColor, .calibratedLighting: return "1.8.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
         case .grooms, .multires: return "1.6.0"
@@ -37,6 +39,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .compositeGraph: return "Evaluate the scene-linear compositor graph."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
         case .layeredActions: return "Evaluate action strips, weighted channels and rational frame rates."
@@ -76,6 +79,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if let graph = snapshot.compositeGraph {
+            try graph.validate()
+            features.append(.compositeGraph)
+        }
         if let color = snapshot.filmColor {
             try color.validate()
             features.append(.filmColor)

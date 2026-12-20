@@ -72,6 +72,7 @@ public struct MovieExportJobState: Identifiable, Sendable, Equatable {
 public final class RenderJobManager {
     public static let shared = RenderJobManager()
 
+    let deliveries = DeliveryQueue()
     public let queue: RenderJobQueue
     public private(set) var jobs: [RenderJobProgress] = []
     public private(set) var movieExports: [MovieExportJobState] = []
@@ -118,7 +119,7 @@ public final class RenderJobManager {
     }
 
     public var hasActiveJobs: Bool {
-        !activeJobs.isEmpty || movieExports.contains(where: { !$0.isTerminal })
+        deliveries.active || !activeJobs.isEmpty || movieExports.contains(where: { !$0.isTerminal })
     }
 
     public var primaryActiveJob: RenderJobProgress? {
@@ -127,7 +128,7 @@ public final class RenderJobManager {
 
     public func hasUnfinishedJobs() async -> Bool {
         let queueActive = await queue.hasUnfinishedJobs()
-        return queueActive || movieExports.contains(where: { !$0.isTerminal })
+        return deliveries.active || queueActive || movieExports.contains(where: { !$0.isTerminal })
     }
 
     @discardableResult
@@ -197,12 +198,14 @@ public final class RenderJobManager {
     }
 
     public func cancelAll() {
+        deliveries.cancelAll()
         Task {
             await queue.cancelAll()
         }
     }
 
     public func clearFinishedJobs() {
+        deliveries.clear()
         jobs.removeAll { $0.state.isTerminal }
     }
 

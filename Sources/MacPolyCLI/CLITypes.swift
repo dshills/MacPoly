@@ -529,6 +529,7 @@ internal enum CLIResultPayload: Sendable, Equatable {
     case inspect(InspectResultPayload)
     case export(ExportResultPayload)
     case render(RenderResultPayload)
+    case delivery(DeliveryResult)
     case tiles(TileResult)
 }
 
@@ -598,6 +599,8 @@ internal struct CLIEnvelope: Sendable, Encodable {
         case .inspect(let v):
             try container.encode(v, forKey: .result)
         case .export(let v):
+            try container.encode(v, forKey: .result)
+        case .delivery(let v):
             try container.encode(v, forKey: .result)
         case .tiles(let v):
             try container.encode(v, forKey: .result)

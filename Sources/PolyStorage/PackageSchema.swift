@@ -1379,7 +1379,7 @@ public enum PackageCodec {
 
     private static let sceneKnownKeys: Set<String> = [
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "propertyAnimation", "filmColor", "calibratedLighting",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "compositeGraph", "propertyAnimation", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1674,6 +1674,10 @@ public enum PackageCodec {
             sceneObj["filmColor"] = .object(try CanonicalJSONParser.parseObject(
                 data: film.encoded(), memberName: member, limits: limits))
         }
+        if let graph = snapshot.compositeGraph {
+            sceneObj["compositeGraph"] = .object(try CanonicalJSONParser.parseObject(
+                data: graph.encoded(), memberName: member, limits: limits))
+        }
         if let animation = snapshot.propertyAnimation {
             try animation.validate(in: snapshot)
             sceneObj["propertyAnimation"] = .object(try CanonicalJSONParser.parseObject(
@@ -1705,6 +1709,7 @@ public enum PackageCodec {
         let sceneLayout: SceneLayout?
         let filmColor: FilmColorConfiguration?
         let calibratedLighting: Bool
+        let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
         let grooms: [ObjectID: GroomResource]
         let collections: [CollectionID: CollectionNode]
@@ -2266,6 +2271,7 @@ public enum PackageCodec {
         }
         let geometrySources = try decodeGeometrySources(dict["geometrySources"], declared: declaredMeshIDs,
                                                         limits: limits, lossless: &lossless)
+        let compositeGraph: CompositeGraph?
         let propertyAnimation: PropertyAnimation?
         let filmColor: FilmColorConfiguration?
         if let item = dict["filmColor"] {
@@ -2281,6 +2287,19 @@ public enum PackageCodec {
         if let flag = dict["calibratedLighting"], flag.boolValue == nil {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid lighting units.")
         }
+        if let item = dict["compositeGraph"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+                let graph = try JSONDecoder().decode(CompositeGraph.self, from: bytes)
+                let canonical = try CanonicalJSONParser.parseObject(data: graph.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                compositeGraph = graph
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid compositor graph. \(error.localizedDescription)")
+            }
+        } else { compositeGraph = nil }
         if let item = dict["propertyAnimation"] {
             do {
                 let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
@@ -2335,6 +2354,7 @@ public enum PackageCodec {
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
             filmColor: filmColor, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
+            compositeGraph: compositeGraph,
             propertyAnimation: propertyAnimation,
             grooms: grooms,
             collections: collections,

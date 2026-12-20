@@ -79,6 +79,7 @@
         { "$ref": "#/$defs/inspectResult" },
         { "$ref": "#/$defs/exportResult" },
         { "$ref": "#/$defs/renderResult" },
+        { "$ref": "#/$defs/deliveryResult" },
         { "$ref": "#/$defs/tileResult" },
         { "type": "null" }
       ]
@@ -121,6 +122,18 @@
       "minItems": 3,
       "maxItems": 3,
       "items": false
+    },
+    "deliveryResult": {
+      "type": "object",
+      "required": ["generation", "sourceHash", "frames", "reused", "movies"],
+      "properties": {
+        "generation": { "type": "string" },
+        "sourceHash": { "type": "string" },
+        "frames": { "type": "integer", "minimum": 1 },
+        "reused": { "type": "integer", "minimum": 0 },
+        "movies": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
     },
     "tileResult": {
       "type": "object",

@@ -717,10 +717,13 @@ public final class MetalPathTracer: @unchecked Sendable {
                     )
                 }
                 cmdBuf.commit()
-                if pixelBudget <= 64 * 64 {
+                // A pass export reads and rewrites the same accumulation planes.
+                // Drain each row batch before issuing another. Overlapping writes
+                // lost complete row bands on repeated transparent M4 Pro exports.
+                if pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport) {
                     cmdBuf.waitUntilCompleted()
                     guard cmdBuf.status == .completed else {
-                        throw TraceBatchFailure(cause: cmdBuf.error as NSError?, message: cmdBuf.error?.localizedDescription ?? "Dense path batch failed.")
+                        throw TraceBatchFailure(cause: cmdBuf.error as NSError?, message: cmdBuf.error?.localizedDescription ?? "Path batch failed.")
                     }
                     continue
                 }

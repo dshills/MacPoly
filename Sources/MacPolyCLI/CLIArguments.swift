@@ -107,6 +107,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case inspect(InspectOptions)
     case export(ExportOptions)
     case render(RenderOptions)
+    case deliver(DeliveryOptions)
     case renderTiles(TileOptions)
     case benchmark(BenchmarkOptions)
     case mcp(MCPOptions)
@@ -155,6 +156,9 @@ internal enum CLIArgumentParser {
         case "export":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "export") }
             return try .export(parseExport(Array(args.dropFirst())))
+        case "deliver":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "deliver") }
+            return try .deliver(DeliveryOptions(Array(args.dropFirst())))
         case "render-tiles":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "render-tiles") }
             return try .renderTiles(TileOptions(Array(args.dropFirst())))
@@ -172,7 +176,7 @@ internal enum CLIArgumentParser {
                 command: nil,
                 code: "cli.unknown_command",
                 message: "Unknown command or option '\(first)'.",
-                suggestedAction: "Use one of: validate, inspect, export, render, benchmark, mcp, --version, --help.",
+                suggestedAction: "Use validate, inspect, export, render, render-tiles, deliver, benchmark, mcp, --version or --help.",
                 jsonRequested: jsonRequested
             )
         }
@@ -1072,6 +1076,7 @@ internal enum CLIArgumentParser {
               --json                  Emit structured JSON envelope on stdout.
               -h, --help              Show this help message.
             """
+        case "deliver": return DeliveryOptions.help
         case "render-tiles": return TileOptions.help
         case "render":
             return """
@@ -1148,6 +1153,7 @@ internal enum CLIArgumentParser {
               macpoly validate <package.macpoly> [--json]
               macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]
               macpoly export <package.macpoly> --format <glb|obj|usda|usdz> --output <path> [options]
+              macpoly deliver <job.json> [--resume] [--json]
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]

@@ -174,6 +174,9 @@ public struct DocumentChangeSet: Sendable {
             objects.formUnion(old.objectsUsingMaterial(id))
             objects.formUnion(new.objectsUsingMaterial(id))
         }
+        if old.compositeGraph != new.compositeGraph {
+            record(.document, documentID.rawValue, .renderSettings, .settings)
+        }
         if old.propertyAnimation != new.propertyAnimation {
             record(.document, documentID.rawValue, .animation, .time)
             domains.formUnion([.transforms, .bindings, .shading, .camera, .modifiers])

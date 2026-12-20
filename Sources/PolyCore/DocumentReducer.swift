@@ -98,6 +98,7 @@ public enum DocumentCommand: Sendable {
     case setSceneLayout(SceneLayout?)
     case setFilmColor(FilmColorConfiguration?)
     case setCalibratedLighting(Bool)
+    case setCompositeGraph(CompositeGraph?)
     case setPropertyAnimation(PropertyAnimation?)
     case setGroom(objectID: ObjectID, groom: GroomResource?)
     case reparentCollection(collectionID: CollectionID, parentID: CollectionID)
@@ -219,6 +220,7 @@ public enum DocumentCommand: Sendable {
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
+        case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setGroom: return "Edit Groom"
         case .reparentCollection: return "Move Collection"
@@ -914,6 +916,10 @@ public enum DocumentReducer {
 
             case .setCalibratedLighting(let enabled):
                 next.calibratedLighting = enabled
+
+            case .setCompositeGraph(let graph):
+                try graph?.validate()
+                next.compositeGraph = graph
 
             case .setPropertyAnimation(let animation):
                 next.propertyAnimation = animation?.isEmpty == true ? nil : animation
@@ -2258,6 +2264,10 @@ public enum DocumentReducer {
 
         if before.filmColor != after.filmColor {
             bytes += (before.filmColor?.cube.count ?? 0) + (after.filmColor?.cube.count ?? 0)
+        }
+        if before.compositeGraph != after.compositeGraph {
+            bytes += (try? before.compositeGraph?.encoded().count) ?? 0
+            bytes += (try? after.compositeGraph?.encoded().count) ?? 0
         }
         if before.propertyAnimation != after.propertyAnimation {
             bytes += (try? before.propertyAnimation?.encoded().count) ?? 0

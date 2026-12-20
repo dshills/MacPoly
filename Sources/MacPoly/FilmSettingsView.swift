@@ -6,6 +6,8 @@ import PolyCore
 struct FilmSettingsView: View {
     @Bindable var editor: DocumentEditorState
 
+    @State private var showingGraph = false
+
     var body: some View {
         GroupBox("Lighting and film") {
             VStack(alignment: .leading, spacing: 8) {
@@ -36,6 +38,8 @@ struct FilmSettingsView: View {
                         Button("Use legacy view") { _ = editor.commit(.setFilmColor(nil)) }
                     }
                 }
+                Button("Linear compositor…") { showingGraph = true }
+                    .sheet(isPresented: $showingGraph) { CompositeStudio(editor: editor) }
                 Text("Final renders use the embedded display profile. EXR data stays scene-linear.")
                     .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading)

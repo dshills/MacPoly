@@ -430,3 +430,30 @@ The 8K frame used 336 tiles. A 601 × 509 crop at (3631, 2089) with a different 
 **Qualification remains open.** The CPU implementation traces rays through a two-level software hierarchy on the M4 Pro. It approximates material response and transmission. A physical device without accelerated tracing has not been tested. Render layers, per-light separation, fractional matte coverage, true subsurface and volume scattering, matching hair transport, the second hardware tier, time to converged quality and motion flicker remain open. The display SSIM, RMS and region checks above are diagnostic measurements on one opaque studio fixture. The 4K and 8K runs check output size and assembly only.
 
 The final build passed 405 native tests across nine suites, the recovery rerun, CLI smoke and exchange checks, and 40 Python checks.
+
+## P11 · Compositing and recoverable jobs
+
+[Drift](milestones/P11-Drift.mov) combines two camera-matched 3D scenes over [a linear sunrise plate](milestones/P11-Sunrise.exr). [Frame 23](milestones/P11-Drift.png) shows the moving balloons, depth comparison and softened edges. Open the [native package](milestones/P11-Drift.macpoly) and use **Render → Linear compositor**. The editor can rewire compatible ports, insert effects, edit operations and preview named outputs from EXR or still-image sources. Draft changes take effect on **Save to scene**. File bindings are local to a preview session. The version 1.9 package stores the graph, and a [delivery job](milestones/P11-Drift-job.json) binds source shots and the plate for the [standalone graph](milestones/P11-Drift.json).
+
+To reproduce from the committed assets, copy these four inputs to a fresh directory and render with the Release CLI. Allow approximately 8 GB of working space for the 96 uncompressed multilayer EXRs, 48 PNGs and ProRes master. The asset generator can alternatively build a fresh project and plate with new document IDs.
+
+```sh
+cli=.build/DerivedData/Build/Products/Release/macpoly
+o=$(mktemp -d .build/drift-proof.XXXXXX)
+cp -R docs/milestones/P11-Drift.macpoly docs/milestones/P11-Drift.json docs/milestones/P11-Drift-job.json docs/milestones/P11-Sunrise.exr "$o/"
+"$cli" deliver "$o/P11-Drift-job.json" --json
+"$cli" deliver "$o/P11-Drift-job.json" --resume --json
+/Applications/Blender.app/Contents/Resources/5.3/python/bin/python3.13 Scripts/Parity/drift_verify.py "$o/DriftReview"
+```
+
+### Q23 · Linear graph
+
+`bash Scripts/Parity/drift.sh .build/new-drift Release` creates a 48-frame job at 24 fps. Run `macpoly deliver .build/new-drift/job.json --json` and `bash Scripts/Parity/drift.sh .build/new-drift Release verify` to check the first frame against the untiled CPU evaluator, write the second output as linear EXR, and change one plate channel. At 800 × 500 with 24 samples per pixel and four bounces, 140 Metal tiles agreed with the CPU to 2.30 × 10⁻⁷ maximum error using the absolute tolerance below unit magnitude and relative tolerance above. Plate revision reused 28 foreground tiles. The legacy grade path, invalid links, temporal references, cropped evaluation, channel identity, recovery and undo have separate tests. See [graph semantics](PARITY_COMPOSITOR.md) and [Metal coverage](PARITY_COMPOSITOR_GPU.md).
+
+### Q24 · Delivery
+
+The interruption suite uses deterministic mock images for 48-frame comparison at ten boundaries, with separate native video tests on both sides of movie publication. Stale graphs, package edits, invalid paths, collisions and corrupted staged frames have explicit cases. External FFmpeg decoding verified 48 frames at 24000/1001, 2.002 seconds, 48 kHz AAC and Rec.709 metadata for H.264, HEVC, ProRes 422 and ProRes 4444. The 4444 check verifies alpha endpoints and source timecode 01:00:00:00. See [job file and recovery behavior](PARITY_DELIVERY.md).
+
+The M4 Pro initially retained autoreleased input data for each verification pass. A fixed-size read buffer capped at 1 MiB reduced peak process footprint on the same 7.6 GB job from 17.44 to 1.52 GB for a fresh delivery and from 8.25 GB to 203 MB for a completed resume. All 144 previous frame receipts verified in 3.20 seconds. These are single runs with other system activity.
+
+The integrated build passed 423 native and 40 Python tests. Independent decoding of the [Drift ProRes](milestones/P11-Drift.mov) matched all 48 distinct frames in order (minimum normalized spatial correlation 0.99991). Use Blender’s bundled Python with `Scripts/Parity/drift_verify.py Print --repeat Repeat` from the appropriate paths for the stricter repeat check. The check fails on this Mac. Two fresh deliveries first differed in seven frames. Draining each pass command buffer before submitting the next reduced that to one frame in a second pair. Of 96 EXRs, 95 were byte-identical. Distance frame 45 changed alpha and depth at 740 pixels within a single row batch. After filtering, 756 of 19.2 million display pixels differed by more than two levels, maximum 29. A separate render of Distance 45 matched the second run exactly, so the example uses the second delivery. The cause of intermittent Metal primary visibility differences remains open. The receipt checks establish reuse of saved outputs. Fresh GPU rendering across interruption, larger film workloads, artist verification and matched performance are unqualified.
