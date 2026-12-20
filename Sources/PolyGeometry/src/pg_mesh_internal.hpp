@@ -569,6 +569,18 @@ public:
     void build(const PGMeshOpaque& mesh);
     void buildFromTriangles(const std::vector<PGVertexRecord>& verts, std::vector<TriRef>&& tris);
     void refit(const std::vector<PGVertexRecord>& verts);
+    // Indices are in reverse build order, with children before their parents.
+    void refitDirty(const std::vector<PGVertexRecord>& verts, const std::vector<uint32_t>& indices) {
+        for (uint32_t i : indices) {
+            auto& node = nodes_[i];
+            if (node.isLeaf()) {
+                refitNode(i, verts);
+            } else {
+                node.bounds = nodes_[node.left].bounds;
+                node.bounds.expand(nodes_[node.right].bounds);
+            }
+        }
+    }
 
     bool raycast(
         const PGMeshOpaque& mesh,

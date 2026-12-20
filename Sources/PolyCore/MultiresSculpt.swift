@@ -1,0 +1,316 @@
+import Foundation
+import CryptoKit
+import PolyGeometry
+import simd
+
+/// Immutable, editable quad hierarchy. Only the sparse records are saved and
+/// retained by stroke undo. The current evaluated mesh is a derived cache.
+public struct MultiresSculpt: Sendable, Equatable {
+    public struct Patch: Codable, Sendable, Equatable {
+        public let vertex: UInt32
+        public let delta: SIMD3<Double>
+        public let maskDelta: Double
+    }
+    public struct FaceSet: Codable, Sendable, Equatable {
+        public let name: String
+        public var faces: [UInt32]
+        public var hidden: Bool
+    }
+    public struct Level: Codable, Sendable, Equatable {
+        public var patches: [Patch] = []
+        public var faceSets: [FaceSet] = []
+        var hidden: [UInt32] { faceSets.filter(\.hidden).flatMap(\.faces) }
+    }
+    public struct Record: Codable, Sendable, Equatable {
+        public let topology: String
+        public var activeLevel: Int
+        public var levels: [Level]
+        public var brushes: [String: MultiresBrush]
+        public var memoryBytes: Int {
+            levels.reduce(512 + 256 * brushes.count) { sum, level in
+                sum + level.patches.count * MemoryLayout<Patch>.stride +
+                    level.faceSets.reduce(0) { $0 + 256 + 4 * $1.faces.count }
+            }
+        }
+    }
+
+    public let record: Record
+    public let cageHash: String
+    // Retain only the active level's immutable subdivision result. Each subsequent
+    // dab sequence captures against this surface without rebuilding the pyramid.
+    private let activeRest: MeshHandle
+    public var retainedMeshBytes: Int {
+        activeMesh.estimatedMemoryBytes +
+        (activeMesh === activeRest ? 0 : activeRest.estimatedMemoryBytes) +
+        (visibleMesh === activeMesh ? 0 : visibleMesh.estimatedMemoryBytes)
+    }
+    public let activeMesh: MeshHandle
+    public let visibleMesh: MeshHandle
+    public var activeLevel: Int { record.activeLevel }
+    public var levels: Int { record.levels.count }
+    public var current: Level? { activeLevel == 0 ? nil : record.levels[activeLevel - 1] }
+    public static func == (a: Self, b: Self) -> Bool { a.cageHash == b.cageHash && a.record == b.record }
+
+    private static func topology(_ mesh: MeshHandle) -> String {
+        var hash = SHA256()
+        let vertices = mesh.vertices.map(\.id)
+        let corners = mesh.corners.map(\.vertexID)
+        vertices.withUnsafeBytes { hash.update(bufferPointer: $0) }
+        corners.withUnsafeBytes { hash.update(bufferPointer: $0) }
+        return Data(hash.finalize()).base64EncodedString()
+    }
+    private static func invalid(_ message: String) -> PolyCoreError {
+        .invalidOperation("Multiresolution. " + message)
+    }
+    public init(cage: MeshHandle, levels: Int = 4) throws {
+        guard (1...6).contains(levels) else { throw Self.invalid("Choose one to six subdivision levels.") }
+        try self.init(cage: cage, record: Record(topology: Self.topology(cage), activeLevel: levels,
+            levels: Array(repeating: Level(), count: levels), brushes: [:]))
+    }
+
+    public init(cage: MeshHandle, record: Record) throws {
+        guard !cage.isReadOnlyPreview, cage.faceCount > 0, cage.faces.allSatisfy({ $0.cornerCount == 4 }),
+              Self.topology(cage) == record.topology else {
+            throw Self.invalid("Quad connectivity changed. Duplicate the sculpt or reproject onto a replacement cage.")
+        }
+        let count = record.levels.count
+        guard (1...6).contains(count), (0...count).contains(record.activeLevel),
+              record.memoryBytes <= 32 * 1024 * 1024, record.brushes.count <= 64 else {
+            throw Self.invalid("Invalid levels or excessive sculpt data.")
+        }
+        for (name, brush) in record.brushes {
+            guard !name.isEmpty, name.utf8.count <= 128 else { throw Self.invalid("Name the brush.") }
+            try brush.validate()
+        }
+        let budget = cage.preflightSubdivide(levels: UInt32(count))
+        guard budget.isAcceptable, budget.estimatedVertices <= 2_000_000,
+              budget.estimatedBytes <= 1_073_741_824 else {
+            throw Self.invalid("Requested levels exceed the subdivision budget. Reduce the level count.")
+        }
+        var faces = cage.faceCount, vertices = cage.vertexCount, edges = cage.edgeCount
+        for level in record.levels {
+            vertices += edges + faces
+            edges = 2 * edges + 4 * faces
+            faces *= 4
+            var previous: UInt32?
+            for patch in level.patches {
+                guard Int(patch.vertex) < vertices, patch.delta.isFinite, abs(patch.maskDelta) <= 1,
+                      previous.map({ $0 < patch.vertex }) ?? true else { throw Self.invalid("Invalid sparse vertex patch.") }
+                previous = patch.vertex
+            }
+            guard level.faceSets.count <= 256, Set(level.faceSets.map(\.name)).count == level.faceSets.count else {
+                throw Self.invalid("Choose distinct face set names.")
+            }
+            var assigned = Set<UInt32>()
+            for region in level.faceSets {
+                guard !region.name.isEmpty, region.name.utf8.count <= 128,
+                      region.faces.allSatisfy({ Int($0) < faces && assigned.insert($0).inserted }) else {
+                    throw Self.invalid("Invalid or overlapping face sets.")
+                }
+            }
+        }
+        self.record = record
+        cageHash = cage.contentHashHex
+        var mesh = cage, rest = cage
+        for level in record.levels.prefix(record.activeLevel) {
+            rest = try Self.subdivide(mesh)
+            mesh = try Self.restore(level, to: rest)
+        }
+        activeRest = rest
+        activeMesh = mesh
+        let hidden = record.activeLevel == 0 ? [] : record.levels[record.activeLevel - 1].hidden
+        visibleMesh = try Self.visible(mesh, hiding: hidden)
+    }
+
+    fileprivate static func visible(_ mesh: MeshHandle, hiding hidden: [UInt32]) throws -> MeshHandle {
+        if hidden.isEmpty { return mesh }
+        guard hidden.count < mesh.faceCount else { throw invalid("Keep some faces visible.") }
+        let ids = hidden.map { mesh.faces[Int($0)].id }
+        return try mesh.deleteElements(domain: .face, elementIDs: ids).get().mesh
+    }
+
+    private static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
+        try Task.checkCancellation()
+        return try mesh.applySubdivide(levels: 1, preserveBoundaries: true, pinBoundaryCorners: true).get().mesh
+    }
+
+    private static func restore(_ level: Level, to rest: MeshHandle) throws -> MeshHandle {
+        if level.patches.isEmpty { return rest }
+        let edits = level.patches.map { PGMultiresPatch(vertex: $0.vertex, delta: $0.delta.pgVec3d, maskDelta: $0.maskDelta) }
+        var result: PGMeshRef?
+        var diagnostics = PGDiagnosticList()
+        defer { pg_diagnostic_list_free(&diagnostics) }
+        let status = edits.withUnsafeBufferPointer {
+            pg_multires_restore(rest.rawRef, $0.baseAddress, $0.count, &result, &diagnostics)
+        }
+        guard status == PG_OK, let result else { throw invalid("Stored displacements would invalidate this surface.") }
+        return MeshHandle(takingOwnership: result)
+    }
+
+    private static func capture(rest: MeshHandle, deformed: MeshHandle) throws -> [Patch] {
+        var n = 0
+        guard pg_multires_capture(rest.rawRef, deformed.rawRef, nil, 0, &n) == PG_OK, n <= 400_000 else {
+            throw invalid("Reshape needs matching quad topology and at most 400,000 changed points per level.")
+        }
+        if n == 0 { return [] }
+        var values = Array(repeating: PGMultiresPatch(), count: n)
+        let status = values.withUnsafeMutableBufferPointer {
+            pg_multires_capture(rest.rawRef, deformed.rawRef, $0.baseAddress, $0.count, &n)
+        }
+        guard status == PG_OK else { throw invalid("Cannot form a local frame on this surface.") }
+        return values.map { Patch(vertex: $0.vertex, delta: SIMD3(pgVec3d: $0.delta), maskDelta: $0.maskDelta) }
+    }
+
+    public func switching(to level: Int, cage: MeshHandle) throws -> Self {
+        var next = record
+        next.activeLevel = level
+        return try Self(cage: cage, record: next)
+    }
+
+    public func reshaped(to mesh: MeshHandle, cage: MeshHandle) throws -> Self {
+        guard activeLevel > 0, cageHash == cage.contentHashHex else { throw Self.invalid("Choose an active detail level.") }
+        var next = record
+        next.levels[activeLevel - 1].patches = try Self.capture(rest: activeRest, deformed: mesh)
+        return try Self(reshaping: self, record: next)
+    }
+
+    // The private caller only replaces the current patch array. The cage,
+    // lower-level edits, face sets and brushes remain validated and unchanged.
+    private init(reshaping original: Self, record: Record) throws {
+        guard record.memoryBytes <= 32 * 1024 * 1024 else { throw Self.invalid("Excessive sculpt data.") }
+        self.record = record
+        cageHash = original.cageHash
+        activeRest = original.activeRest
+        let level = record.levels[record.activeLevel - 1]
+        activeMesh = try Self.restore(level, to: activeRest)
+        visibleMesh = try Self.visible(activeMesh, hiding: level.hidden)
+    }
+
+    /// Sample the displacement field rather than the displaced silhouette.
+    /// A missing match on any level aborts the entire operation.
+    public func reprojected(from source: MeshHandle, to target: MeshHandle, tolerance: Double) throws -> Self {
+        guard source.contentHashHex == cageHash, tolerance.isFinite, tolerance > 0 else {
+            throw Self.invalid("Choose the original cage and a positive projection distance.")
+        }
+        var next = try Self(cage: target, levels: levels).record
+        next.activeLevel = activeLevel
+        next.brushes = record.brushes
+        var old = source, new = target
+        for i in record.levels.indices {
+            let level = record.levels[i]
+            guard level.faceSets.isEmpty || next.topology == record.topology else {
+                throw Self.invalid("A different cage cannot retain face set membership. Keep the original sculpt.")
+            }
+            let rest = try Self.subdivide(old)
+            old = try Self.restore(level, to: rest)
+            let targetRest = try Self.subdivide(new)
+            var result: PGMeshRef?
+            var diagnostics = PGDiagnosticList()
+            defer { pg_diagnostic_list_free(&diagnostics) }
+            guard pg_multires_reproject(rest.rawRef, old.rawRef, targetRest.rawRef, tolerance, &result, &diagnostics) == PG_OK,
+                  let result else {
+                throw Self.invalid("Incomplete projection at level \(i + 1). Adjust the cage or search radius. The original is unchanged.")
+            }
+            new = MeshHandle(takingOwnership: result)
+            next.levels[i].patches = try Self.capture(rest: targetRest, deformed: new)
+            next.levels[i].faceSets = level.faceSets
+        }
+        return try Self(cage: target, record: next)
+    }
+
+    public func settingFaceSet(_ name: String, indices: [UInt32], hidden: Bool, cage: MeshHandle) throws -> Self {
+        guard activeLevel > 0 else { throw Self.invalid("Select a subdivision level for face sets.") }
+        var next = record
+        next.levels[activeLevel - 1].faceSets.removeAll { $0.name == name }
+        if !indices.isEmpty {
+            next.levels[activeLevel - 1].faceSets.append(FaceSet(name: name, faces: indices.sorted(), hidden: hidden))
+        }
+        return try Self(cage: cage, record: next)
+    }
+
+    public func savingBrush(_ brush: MultiresBrush, name: String, cage: MeshHandle) throws -> Self {
+        var next = record
+        next.brushes[name] = brush
+        return try Self(cage: cage, record: next)
+    }
+
+    public func applying(_ brush: MultiresBrush, samples: [SculptSample], cage: MeshHandle) throws -> Self {
+        guard !samples.isEmpty && samples.count <= 65536 else { throw Self.invalid("Invalid stroke length.") }
+        let session = try MultiresSession(sculpt: self, cage: cage)
+        for sample in samples { try session.dab(brush: brush, sample: sample) }
+        return try session.finish()
+    }
+}
+
+public final class MultiresSession {
+    private let source: MultiresSculpt
+    private let cage: MeshHandle
+    private let handle: SculptSessionHandle
+
+    public init(sculpt: MultiresSculpt, cage: MeshHandle) throws {
+        guard let level = sculpt.current, sculpt.cageHash == cage.contentHashHex else {
+            throw PolyCoreError.invalidOperation("Select a detail level before sculpting.")
+        }
+        self.source = sculpt
+        self.cage = cage
+        var diagnostics = PGDiagnosticList()
+        defer { pg_diagnostic_list_free(&diagnostics) }
+        var session: PGSculptSessionRef?
+        let status = level.hidden.withUnsafeBufferPointer {
+            pg_multires_session_begin(sculpt.activeMesh.rawRef, $0.baseAddress, $0.count, &session, &diagnostics)
+        }
+        guard status == PG_OK, let session else { throw PolyCoreError.invalidOperation("Cannot start a quad sculpt stroke.") }
+        handle = SculptSessionHandle(takingOwnership: session)
+    }
+
+    public func dab(brush: MultiresBrush, sample: SculptSample) throws {
+        try brush.validate()
+        try sample.validate()
+        try Task.checkCancellation()
+        let n = simd_normalize(sample.normal)
+        let tangent = simd_normalize(simd_cross(abs(n.y) < 0.9 ? SIMD3(0,1,0) : SIMD3(1,0,0), n))
+        let tilt = tangent * sample.tilt.x + simd_cross(n, tangent) * sample.tilt.y
+        let normal = simd_normalize(n + tilt * 0.5)
+        _ = try handle.dab(brush: brush.kind, worldPos: sample.position, prevWorldPos: sample.position - sample.delta,
+            surfaceNormal: normal, radius: brush.radius, strength: brush.strength, pressure: sample.pressure,
+            symmetryX: brush.symmetryX, frontFaceOnly: brush.frontFaceOnly, viewDirection: -n, invert: brush.invert).get()
+    }
+
+    public func snapshot() throws -> MeshHandle {
+        guard let mesh = handle.snapshot() else { throw PolyCoreError.invalidOperation("Sculpt stroke ended.") }
+        return try MultiresSculpt.visible(mesh, hiding: source.current?.hidden ?? [])
+    }
+
+    public func finish() throws -> MultiresSculpt {
+        try source.reshaped(to: handle.finish().get().mesh, cage: cage)
+    }
+    public func cancel() { handle.cancel() }
+}
+
+public extension DocumentSnapshot {
+    func validateSculpts() throws {
+        for (id, sculpt) in sculpts {
+            guard let mesh = meshes[id], mesh.contentHashHex == sculpt.cageHash, geometrySources[id] == nil else {
+                throw PolyCoreError.invalidOperation("A multiresolution record needs its matching editable quad cage.")
+            }
+            for owner in objectsUsingMesh(id) {
+                guard let data = objects[owner]?.kind.meshData, data.geometryGraph == nil,
+                      data.skinBinding == nil, data.shapeKeys.isEmpty, data.modifiers.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier, rig or procedural graph.")
+                }
+            }
+        }
+    }
+
+    /// Prepare all dependent levels before changing either the cage or its detail.
+    func reprojectSculpt(meshID: MeshID, onto mesh: MeshHandle, tolerance: Double) throws -> DocumentCommand {
+        guard let source = meshes[meshID], let sculpt = sculpts[meshID] else {
+            throw PolyCoreError.invalidOperation("Select a sculpt to reproject.")
+        }
+        let target = mesh.clone(withNewID: meshID)
+        let replacement = try sculpt.reprojected(from: source, to: target, tolerance: tolerance)
+        return .batch(commands: [.setMultires(meshID: meshID, sculpt: nil),
+                                 .replaceMesh(meshID: meshID, newMesh: target, label: "Replace quad cage"),
+                                 .setMultires(meshID: meshID, sculpt: replacement)], label: "Reproject sculpt")
+    }
+}

@@ -15,6 +15,29 @@
   ],
   "properties": {
     "sceneLayout": { "$ref": "#/$defs/sceneLayout" },
+    "sculpts": {
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "required": ["meshID", "record"],
+        "properties": {
+          "meshID": { "$ref": "#/$defs/uuid" },
+          "record": { "$ref": "#/$defs/multiresRecord" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "grooms": {
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "required": ["hostID", "data"],
+        "properties": {
+          "hostID": { "$ref": "#/$defs/uuid" },
+          "data": { "type": "string", "contentEncoding": "base64", "minLength": 28, "maxLength": 67108864 }
+        },
+        "additionalProperties": false
+      }
+    },
     "name": {
       "description": "Human-readable scene name.",
       "type": "string",
@@ -161,6 +184,58 @@
   },
   "additionalProperties": true,
   "$defs": {
+    "multiresRecord": {
+      "type": "object",
+      "required": ["activeLevel", "topology", "levels", "brushes"],
+      "properties": {
+        "activeLevel": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "topology": { "type": "string", "contentEncoding": "base64", "minLength": 44, "maxLength": 44 },
+        "levels": {
+          "type": "array", "minItems": 1, "maxItems": 6,
+          "items": {
+            "type": "object", "required": ["patches", "faceSets"],
+            "properties": {
+              "patches": {
+                "type": "array", "maxItems": 2000000,
+                "items": {
+                  "type": "object", "required": ["vertex", "delta", "maskDelta"],
+                  "properties": {
+                    "vertex": { "type": "integer", "minimum": 0, "maximum": 1999999 },
+                    "delta": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } },
+                    "maskDelta": { "type": "number", "minimum": -1, "maximum": 1 }
+                  }
+                }
+              },
+              "faceSets": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["name", "faces", "hidden"],
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "faces": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 } },
+                    "hidden": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "brushes": {
+          "type": "object", "maxProperties": 64,
+          "additionalProperties": {
+            "type": "object", "required": ["kind", "radius", "strength", "symmetryX", "invert", "frontFaceOnly"],
+            "properties": {
+              "kind": { "enum": ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold"] },
+              "radius": { "type": "number", "exclusiveMinimum": 0 },
+              "strength": { "type": "number", "minimum": 0, "maximum": 1 },
+              "symmetryX": { "type": "boolean" },
+              "invert": { "type": "boolean" },
+              "frontFaceOnly": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
     "sceneLayout": {
       "type": "object",
       "description": "Optional scene-layout.v1 membership and active view layers. Collection transforms apply once per object hierarchy.",

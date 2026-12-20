@@ -13,6 +13,7 @@ public struct SculptPanelView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                SculptLevelsView(editor: editorState)
                 Text("Sculpt Brushes")
                     .font(.headline)
 
@@ -160,14 +161,15 @@ public struct SculptPanelView: View {
                         .accessibilityIdentifier("macpoly.sculpt.voxelRemeshButton")
                     }
                 }
+                .disabled(editorState.activeMeshObjectData.flatMap { editorState.snapshot.sculpts[$0.meshID] } != nil)
 
                 GroupBox("Vertex Mask") {
                     HStack(spacing: 8) {
                         Button("Invert Mask") {
                             guard let obj = editorState.activeObject, case .mesh(let mData) = obj.kind,
-                                  let mesh = editorState.snapshot.meshes[mData.meshID] else { return }
+                                  let mesh = editorState.snapshot.sculpts[mData.meshID]?.activeMesh ?? editorState.snapshot.meshes[mData.meshID] else { return }
                             if case .success(let updated) = mesh.invertMask() {
-                                _ = editorState.commit(.replaceMesh(meshID: mData.meshID, newMesh: updated, label: "Invert Sculpt Mask"))
+                                editorState.commitSculptSurface(updated, id: mData.meshID, label: "Invert Sculpt Mask")
                             }
                         }
                         .controlSize(.small)
@@ -175,9 +177,9 @@ public struct SculptPanelView: View {
 
                         Button("Clear Mask") {
                             guard let obj = editorState.activeObject, case .mesh(let mData) = obj.kind,
-                                  let mesh = editorState.snapshot.meshes[mData.meshID] else { return }
+                                  let mesh = editorState.snapshot.sculpts[mData.meshID]?.activeMesh ?? editorState.snapshot.meshes[mData.meshID] else { return }
                             if case .success(let updated) = mesh.clearMask() {
-                                _ = editorState.commit(.replaceMesh(meshID: mData.meshID, newMesh: updated, label: "Clear Sculpt Mask"))
+                                editorState.commitSculptSurface(updated, id: mData.meshID, label: "Clear Sculpt Mask")
                             }
                         }
                         .controlSize(.small)

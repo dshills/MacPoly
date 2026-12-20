@@ -96,6 +96,7 @@ public enum DocumentCommand: Sendable {
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
     case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
     case setSceneLayout(SceneLayout?)
+    case setGroom(objectID: ObjectID, groom: GroomResource?)
     case reparentCollection(collectionID: CollectionID, parentID: CollectionID)
     case renameCollection(collectionID: CollectionID, name: String)
     case setCollectionFlags(collectionID: CollectionID, viewportVisible: Bool? = nil, renderVisible: Bool? = nil, locked: Bool? = nil)
@@ -132,6 +133,7 @@ public enum DocumentCommand: Sendable {
     case applyModifiersThrough(objectID: ObjectID, modifierID: ModifierID, evaluatedMesh: MeshHandle)
 
     // Mesh edits (modeling, UV, sculpt commits)
+    case setMultires(meshID: MeshID, sculpt: MultiresSculpt?)
     case replaceMesh(meshID: MeshID, newMesh: MeshHandle, label: String, newSelection: SelectionState? = nil)
 
     // Camera / Light / Environment / Render
@@ -211,6 +213,7 @@ public enum DocumentCommand: Sendable {
         case .moveObjectToCollection: return "Move to Collection"
         case .setCollectionFlags: return "Update Collection"
         case .setSceneLayout: return "Update Scenes and View Layers"
+        case .setGroom: return "Edit Groom"
         case .reparentCollection: return "Move Collection"
         case .renameCollection: return "Rename Collection"
         case .setDisplayUnit: return "Change Display Unit"
@@ -232,6 +235,7 @@ public enum DocumentCommand: Sendable {
         case .duplicateModifier: return "Duplicate Modifier"
         case .removeModifier: return "Remove Modifier"
         case .applyModifiersThrough: return "Apply Modifiers"
+        case .setMultires: return "Edit Sculpt Levels"
         case .replaceMesh(_, _, let label, _): return label
         case .updateCamera: return "Edit Camera"
         case .updateLight: return "Edit Light"
@@ -528,6 +532,11 @@ public enum DocumentReducer {
                 }
 
                 for oid in toDelete {
+                    if let groom = next.grooms.removeValue(forKey: oid) {
+                        diagnostics.append(.init(code: "GROOM_SURFACE_DELETED", severity: .warning,
+                            message: "Deleted the surface and its \(groom.guides.count) bound guides. Undo to restore both.",
+                            targetEntity: oid.uuidString))
+                    }
                     if let obj = next.objects.removeValue(forKey: oid) {
                         next.collections[obj.collectionID]?.objectIDs.removeAll { $0 == oid }
                     }
@@ -564,6 +573,7 @@ public enum DocumentReducer {
                 for oid in uniqueOrdered {
                     let src = snapshot.objects[oid]!
                     let newOID = oldToNewObject[oid]!
+                    next.grooms[newOID] = snapshot.grooms[oid]
                     var newKind = src.kind
                     if case .mesh(var mData) = src.kind, !linked {
                         if let existingNewMeshID = oldToNewMesh[mData.meshID] {
@@ -572,6 +582,7 @@ public enum DocumentReducer {
                             let newMeshID = MeshID()
                             let cloned = srcMesh.clone(withNewID: newMeshID)
                             next.meshes[newMeshID] = cloned
+                            next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
                             next.geometrySources[newMeshID] = snapshot.geometrySources[mData.meshID]
                             next.meshNames[newMeshID] = (snapshot.meshNames[mData.meshID] ?? src.name) + " Copy"
                             oldToNewMesh[mData.meshID] = newMeshID
@@ -673,6 +684,9 @@ public enum DocumentReducer {
             case .setOrigin(let objectID, let newWorldOrigin, let makeUniqueIfShared):
                 if let id = next.objects[objectID]?.kind.meshData?.meshID {
                     try requireMeshConversion(id, in: next)
+                    if next.sculpts[id] != nil {
+                        throw PolyCoreError.invalidOperation("Duplicate the sculpt before applying topology changes.")
+                    }
                 }
                 guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
@@ -713,6 +727,7 @@ public enum DocumentReducer {
                             throw PolyCoreError.invalidOperation("Mesh is shared by \(sharedCount) instances. Make Unique before setting origin.")
                         }
                         targetMeshID = MeshID()
+                        next.sculpts[targetMeshID] = snapshot.sculpts[mData.meshID]
                         workingMesh = baseMesh.clone(withNewID: targetMeshID)
                         next.meshNames[targetMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
                         mData.meshID = targetMeshID
@@ -786,6 +801,7 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Mesh is shared by \(sharedCount) instances. Make Unique before applying transform.")
                     }
                     targetMeshID = MeshID()
+                    next.sculpts[targetMeshID] = snapshot.sculpts[mData.meshID]
                     workingMesh = baseMesh.clone(withNewID: targetMeshID)
                     next.meshNames[targetMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
                     mData.meshID = targetMeshID
@@ -826,6 +842,7 @@ public enum DocumentReducer {
                 let newMeshID = MeshID()
                 let cloned = existingMesh.clone(withNewID: newMeshID)
                 next.meshes[newMeshID] = cloned
+                next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
                 next.geometrySources[newMeshID] = snapshot.geometrySources[mData.meshID]
                 next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
                 mData.meshID = newMeshID
@@ -876,6 +893,14 @@ public enum DocumentReducer {
                 let node = CollectionNode(id: id, name: trimmed, parentID: parent)
                 next.collections[id] = node
                 next.collections[parent]?.childCollectionIDs.append(id)
+
+            case .setGroom(let id, let groom):
+                try ensureUnlocked(id, in: next)
+                guard let meshID = next.objects[id]?.kind.meshData?.meshID, next.meshes[meshID] != nil else {
+                    throw PolyCoreError.invalidOperation("The groom needs a live mesh surface.")
+                }
+                next.grooms[id] = groom
+                affectedObjectIDs = [id]
 
             case .setSceneLayout(let layout):
                 next.sceneLayout = layout
@@ -1127,6 +1152,7 @@ public enum DocumentReducer {
                 for mid in Array(next.meshes.keys) where !usedMeshes.contains(mid) {
                     next.meshes.removeValue(forKey: mid)
                     next.meshNames.removeValue(forKey: mid)
+                    next.sculpts.removeValue(forKey: mid)
                     next.geometrySources.removeValue(forKey: mid)
                 }
                 let usedMats = next.referencedMaterials()
@@ -1223,6 +1249,9 @@ public enum DocumentReducer {
             case .applyModifiersThrough(let objectID, let modifierID, let evaluatedMesh):
                 if let id = next.objects[objectID]?.kind.meshData?.meshID {
                     try requireMeshConversion(id, in: next)
+                    if next.sculpts[id] != nil {
+                        throw PolyCoreError.invalidOperation("Duplicate the sculpt before applying topology changes.")
+                    }
                 }
                 guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
@@ -1258,6 +1287,17 @@ public enum DocumentReducer {
                 affectedObjectIDs = [objectID]
 
             // MARK: Mesh Edits
+
+            case .setMultires(let meshID, let sculpt):
+                guard let cage = next.meshes[meshID] else { throw PolyCoreError.meshNotFound(meshID) }
+                try requireMeshConversion(meshID, in: next)
+                let users = next.objectsUsingMesh(meshID)
+                for oid in users { try ensureUnlocked(oid, in: next) }
+                if let sculpt, sculpt.cageHash != cage.contentHashHex {
+                    throw PolyCoreError.invalidOperation("The sculpt was prepared for a different cage.")
+                }
+                next.sculpts[meshID] = sculpt
+                affectedObjectIDs = users
 
             case .replaceMesh(let meshID, let newMesh, _, let updatedSelection):
                 guard next.meshes[meshID] != nil else { throw PolyCoreError.meshNotFound(meshID) }
@@ -1849,6 +1889,14 @@ public enum DocumentReducer {
                     next.effectiveViewportVisible(objectID: $0) && !next.effectiveLocked(objectID: $0)
                 }))
             }
+            if !next.sculpts.isEmpty {
+                for (id, sculpt) in next.sculpts {
+                    if let cage = next.meshes[id], cage.contentHashHex != sculpt.cageHash {
+                        next.sculpts[id] = try MultiresSculpt(cage: cage, record: sculpt.record)
+                    }
+                }
+                try next.validateSculpts()
+            }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
@@ -2145,12 +2193,22 @@ public enum DocumentReducer {
     private static func estimateDeltaBytes(from before: DocumentSnapshot, to after: DocumentSnapshot) -> Int {
         var bytes = 512 // base snapshot struct + selection delta overhead
 
+        for id in Set(before.sculpts.keys).union(after.sculpts.keys) where before.sculpts[id] != after.sculpts[id] {
+            bytes += before.sculpts[id]?.record.memoryBytes ?? 0
+            bytes += after.sculpts[id]?.record.memoryBytes ?? 0
+        }
         for id in Set(before.geometrySources.keys).union(after.geometrySources.keys)
             where before.geometrySources[id] != after.geometrySources[id] {
             bytes += (try? before.geometrySources[id]?.encoded().count) ?? 0
             bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
         }
 
+        for id in Set(before.grooms.keys).union(after.grooms.keys) where before.grooms[id] != after.grooms[id] {
+            for case let groom? in [before.grooms[id], after.grooms[id]] {
+                bytes += groom.guides.count * MemoryLayout<GroomGuide>.stride
+                bytes += groom.segmentCount / (groom.children + 1) * MemoryLayout<SIMD3<Float>>.stride
+            }
+        }
         if before.sceneLayout != after.sceneLayout {
             bytes += (try? before.sceneLayout?.encoded().count) ?? 0
             bytes += (try? after.sceneLayout?.encoded().count) ?? 0

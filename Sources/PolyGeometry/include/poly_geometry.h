@@ -345,6 +345,12 @@ PGStatus pg_mesh_edit_layer(PGMeshRef mesh, bool color, PGLayerAction action, ui
                             size_t count, PGMeshRef* outMesh);
 
 
+// Refine an editable triangle mesh inside the object-space brush region.
+// Returns a retained input on a no-op. Output never aliases mutable storage.
+PGStatus pg_mesh_dynamic_remesh(PGMeshRef mesh, PGVec3d center, double radius, double detailSize,
+                                bool symmetryX, uint32_t triangleLimit, PGMeshRef* outMesh,
+                                uint32_t* splitCount, uint32_t* collapseCount, PGDiagnosticList* outDiagnostics);
+
 bool pg_mesh_find_vertex(PGMeshRef mesh, uint64_t vertexID, PGVertexRecord* outRec);
 bool pg_mesh_find_edge(PGMeshRef mesh, uint64_t edgeID, PGEdgeRecord* outRec);
 bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec);
@@ -816,6 +822,22 @@ PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis);
 // ============================================================================
 // Sculpt Engine (GEO-04)
 // ============================================================================
+
+// Sparse displacements use a local tangent frame on an immutable subdivision level.
+typedef struct PGMultiresPatch {
+    uint32_t vertex;
+    PGVec3d delta;
+    double maskDelta;
+} PGMultiresPatch;
+
+PGStatus pg_multires_capture(PGMeshRef rest, PGMeshRef deformed, PGMultiresPatch* patches,
+                             size_t capacity, size_t* written);
+PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, size_t count,
+                             PGMeshRef* result, PGDiagnosticList* diagnostics);
+PGStatus pg_multires_reproject(PGMeshRef rest, PGMeshRef deformed, PGMeshRef target, double tolerance,
+                               PGMeshRef* result, PGDiagnosticList* diagnostics);
+PGStatus pg_multires_session_begin(PGMeshRef mesh, const uint32_t* hiddenFaces, size_t hiddenCount,
+                                   PGSculptSessionRef* session, PGDiagnosticList* diagnostics);
 
 PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDiagnosticList* outDiagnostics);
 PGStatus pg_sculpt_session_dab(

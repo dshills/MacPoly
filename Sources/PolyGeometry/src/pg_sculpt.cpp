@@ -5,6 +5,9 @@ struct PGSculptSessionOpaque {
     PGMeshOpaque* original{nullptr};
     PGMeshOpaque* working{nullptr};
     pg::TriangleBVH bvh;
+    std::vector<uint8_t> locked;
+    std::vector<uint32_t> parent;
+    PGAdjacency vertexLeaves;
     std::vector<std::vector<uint32_t>> vertNeighbors;
     std::vector<std::vector<uint32_t>> vertFaces;
     std::vector<PGVec3d> vertNormals;
@@ -63,6 +66,10 @@ void recomputeVertNormalsFor(PGSculptSessionOpaque& sess, const std::vector<uint
             const auto& p1 = sess.working->vertices[v1].position;
             const auto& p2 = sess.working->vertices[v2].position;
             accum = add(accum, cross(sub(p1, p0), sub(p2, p0)));
+            if (f.cornerCount == 4) {
+                const auto& p3 = sess.working->vertices[sess.working->cornerVert[f.cornerStart + 3]].position;
+                accum = add(accum, cross(sub(p2,p0), sub(p3,p0)));
+            }
         }
         double len = length(accum);
         if (len > 1e-15) sess.vertNormals[vi] = mul(accum, 1.0 / len);
@@ -113,7 +120,7 @@ void gatherCandidates(
     for (uint32_t ti : triIdx) {
         for (int k = 0; k < 3; ++k) {
             uint32_t vi = tris[ti].v[k];
-            if (seen.insert(vi).second) outVerts.push_back(vi);
+            if ((sess.locked.empty() || !sess.locked[vi]) && seen.insert(vi).second) outVerts.push_back(vi);
         }
     }
 
@@ -124,7 +131,7 @@ void gatherCandidates(
         for (uint32_t ti : triIdx) {
             for (int k = 0; k < 3; ++k) {
                 uint32_t vi = tris[ti].v[k];
-                if (seen.insert(vi).second) outVerts.push_back(vi);
+                if ((sess.locked.empty() || !sess.locked[vi]) && seen.insert(vi).second) outVerts.push_back(vi);
             }
         }
     }
@@ -474,7 +481,8 @@ void updateWorkingBounds(PGMeshOpaque& mesh) {
 // C API: Sculpt Engine
 // ============================================================================
 
-PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDiagnosticList* outDiagnostics) {
+static PGStatus beginSculpt(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDiagnosticList* outDiagnostics,
+                            bool multires, const uint32_t* hidden, size_t hiddenCount) {
     if (!mesh || !outSession) return PG_ERR_INVALID_ARGUMENT;
     *outSession = nullptr;
     if (mesh->readOnlyPreview) {
@@ -485,9 +493,9 @@ PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* outSession,
     }
 
     try {
-        // Require a triangulated base mesh before sculpting
+        // The fixed-resolution API keeps its triangle-only contract.
         for (const auto& f : mesh->faces) {
-            if (f.cornerCount != 3) {
+            if (f.cornerCount != (multires ? 4 : 3)) {
                 DiagBuilder db;
                 db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, f.id, static_cast<double>(f.cornerCount), 3.0,
                        "Sculpt requires a triangulated mesh; commit triangulation first");
@@ -496,12 +504,11 @@ PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* outSession,
             }
         }
 
-        auto* sess = new PGSculptSessionOpaque();
+        auto sess = std::make_unique<PGSculptSessionOpaque>();
         pg_mesh_retain(mesh);
         sess->original = mesh;
         sess->working = pg_mesh_clone(mesh);
         if (!sess->working) {
-            delete sess;
             return PG_ERR_OUT_OF_MEMORY;
         }
 
@@ -527,13 +534,46 @@ PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* outSession,
         sess->vertNormals = computeVertexNormals(*sess->working);
         sess->bvh.build(*sess->working);
 
-        *outSession = sess;
+        if (multires) {
+            sess->locked.resize(nv,0);
+            if (hiddenCount > mesh->faces.size() || (hiddenCount && !hidden)) return PG_ERR_INVALID_ARGUMENT;
+            for (size_t i = 0; i < hiddenCount; ++i) {
+                if (hidden[i] >= mesh->faces.size()) return PG_ERR_INVALID_ARGUMENT;
+                const auto& f = mesh->faces[hidden[i]];
+                for (uint32_t k = 0; k < f.cornerCount; ++k) sess->locked[mesh->cornerVert[f.cornerStart+k]] = 1;
+            }
+            const auto& nodes = sess->bvh.nodes();
+            sess->parent.resize(nodes.size(),0);
+            const auto& triangles = sess->bvh.triangles();
+            sess->vertexLeaves.build(nv, [&](auto emit) {
+                for (uint32_t i = 0; i < nodes.size(); ++i) {
+                    const auto& n = nodes[i];
+                    if (n.isLeaf()) {
+                        for (uint32_t j = n.firstTri; j < n.firstTri + n.triCount; ++j)
+                            for (uint32_t v : triangles[j].v) emit(v,i);
+                    } else {
+                        sess->parent[n.left] = i;
+                        sess->parent[n.right] = i;
+                    }
+                }
+            });
+        }
+        *outSession = sess.release();
         return PG_OK;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
+}
+
+PGStatus pg_sculpt_session_begin(PGMeshRef mesh, PGSculptSessionRef* out, PGDiagnosticList* diagnostics) {
+    return beginSculpt(mesh, out, diagnostics, false, nullptr, 0);
+}
+
+PGStatus pg_multires_session_begin(PGMeshRef mesh, const uint32_t* hidden, size_t count,
+                                   PGSculptSessionRef* out, PGDiagnosticList* diagnostics) {
+    return beginSculpt(mesh, out, diagnostics, true, hidden, count);
 }
 
 PGStatus pg_sculpt_session_dab(
@@ -561,7 +601,17 @@ PGStatus pg_sculpt_session_dab(
     }
 
     try {
-        std::vector<PGVertexRecord> backup = session->working->vertices;
+        // Limit the rollback journal to the brush footprint, including the
+        // original grab patch when the cursor has moved away from it.
+        std::vector<uint32_t> candidates;
+        if (brush == PG_BRUSH_GRAB && session->grabActive) {
+            for (const auto& item : session->grabPatch) candidates.push_back(item.vi);
+        } else {
+            gatherCandidates(*session, brush == PG_BRUSH_GRAB ? prevWorldPos : worldPos, radius, symmetryX, candidates);
+        }
+        std::vector<PGVertexRecord> backup;
+        backup.reserve(candidates.size());
+        for (uint32_t vi : candidates) backup.push_back(session->working->vertices[vi]);
         std::vector<uint32_t> dirty;
         applyDabInternal(*session, brush, worldPos, prevWorldPos, surfaceNormal,
                          radius, strength, pressure, symmetryX, frontFaceOnly, viewDirection, invert, dirty);
@@ -570,13 +620,28 @@ PGStatus pg_sculpt_session_dab(
             DiagBuilder db;
             PGStatus st = validateDirtyFaces(*session, dirty, db);
             if (st != PG_OK) {
-                session->working->vertices = std::move(backup);
+                for (size_t i = 0; i < candidates.size(); ++i) session->working->vertices[candidates[i]] = backup[i];
                 db.flush(outDiagnostics);
                 return st;
             }
             recomputeVertNormalsFor(*session, dirty);
-            updateWorkingBounds(*session->working);
-            session->bvh.refit(session->working->vertices);
+            if (session->parent.empty()) {
+                updateWorkingBounds(*session->working);
+                session->bvh.refit(session->working->vertices);
+            } else {
+                std::unordered_set<uint32_t> touched;
+                for (uint32_t v : dirty) {
+                    for (uint32_t leaf : session->vertexLeaves[v]) {
+                        uint32_t i = leaf;
+                        while (touched.insert(i).second && i != 0) i = session->parent[i];
+                    }
+                }
+                std::vector<uint32_t> ordered(touched.begin(),touched.end());
+                std::sort(ordered.rbegin(),ordered.rend());
+                session->bvh.refitDirty(session->working->vertices, ordered);
+                const auto& bounds = session->bvh.nodes().front().bounds;
+                session->working->cachedBounds = {bounds.min, bounds.max, true};
+            }
         }
         return PG_OK;
     } catch (const std::exception& e) {

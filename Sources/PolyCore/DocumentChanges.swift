@@ -153,6 +153,16 @@ public struct DocumentChangeSet: Sendable {
                 record(.mesh, id.rawValue, domain == .positions ? .positions : domain == .topology ? .geometry : .attributes, domain)
             }
         }
+        for id in changes(old.sculpts, new.sculpts) {
+            let a = old.sculpts[id]?.visibleMesh ?? old.meshes[id]
+            let b = new.sculpts[id]?.visibleMesh ?? new.meshes[id]
+            let change = MeshChange.compare(a, b, revision: toRevision)
+            meshes[id] = change
+            record(.mesh, id.rawValue, .geometry, change.domains.contains(.topology) ? .topology : .positions)
+            domains.formUnion(change.domains)
+            objects.formUnion(old.objectsUsingMesh(id))
+            objects.formUnion(new.objectsUsingMesh(id))
+        }
         for id in changes(old.geometrySources, new.geometrySources) {
             record(.mesh, id.rawValue, .geometry, .metadata)
             objects.formUnion(old.objectsUsingMesh(id))
@@ -163,6 +173,11 @@ public struct DocumentChangeSet: Sendable {
             record(.material, id.rawValue, .surface, .shading)
             objects.formUnion(old.objectsUsingMaterial(id))
             objects.formUnion(new.objectsUsingMaterial(id))
+        }
+        for id in changes(old.grooms, new.grooms) {
+            objects.insert(id)
+            record(.object, id.rawValue, .geometry, .topology)
+            record(.object, id.rawValue, .bindings, .bindings)
         }
         if old.sceneLayout != new.sceneLayout {
             record(.document, documentID.rawValue, .hierarchy, .hierarchy)

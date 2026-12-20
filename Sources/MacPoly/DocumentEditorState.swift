@@ -206,12 +206,18 @@ public final class DocumentEditorState {
     public private(set) var activeBrushCursor: BrushCursorOverlayState?
 
     private var activeSculptSession: SculptSessionHandle?
+    private var multiresSession: MultiresSession?
+    private var dynamicSession: DynamicTopologySession?
+    private var sculptSourceRevision: UInt64?
+    var dynamicSculptID: MeshID?
+    var dynamicEdgeLength = 0.05
     private var activeSculptObjectID: ObjectID?
     private var activeSculptMeshID: MeshID?
     private var lastSculptWorldPos: SIMD3<Double>?
     private var sculptPreviewMeshOverride: (meshID: MeshID, mesh: MeshHandle)?
 
     // V1.3 3D Texture Paint state
+    let groomTool = GroomTool()
     public var isTexturePaintModeEnabled: Bool = false
     public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
@@ -378,6 +384,7 @@ public final class DocumentEditorState {
         if let override = sculptPreviewMeshOverride, override.meshID == mData.meshID {
             return override.mesh
         }
+        if selection.mode == .sculpt, let sculpt = snapshot.sculpts[mData.meshID] { return sculpt.activeMesh }
         return snapshot.meshes[mData.meshID]
     }
 
@@ -395,6 +402,7 @@ public final class DocumentEditorState {
     }
 
     public var activeMeshNeedsTriangulationForSculpt: Bool {
+        if let id = activeMeshObjectData?.meshID, snapshot.sculpts[id] != nil || dynamicSculptID == id { return false }
         guard let mesh = activeMeshHandle else { return false }
         for face in mesh.faces {
             if face.cornerCount != 3 { return true }
@@ -520,6 +528,7 @@ public final class DocumentEditorState {
         playbackEvaluation = nil
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
+            evalSnapshot.sculpts[sculptOverride.meshID] = nil
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
         for (id, tile) in paintTilePreview { evalSnapshot.images[id] = tile }
@@ -1110,7 +1119,7 @@ public final class DocumentEditorState {
         switch command {
         case .batch(let commands, _):
             return commands.contains { isGeometryEditingCommand($0) }
-        case .replaceMesh, .addPrimitive, .applyModifiersThrough, .applyObjectTransform,
+        case .setMultires, .replaceMesh, .addPrimitive, .applyModifiersThrough, .applyObjectTransform,
              .addGeometry, .reviseGeometry, .convertGeometry:
             return true
         default:
@@ -2545,7 +2554,7 @@ public final class DocumentEditorState {
         else { runDirectMeshEdit(label: "Triangulate Base Mesh") { $0.commitTriangulate() } }
     }
 
-    public func beginSculptStroke(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double) {
+    public func beginSculptStroke(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero) {
         guard selection.mode == .sculpt,
               isMetalAvailable,
               let activeID = selection.activeObjectID,
@@ -2553,6 +2562,22 @@ public final class DocumentEditorState {
               case .mesh(let mData) = obj.kind,
               let baseMesh = snapshot.meshes[mData.meshID] else { return }
 
+        sculptSourceRevision = snapshot.revision
+        if snapshot.sculpts[mData.meshID] != nil || dynamicSculptID == mData.meshID {
+            do {
+                if let sculpt = snapshot.sculpts[mData.meshID] {
+                    multiresSession = try MultiresSession(sculpt: sculpt, cage: baseMesh)
+                } else {
+                    dynamicSession = try DynamicTopologySession(mesh: baseMesh, detailSize: dynamicEdgeLength,
+                                                                documentID: snapshot.documentID)
+                }
+                activeSculptObjectID = activeID
+                activeSculptMeshID = mData.meshID
+                lastSculptWorldPos = worldPoint
+                applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
+            } catch { reportTransientError(error.localizedDescription) }
+            return
+        }
         if activeMeshNeedsTriangulationForSculpt {
             reportTransientError("Sculpting requires a triangulated base mesh. Click 'Triangulate Base Mesh' in the Sculpt panel.")
             return
@@ -2564,14 +2589,14 @@ public final class DocumentEditorState {
             activeSculptObjectID = activeID
             activeSculptMeshID = mData.meshID
             lastSculptWorldPos = worldPoint
-            applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure)
+            applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
         case .failure(let err):
             reportTransientError(err.localizedDescription)
         }
     }
 
-    public func continueSculptStroke(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double) {
-        guard activeSculptSession != nil else { return }
+    public func continueSculptStroke(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero) {
+        guard activeSculptSession != nil || multiresSession != nil || dynamicSession != nil else { return }
         let stepSpacing = max(sculptSettings.radiusMeters * 0.25, 0.005)
         if let prev = lastSculptWorldPos {
             let dist = simd_distance(prev, worldPoint)
@@ -2580,17 +2605,16 @@ public final class DocumentEditorState {
                 for i in 1...steps {
                     let t = Double(i) / Double(steps)
                     let p = prev + (worldPoint - prev) * t
-                    applySculptDab(worldPoint: p, worldNormal: worldNormal, pressure: pressure)
+                    applySculptDab(worldPoint: p, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
                 }
                 return
             }
         }
-        applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure)
+        applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
     }
 
-    private func applySculptDab(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double) {
-        guard let session = activeSculptSession,
-              let oid = activeSculptObjectID,
+    private func applySculptDab(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero) {
+        guard let oid = activeSculptObjectID,
               let meshID = activeSculptMeshID else { return }
 
         guard let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
@@ -2610,7 +2634,22 @@ public final class DocumentEditorState {
             let rPrev = k == 0 ? localPrev : q.rotate(localPrev)
             let rNorm = k == 0 ? localNorm : q.rotate(localNorm)
             let rView = k == 0 ? localViewDir : q.rotate(localViewDir)
-            if case .failure(let err) = session.dab(
+            let sample = SculptSample(position: rPos, normal: rNorm, pressure: effPressure, tilt: tilt, delta: rPos - rPrev)
+            do {
+                if let multiresSession {
+                    try multiresSession.dab(brush: currentSculptBrush, sample: sample)
+                    continue
+                }
+                if let dynamicSession {
+                    try dynamicSession.dab(brush: currentSculptBrush, sample: sample)
+                    continue
+                }
+            } catch {
+                reportTransientError(error.localizedDescription)
+                cancelSculptStroke()
+                return
+            }
+            if let session = activeSculptSession, case .failure(let err) = session.dab(
                 brush: sculptSettings.brush,
                 worldPos: rPos,
                 prevWorldPos: rPrev,
@@ -2632,7 +2671,8 @@ public final class DocumentEditorState {
             cancelSculptStroke()
         } else {
             lastSculptWorldPos = worldPoint
-            if let liveSnap = session.snapshot() {
+            let preview = activeSculptSession?.snapshot() ?? (try? multiresSession?.snapshot()) ?? (try? dynamicSession?.snapshot())
+            if let liveSnap = preview {
                 sculptPreviewMeshOverride = (meshID, liveSnap)
                 reevaluateScene()
             }
@@ -2643,10 +2683,10 @@ public final class DocumentEditorState {
         guard !hasActivePreview,
               let obj = activeObject,
               case .mesh(let mData) = obj.kind,
-              let mesh = snapshot.meshes[mData.meshID] else { return }
+              let mesh = snapshot.sculpts[mData.meshID]?.activeMesh ?? snapshot.meshes[mData.meshID] else { return }
         switch mesh.applySculptFilter(kind: kind, strength: strength, iterations: iterations) {
         case .success(let updated):
-            _ = commit(.replaceMesh(meshID: mData.meshID, newMesh: updated, label: "Sculpt Filter: \(kind.displayName)"))
+            commitSculptSurface(updated, id: mData.meshID, label: "Sculpt \(kind.displayName)")
             statusBannerMessage = "Applied \(kind.displayName) filter."
         case .failure(let err):
             reportTransientError(err.localizedDescription)
@@ -2676,13 +2716,39 @@ public final class DocumentEditorState {
     }
 
     public func endSculptStroke() {
-        guard let session = activeSculptSession, let meshID = activeSculptMeshID else { return }
+        guard let meshID = activeSculptMeshID else { return }
+        guard sculptSourceRevision == snapshot.revision else {
+            cancelSculptStroke()
+            reportTransientError("The sculpt source changed. The stroke was discarded.")
+            return
+        }
+        let multires = multiresSession, dynamic = dynamicSession, fixed = activeSculptSession
+        multiresSession = nil
+        dynamicSession = nil
+        sculptSourceRevision = nil
         activeSculptSession = nil
         activeSculptObjectID = nil
         activeSculptMeshID = nil
         lastSculptWorldPos = nil
         sculptPreviewMeshOverride = nil
 
+        do {
+            if let multires {
+                let edited = try multires.finish()
+                if !commit(.setMultires(meshID: meshID, sculpt: edited)) { reevaluateScene() }
+                return
+            }
+            if let dynamic {
+                let mesh = try dynamic.finish()
+                if !commit(.replaceMesh(meshID: meshID, newMesh: mesh, label: "Dynamic sculpt")) { reevaluateScene() }
+                return
+            }
+        } catch {
+            reportTransientError(error.localizedDescription)
+            reevaluateScene()
+            return
+        }
+        guard let session = fixed else { return }
         switch session.finish() {
         case .success(let res):
             let label = "Sculpt \(sculptSettings.brush.rawValue.capitalized)"
@@ -2694,6 +2760,11 @@ public final class DocumentEditorState {
     }
 
     public func cancelSculptStroke() {
+        multiresSession?.cancel()
+        dynamicSession?.cancel()
+        multiresSession = nil
+        dynamicSession = nil
+        sculptSourceRevision = nil
         activeSculptSession?.cancel()
         activeSculptSession = nil
         activeSculptObjectID = nil

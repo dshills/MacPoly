@@ -301,3 +301,24 @@ bash Scripts/Parity/materials.sh .build/surfaces Release
 **Qualification remains open.** These are texture and geometry checks. They do not measure agreement with a Cycles light transport reference. The interactive projection uses a center sample for spatially varying graph inputs until baking. Volume, hair and subsurface use approximations. Raster transparency sorts objects by bounds center and leaves placements within a batch in draw order. Shadows use cutoffs. Atlas export supports four equal-sized tiles up to 2048² each. Additional work includes wider UDIM delivery, arbitrary stencil and mask UI, trim alignment, interactive unwrap, broader closure matching, live tablet testing and cross-device performance.
 
 All 343 native tests and 40 Python checks passed, along with recovery, exchange and CLI gates. The render and Release comparison used the build before the final channel-specific paint gutter change. The Debug suite includes the gutter and a masked-channel regression.
+
+## P08 · Sculpt and groom
+
+[Hazel still](milestones/P08-Hazel.png) · [Four-second turntable](milestones/P08-Hazel.mp4) · [Editable source](milestones/P08-Hazel.macpoly) · [Dynamic topology](PARITY_DYNAMIC_TOPOLOGY.md)
+
+Run these after a Release build. Give the authoring script a new package path.
+
+```sh
+bash Scripts/Parity/hazel.sh .build/Hazel.macpoly Release
+bash Scripts/Parity/brushes.sh .build/Hazel.macpoly Release
+```
+
+**Q17.** The 162-object project includes a four-level face with 1,126 displaced samples. A reversible cage move of 26 mm left a maximum error of 4.44 × 10⁻¹⁶ m. The package keeps the quad cage and sparse displacement separate. Editing supports mask, visibility, face sets, reshape, reprojection, preview levels and undo. Dynamic topology starts from a separate copy. The tests reject incompatible topology, exercise seams and check restoration. Reader 1.6.0 guards both new features.
+
+**Q18.** One hundred adaptive strokes, hash-checked undo and a second replay passed. On the moving coat, 10,000 combed guides tracked their source triangles to within 4.59 × 10⁻¹⁶ m under scaling. Tests exercise invalid roots and rebind failures. The groom renderer builds tapered triangular tubes. The M4 Pro rendered the 1600 × 1100 still at 192 samples and six bounces in 10.77 seconds. The raster turntable rendered in 8.48 seconds before encoding. All 96 decoded frames were distinct at 1440 × 990 and 24 fps.
+
+**Local timings.** Three optimized native replays on the M4 Pro gave p95 ranges of 1.00–1.04 ms for a dab on 38,402 vertices, 0.33–0.36 ms for its preview, 11.21–11.60 ms per adaptive stroke, 5.94–6.60 ms for comb and 1.50–1.64 ms for guide deformation. Retaining the active rest mesh reduced the observed 100-dab stroke completion from 173 ms to 120–155 ms. Peak process memory was about 141–143 MB. These unpaired CPU measurements include concurrent build activity. Long stroke completion still interrupts interaction.
+
+**Open work.** The initial path trace hit a GPU hang at sample four. Smaller dispatches for dense prototypes produced the still and matched the original pixels on a 417 × 303 test, but GPU recovery interrupted a 1152 × 792 path-traced movie at frame 34. Long path-traced animation is unqualified. Other gaps include physical tablet and presented-frame timings, dense topology rebuilds, combining live multiresolution with skin, shapes or modifier stacks on one host, hair transport and matched Blender runs. All 357 native tests and 40 Python checks passed. The final still and turntable used the Debug build.
+
+A final Release build with the rest-mesh cache and dense dispatch settings completed the same stroke in 115.47 ms. It measured p95 of 0.93 ms per dab, 0.23 ms for preview, 10.57 ms per adaptive stroke, 5.85 ms for comb and 1.48 ms for deformation.

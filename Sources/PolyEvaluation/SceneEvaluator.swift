@@ -429,6 +429,13 @@ public final class SceneEvaluator: Sendable {
             cameraPositionWorld: cameraPosWorld
         )
 
+        for host in snapshot.grooms.keys.sorted() where snapshot.objects[host]?.kind.meshData == nil {
+            diagnostics.append(.init(code: "GROOM_MISSING_SURFACE", severity: .error,
+                message: "A groom references a deleted mesh surface.", targetEntity: host.uuidString,
+                suggestedAction: "Restore or rebind the emitter before rendering."))
+            hasBlockingErrors = true
+        }
+
         // 4. Evaluate mesh instances using content-addressed stack & display caches
         var reusedModifierStages = 0
         var meshEvaluations = 0
@@ -672,7 +679,41 @@ public final class SceneEvaluator: Sendable {
             }
 
             if !stackResult.realizedSources.isEmpty { realizedSources[oid] = stackResult.realizedSources }
-            for set in stackResult.instanceSets where !set.placements.isEmpty {
+            var instanceSets = stackResult.instanceSets
+            if let groom = snapshot.grooms[oid], stackResult.isValid {
+                let key = scope + "groom:" + evaluatedMeshHash + ":" + groom.contentHash
+                protectedStackKeys.insert(key)
+                do {
+                    let tube: MeshHandle?
+                    if !reference, let cached = lookupStackCache(key: key) {
+                        tube = cached.result.mesh
+                        meshCacheHits += 1
+                    } else {
+                        tube = try GroomGeometry.build(groom, on: stackResult.mesh, broker: resourceBroker,
+                                                       priority: priority, documentID: snapshot.documentID)
+                        if let tube {
+                            meshEvaluations += 1
+                            allocatedMeshBytes += tube.estimatedMemoryBytes
+                            if !reference {
+                                let result = EvaluatedStackResult(mesh: tube, baseCage: tube, isValid: true,
+                                                                  triangleCount: tube.faceCount, contentKey: key)
+                                storeStackCache(key: key, documentID: snapshot.documentID, result: result,
+                                                evaluatedMeshHash: tube.contentHashHex, localBounds: tube.bounds, epoch: epoch)
+                            }
+                        }
+                    }
+                    if let tube {
+                        let placement = RenderPlacement(localMatrix: matrix_identity_float4x4, stableID: UInt64.max)
+                        instanceSets.append(try GeometryInstanceSet(prototype: tube, placements: [placement]))
+                    }
+                } catch {
+                    diagnostics.append(.init(code: "GROOM_EVALUATION_FAILED", severity: .error,
+                        message: error.localizedDescription, targetEntity: oid.uuidString,
+                        suggestedAction: "Check the guide budget or rebind roots on the evaluated surface."))
+                    if relevantForOutput { hasBlockingErrors = true }
+                }
+            }
+            for set in instanceSets where !set.placements.isEmpty {
                 guard set.placements.count <= GeometryInstanceSet.limit - placementCount else {
                     diagnostics.append(DiagnosticItem(code: "EVAL_PLACEMENT_LIMIT", severity: .error,
                         message: "Document exceeds one million placements.", targetEntity: oid.uuidString))
@@ -731,7 +772,7 @@ public final class SceneEvaluator: Sendable {
             if viewportVisible { pickIDToObjectID[pickID] = oid }
 
             let singlePlacement = isActive && selection.mode == .object && selection.activePlacementID != nil &&
-                stackResult.instanceSets.contains { set in set.placements.contains { $0.stableID == selection.activePlacementID } }
+                instanceSets.contains { set in set.placements.contains { $0.stableID == selection.activePlacementID } }
             instances.append(RenderInstance(
                 objectID: oid,
                 pickID: pickID,
@@ -908,7 +949,9 @@ public final class SceneEvaluator: Sendable {
         timeSeconds: Double, frame: Int, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool
     ) -> Branch? {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
-              let baseMesh = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
+              let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
+        let sculpt = snapshot.sculpts[meshData.meshID]
+        let baseMesh = (quality == .full ? sculpt?.activeMesh : sculpt?.visibleMesh) ?? cage
 
         // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
         let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }

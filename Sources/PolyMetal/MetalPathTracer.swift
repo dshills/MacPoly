@@ -405,10 +405,16 @@ public final class MetalPathTracer: @unchecked Sendable {
         nextCameraViewProjMatrix: simd_float4x4? = nil,
         isCancelled: @Sendable () -> Bool = { false }
     ) throws -> PathTraceOutput {
-        try renderRows(packet: packet, width: width, height: height, settings: settings,
+        // A single dense strand prototype can cause long divergent traversals
+        // in a small region of the image. Bound each dispatch independently
+        // of the number of instances, without changing the sample sequence.
+        let densePrototype = packet.instanceBatches.contains { batch in
+            (packet.meshes[batch.prototype.contentKey]?.triangleCount ?? 0) >= 100_000
+        }
+        return try renderRows(packet: packet, width: width, height: height, settings: settings,
                        transparentBackground: transparentBackground, forRender: forRender,
                        nextCameraViewProjMatrix: nextCameraViewProjMatrix,
-                       pixelBudget: 384 * 384, isCancelled: isCancelled)
+                       pixelBudget: densePrototype ? 192 * 192 : 384 * 384, isCancelled: isCancelled)
     }
 
     func renderRows(

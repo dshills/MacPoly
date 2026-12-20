@@ -384,6 +384,19 @@ public struct PackageReader: Sendable {
             ))
         }
 
+        var sculpts: [MeshID: MultiresSculpt] = [:]
+        var sculptBytes = 0
+        for (id, record) in decodedScene.sculptRecords {
+            guard let cage = meshes[id] else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Missing sculpt cage.")
+            }
+            let sculpt = try MultiresSculpt(cage: cage, record: record)
+            sculptBytes += sculpt.retainedMeshBytes + record.memoryBytes
+            guard sculptBytes <= 1_073_741_824 else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt cache exceeds the opening budget.")
+            }
+            sculpts[id] = sculpt
+        }
         let snapshot = DocumentSnapshot(
             documentID: manifest.documentID,
             generation: manifest.generation,
@@ -393,10 +406,12 @@ public struct PackageReader: Sendable {
             rootCollectionID: decodedScene.rootCollectionID,
             collections: decodedScene.collections,
             sceneLayout: decodedScene.sceneLayout,
+            grooms: decodedScene.grooms,
             objects: decodedScene.objects,
             objectOrder: decodedScene.objectOrder,
             meshes: meshes,
             meshNames: decodedScene.meshNames,
+            sculpts: sculpts,
             geometrySources: decodedScene.geometrySources,
             materials: materials,
             images: images,

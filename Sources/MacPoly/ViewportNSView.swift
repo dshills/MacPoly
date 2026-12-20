@@ -343,12 +343,23 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        let groom = editorState.groomTool
+        if editorState.selection.mode == .object, let host = groom.activeHost, host == editorState.selection.activeObjectID,
+           editorState.snapshot.grooms[host] != nil {
+            dragMode = .none
+            groom.begin(editor: editorState)
+            sampleGroom(at: pt, event: event)
+            return
+        }
+
         // Sculpt stroke initiation (GEO-04)
         if editorState.selection.mode == .sculpt {
             if let hit = pickSurfaceForSculpt(at: pt) {
                 dragMode = .sculpt
-                let pressure = event.pressure > 0 ? Double(event.pressure) : 1.0
-                editorState.beginSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure)
+                let tablet = event.subtype == .tabletPoint
+                let pressure = tablet ? Double(event.pressure) : 1.0
+                let tilt = tablet ? SIMD2(Double(event.tilt.x), Double(event.tilt.y)) : .zero
+                editorState.beginSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure, tilt: tilt)
             }
             return
         }
@@ -380,6 +391,10 @@ public final class ViewportMTKView: MTKView {
     public override func mouseDragged(with event: NSEvent) {
         renderer.recordInput()
         let pt = convert(event.locationInWindow, from: nil)
+        if editorState.groomTool.drawing {
+            sampleGroom(at: pt, event: event)
+            return
+        }
         let dx = Double(pt.x - lastMousePoint.x)
         let dy = Double(pt.y - lastMousePoint.y)
         lastMousePoint = pt
@@ -412,9 +427,11 @@ public final class ViewportMTKView: MTKView {
 
         case .sculpt:
             if let hit = pickSurfaceForSculpt(at: pt) {
-                let pressure = event.pressure > 0 ? Double(event.pressure) : 1.0
+                let tablet = event.subtype == .tabletPoint
+                let pressure = tablet ? Double(event.pressure) : 1.0
+                let tilt = tablet ? SIMD2(Double(event.tilt.x), Double(event.tilt.y)) : .zero
                 editorState.updateBrushCursor(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal)
-                editorState.continueSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure)
+                editorState.continueSculptStroke(worldPoint: hit.worldPoint, worldNormal: hit.worldNormal, pressure: pressure, tilt: tilt)
             }
 
         case .texturePaint:
@@ -427,7 +444,19 @@ public final class ViewportMTKView: MTKView {
         }
     }
 
+    private func sampleGroom(at point: NSPoint, event: NSEvent) {
+        guard let ray = worldRayForViewportPoint(point) else { return }
+        let tablet = event.subtype == .tabletPoint
+        let tilt = tablet ? SIMD2<Double>(Double(event.tilt.x), Double(event.tilt.y)) : .zero
+        editorState.groomTool.sample(origin: ray.origin, direction: ray.direction,
+                                      pressure: tablet ? Double(event.pressure) : 1, tilt: tilt)
+    }
+
     public override func mouseUp(with event: NSEvent) {
+        if editorState.groomTool.drawing {
+            editorState.groomTool.finish(editor: editorState)
+            return
+        }
         renderer.recordInput()
         flushNavigation()
         let pt = convert(event.locationInWindow, from: nil)
@@ -624,6 +653,10 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if keyCode == 53 && editorState.groomTool.drawing {
+            editorState.groomTool.cancel()
+            return
+        }
         // Escape during active sculpt or texture paint stroke cancels cleanly
         if keyCode == 53 && editorState.isTexturePaintModeEnabled {
             editorState.cancelTexturePaintStroke()

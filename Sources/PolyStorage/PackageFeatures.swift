@@ -6,6 +6,8 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case grooms = "groom-guides.v1"
+    case multires = "multires-sculpt.v1"
     case materialPrograms = "material-programs.v2"
     case surfaceLayers = "surface-layers.v1"
     case geometryFields = "geometry-fields.v2"
@@ -17,6 +19,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .grooms, .multires: return "1.6.0"
         case .materialPrograms, .surfaceLayers: return "1.5.0"
         case .geometryFields: return "1.4.0"
         case .geometrySources, .surfaceModifiers, .sceneLayout: return "1.3.0"
@@ -27,6 +30,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .grooms: return "Resolve groom roots and editable guides on their deformed surfaces."
+        case .multires: return "Preserve editable sculpt levels and displacement on the original quad cage."
         case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
         case .surfaceLayers: return "Preserve corner layers, texture map identities and UDIM tile assignments."
         case .geometryFields: return "Evaluate typed geometry fields and shared instance graphs."
@@ -59,6 +64,19 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if !snapshot.grooms.isEmpty {
+            guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")
+            }
+            features.append(.grooms)
+        }
+        try snapshot.validateSculpts()
+        if !snapshot.sculpts.isEmpty {
+            guard snapshot.sculpts.keys.allSatisfy({ snapshot.meshes[$0] != nil }) else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Sculpt has no cage.")
+            }
+            features.append(.multires)
+        }
         var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)
         var typedMaterials = false
         for material in snapshot.materials.values {

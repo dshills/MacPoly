@@ -171,10 +171,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var collections: [CollectionID: CollectionNode]
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
+    public var grooms: [ObjectID: GroomResource]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
     public var meshNames: [MeshID: String]
+    public var sculpts: [MeshID: MultiresSculpt]
     public var geometrySources: [MeshID: GeometrySource]
     public var materials: [MaterialID: MaterialResource]
     public var images: [ImageID: ImageResource]
@@ -196,10 +198,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         rootCollectionID: CollectionID,
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
+        grooms: [ObjectID: GroomResource] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
         meshNames: [MeshID: String] = [:],
+        sculpts: [MeshID: MultiresSculpt] = [:],
         geometrySources: [MeshID: GeometrySource] = [:],
         materials: [MaterialID: MaterialResource] = [:],
         images: [ImageID: ImageResource] = [:],
@@ -219,10 +223,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.rootCollectionID = rootCollectionID
         self.collections = collections
         self.sceneLayout = sceneLayout
+        self.grooms = grooms
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
         self.meshNames = meshNames
+        self.sculpts = sculpts
         self.geometrySources = geometrySources
         self.materials = materials
         self.images = images
@@ -630,6 +636,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedString(displayUnit.rawValue)
         feedString(rootCollectionID.uuidString)
 
+        for host in grooms.keys.sorted() {
+            feedTag("groom.v1")
+            feedString(host.uuidString)
+            feedString(grooms[host]!.contentHash)
+        }
+
         if let layout = sceneLayout {
             feedTag("scene-layout.v1")
             feedInt64(Int64(layout.scenes.count))
@@ -801,6 +813,15 @@ public struct DocumentSnapshot: Sendable, Equatable {
         }
 
         // Meshes sorted by ID
+        if !sculpts.isEmpty {
+            feedTag("sculpts")
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            for id in sculpts.keys.sorted() {
+                feedString(id.uuidString)
+                if let bytes = try? encoder.encode(sculpts[id]?.record) { hasher.update(data: bytes) }
+            }
+        }
         if !geometrySources.isEmpty {
             feedTag("geometrySources")
             for mid in geometrySources.keys.sorted() {

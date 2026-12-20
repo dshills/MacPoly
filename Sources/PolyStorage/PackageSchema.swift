@@ -1364,8 +1364,8 @@ public enum PackageCodec {
 
     private static let sceneKnownKeys: Set<String> = [
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout",
-        "environment", "resources", "geometrySources"
+        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms",
+        "environment", "resources", "geometrySources", "sculpts"
     ]
 
     private static let collectionKnownKeys: Set<String> = [
@@ -1640,8 +1640,27 @@ public enum PackageCodec {
             "resources": .object(resourcesObj)
         ]
 
+        if !snapshot.sculpts.isEmpty {
+            try snapshot.validateSculpts()
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let entries = try snapshot.sculpts.keys.sorted().map { id -> CanonicalJSONValue in
+                let bytes = try encoder.encode(snapshot.sculpts[id]!.record)
+                let record = try CanonicalJSONParser.parseObject(data: bytes, memberName: member, limits: limits)
+                return .object(["meshID": .string(id.uuidString), "record": .object(record)])
+            }
+            sceneObj["sculpts"] = .array(entries)
+        }
         if !snapshot.geometrySources.isEmpty {
             sceneObj["geometrySources"] = try encodeGeometrySources(snapshot, limits: limits)
+        }
+        if !snapshot.grooms.isEmpty {
+            sceneObj["grooms"] = .array(try snapshot.grooms.keys.sorted().map { host in
+                guard snapshot.objects[host]?.kind.meshData != nil, let groom = snapshot.grooms[host] else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Missing groom emitter.")
+                }
+                return .object(["hostID": .string(host.uuidString), "data": .string(groom.encoded().base64EncodedString())])
+            })
         }
         if let layout = snapshot.sceneLayout {
             try layout.validate(collections: snapshot.collections, objects: snapshot.objects)
@@ -1659,11 +1678,13 @@ public enum PackageCodec {
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
+        let grooms: [ObjectID: GroomResource]
         let collections: [CollectionID: CollectionNode]
         let objects: [ObjectID: SceneObject]
         let objectOrder: [ObjectID]
         let environment: EnvironmentSettings
         let meshNames: [MeshID: String]
+        let sculptRecords: [MeshID: MultiresSculpt.Record]
         let geometrySources: [MeshID: GeometrySource]
         let declaredMeshIDs: [MeshID]
         let declaredMaterialIDs: [MaterialID]
@@ -2192,8 +2213,47 @@ public enum PackageCodec {
             lossless = false
         }
 
+        var sculptRecords: [MeshID: MultiresSculpt.Record] = [:]
+        if let value = dict["sculpts"] {
+            guard let entries = value.arrayValue, entries.count <= declaredMeshIDs.count else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid sculpt inventory.")
+            }
+            let known = Set(declaredMeshIDs)
+            for entry in entries {
+                guard let object = entry.objectValue, let raw = object["meshID"]?.stringValue,
+                      let id = MeshID(uuidString: raw), known.contains(id), sculptRecords[id] == nil,
+                      let payload = object["record"] else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Unknown or repeated sculpt cage.")
+                }
+                let bytes = try CanonicalJSONEncoder.encode(payload, memberName: member, limits: limits)
+                let record = try JSONDecoder().decode(MultiresSculpt.Record.self, from: bytes)
+                let canonical = try CanonicalJSONParser.parseObject(data: JSONEncoder().encode(record),
+                                                                   memberName: member, limits: limits)
+                let knownBytes = try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits)
+                if object.count != 2 || knownBytes != bytes {
+                    lossless = false
+                }
+                sculptRecords[id] = record
+            }
+        }
         let geometrySources = try decodeGeometrySources(dict["geometrySources"], declared: declaredMeshIDs,
                                                         limits: limits, lossless: &lossless)
+        var grooms: [ObjectID: GroomResource] = [:]
+        if let item = dict["grooms"] {
+            guard let values = item.arrayValue, values.count <= objects.count else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid groom list.")
+            }
+            for entry in values {
+                guard let record = entry.objectValue, record.count == 2,
+                      let host = record["hostID"]?.stringValue.flatMap({ ObjectID(uuidString: $0) }),
+                      objects[host]?.kind.meshData != nil, grooms[host] == nil,
+                      let text = record["data"]?.stringValue, text.utf8.count <= 26_666_668,
+                      let bytes = Data(base64Encoded: text), let groom = try? GroomResource(encoded: bytes) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid groom binding, payload or host ID.")
+                }
+                grooms[host] = groom
+            }
+        }
         let layout: SceneLayout?
         if let value = dict["sceneLayout"] {
             do {
@@ -2218,11 +2278,13 @@ public enum PackageCodec {
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
+            grooms: grooms,
             collections: collections,
             objects: objects,
             objectOrder: objectOrder,
             environment: environment,
             meshNames: meshNames,
+            sculptRecords: sculptRecords,
             geometrySources: geometrySources,
             declaredMeshIDs: declaredMeshIDs,
             declaredMaterialIDs: declaredMaterialIDs,

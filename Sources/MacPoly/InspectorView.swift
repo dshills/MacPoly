@@ -137,6 +137,7 @@ public struct InspectorView: View {
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 geometryNodesSection(obj: obj, meshData: mData)
                                 modifierStackSection(obj: obj, meshData: mData)
+                                GroomInspector(editor: editorState, host: obj.id).id(obj.id)
                                 advancedModelingSection(obj: obj)
                                 shapeKeysSection(obj: obj, meshData: mData)
                             case .camera(let cam):

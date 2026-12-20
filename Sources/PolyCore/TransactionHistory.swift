@@ -36,13 +36,14 @@ public struct HistoryEntry: Sendable {
 /// Structural edits fall back to the immutable full snapshot pair.
 fileprivate enum HistoryDelta: Sendable {
     case sparse(oldObjects: [ObjectID: SceneObject], newObjects: [ObjectID: SceneObject],
-                oldMeshes: [MeshID: MeshHandle], newMeshes: [MeshID: MeshHandle])
+                oldMeshes: [MeshID: MeshHandle], newMeshes: [MeshID: MeshHandle],
+                oldSculpts: [MeshID: MultiresSculpt.Record], newSculpts: [MeshID: MultiresSculpt.Record])
     case complete(DocumentSnapshot, DocumentSnapshot)
     case paint([TilePaintPatch])
 
     init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
         let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
-        guard changes.domains.isSubset(of: simple),
+        guard before.grooms == after.grooms, changes.domains.isSubset(of: simple),
               changes.properties.allSatisfy({ $0.kind == .mesh || $0.kind == .object }),
               changes.objects.allSatisfy({ before.objects[$0] != nil && after.objects[$0] != nil }),
               changes.meshes.keys.allSatisfy({ before.meshes[$0] != nil && after.meshes[$0] != nil }),
@@ -54,7 +55,9 @@ fileprivate enum HistoryDelta: Sendable {
         self = .sparse(oldObjects: before.objects.filter { ids.contains($0.key) },
                        newObjects: after.objects.filter { ids.contains($0.key) },
                        oldMeshes: before.meshes.filter { changes.meshes[$0.key] != nil },
-                       newMeshes: after.meshes.filter { changes.meshes[$0.key] != nil })
+                       newMeshes: after.meshes.filter { changes.meshes[$0.key] != nil },
+                       oldSculpts: before.sculpts.filter { changes.meshes[$0.key] != nil }.mapValues(\.record),
+                       newSculpts: after.sculpts.filter { changes.meshes[$0.key] != nil }.mapValues(\.record))
     }
 
     func applying(to current: DocumentSnapshot, forward: Bool, revision: UInt64) throws -> DocumentSnapshot {
@@ -65,9 +68,13 @@ fileprivate enum HistoryDelta: Sendable {
                 result.images[patch.id] = try patch.applying(to: result.images[patch.id], forward: forward)
             }
         case .complete(let old, let new): result = forward ? new : old
-        case .sparse(let oldObjects, let newObjects, let oldMeshes, let newMeshes):
+        case .sparse(let oldObjects, let newObjects, let oldMeshes, let newMeshes, let oldSculpts, let newSculpts):
             for (id, value) in (forward ? newObjects : oldObjects) { result.objects[id] = value }
-            for (id, value) in (forward ? newMeshes : oldMeshes) { result.meshes[id] = value }
+            let records = forward ? newSculpts : oldSculpts
+            for (id, value) in (forward ? newMeshes : oldMeshes) {
+                result.meshes[id] = value
+                result.sculpts[id] = try records[id].map { try MultiresSculpt(cage: value, record: $0) }
+            }
         }
         result.revision = revision
         result.generation = current.generation

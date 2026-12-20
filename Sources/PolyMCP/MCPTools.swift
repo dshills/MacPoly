@@ -25,7 +25,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + [
+    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + groomingSchemas + [
         // 1-9: Document & History
         MCPToolSchema(
             name: "scene_new",
@@ -317,7 +317,9 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "brush": MCPSchemaBuilder.string("Sculpt brush kind.", enumValues: ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten"]),
+                    "brush": MCPSchemaBuilder.string("Sculpt brush kind.", enumValues: SculptBrushKind.allCases.map(\.rawValue) + ["remesh"]),
+                    "detailSize": MCPSchemaBuilder.number("Enable dynamic topology with this target edge length. Required for remesh."),
+                    "pressures": MCPSchemaBuilder.array(items: MCPSchemaBuilder.number("Sample pressure."), description: "One value in 0 to 1 per point."),
                     "points": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D stroke sample point"), description: "Ordered array of [x,y,z] stroke points."),
                     "radius": MCPSchemaBuilder.number("Brush radius in meters (default 0.5)."),
                     "strength": MCPSchemaBuilder.number("Brush strength (default 0.5)."),
@@ -4223,6 +4225,8 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_inset": return try await handleMeshInset(arguments)
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_loop_cut": return try await handleMeshLoopCut(arguments)
+            case "mesh_groom": return try await handleGroom(arguments)
+            case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
             case "mesh_inspect": return try await handleMeshInspect(arguments)
 
@@ -5654,7 +5658,7 @@ internal struct MCPToolRegistry: Sendable {
             brush = exact
         } else {
             switch rawBrush.lowercased().replacingOccurrences(of: "_", with: "") {
-            case "draw": brush = .draw
+            case "draw", "remesh": brush = .draw
             case "smooth": brush = .smooth
             case "grab": brush = .grab
             case "inflate": brush = .inflate
@@ -5687,6 +5691,13 @@ internal struct MCPToolRegistry: Sendable {
         let symmetryX = args["symmetryX"]?.boolValue ?? false
         let invert = args["invert"]?.boolValue ?? false
         let autoTriangulate = args["autoTriangulate"]?.boolValue ?? true
+        let remesh = rawBrush.lowercased() == "remesh"
+        if snapshot.sculpts[meshID] != nil || args["detailSize"] != nil || remesh {
+            let local = commandMatrices[obj.id]!.inverse
+            let tool = MultiresBrush(kind: brush, radius: radius, strength: strength, symmetryX: symmetryX, invert: invert)
+            return try await advancedSculptStroke(args, snapshot: snapshot, id: meshID, mesh: baseMesh,
+                brush: tool, points: worldPoints.map { local.transformPoint($0) }, remesh: remesh)
+        }
 
         var workingMesh = baseMesh
         let needsTriangulate = workingMesh.faces.contains { $0.cornerCount != 3 }
@@ -5711,7 +5722,7 @@ internal struct MCPToolRegistry: Sendable {
         let normals: [SIMD3<Double>] = localPoints.map { pt in
             (pt - center).normalized() ?? SIMD3<Double>(0, 1, 0)
         }
-        let pressures = [Double](repeating: 1.0, count: localPoints.count)
+        let pressures = try strokePressures(args["pressures"], count: localPoints.count)
 
         let session = try workingMesh.beginSculptSession().get()
         let radialCount = max(1, min(16, Int(args["radialSymmetryCount"]?.intValue ?? 1)))
@@ -8370,7 +8381,7 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Resolution & Parsing Helpers
 
-    private func requireString(_ key: String, in args: [String: JSONValue]) throws -> String {
+    func requireString(_ key: String, in args: [String: JSONValue]) throws -> String {
         guard let value = args[key]?.stringValue, !value.isEmpty else {
             throw MCPToolError(code: "MISSING_PARAM", message: "Required string parameter '\(key)' is missing or empty.")
         }
@@ -8419,7 +8430,7 @@ internal struct MCPToolRegistry: Sendable {
         )
     }
 
-    private func resolveMeshObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> (SceneObject, MeshID, MeshHandle) {
+    func resolveMeshObject(_ identifier: String, in snapshot: DocumentSnapshot) throws -> (SceneObject, MeshID, MeshHandle) {
         let obj = try resolveObject(identifier, in: snapshot)
         guard case .mesh(let mData) = obj.kind else {
             throw MCPToolError(
@@ -9749,7 +9760,7 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - V2.7 Precision Layout & Cinema Camera Framing
 
     /// Commands without a timeline parameter operate at the active clip's first frame.
-    private func commandPose(_ snapshot: DocumentSnapshot) throws -> EvaluatedPose {
+    func commandPose(_ snapshot: DocumentSnapshot) throws -> EvaluatedPose {
         let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }
         let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip?.id, frame: clip?.startFrame ?? 0)
         guard !result.hasErrors else {
