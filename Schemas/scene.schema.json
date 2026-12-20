@@ -14,6 +14,7 @@
     "environment"
   ],
   "properties": {
+    "sceneLayout": { "$ref": "#/$defs/sceneLayout" },
     "name": {
       "description": "Human-readable scene name.",
       "type": "string",
@@ -76,6 +77,79 @@
       "description": "Scene lighting environment, background color, and exposure settings (SURF-03).",
       "$ref": "#/$defs/environment"
     },
+    "geometrySources": {
+      "description": "Authoring data keyed by the UUID of the corresponding portable mesh. Requires geometry-sources.v1.",
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 100000,
+      "propertyNames": {
+        "$ref": "#/$defs/uuid"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "curve": {
+                "$ref": "#/$defs/curveSource"
+              }
+            },
+            "required": [
+              "curve"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "text": {
+                "$ref": "#/$defs/textSource"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "loft": {
+                "$ref": "#/$defs/loftSource"
+              }
+            },
+            "required": [
+              "loft"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "volume": {
+                "$ref": "#/$defs/volumeSource"
+              }
+            },
+            "required": [
+              "volume"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "metaballs": {
+                "$ref": "#/$defs/metaballSource"
+              }
+            },
+            "required": [
+              "metaballs"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
     "resources": {
       "description": "Optional deterministic index of resource IDs belonging to the scene resource library.",
       "$ref": "#/$defs/resourceIndex"
@@ -87,6 +161,56 @@
   },
   "additionalProperties": true,
   "$defs": {
+    "sceneLayout": {
+      "type": "object",
+      "description": "Optional scene-layout.v1 membership and active view layers. Collection transforms apply once per object hierarchy.",
+      "required": ["activeSceneID", "scenes"],
+      "properties": {
+        "activeSceneID": { "$ref": "#/$defs/uuid" },
+        "scenes": {
+          "type": "array", "minItems": 1, "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "placements", "activeLayerID", "layers"],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "activeLayerID": { "$ref": "#/$defs/uuid" },
+              "placements": {
+                "type": "object", "minProperties": 1,
+                "propertyNames": { "$ref": "#/$defs/uuid" },
+                "additionalProperties": { "$ref": "#/$defs/transform" }
+              },
+              "layers": {
+                "type": "array", "minItems": 1, "maxItems": 1024,
+                "items": { "$ref": "#/$defs/sceneViewLayer" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sceneViewLayer": {
+      "type": "object",
+      "required": ["id", "name", "collections"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "isolatedCollectionID": { "$ref": "#/$defs/uuid" },
+        "collections": {
+          "type": "object", "propertyNames": { "$ref": "#/$defs/uuid" },
+          "additionalProperties": {
+            "type": "object",
+            "required": ["viewportVisible", "renderVisible", "locked"],
+            "properties": {
+              "viewportVisible": { "type": "boolean" },
+              "renderVisible": { "type": "boolean" },
+              "locked": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
     "uuid": {
       "type": "string",
       "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
@@ -100,6 +224,316 @@
           "type": "null"
         }
       ]
+    },
+    "volumeSource": {
+      "type": "object",
+      "properties": {
+        "dimensions": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 96
+          }
+        },
+        "origin": {
+          "$ref": "#/$defs/vec3"
+        },
+        "spacing": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "number",
+            "minimum": 0.0001
+          }
+        },
+        "density": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 1179648,
+          "contentEncoding": "base64"
+        },
+        "threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        }
+      },
+      "required": [
+        "dimensions",
+        "origin",
+        "spacing",
+        "density",
+        "threshold"
+      ],
+      "additionalProperties": false
+    },
+    "metaballSource": {
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "properties": {
+              "center": {
+                "$ref": "#/$defs/vec3"
+              },
+              "radius": {
+                "type": "number",
+                "minimum": 0.001
+              },
+              "strength": {
+                "type": "number",
+                "minimum": -100,
+                "maximum": 100
+              }
+            },
+            "required": [
+              "center",
+              "radius",
+              "strength"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "resolution": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 96
+        },
+        "threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "elements",
+        "resolution",
+        "threshold"
+      ],
+      "additionalProperties": false
+    },
+    "loftSource": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/curveSource"
+          }
+        },
+        "intervals": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 2048
+        },
+        "capEnds": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sections",
+        "intervals",
+        "capEnds"
+      ],
+      "additionalProperties": false
+    },
+    "curvePoint": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/vec3"
+        },
+        "incoming": {
+          "$ref": "#/$defs/vec3"
+        },
+        "outgoing": {
+          "$ref": "#/$defs/vec3"
+        },
+        "weight": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "radius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tilt": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "position",
+        "weight",
+        "radius",
+        "tilt"
+      ],
+      "additionalProperties": false
+    },
+    "curveSource": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4096,
+          "items": {
+            "$ref": "#/$defs/curvePoint"
+          }
+        },
+        "basis": {
+          "enum": [
+            "poly",
+            "bezier",
+            "nurbs"
+          ]
+        },
+        "cyclic": {
+          "type": "boolean"
+        },
+        "degree": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "knots": {
+          "enum": [
+            "clamped",
+            "uniform"
+          ]
+        },
+        "resolution": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 128
+        },
+        "bevelRadius": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "profileSides": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 128
+        },
+        "taperStart": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "taperEnd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "trimStart": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "trimEnd": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "capEnds": {
+          "type": "boolean"
+        },
+        "fill": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "points",
+        "basis",
+        "cyclic",
+        "degree",
+        "knots",
+        "resolution",
+        "bevelRadius",
+        "profileSides",
+        "taperStart",
+        "taperEnd",
+        "trimStart",
+        "trimEnd",
+        "capEnds",
+        "fill"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "cyclic": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "points": {
+                "minItems": 3
+              }
+            }
+          }
+        }
+      ]
+    },
+    "textSource": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "fontName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "heightMeters": {
+          "type": "number",
+          "exclusiveMinimum": 0.0001
+        },
+        "depth": {
+          "type": "number",
+          "exclusiveMinimum": 1e-05
+        },
+        "bevelSize": {
+          "type": "number",
+          "minimum": 0
+        },
+        "baseline": {
+          "$ref": "#/$defs/curveSource"
+        },
+        "alignment": {
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "offsetMeters": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "text",
+        "fontName",
+        "heightMeters",
+        "depth",
+        "bevelSize",
+        "alignment",
+        "offsetMeters"
+      ],
+      "additionalProperties": false
     },
     "vec3": {
       "type": "array",
@@ -338,6 +772,7 @@
             "subdivision",
             "simpleDeform",
             "displace",
+            "surface",
             "boolean",
             "remesh",
             "decimate",
@@ -428,14 +863,27 @@
           "description": "Solidify: generate rim faces bridging open sheet boundaries.",
           "type": "boolean"
         },
+        "surface": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "shrinkwrap": { "type": "object", "required": ["_0"] },
+            "transfer": { "type": "object", "required": ["_0"] },
+            "weightedNormal": { "type": "object", "required": ["_0"] },
+            "weld": { "type": "object", "required": ["_0"] },
+            "lattice": { "type": "object", "required": ["_0"] }
+          }
+        },
         "levels": {
-          "description": "Subdivision: full Catmull-Clark level count for display, render, and export (0..3, GEO-03).",
+          "description": "Subdivision: full Catmull-Clark level count for display, render, and export (0..32, GEO-03).",
           "type": "integer",
           "minimum": 0,
           "maximum": 32
         },
         "viewportLevels": {
-          "description": "Subdivision: optional reduced viewport level count (0..3); UI displays a badge when less than levels.",
+          "description": "Subdivision: optional reduced viewport level count (0..32); UI displays a badge when less than levels.",
           "type": "integer",
           "minimum": 0,
           "maximum": 32
@@ -447,6 +895,10 @@
         }
       },
       "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "surface" } }, "required": ["type"] },
+          "then": { "required": ["surface"] }
+        },
         {
           "if": { "properties": { "type": { "const": "mirror" } }, "required": ["type"] },
           "then": { "required": ["axis", "weldCenter"] }

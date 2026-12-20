@@ -1308,8 +1308,8 @@ public enum PackageCodec {
 
     private static let sceneKnownKeys: Set<String> = [
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects",
-        "environment", "resources"
+        "rootCollectionID", "collections", "objects", "sceneLayout",
+        "environment", "resources", "geometrySources"
     ]
 
     private static let collectionKnownKeys: Set<String> = [
@@ -1584,6 +1584,14 @@ public enum PackageCodec {
             "resources": .object(resourcesObj)
         ]
 
+        if !snapshot.geometrySources.isEmpty {
+            sceneObj["geometrySources"] = try encodeGeometrySources(snapshot, limits: limits)
+        }
+        if let layout = snapshot.sceneLayout {
+            try layout.validate(collections: snapshot.collections, objects: snapshot.objects)
+            sceneObj["sceneLayout"] = .object(try CanonicalJSONParser.parseObject(
+                data: layout.encoded(), memberName: member, limits: limits))
+        }
         try mergeUnknownKeys(prefix: "scene:", from: snapshot.unknownOptionalJSON, into: &sceneObj, limits: limits)
         return try CanonicalJSONEncoder.encode(.object(sceneObj), memberName: member, limits: limits)
     }
@@ -1594,11 +1602,13 @@ public enum PackageCodec {
         let activeCameraID: ObjectID?
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
+        let sceneLayout: SceneLayout?
         let collections: [CollectionID: CollectionNode]
         let objects: [ObjectID: SceneObject]
         let objectOrder: [ObjectID]
         let environment: EnvironmentSettings
         let meshNames: [MeshID: String]
+        let geometrySources: [MeshID: GeometrySource]
         let declaredMeshIDs: [MeshID]
         let declaredMaterialIDs: [MaterialID]
         let declaredClipIDs: [ClipID]
@@ -2126,17 +2136,38 @@ public enum PackageCodec {
             lossless = false
         }
 
+        let geometrySources = try decodeGeometrySources(dict["geometrySources"], declared: declaredMeshIDs,
+                                                        limits: limits, lossless: &lossless)
+        let layout: SceneLayout?
+        if let value = dict["sceneLayout"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(value, memberName: member, limits: limits)
+                let decoded = try JSONDecoder().decode(SceneLayout.self, from: bytes)
+                try decoded.validate(collections: collections, objects: objects)
+                let canonical = try CanonicalJSONParser.parseObject(data: decoded.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                layout = decoded
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid scene layout. \(error.localizedDescription)")
+            }
+        } else {
+            layout = nil
+        }
         return DecodedScenePayload(
             name: name,
             displayUnit: displayUnit,
             activeCameraID: activeCameraID,
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
+            sceneLayout: layout,
             collections: collections,
             objects: objects,
             objectOrder: objectOrder,
             environment: environment,
             meshNames: meshNames,
+            geometrySources: geometrySources,
             declaredMeshIDs: declaredMeshIDs,
             declaredMaterialIDs: declaredMaterialIDs,
             declaredClipIDs: declaredClipIDs,
@@ -2199,6 +2230,9 @@ public enum PackageCodec {
             obj["noiseScale"] = .double(scale)
             obj["octaves"] = .int64(Int64(octaves))
             obj["seed"] = .int64(Int64(seed))
+        case .surface(let operation):
+            obj["type"] = .string("surface")
+            obj["surface"] = try CanonicalJSONParser.parse(data: operation.encoded(), memberName: "scene.json", limits: .default)
         case .boolean(let operation, let targetObjectID):
             obj["type"] = .string("boolean")
             obj["booleanOp"] = .string(operation.schemaName)
@@ -2350,6 +2384,22 @@ public enum PackageCodec {
             let octaves = max(1, min(8, obj["octaves"]?.intValue ?? 4))
             let seed = UInt32(max(0, obj["seed"]?.intValue ?? 421))
             kind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
+        case "surface":
+            guard let payload = obj["surface"] else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Missing surface parameters.")
+            }
+            let bytes = try CanonicalJSONEncoder.encode(payload)
+            do {
+                let operation = try JSONDecoder().decode(SurfaceModifier.self, from: bytes)
+                // Do not drop unknown settings on re-save.
+                let known = try CanonicalJSONParser.parse(data: operation.encoded(), memberName: member, limits: .default)
+                guard try CanonicalJSONEncoder.encode(known) == bytes else {
+                    throw PolyCoreError.invalidOperation("Unknown or invalid surface parameters.")
+                }
+                kind = .surface(operation)
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid surface settings: \(error)")
+            }
         case "boolean":
             let opStr = obj["booleanOp"]?.stringValue ?? "difference"
             let op = BooleanOperation.fromSchemaName(opStr) ?? .difference
@@ -3139,6 +3189,11 @@ public enum PackageCodec {
             dict["speedDegreesPerSecond"] = .double(speed)
             dict["axis"] = .string(axis.rawValue)
             dict["phaseDegrees"] = .double(phase)
+        case .followCurve(let id, let speed, let phase, let align):
+            dict["targetObjectID"] = .string(id.uuidString)
+            dict["speed"] = .double(speed)
+            dict["phase"] = .double(phase)
+            dict["alignToTangent"] = .bool(align)
         case .followPath(let controlPoints, let cyclic, let speed, let phase, let align):
             dict["controlPoints"] = .array(controlPoints.map { .vec3($0) })
             dict["cyclic"] = .bool(cyclic)
@@ -3202,6 +3257,10 @@ public enum PackageCodec {
             let ax = d["axis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y
             let ph = d["phaseDegrees"]?.doubleValue ?? 0.0
             kind = .orbitAround(targetObjectID: targetID, radius: r, speedDegreesPerSecond: sp, axis: ax, phaseDegrees: ph)
+        case "followCurve":
+            guard let targetID, let speed = d["speed"]?.doubleValue, let phase = d["phase"]?.doubleValue,
+                  let align = d["alignToTangent"]?.boolValue else { return nil }
+            kind = .followCurve(targetObjectID: targetID, speed: speed, phase: phase, alignToTangent: align)
         case "followPath":
             var pts: [SIMD3<Double>] = []
             if let arr = d["controlPoints"]?.arrayValue {

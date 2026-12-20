@@ -95,7 +95,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshSubdivideFaces(_:)),
             #selector(meshSymmetrize(_:)),
             #selector(meshSpinFaces(_:)),
+            #selector(meshConnect(_:)),
+            #selector(meshKnife(_:)),
+            #selector(meshSlide(_:)),
             #selector(meshFillLoop(_:)),
+            #selector(meshBridgeLoops(_:)),
             #selector(meshMergeCenter(_:)),
             #selector(meshMergeActive(_:)),
             #selector(meshWeldByDistance(_:)),
@@ -362,6 +366,19 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         state.addDefaultCurveSweep()
     }
 
+    @objc public func addCurveCircleAction(_ sender: Any?) {
+        state.addGeometry(.curve(.circle()), name: "Bézier Circle")
+    }
+
+    @objc public func addMetaballsAction(_ sender: Any?) {
+        let field = MetaballSource(elements: [.init(center: .zero), .init(center: SIMD3(1, 0, 0))])
+        state.addGeometry(.metaballs(field), name: "Metaballs")
+    }
+
+    @objc public func addVolumeAction(_ sender: Any?) {
+        state.addGeometry(.volume(.sphere()), name: "Density Volume")
+    }
+
     @objc public func addLatheVaseAction(_ sender: Any?) {
         state.addDefaultLatheVase()
     }
@@ -456,54 +473,50 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func meshSymmetrize(_ sender: Any?) { state.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) }
     @objc public func meshSpinFaces(_ sender: Any?) { state.spinSelectedFaces(axis: .y, angleDegrees: 360.0, steps: 8) }
 
+    @objc public func meshConnect(_ sender: Any?) {
+        state.applyMeshOperation(.connect, label: "Connect Vertices")
+    }
+
+    @objc public func meshKnife(_ sender: Any?) { state.beginKnifePreview() }
+    @objc public func meshSlide(_ sender: Any?) { state.beginEdgeSlidePreview() }
+
     @objc public func meshFillLoop(_ sender: Any?) {
-        let edges = Array(state.selection.selectedEdgeIDs).sorted()
-        guard !edges.isEmpty else { state.reportTransientError("Select a boundary edge loop to fill."); return }
-        state.runDirectMeshEdit(label: "Fill Loop") { $0.fillLoop(edgeIDs: edges) }
+        state.applyMeshOperation(.fill, label: "Fill Boundary Loop")
+    }
+
+    @objc public func meshBridgeLoops(_ sender: Any?) {
+        state.applyMeshOperation(.bridge(twist: 0), label: "Bridge Edge Loops")
     }
 
     @objc public func meshMergeCenter(_ sender: Any?) {
-        let verts = Array(state.selection.selectedVertexIDs).sorted()
-        guard verts.count >= 2 else { state.reportTransientError("Select at least two vertices to merge."); return }
-        state.runDirectMeshEdit(label: "Merge Vertices to Center") { $0.mergeVertices(vertexIDs: verts, toActive: false) }
+        state.applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")
     }
 
     @objc public func meshMergeActive(_ sender: Any?) {
-        let verts = Array(state.selection.selectedVertexIDs).sorted()
-        guard verts.count >= 2, let active = state.selection.activeElementID else {
-            state.reportTransientError("Select at least two vertices with an active vertex to merge.")
-            return
-        }
-        state.runDirectMeshEdit(label: "Merge Vertices to Active") { $0.mergeVertices(vertexIDs: verts, toActive: true, activeVertexID: active) }
+        state.applyMeshOperation(.merge(toActive: true), label: "Merge Vertices to Active")
     }
 
     @objc public func meshWeldByDistance(_ sender: Any?) {
-        let verts: [UInt64]? = state.selection.selectedVertexIDs.isEmpty ? nil : Array(state.selection.selectedVertexIDs).sorted()
-        state.runDirectMeshEdit(label: "Weld by Distance") { $0.weldByDistance(vertexIDs: verts, distance: 1e-3) }
+        state.applyMeshOperation(.weld(distance: 1e-3), label: "Weld by Distance")
     }
 
     @objc public func meshSplitEdges(_ sender: Any?) {
-        let edges = Array(state.selection.selectedEdgeIDs).sorted()
-        guard !edges.isEmpty else { state.reportTransientError("Select edges to split."); return }
-        state.runDirectMeshEdit(label: "Split Edges") { $0.splitEdges(edgeIDs: edges) }
+        state.applyMeshOperation(.split, label: "Split Edges")
     }
 
     @objc public func meshDissolveEdges(_ sender: Any?) {
-        let edges = Array(state.selection.selectedEdgeIDs).sorted()
-        guard !edges.isEmpty else { state.reportTransientError("Select edges to dissolve."); return }
-        state.runDirectMeshEdit(label: "Dissolve Edges") { $0.dissolveEdges(edgeIDs: edges) }
+        state.applyMeshOperation(.dissolve, label: "Dissolve Edges")
     }
 
     @objc public func meshSeparateFaces(_ sender: Any?) { state.separateSelectedFaces() }
     @objc public func objectJoinAction(_ sender: Any?) { state.joinSelectedObjects() }
 
     @objc public func meshFlipNormals(_ sender: Any?) {
-        let faces: [UInt64]? = state.selection.selectedFaceIDs.isEmpty ? nil : Array(state.selection.selectedFaceIDs).sorted()
-        state.runDirectMeshOp(label: "Flip Normals") { $0.flipNormals(faceIDs: faces) }
+        state.applyMeshOperation(.flipNormals, label: "Flip Normals")
     }
 
     @objc public func meshRecalculateNormals(_ sender: Any?) {
-        state.runDirectMeshOp(label: "Recalculate Normals") { $0.recalculateNormals(outward: true) }
+        state.applyMeshOperation(.recalculateNormals, label: "Recalculate Normals")
     }
 
     @objc public func objectSetOriginGeometry(_ sender: Any?) {

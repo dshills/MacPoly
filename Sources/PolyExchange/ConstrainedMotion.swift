@@ -8,14 +8,47 @@ import PolyEvaluation
 public enum ConstrainedMotion {
     public typealias Sample = (tick: Int64, transform: Transform)
 
+    /// A scene placement is inherited exactly once at the object hierarchy root.
+    /// The file formats have no separate node for this transform.
+    static func requiresEvaluatedLocal(_ id: ObjectID, in snapshot: DocumentSnapshot) -> Bool {
+        guard let object = snapshot.objects[id] else { return false }
+        if object.constraints.contains(where: { $0.enabled && $0.influence > 0 }) { return true }
+        return object.parentID == nil && (snapshot.placementTransform(for: object.collectionID) ?? .identity) != .identity
+    }
+
     static func timeDriven(_ object: SceneObject) -> Bool {
         object.constraints.contains { constraint in
             guard constraint.enabled, constraint.influence > 0 else { return false }
             switch constraint.kind {
-            case .orbitAround(_, _, let speed, _, _), .followPath(_, _, let speed, _, _): return speed != 0
+            case .orbitAround(_, _, let speed, _, _), .followCurve(_, let speed, _, _), .followPath(_, _, let speed, _, _): return speed != 0
             default: return false
             }
         }
+    }
+
+    /// Hidden targets and parents can drive an exported object. A moving object
+    /// in an unrelated scene should not force an animation range on this one.
+    private static func movingDependency(of ids: [ObjectID], in snapshot: DocumentSnapshot) -> SceneObject? {
+        var pending = ids
+        var visited = Set<ObjectID>()
+        while let id = pending.popLast() {
+            guard visited.insert(id).inserted, let object = snapshot.objects[id] else { continue }
+            if timeDriven(object) { return object }
+            if let parent = object.parentID { pending.append(parent) }
+            for constraint in object.constraints where constraint.enabled && constraint.influence > 0 {
+                switch constraint.kind {
+                case .trackTo(let target, _, _), .copyLocation(let target, _, _, _, _),
+                     .copyRotation(let target, _, _, _), .copyScale(let target, _, _, _),
+                     .orbitAround(let target, _, _, _, _):
+                    if let target { pending.append(target) }
+                case .followCurve(let target, _, _, _):
+                    pending.append(target)
+                case .followPath, .limitLocation, .limitRotation:
+                    break
+                }
+            }
+        }
+        return nil
     }
 
     static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>) -> [DiagnosticItem] {
@@ -43,10 +76,10 @@ public enum ConstrainedMotion {
             }) {
                 reason = "time-dependent particles"
             } else if mesh.modifiers.contains(where: {
-                guard $0.enabled, case .boolean(_, let target) = $0.kind, let target else { return false }
+                guard $0.enabled, let target = $0.kind.targetObjectID else { return false }
                 return canMove(id) || canMove(target)
             }) {
-                reason = "changing Boolean topology"
+                reason = "changing target-dependent geometry"
             } else { return nil }
             return DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
                 message: "Cannot export \(reason) on '\(obj.name)' as animated TRS.",
@@ -81,7 +114,7 @@ public enum ConstrainedMotion {
                 do {
                     // Retain authored signed-scale axes for unconstrained animation.
                     let tr: Transform
-                    if !obj.constraints.contains(where: { $0.enabled && $0.influence > 0 }),
+                    if !requiresEvaluatedLocal(id, in: snapshot),
                        let authored = result.pose.objectTransforms[id] {
                         tr = authored
                     } else {
@@ -97,7 +130,7 @@ public enum ConstrainedMotion {
         }
 
         guard let clip, frame == nil else {
-            if frame == nil, let obj = snapshot.objects.values.first(where: timeDriven) {
+            if frame == nil, let obj = movingDependency(of: ids, in: snapshot) {
                 throw ExchangeError.invalidInput("Add a clip for '\(obj.name)' or choose a single pose.")
             }
             let tick = TimeClock.frameToTicks(frame: frame ?? 0, fps: fps)
@@ -129,6 +162,8 @@ public enum ConstrainedMotion {
             for c in obj.constraints where c.enabled && c.influence > 0 {
                 switch c.kind {
                 case .orbitAround(_, _, let speed, _, _): frequency = max(frequency, abs(speed) / 360)
+                case .followCurve(let id, let speed, _, _):
+                    frequency = max(frequency, abs(speed) * Double(snapshot.curveSource(for: id)?.points.count ?? 1))
                 case .followPath(let points, _, let speed, _, _): frequency = max(frequency, abs(speed) * Double(points.count))
                 default: break
                 }

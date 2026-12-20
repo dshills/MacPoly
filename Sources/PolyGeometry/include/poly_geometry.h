@@ -338,6 +338,73 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]);
 PGStatus pg_mesh_inspect(PGMeshRef mesh, PGInspectionReport* outReport);
 PGRayHit pg_mesh_raycast(PGMeshRef mesh, PGVec3d origin, PGVec3d direction);
 
+// Reusable surface queries. The index retains an immutable target snapshot.
+// Distances, directions and normal offsets are in source-local coordinates.
+// A distance bound of zero means unlimited. A miss returns hit=false.
+typedef struct PGSurfaceIndexOpaque* PGSurfaceIndexRef;
+
+typedef struct PGSurfaceHit {
+    bool hit;
+    double distance;
+    PGVec3d point;
+    PGVec3d normal;
+    PGVec3d barycentric;
+    uint64_t faceID;
+    uint64_t cornerIDs[3];
+    uint32_t triangleInFace;
+} PGSurfaceHit;
+
+typedef struct PGSurfaceReport {
+    size_t matchedCount;
+    size_t missedCount;
+} PGSurfaceReport;
+
+typedef enum PGTransferChannel {
+    PG_TRANSFER_UV = 1 << 0,
+    PG_TRANSFER_MASK = 1 << 1,
+    PG_TRANSFER_MATERIAL_SLOT = 1 << 2,
+    PG_TRANSFER_NORMAL = 1 << 3
+} PGTransferChannel;
+
+size_t pg_surface_index_estimated_bytes(PGMeshRef target);
+PGStatus pg_surface_index_create(PGMeshRef target, PGMat4d targetToSource,
+                                 PGSurfaceIndexRef* outIndex, PGDiagnosticList* outDiagnostics);
+void pg_surface_index_release(PGSurfaceIndexRef index);
+PGSurfaceHit pg_surface_nearest(PGSurfaceIndexRef index, PGVec3d point, double maxDistance);
+PGSurfaceHit pg_surface_raycast(PGSurfaceIndexRef index, PGVec3d origin,
+                                PGVec3d direction, double maxDistance);
+
+// NULL direction selects nearest-surface mode. NULL vertexIDs and zero count
+// select all source vertices. Unmatched records remain unchanged. No hits is
+// an error. Transfer counts matches per domain record, not per channel.
+PGStatus pg_mesh_shrinkwrap(PGMeshRef source, PGSurfaceIndexRef index,
+                            const PGVec3d* direction, bool bidirectional, double offset,
+                            double maxDistance, double strength, const uint64_t* vertexIDs,
+                            size_t vertexCount, PGSurfaceReport* report,
+                            PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+PGStatus pg_mesh_transfer_attributes(PGMeshRef source, PGSurfaceIndexRef index,
+                                      uint32_t channels, double maxDistance,
+                                      PGSurfaceReport* report, PGMeshRef* outMesh,
+                                      PGDiagnosticList* outDiagnostics);
+
+// Tensor-product lattice in its own local space. Rest points are centered
+// on the origin with unit spacing. Flat index = u + U * (v + V * w).
+typedef enum PGLatticeInterpolation {
+    PG_LATTICE_LINEAR = 0,
+    PG_LATTICE_CARDINAL = 1,
+    PG_LATTICE_CATMULL_ROM = 2,
+    PG_LATTICE_BSPLINE = 3
+} PGLatticeInterpolation;
+
+typedef struct PGLatticeAxis {
+    uint32_t count;
+    PGLatticeInterpolation interpolation;
+} PGLatticeAxis;
+
+PGStatus pg_mesh_apply_lattice(PGMeshRef source, PGLatticeAxis u, PGLatticeAxis v, PGLatticeAxis w,
+                               const PGVec3d* offsets, size_t offsetCount, PGMat4d latticeToSource,
+                               double strength, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
 // Display triangulation (derived, deterministic)
 PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* outDiagnostics);
 size_t pg_display_mesh_vertex_count(PGDisplayMeshRef dm);
@@ -458,6 +525,33 @@ PGStatus pg_mesh_loop_cut(
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
+);
+
+// Position-only edit retaining identity, topology and authored attributes.
+PGStatus pg_mesh_replace_positions(
+    PGMeshRef mesh, const PGVec3d* positions, size_t count,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+);
+
+// cuts == 0 pokes faces at their centers. Positive cuts split shared edges
+// on all incident faces and refine the selected interiors.
+PGStatus pg_mesh_refine_faces(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t count, uint32_t cuts,
+    double offset, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+);
+
+// Connect two non-adjacent vertices, or cut a face between two points on
+// separate edges. For edge inputs each fraction runs from edge.v0 to edge.v1.
+PGStatus pg_mesh_cut_face(
+    PGMeshRef mesh, PGDomain domain, uint64_t firstID, uint64_t secondID,
+    double firstFraction, double secondFraction, PGMeshRef* outMesh,
+    PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+);
+
+// Move an unbranched edge chain along its adjoining quad rails; -1 < factor < 1.
+PGStatus pg_mesh_slide_edges(
+    PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, double factor,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 );
 
 PGStatus pg_mesh_bevel_edges(
@@ -603,6 +697,22 @@ PGStatus pg_mesh_set_face_attributes(
 // ============================================================================
 
 PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool weldCenter, uint64_t maxTriangles);
+typedef enum PGNormalWeightMode {
+    PG_NORMAL_FACE_AREA,
+    PG_NORMAL_CORNER_ANGLE,
+    PG_NORMAL_FACE_AREA_AND_ANGLE
+} PGNormalWeightMode;
+
+PGStatus pg_modifier_weighted_normal(
+    PGMeshRef mesh, PGNormalWeightMode mode, double weight, double threshold, bool keepSharp,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+);
+
+PGStatus pg_modifier_weld(
+    PGMeshRef mesh, double distance, bool connectedOnly,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+);
+
 PGStatus pg_modifier_mirror(
     PGMeshRef mesh,
     PGAxis axis,

@@ -392,10 +392,12 @@ public struct PackageReader: Sendable {
             displayUnit: decodedScene.displayUnit,
             rootCollectionID: decodedScene.rootCollectionID,
             collections: decodedScene.collections,
+            sceneLayout: decodedScene.sceneLayout,
             objects: decodedScene.objects,
             objectOrder: decodedScene.objectOrder,
             meshes: meshes,
             meshNames: decodedScene.meshNames,
+            geometrySources: decodedScene.geometrySources,
             materials: materials,
             images: images,
             clips: clips,
@@ -408,6 +410,9 @@ public struct PackageReader: Sendable {
         )
 
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
+        for id in snapshot.geometrySources.keys.sorted() {
+            diagnostics += snapshot.geometrySources[id]?.diagnostics ?? []
+        }
         try Task.checkCancellation()
         return PackageLoadResult(
             snapshot: snapshot,

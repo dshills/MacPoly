@@ -895,7 +895,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             for instance in table?.visible ?? packet.instances where instance.viewportVisible {
                 let isActiveEditCage = opts.showEditCage &&
                     overlayContext.selection.mode == .edit &&
-                    instance.isActive
+                    (instance.isActive || instance.isSelected)
                 if isActiveEditCage {
                     continue
                 }
@@ -924,14 +924,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         // 3. Edit mode color-coded cage edges, translucent selected face fills, & circular vertex points
-        if opts.showEditCage && overlayContext.selection.mode == .edit,
-           let activeID = overlayContext.selection.activeObjectID,
-           let activeInst = packet.instances.first(where: { $0.objectID == activeID && $0.viewportVisible }) {
-            let meshKey = activeInst.editCageContentKey ?? activeInst.contentKey
-            if let evalMesh = packet.meshes[meshKey] {
-                var editTriangles: [OverlayVertex] = []
-                var editLines: [OverlayVertex] = []
-                var editPoints: [OverlayVertex] = []
+        if opts.showEditCage && overlayContext.selection.mode == .edit {
+            var editTriangles: [OverlayVertex] = []
+            var editLines: [OverlayVertex] = []
+            var editPoints: [OverlayVertex] = []
+            for activeInst in packet.instances where activeInst.viewportVisible && (activeInst.isActive || activeInst.isSelected) {
+                let meshKey = activeInst.editCageContentKey ?? activeInst.contentKey
+                guard let evalMesh = packet.meshes[meshKey] else { continue }
                 Self.appendEditModeComponents(
                     mesh: evalMesh.meshHandle,
                     instance: activeInst,
@@ -941,25 +940,25 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     lines: &editLines,
                     points: &editPoints
                 )
-                if !editTriangles.isEmpty {
-                    encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
-                    encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
-                    encoder.setCullMode(.none)
-                    encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-                    drawOverlayBuffer(encoder, .editTriangles, prior, &current, editTriangles, .triangle)
-                }
-                if !editLines.isEmpty {
-                    encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
-                    encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
-                    encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-                    drawOverlayBuffer(encoder, .editLines, prior, &current, editLines, .line)
-                }
-                if !editPoints.isEmpty {
-                    encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
-                    encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
-                    encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-                    drawOverlayBuffer(encoder, .editPoints, prior, &current, editPoints, .point)
-                }
+            }
+            if !editTriangles.isEmpty {
+                encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+                encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                encoder.setCullMode(.none)
+                encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                drawOverlayBuffer(encoder, .editTriangles, prior, &current, editTriangles, .triangle)
+            }
+            if !editLines.isEmpty {
+                encoder.setRenderPipelineState(pipelines.overlayLinesBGRA8Pipeline)
+                encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                drawOverlayBuffer(encoder, .editLines, prior, &current, editLines, .line)
+            }
+            if !editPoints.isEmpty {
+                encoder.setRenderPipelineState(pipelines.overlayPointsBGRA8Pipeline)
+                encoder.setDepthStencilState(xRay ? pipelines.depthAlwaysNoWrite : pipelines.depthLessEqualNoWrite)
+                encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+                drawOverlayBuffer(encoder, .editPoints, prior, &current, editPoints, .point)
             }
         }
 
@@ -1526,6 +1525,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
     ) {
+        let components = selection.components(for: instance.objectID)
+        let active = selection.activeObjectID == instance.objectID ? components.active : nil
         // Color palette:
         // - Normal cage: dark gray
         // - Seam edge: magenta #FF3B9A
@@ -1549,9 +1550,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             let wp = instance.worldMatrix.transformPoint(SIMD3<Double>(pgVec3d: v.position))
             let rp = nudgeTowardCamera(relPos(wp, cameraPos), amount: 0.0025)
             vertPos[v.id] = rp
-            if selection.domain == .vertex || selection.selectedVertexIDs.contains(v.id) {
-                let isSel = selection.selectedVertexIDs.contains(v.id)
-                let isAct = (selection.domain == .vertex) && (selection.activeElementID == v.id)
+            if selection.domain == .vertex || components.vertices.contains(v.id) {
+                let isSel = components.vertices.contains(v.id)
+                let isAct = (selection.domain == .vertex) && (active == v.id)
                 let col: SIMD4<Float>
                 let sz: Float
                 if isAct {
@@ -1571,8 +1572,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Color-coded edit cage edges (normal, seam, sharp, selected, active)
         for e in mesh.edges {
             guard let p0 = vertPos[e.v0], let p1 = vertPos[e.v1] else { continue }
-            let isSel = selection.selectedEdgeIDs.contains(e.id)
-            let isAct = (selection.domain == .edge) && (selection.activeElementID == e.id)
+            let isSel = components.edges.contains(e.id)
+            let isAct = (selection.domain == .edge) && (active == e.id)
             let isSeam = (e.flags & PG_EDGE_SEAM.rawValue) != 0
             let isSharp = (e.flags & PG_EDGE_SHARP.rawValue) != 0
 
@@ -1593,10 +1594,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         // Translucent orange fill + center point for selected faces
-        if !selection.selectedFaceIDs.isEmpty {
+        if !components.faces.isEmpty {
             let corners = mesh.corners
-            for face in mesh.faces where selection.selectedFaceIDs.contains(face.id) {
-                let isAct = (selection.domain == .face) && (selection.activeElementID == face.id)
+            for face in mesh.faces where components.faces.contains(face.id) {
+                let isAct = (selection.domain == .face) && (active == face.id)
                 let fillCol = isAct ? activeFaceFill : selFaceFill
                 let start = Int(face.cornerStart)
                 let count = Int(face.cornerCount)

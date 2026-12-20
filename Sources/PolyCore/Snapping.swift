@@ -20,6 +20,8 @@ public struct SnapSettings: Sendable, Hashable, Codable {
     public var enabled: Bool
     public var targets: Set<SnapTargetKind>
     public var alignToSurfaceNormal: Bool
+    public var targetObjectID: ObjectID?
+    public var surfaceOffsetMeters: Double?
     /// Default 0.1 m (`SCN-04`).
     public var gridIncrementMeters: Double
     /// Default 5° (`SCN-04`).
@@ -36,9 +38,13 @@ public struct SnapSettings: Sendable, Hashable, Codable {
         gridIncrementMeters: Double = 0.1,
         rotationIncrementDegrees: Double = 5.0,
         scaleIncrement: Double = 0.1,
-        screenRadiusPoints: Double = 10.0
+        screenRadiusPoints: Double = 10.0,
+        targetObjectID: ObjectID? = nil,
+        surfaceOffsetMeters: Double? = nil
     ) {
         self.enabled = enabled
+        self.targetObjectID = targetObjectID
+        self.surfaceOffsetMeters = surfaceOffsetMeters
         self.targets = targets
         self.alignToSurfaceNormal = alignToSurfaceNormal
         self.gridIncrementMeters = gridIncrementMeters
@@ -197,7 +203,8 @@ public enum SnapEngine {
         var bestWorldDist = Double.infinity
 
         for candidate in candidates {
-            guard candidate.kind != .grid, settings.targets.contains(candidate.kind) else { continue }
+            guard candidate.kind != .grid, settings.targets.contains(candidate.kind),
+                  settings.targetObjectID == nil || settings.targetObjectID == candidate.objectID else { continue }
             guard candidate.worldPosition.isFinite else { continue }
 
             if let cursor = cursorScreenPoint, let sp = candidate.screenPosition {
@@ -220,8 +227,11 @@ public enum SnapEngine {
         }
 
         if let best = bestCandidate {
+            let offset = settings.surfaceOffsetMeters ?? 0
+            guard offset.isFinite else { return nil }
+            let normal = best.worldNormal?.normalized() ?? .zero
             let projectedPos = projectOntoConstraint(
-                target: best.worldPosition,
+                target: best.worldPosition + (best.kind == .faceSurface ? normal * offset : .zero),
                 origin: referenceOrigin,
                 constraint: constraint,
                 basis: constraintBasis
@@ -291,6 +301,7 @@ public enum SnapEngine {
 
         for oid in snapshot.objectOrder {
             guard !excludingObjectIDs.contains(oid),
+                  settings.targetObjectID == nil || settings.targetObjectID == oid,
                   snapshot.effectiveViewportVisible(objectID: oid),
                   let obj = snapshot.objects[oid],
                   case .mesh(let mData) = obj.kind,
@@ -413,5 +424,98 @@ public enum MeasurementTools {
             box = box.union(worldBounds(objectID: oid, in: snapshot))
         }
         return box
+    }
+}
+
+/// Frozen target geometry for one drag. Sources and all their linked mesh users
+/// are excluded so an intermediate preview cannot attract its own next sample.
+public struct SnapScene: Sendable {
+    public struct Target: Sendable {
+        public let id: ObjectID
+        public let mesh: MeshHandle
+        public let world: simd_double4x4
+
+        public init(id: ObjectID, mesh: MeshHandle, world: simd_double4x4) {
+            self.id = id
+            self.mesh = mesh
+            self.world = world
+        }
+    }
+
+    private let targets: [(Target, MeshSurfaceIndex?)]
+    public let settings: SnapSettings
+
+    public init(snapshot: DocumentSnapshot, evaluated: [Target]? = nil, excluding: Set<ObjectID>,
+                settings: SnapSettings, resourceBroker: ResourceBroker = .shared) throws {
+        self.settings = settings
+        let sourceMeshes = Set(excluding.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID })
+        let options = evaluated ?? snapshot.objectOrder.compactMap { id -> Target? in
+            guard let meshID = snapshot.objects[id]?.kind.meshData?.meshID,
+                  let mesh = snapshot.meshes[meshID] else { return nil }
+            return Target(id: id, mesh: mesh, world: snapshot.worldMatrix(objectID: id))
+        }
+        let filtered = options.filter { target in
+            guard let data = snapshot.objects[target.id]?.kind.meshData,
+                  !excluding.contains(target.id), !sourceMeshes.contains(data.meshID),
+                  snapshot.effectiveViewportVisible(objectID: target.id) else { return false }
+            return settings.targetObjectID == nil || settings.targetObjectID == target.id
+        }
+        if settings.targetObjectID != nil && filtered.isEmpty {
+            throw PolyCoreError.invalidOperation("Choose a visible snap target outside the edited meshes.")
+        }
+        self.targets = try filtered.map { target in
+            let index = settings.targets.contains(.faceSurface)
+                ? try target.mesh.makeSurfaceIndex(targetToSource: target.world, resourceBroker: resourceBroker,
+                                                   documentID: snapshot.documentID).get() : nil
+            return (target, index)
+        }
+    }
+
+    public func snap(raw: SIMD3<Double>, pivot: SIMD3<Double>, cursor: SIMD2<Double>,
+                     viewProjection: simd_double4x4, viewport: SIMD2<Double>,
+                     constraint: SnapAxisConstraint = .none,
+                     basis: simd_double3x3 = matrix_identity_double3x3) -> SnapResult? {
+        guard settings.enabled, viewport.x > 0, viewport.y > 0 else { return nil }
+        let ray = CameraMath.screenRay(screenPoint: cursor, inverseViewProjection: viewProjection.inverse,
+                                       viewportSize: viewport)
+        var candidates: [SnapCandidate] = []
+        var nearest: (distance: Double, hit: SnapCandidate)?
+        func screen(_ world: SIMD3<Double>) -> SIMD2<Double>? {
+            guard let projection = CameraMath.project(worldPoint: world, viewProjection: viewProjection,
+                                                        viewportSize: viewport), (0...1).contains(projection.z) else { return nil }
+            let point = SIMD2(projection.x, projection.y)
+            return simd_distance(point, cursor) <= settings.screenRadiusPoints ? point : nil
+        }
+        for (target, index) in targets {
+            if let ray, let hit = index?.raycast(origin: ray.origin, direction: ray.direction),
+               hit.distance < (nearest?.distance ?? .infinity), let point = screen(hit.point) {
+                nearest = (hit.distance, SnapCandidate(kind: .faceSurface, worldPosition: hit.point,
+                    worldNormal: hit.normal, screenPosition: point, objectID: target.id, elementID: hit.faceID))
+            }
+            if settings.targets.contains(.vertex) {
+                for v in target.mesh.vertices {
+                    let world = target.world.transformPoint(SIMD3<Double>(pgVec3d: v.position))
+                    guard let point = screen(world) else { continue }
+                    candidates.append(SnapCandidate(kind: .vertex, worldPosition: world, screenPosition: point,
+                                                    objectID: target.id, elementID: v.id))
+                }
+            }
+            if settings.targets.contains(.edgeMidpoint) {
+                for edge in target.mesh.edges {
+                    guard let a = target.mesh.findVertex(id: edge.v0),
+                          let b = target.mesh.findVertex(id: edge.v1) else { continue }
+                    let local = (SIMD3<Double>(pgVec3d: a.position) + SIMD3<Double>(pgVec3d: b.position)) * 0.5
+                    let world = target.world.transformPoint(local)
+                    guard let point = screen(world) else { continue }
+                    candidates.append(SnapCandidate(kind: .edgeMidpoint, worldPosition: world, screenPosition: point,
+                                                    objectID: target.id, elementID: edge.id))
+                }
+            }
+        }
+        // Vertex and edge magnets inside the tolerance take precedence over the
+        // continuous face under the pointer. Only the nearest surface is eligible.
+        if candidates.isEmpty, let nearest { candidates.append(nearest.hit) }
+        return SnapEngine.findBestSnap(rawWorldPosition: raw, referenceOrigin: pivot, cursorScreenPoint: cursor,
+            candidates: candidates, settings: settings, constraint: constraint, constraintBasis: basis)
     }
 }

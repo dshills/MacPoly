@@ -204,6 +204,18 @@ public struct InspectorView: View {
 
     // MARK: - Live Tool Parameters (UI-01 / GEO-02)
 
+    private func editFactor(_ title: String, _ value: Double, range: ClosedRange<Double>,
+                            onChange: @escaping @MainActor @Sendable (Double) -> Void) -> some View {
+        let binding = Binding(get: { value }, set: { onChange($0) })
+        return HStack {
+            Text(title)
+            Slider(value: binding, in: range)
+            TextField(title, value: binding, format: .number.precision(.fractionLength(0...5)))
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 72)
+        }
+    }
+
     @ViewBuilder
     private func liveToolParametersSection(_ session: ModalToolSession) -> some View {
         GroupBox {
@@ -258,6 +270,11 @@ public struct InspectorView: View {
                         get: { segs },
                         set: { editorState.updateBevelPreview(width: width, segments: $0) }
                     ), in: 1...8)
+                case .knife(let first, let active):
+                    editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
+                    editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
+                case .slide(let factor):
+                    editFactor("Factor", factor, range: -0.999...0.999) { editorState.updateEdgeSlidePreview(factor: $0) }
                 case .loopCut(_, _, let cuts, let slide):
                     Stepper("Cuts: \(cuts)", value: Binding(
                         get: { cuts },
@@ -331,6 +348,18 @@ public struct InspectorView: View {
                             let c = ObjectConstraint(kind: .limitRotation(minDegrees: SIMD3(-90, -180, -90), maxDegrees: SIMD3(90, 180, 90)))
                             _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
                         }
+                        Menu("Follow Curve") {
+                            ForEach(otherObjects, id: \.id) { target in
+                                if editorState.snapshot.curveSource(for: target.id) != nil {
+                                    Button(target.name) {
+                                        let c = ObjectConstraint(kind: .followCurve(targetObjectID: target.id,
+                                            speed: 0.25, phase: 0, alignToTangent: true))
+                                        _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
+                                    }
+                                }
+                            }
+                        }
+                        .disabled(!otherObjects.contains { editorState.snapshot.curveSource(for: $0.id) != nil })
                         Button("Orbit Around Target") {
                             let c = ObjectConstraint(kind: .orbitAround(targetObjectID: otherObjects.first?.id, radius: 3.0, speedDegreesPerSecond: 45.0, axis: .y, phaseDegrees: 0.0))
                             _ = editorState.commit(.addConstraint(objectID: obj.id, constraint: c))
@@ -403,6 +432,15 @@ public struct InspectorView: View {
                                 }
                                 .controlSize(.mini)
 
+                            case .followCurve(let id, let speed, let phase, let align):
+                                FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",
+                                                    speed: speed, phase: phase, align: align) { speed, phase, align in
+                                    var updated = c
+                                    updated.kind = .followCurve(targetObjectID: id, speed: speed,
+                                                                phase: phase, alignToTangent: align)
+                                    _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+                                }
+
                             case .orbitAround(let tid, let rad, let spd, let ax, let ph):
                                 Picker("Center", selection: Binding<ObjectID?>(
                                     get: { tid },
@@ -459,7 +497,15 @@ public struct InspectorView: View {
     private func objectHeaderSection(_ obj: SceneObject) -> some View {
         let (icon, tint, kindTitle): (String, Color, String) = {
             switch obj.kind {
-            case .mesh: return ("cube.fill", AppleStudioPalette.meshTint, "Mesh")
+            case .mesh(let data):
+                switch editorState.snapshot.geometrySources[data.meshID] {
+                case .curve: return ("point.topleft.down.to.point.bottomright.curvepath", AppleStudioPalette.meshTint, "Curve")
+                case .loft: return ("square.stack.3d.up", AppleStudioPalette.meshTint, "Loft")
+                case .text: return ("textformat", AppleStudioPalette.meshTint, "Text")
+                case .volume: return ("cube", AppleStudioPalette.meshTint, "Volume")
+                case .metaballs: return ("circle.hexagongrid", AppleStudioPalette.meshTint, "Metaballs")
+                case nil: return ("cube.fill", AppleStudioPalette.meshTint, "Mesh")
+                }
             case .light: return ("sun.max.fill", AppleStudioPalette.lightTint, "Light")
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
             case .empty: return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
@@ -801,6 +847,33 @@ public struct InspectorView: View {
                             }
                         }
                         Section("Deform & Surface") {
+                            let target = editorState.snapshot.objectOrder.first { id in
+                                id != obj.id && editorState.snapshot.objects[id]?.kind.meshData != nil
+                            }
+                            Button("Weighted Normal") {
+                                let kind = ModifierKind.surface(.weightedNormal(.init()))
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                            }
+                            Button("Weld") {
+                                let kind = ModifierKind.surface(.weld(.init()))
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                            }
+                            Button("Shrinkwrap") {
+                                let kind = ModifierKind.surface(.shrinkwrap(.init(target: target)))
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                            }
+                            Button("Transfer Attributes") {
+                                let kind = ModifierKind.surface(.transfer(.init(target: target)))
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                            }
+                            Button("Lattice") {
+                                guard let mesh = editorState.snapshot.meshes[meshData.meshID] else { return }
+                                do {
+                                    let fit = try LatticeSource.fitting(mesh)
+                                    let kind = ModifierKind.surface(.lattice(.init(source: fit.lattice, transform: fit.transform)))
+                                    _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: kind)))
+                                } catch { editorState.reportTransientError(error.localizedDescription) }
+                            }
                             Button("Simple Deform (Twist)") {
                                 _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))))
                             }
@@ -1157,6 +1230,14 @@ public struct InspectorView: View {
             ), in: 1...6)
             .font(.caption)
 
+        case .surface(let settings):
+            let candidates = editorState.snapshot.objectOrder.compactMap { editorState.snapshot.objects[$0] }
+                .filter { $0.id != obj.id && $0.kind.meshData != nil }
+            SurfaceModifierView(operation: settings, candidates: candidates) { next in
+                var copy = modifier
+                copy.kind = .surface(next)
+                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+            }.id(modifier.id)
         case .boolean(let operation, let targetObjectID):
             let candidates: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
                 guard oid != obj.id, let c = editorState.snapshot.objects[oid], c.kind.meshData != nil else { return nil }

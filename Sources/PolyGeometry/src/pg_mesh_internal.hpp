@@ -545,6 +545,7 @@ public:
     ) const;
 
     const std::vector<TriRef>& triangles() const { return tris_; }
+    const std::vector<Node>& nodes() const { return nodes_; }
 
 private:
     uint32_t buildNode(uint32_t start, uint32_t count);
@@ -590,6 +591,30 @@ bool meshHasSplitNormals(const PGMeshOpaque& mesh);
 
 // Recompute smooth vertex normals (used by solidify, sculpt, etc.)
 std::vector<PGVec3d> computeVertexNormals(const PGMeshOpaque& mesh);
+
+// Affine matrices assembled via inverse(sourceWorld) * targetWorld can
+// accumulate roundoff in their final row. Reject genuine perspective.
+inline bool normalizeAffineRow(PGMat4d& m) {
+    if (!isFinite(m) || std::abs(m.m[3]) > 1e-12 || std::abs(m.m[7]) > 1e-12 ||
+        std::abs(m.m[11]) > 1e-12 || std::abs(m.m[15]-1) > 1e-12) return false;
+    m.m[3] = m.m[7] = m.m[11] = 0;
+    m.m[15] = 1;
+    return true;
+}
+
+// Sampling only the deformation gradient at vertices misses folds between
+// them. Compare actual wound faces before publishing the edited mesh.
+inline PGStatus checkDeformedFaces(PGMeshRef source, PGMeshRef result, PGDiagnosticList* diagnostics) {
+    for (const auto& face : source->faces) {
+        if (dot(pg_mesh_face_normal(source, face.id), pg_mesh_face_normal(result, face.id)) < 0) {
+            DiagBuilder errors;
+            errors.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, face.id, "Deformation would reverse a face. Reduce strength.");
+            errors.flush(diagnostics);
+            return PG_ERR_COLLISION;
+        }
+    }
+    return PG_OK;
+}
 
 // Safe C ABI boundary helpers
 inline PGStatus handleUnknownException(PGDiagnosticList* outDiag) {

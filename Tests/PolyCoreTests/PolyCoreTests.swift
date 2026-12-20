@@ -918,3 +918,350 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertEqual(cliff.bounds.min.y, 0.0, accuracy: 1e-4)
     }
 }
+
+extension PolyCoreTests {
+    private func pairForEditing() -> (DocumentSnapshot, SceneObject, SceneObject) {
+        let root = CollectionID()
+        let a = MeshHandle.cube(size: SIMD3(repeating: 2))
+        let b = MeshHandle.cube(size: SIMD3(repeating: 2))
+        let first = SceneObject(id: ObjectID(), name: "A", collectionID: root,
+                                kind: .mesh(MeshObjectData(meshID: a.meshID)))
+        let second = SceneObject(id: ObjectID(), name: "B", collectionID: root,
+            transform: Transform(translation: SIMD3(4, 0, 0), rotation: Quatd(axis: SIMD3(0, 0, 1), angleDegrees: 90),
+                                 scale: SIMD3(-2, 1, 1)), kind: .mesh(MeshObjectData(meshID: b.meshID)))
+        return (DocumentSnapshot(rootCollectionID: root,
+            collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [first.id, second.id])],
+            objects: [first.id: first, second.id: second], objectOrder: [first.id, second.id],
+            meshes: [a.meshID: a, b.meshID: b]), first, second)
+    }
+
+    @MainActor
+    func testQ11SimultaneousConstrainedNumericPreviewIsAtomic() throws {
+        let (scene, a, b) = pairForEditing()
+        var selection = SelectionState(domain: .vertex, selectedObjectIDs: [a.id, b.id], activeObjectID: b.id)
+        try selection.beginMeshEditing(in: scene)
+        selection.selectAllComponents(in: scene)
+        XCTAssertEqual(selection.totalComponentCount, 16)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        try history.beginPreview(label: "Move Vertices").get()
+        func move(_ override: Double?) -> MeshEditOperation {
+            .transform(.init(.move(SIMD3(1, 2, 3)), pivot: .zero, constraint: .axis(.y), numericOverride: override))
+        }
+        let first = history.request
+        try move(nil).preview(in: history, for: first)
+        XCTAssertThrowsError(try move(9).preview(in: history, for: first))
+        try move(0.5).preview(in: history)
+        XCTAssertEqual(history.committedSnapshot, scene)
+        for obj in [a, b] {
+            let id = try XCTUnwrap(obj.kind.meshData?.meshID)
+            let base = try XCTUnwrap(scene.meshes[id])
+            let out = try XCTUnwrap(history.effectiveSnapshot.meshes[id])
+            for vertex in base.vertices {
+                let actual = try XCTUnwrap(out.findVertex(id: vertex.id))
+                let displacement = obj.transform.matrix.transformDirection(
+                    SIMD3<Double>(pgVec3d: actual.position) - SIMD3<Double>(pgVec3d: vertex.position))
+                XCTAssertLessThan(simd_distance(displacement, SIMD3(0, 0.5, 0)), 1e-10)
+            }
+        }
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        let after = history.committedSnapshot
+        XCTAssertEqual(after.revision, scene.revision + 1)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertEqual(history.currentSelection, selection)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.committedSnapshot, after)
+        try history.beginPreview(label: "Cancel Move").get()
+        try move(4).preview(in: history)
+        history.cancelPreview()
+        XCTAssertEqual(history.committedSnapshot, after)
+        var locked = scene
+        locked.objects[b.id]?.locked = true
+        XCTAssertThrowsError(try move(1).prepare(label: "Move", snapshot: locked, selection: selection))
+        XCTAssertThrowsError(try move(.infinity).prepare(label: "Move", snapshot: scene, selection: selection))
+    }
+
+    @MainActor
+    func testQ11ExtrudeRemapsOverlappingIDsIndependentlyAndUndoesOnce() throws {
+        let (scene, a, b) = pairForEditing()
+        var selection = SelectionState(domain: .face, selectedObjectIDs: [a.id, b.id], activeObjectID: b.id)
+        try selection.beginMeshEditing(in: scene)
+        for id in [a.id, b.id] {
+            let meshID = try XCTUnwrap(scene.objects[id]?.kind.meshData?.meshID)
+            let mesh = try XCTUnwrap(scene.meshes[meshID])
+            var set = MeshComponentSelection()
+            set.faces = [mesh.faces[id == a.id ? 0 : 1].id]
+            set.active = set.faces.first
+            selection.setComponents(set, for: id)
+        }
+        let saved = selection
+        selection.focusComponents(on: a.id)
+        XCTAssertEqual(selection.selectedFaceIDs, saved.components(for: a.id).faces)
+        selection.focusComponents(on: b.id)
+        XCTAssertEqual(selection, saved)
+        XCTAssertEqual(try JSONDecoder().decode(SelectionState.self, from: JSONEncoder().encode(selection)), selection)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        try history.beginPreview(label: "Extrude Region").get()
+        let result = try MeshEditOperation.extrude(distance: 0.12).preview(in: history)
+        XCTAssertEqual(result.remaps.count, 2)
+        for id in [a.id, b.id] {
+            let mapped = try XCTUnwrap(result.remaps[id])
+            XCTAssertFalse(mapped.selectedResult.isEmpty)
+            XCTAssertEqual(history.effectiveSelection.components(for: id).faces, Set(mapped.selectedResult))
+        }
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSelection, saved)
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertFalse(history.canUndo)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSelection, result.selection)
+    }
+
+    func testQ11TargetSurfaceSnapsToHitNotFaceCenterAndExcludesLinkedUsers() throws {
+        var (scene, a, b) = pairForEditing()
+        scene.objects[b.id]?.transform = Transform(translation: SIMD3(0, 0, -4))
+        var settings = SnapSettings(enabled: true, targets: [.faceSurface], alignToSurfaceNormal: true,
+                                    targetObjectID: b.id, surfaceOffsetMeters: 0.05)
+        let camera = CameraMath.cameraWorldTransform(eye: SIMD3(0, 0, 5), target: .zero)
+        let vp = CameraMath.orthographic(width: 4, aspectRatio: 1, near: 0.1, far: 30) * camera.matrix.inverse
+        func snap(_ settings: SnapSettings) throws -> SnapResult {
+            let query = try SnapScene(snapshot: scene, excluding: [], settings: settings)
+            return try XCTUnwrap(query.snap(raw: .zero, pivot: .zero, cursor: SIMD2(112, 85),
+                                           viewProjection: vp, viewport: SIMD2(repeating: 200)))
+        }
+        let hit = try snap(settings)
+        XCTAssertEqual(hit.sourceObjectID, b.id)
+        XCTAssertEqual(hit.snappedPosition.x, 0.24, accuracy: 1e-9)
+        XCTAssertEqual(hit.snappedPosition.y, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(hit.snappedPosition.z, -2.95, accuracy: 1e-9)
+        XCTAssertNotNil(hit.alignmentRotation)
+        settings.targetObjectID = nil
+        XCTAssertEqual(try snap(settings).sourceObjectID, a.id)
+        scene.objects[b.id]?.kind = a.kind
+        settings.targetObjectID = b.id
+        XCTAssertThrowsError(try SnapScene(snapshot: scene, excluding: [a.id], settings: settings))
+        var selection = SelectionState(selectedObjectIDs: [a.id, b.id], activeObjectID: b.id)
+        try selection.beginMeshEditing(in: scene)
+        XCTAssertEqual(selection.selectedObjectIDs, [b.id])
+    }
+}
+
+extension PolyCoreTests {
+    @MainActor
+    func testQ11InvalidLatestSampleCannotCommitEarlierGeometry() throws {
+        let (scene, a, b) = pairForEditing()
+        var selection = SelectionState(domain: .vertex, selectedObjectIDs: [a.id, b.id], activeObjectID: b.id)
+        try selection.beginMeshEditing(in: scene)
+        selection.selectAllComponents(in: scene)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        try history.beginPreview(label: "Scale").get()
+        let scale = MeshEditOperation.transform(.init(.scale(SIMD3(repeating: 1.3)), pivot: .zero))
+        try scale.preview(in: history)
+        let invalid = MeshEditOperation.transform(.init(.scale(.zero), pivot: .zero))
+        XCTAssertThrowsError(try invalid.preview(in: history))
+        XCTAssertEqual(history.effectiveSnapshot, scene)
+        XCTAssertFalse(history.commitPreview().isCommitted)
+        XCTAssertFalse(history.canUndo)
+        try history.beginPreview(label: "Corrected Scale").get()
+        XCTAssertThrowsError(try invalid.preview(in: history))
+        try scale.preview(in: history)
+        XCTAssertTrue(history.commitPreview().isCommitted)
+    }
+
+    @MainActor
+    func testQ11FaceOrientationAndInactiveCagePaletteOperation() throws {
+        let (scene, a, b) = pairForEditing()
+        var selection = SelectionState(domain: .vertex, selectedObjectIDs: [a.id, b.id], activeObjectID: b.id)
+        try selection.beginMeshEditing(in: scene)
+        let mesh = try XCTUnwrap(scene.meshes[try XCTUnwrap(a.kind.meshData?.meshID)])
+        let basis = try mesh.orientation(faceID: mesh.faces[0].id, world: b.transform.matrix)
+        XCTAssertEqual(basis.determinant, 1, accuracy: 1e-10)
+        XCTAssertEqual(simd_dot(basis.columns.0, basis.columns.2), 0, accuracy: 1e-10)
+        XCTAssertThrowsError(try mesh.orientation(faceID: .max, world: b.transform.matrix))
+        let start = Int(mesh.faces[0].cornerStart)
+        var endpoints = MeshComponentSelection()
+        endpoints.vertices = [mesh.corners[start].vertexID, mesh.corners[start + 2].vertexID]
+        selection.setComponents(endpoints, for: a.id)
+        let registry = CommandRegistry.makeStandard()
+        XCTAssertTrue(registry.search(query: "connect vertices").contains { $0.id == "model.connect" })
+        let context = CommandContext(mode: .edit, domain: .vertex, selection: selection)
+        XCTAssertEqual(registry.evaluateAvailability(commandID: "model.connect", context: context), .enabled)
+        let edit = try MeshEditOperation.connect.prepare(label: "Connect", snapshot: scene, selection: selection)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        XCTAssertTrue(history.commit(command: edit.command).isCommitted)
+        XCTAssertEqual(history.currentSelection.domain, .edge)
+        XCTAssertEqual(history.currentSelection.components(for: a.id).edges.count, 1)
+        XCTAssertEqual(history.currentSelection.components(for: b.id).edges.count, 0)
+        let cut = try XCTUnwrap(history.committedSnapshot.meshes[mesh.meshID])
+        XCTAssertTrue(cut.validate().isValid)
+        XCTAssertEqual(cut.faceCount, 7)
+        let dissolve = try MeshEditOperation.dissolve.prepare(label: "Dissolve", snapshot: history.committedSnapshot,
+                                                              selection: history.currentSelection)
+        XCTAssertTrue(history.commit(command: dissolve.command).isCommitted)
+        XCTAssertEqual(history.committedSnapshot.meshes[mesh.meshID]?.faceCount, 6)
+        _ = try history.undo().get()
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertEqual(history.currentSelection, selection)
+    }
+
+    func testQ11KnifeInterpolatesBothSeamSidesAndPreservesAuthoredIDs() throws {
+        let base = MeshHandle.cube(size: SIMD3(repeating: 2))
+        let start = Int(base.faces[0].cornerStart)
+        let edges = [base.corners[start].edgeID, base.corners[start + 2].edgeID]
+        let mesh = try base.setEdgeFlags(edgeIDs: edges, setFlags: 7).get().mesh
+        let cut = try mesh.cutFace(domain: .edge, firstID: edges[0], secondID: edges[1],
+                                   firstFraction: 0.25, secondFraction: 0.6).get()
+        XCTAssertTrue(cut.mesh.validate().isValid)
+        XCTAssertEqual(cut.mesh.faceCount, 7)
+        XCTAssertEqual(cut.mesh.vertexCount, 10)
+        XCTAssertEqual(cut.remap.selectedResult.count, 1)
+        XCTAssertEqual(cut.remap.createdEdges.count, 3)
+        XCTAssertEqual(cut.mesh.edges.filter { $0.flags == 7 }.count, 4)
+        XCTAssertTrue(Set(mesh.corners.map(\.id)).isSubset(of: Set(cut.mesh.corners.map(\.id))))
+        for i in 0...1 {
+            let edge = try XCTUnwrap(mesh.findEdge(id: edges[i]))
+            let midpoint = cut.remap.createdVertices[i]
+            let factor: Float = i == 0 ? 0.25 : 0.6
+            for face in mesh.faces {
+                for j in 0..<face.cornerCount {
+                    let c = mesh.corners[Int(face.cornerStart + j)]
+                    guard c.edgeID == edge.id else { continue }
+                    let next = mesh.corners[Int(face.cornerStart + ((j + 1) % face.cornerCount))]
+                    let t = c.vertexID == edge.v0 ? factor : 1 - factor
+                    let u = c.uv.x + t * (next.uv.x - c.uv.x)
+                    let v = c.uv.y + t * (next.uv.y - c.uv.y)
+                    XCTAssertTrue(cut.mesh.corners.contains {
+                        $0.vertexID == midpoint && abs($0.uv.x - u) < 1e-6 && abs($0.uv.y - v) < 1e-6
+                    })
+                }
+            }
+        }
+        XCTAssertThrowsError(try mesh.cutFace(domain: .edge, firstID: edges[0], secondID: edges[1], firstFraction: 1).get())
+        XCTAssertThrowsError(try mesh.cutFace(domain: .vertex, firstID: mesh.corners[start].vertexID,
+                                             secondID: mesh.corners[start + 1].vertexID).get())
+    }
+
+    func testQ11SlideQuadLoopWorksInEitherDirectionWithoutRenumbering() throws {
+        let mesh = MeshHandle.cube(size: SIMD3(repeating: 2))
+        let cut = try mesh.loopCut(startEdgeID: mesh.edges[0].id).get()
+        let selected = cut.remap.selectedResult
+        XCTAssertEqual(selected.count, 4)
+        let a = try cut.mesh.slideEdges(edgeIDs: selected, factor: 0.25).get()
+        let b = try cut.mesh.slideEdges(edgeIDs: selected.reversed(), factor: -0.25).get()
+        XCTAssertTrue(a.mesh.validate().isValid)
+        XCTAssertTrue(b.mesh.validate().isValid)
+        XCTAssertEqual(a.mesh.edges.map(\.id), cut.mesh.edges.map(\.id))
+        XCTAssertEqual(a.mesh.corners.map(\.id), cut.mesh.corners.map(\.id))
+        for id in cut.remap.createdVertices {
+            let middle = SIMD3<Double>(pgVec3d: try XCTUnwrap(cut.mesh.findVertex(id: id)).position)
+            let left = SIMD3<Double>(pgVec3d: try XCTUnwrap(a.mesh.findVertex(id: id)).position)
+            let right = SIMD3<Double>(pgVec3d: try XCTUnwrap(b.mesh.findVertex(id: id)).position)
+            XCTAssertEqual(simd_distance(middle, left), 0.25, accuracy: 1e-10)
+            XCTAssertLessThan(simd_distance((left + right) / 2, middle), 1e-10)
+        }
+        XCTAssertThrowsError(try cut.mesh.slideEdges(edgeIDs: selected, factor: .nan).get())
+        XCTAssertThrowsError(try cut.mesh.slideEdges(edgeIDs: selected, factor: 1).get())
+        XCTAssertThrowsError(try cut.mesh.slideEdges(edgeIDs: cut.mesh.edges.map(\.id), factor: 0.2).get())
+    }
+}
+
+extension PolyCoreTests {
+    func testQ11PositionRefinementAndPartialSubdivisionKeepAttributes() throws {
+        let cube = try MeshHandle.cube(size: SIMD3(repeating: 2)).invertMask().get()
+        let face = cube.faces[0]
+        let edge = cube.corners[Int(face.cornerStart)].edgeID
+        let flagged = try cube.setEdgeFlags(edgeIDs: [edge], setFlags: 7).get().mesh
+        let base = try flagged.setFaceAttributes(faceIDs: [face.id], smooth: true, materialSlot: 3).get().mesh
+        let normals = try base.weightedNormals(.init()).get().mesh
+        let adjusted = try normals.smoothVertices(vertexIDs: nil, factor: 0.05).get()
+        XCTAssertEqual(adjusted.meshID, base.meshID)
+        XCTAssertEqual(adjusted.vertices.map(\.id), normals.vertices.map(\.id))
+        XCTAssertEqual(adjusted.corners.map(\.id), normals.corners.map(\.id))
+        XCTAssertEqual(adjusted.corners.map(\.flags), normals.corners.map(\.flags))
+        XCTAssertEqual(adjusted.faces.map(\.flags), normals.faces.map(\.flags))
+        XCTAssertTrue(adjusted.vertices.allSatisfy { $0.mask == 1 })
+        XCTAssertEqual(adjusted.findEdge(id: edge)?.flags, 7)
+        for cuts in 0...4 {
+            let result = try (cuts == 0 ? normals.pokeFaces(faceIDs: [face.id])
+                                        : normals.subdivideFaces(faceIDs: [face.id], cuts: cuts)).get()
+            let pieces = cuts == 0 ? 4 : (cuts + 1) * (cuts + 1)
+            XCTAssertTrue(result.validate().isValid)
+            XCTAssertEqual(result.meshID, base.meshID)
+            XCTAssertEqual(result.faceCount, 5 + pieces)
+            XCTAssertEqual(result.faces.filter { $0.materialSlot == 3 && $0.flags != 0 }.count, pieces)
+            XCTAssertEqual(result.edges.filter { $0.flags == 7 }.count, cuts + 1)
+            XCTAssertTrue(result.vertices.allSatisfy { $0.mask == 1 })
+            XCTAssertTrue(Set(base.corners.map(\.id)).isSubset(of: Set(result.corners.map(\.id))))
+            XCTAssertEqual(result.vertexCount - result.edgeCount + result.faceCount, 2)
+            let uses = Dictionary(grouping: result.corners, by: \.edgeID)
+            XCTAssertTrue(uses.values.allSatisfy { $0.count == 2 })
+            XCTAssertTrue(result.corners.allSatisfy { $0.flags & 1 != 0 })
+        }
+    }
+
+    @MainActor
+    func testQ11SeparateTwoCagesCommitsAsOneEditAndRestoresOriginals() throws {
+        let (scene, a, b) = pairForEditing()
+        var selection = SelectionState(domain: .face, selectedObjectIDs: [a.id, b.id], activeObjectID: b.id)
+        try selection.beginMeshEditing(in: scene)
+        for object in [a, b] {
+            let mesh = try XCTUnwrap(scene.meshes[try XCTUnwrap(object.kind.meshData?.meshID)])
+            var components = MeshComponentSelection()
+            components.faces = [mesh.faces[0].id]
+            selection.setComponents(components, for: object.id)
+        }
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        let command = try MeshEditOperation.separate(snapshot: scene, selection: selection)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertEqual(history.committedSnapshot.objects.count, 4)
+        XCTAssertEqual(history.committedSnapshot.meshes.values.map(\.faceCount).sorted(), [1, 1, 5, 5])
+        XCTAssertEqual(history.currentSelection.totalComponentCount, 0)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSelection, selection)
+        XCTAssertEqual(history.committedSnapshot, scene)
+        let sub = try MeshEditOperation.subdivide(cuts: 1).prepare(label: "Subdivide", snapshot: scene, selection: selection)
+        XCTAssertTrue(history.commit(command: sub.command).isCommitted)
+        XCTAssertEqual(history.currentSelection.totalComponentCount, 8)
+        XCTAssertEqual(history.committedSnapshot.meshes.values.map(\.faceCount), [9, 9])
+        let smooth = try MeshEditOperation.smooth(factor: 0.01, iterations: 1).prepare(
+            label: "Smooth", snapshot: history.committedSnapshot, selection: history.currentSelection)
+        XCTAssertTrue(history.commit(command: smooth.command).isCommitted)
+        XCTAssertEqual(history.currentSelection.totalComponentCount, 8)
+    }
+
+    @MainActor
+    func testQ11JoinRemapsSlotsPreservesFlagsAndRejectsDependentDeletion() throws {
+        var (scene, a, b) = pairForEditing()
+        let first = MaterialResource(name: "Steel"), second = MaterialResource(name: "Paint")
+        scene.materials[first.id] = first
+        scene.materials[second.id] = second
+        var ad = try XCTUnwrap(a.kind.meshData), bd = try XCTUnwrap(b.kind.meshData)
+        ad.materialSlots = [first.id]
+        bd.materialSlots = [second.id]
+        scene.objects[a.id]?.kind = .mesh(ad)
+        scene.objects[b.id]?.kind = .mesh(bd)
+        let original = try XCTUnwrap(scene.meshes[bd.meshID])
+        scene.meshes[bd.meshID] = try original.setEdgeFlags(edgeIDs: [original.edges[0].id], setFlags: 7).get().mesh
+        let selection = SelectionState(selectedObjectIDs: [a.id, b.id], activeObjectID: a.id)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        let command = try MeshEditOperation.join(snapshot: scene, selection: selection)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let result = history.committedSnapshot
+        XCTAssertEqual(result.objects[a.id]?.kind.meshData?.materialSlots, [first.id, second.id])
+        XCTAssertNil(result.objects[b.id])
+        let joined = try XCTUnwrap(result.meshes[ad.meshID])
+        XCTAssertEqual(joined.faceCount, 12)
+        XCTAssertEqual(joined.faces.filter { $0.materialSlot == 1 }.count, 6)
+        XCTAssertEqual(joined.edges.filter { $0.flags == 7 }.count, 1)
+        XCTAssertEqual(history.undoCount, 1)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertEqual(history.currentSelection, selection)
+        ad.modifiers.append(ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: b.id)))
+        scene.objects[a.id]?.kind = .mesh(ad)
+        XCTAssertThrowsError(try MeshEditOperation.join(snapshot: scene, selection: selection))
+    }
+}

@@ -176,6 +176,7 @@ public enum ModifierKind: Sendable, Hashable, Codable {
     case displace(strength: Double, scale: Double, octaves: Int, seed: UInt32)
     /// V9.0 non-destructive live CSG Boolean (Union / Difference / Intersect) against another scene object.
     case boolean(operation: BooleanOperation, targetObjectID: ObjectID?)
+    case surface(SurfaceModifier)
     /// V9.0 non-destructive SDF Voxel Remesh modifier.
     case remesh(voxelSize: Double, maxResolution: Int)
     /// V9.0 non-destructive QEM polygon decimation modifier.
@@ -200,6 +201,7 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .subdivide: return "Subdivide"
         case .simpleDeform(let mode, _, _, _): return mode.displayName
         case .displace: return "Displace"
+        case .surface(let op): return op.name
         case .boolean(let op, _): return "Boolean (\(op.displayName))"
         case .remesh: return "Remesh"
         case .decimate: return "Decimate"

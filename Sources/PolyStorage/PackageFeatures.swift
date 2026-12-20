@@ -6,11 +6,15 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case sceneLayout = "scene-layout.v1"
+    case surfaceModifiers = "surface-modifiers.v1"
+    case geometrySources = "geometry-sources.v1"
     case extendedModifiers = "extended-modifiers.v1"
     case linkedImages = "linked-images.v1"
 
     public var minimumReader: String {
         switch self {
+        case .geometrySources, .surfaceModifiers, .sceneLayout: return "1.3.0"
         case .extendedModifiers: return "1.2.0"
         case .linkedImages: return "1.1.0"
         }
@@ -18,6 +22,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .sceneLayout: return "Preserve scene membership, collection instances and layer visibility."
+        case .surfaceModifiers: return "Evaluate surface-dependent modifiers."
+        case .geometrySources: return "Keep editable geometry and typography alongside their derived meshes."
         case .extendedModifiers: return "Evaluate budgeted expansion and crease or corner rules."
         case .linkedImages: return "Preserve image source identities and their embedded offline copies."
         }
@@ -42,12 +49,25 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         } || snapshot.meshes.values.contains { mesh in
             mesh.edges.contains { $0.flags & UInt32(PG_EDGE_CREASE.rawValue) != 0 }
         }
-        var features = links.isEmpty ? [] : [linkedImages.rawValue]
-        if extended {
-            features.append(extendedModifiers.rawValue)
-            return (extendedModifiers.minimumReader, features.sorted())
+        try snapshot.validateCurveTargets()
+        var features: [PackageFeature] = []
+        if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
+        if !links.isEmpty { features.append(.linkedImages) }
+        if extended { features.append(.extendedModifiers) }
+        if snapshot.objects.values.contains(where: { object in
+            guard let data = object.kind.meshData else { return false }
+            return data.modifiers.contains(where: { $0.kind.isSurfaceModifier })
+        }) {
+            features.append(.surfaceModifiers)
         }
-        return (links.isEmpty ? PolyStorageModule.currentMinimumReaderVersion : linkedImages.minimumReader, features)
+        if !snapshot.geometrySources.isEmpty {
+            guard snapshot.geometrySources.keys.allSatisfy({ snapshot.meshes[$0] != nil }) else {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Geometry source has no generated mesh.")
+            }
+            features.append(.geometrySources)
+        }
+        let minimum = features.compactMap { SemanticVersion(parsing: $0.minimumReader) }.max()
+        return (minimum?.description ?? PolyStorageModule.currentMinimumReaderVersion, features.map(\.rawValue).sorted())
     }
 
     static func validate(manifest: PackageManifest, snapshot: DocumentSnapshot, limits: StorageLimits) throws {

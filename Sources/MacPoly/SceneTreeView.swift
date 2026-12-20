@@ -8,6 +8,18 @@ public struct SceneTreeView: View {
     @State private var searchQuery: String = ""
     @State private var componentSearchQuery: String = ""
     @State private var renamingObjectID: ObjectID?
+    @State private var renamingCollectionID: CollectionID?
+    @State private var collectionName: String = ""
+
+    private var sceneRootIDs: [CollectionID] {
+        editorState.snapshot.sceneLayout?.activeScene?.placements.keys.sorted() ?? [editorState.snapshot.rootCollectionID]
+    }
+
+    private var sceneObjectCount: Int {
+        let snapshot = editorState.snapshot
+        if snapshot.sceneLayout == nil { return snapshot.objects.count }
+        return snapshot.objects.keys.count(where: snapshot.belongsToSelectedScene)
+    }
     @State private var renameText: String = ""
     @State private var showingNewCollectionPopover: Bool = false
     @State private var newCollectionName: String = ""
@@ -24,7 +36,7 @@ public struct SceneTreeView: View {
                 HStack(spacing: 6) {
                     Text(editorState.selection.mode == .edit ? "Scene & Components" : "Scene")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("\(editorState.snapshot.objects.count)")
+                    Text("\(sceneObjectCount)")
                         .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
@@ -61,6 +73,8 @@ public struct SceneTreeView: View {
                     }
                 }
 
+                SceneLayoutControls(editorState: editorState)
+
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
@@ -92,7 +106,9 @@ public struct SceneTreeView: View {
 
             // Main Scene Tree List
             List {
-                collectionTreeSection(collectionID: editorState.snapshot.rootCollectionID, depth: 0)
+                ForEach(sceneRootIDs, id: \.self) { root in
+                    collectionTreeSection(collectionID: root, depth: 0)
+                }
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
@@ -133,9 +149,20 @@ public struct SceneTreeView: View {
         HStack(spacing: 4) {
             Image(systemName: "folder.fill")
                 .foregroundStyle(.secondary)
-            Text(col.name)
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
+            if renamingCollectionID == col.id {
+                TextField("Collection", text: $collectionName)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit {
+                        if editorState.commit(.renameCollection(collectionID: col.id, name: collectionName)) {
+                            renamingCollectionID = nil
+                        }
+                    }
+                    .onExitCommand { renamingCollectionID = nil }
+            } else {
+                Text(col.name)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
             Spacer(minLength: 4)
 
             // Independent Viewport Visibility / Render Inclusion / Lock toggles (SCN-02)
@@ -175,13 +202,36 @@ public struct SceneTreeView: View {
             .accessibilityLabel("Collection \(col.name) Lock")
             .accessibilityValue(col.locked ? "Locked" : "Unlocked")
         }
+        .contextMenu {
+            Button("Rename Collection") {
+                collectionName = col.name
+                renamingCollectionID = col.id
+            }
+            if col.parentID != nil {
+                Menu("Move Collection Into") {
+                    ForEach(editorState.snapshot.collections.values.sorted { $0.name < $1.name }) { candidate in
+                        if candidate.id != col.parentID && !editorState.snapshot.isCollection(candidate.id, inside: col.id) {
+                            Button(candidate.name) {
+                                _ = editorState.commit(.reparentCollection(collectionID: col.id, parentID: candidate.id))
+                            }
+                        }
+                    }
+                }
+            }
+            let isolated = editorState.snapshot.sceneLayout?.activeScene?.activeLayer?.isolatedCollectionID == col.id
+            Button(isolated ? "Exit Local View" : "Isolate Collection") {
+                var layout = editorState.snapshot.editableSceneLayout()
+                layout.updateScene { $0.updateLayer { $0.isolatedCollectionID = isolated ? nil : col.id } }
+                _ = editorState.commit(.setSceneLayout(layout))
+            }
+        }
         .accessibilityIdentifier("macpoly.sceneTree.collection.\(col.name)")
     }
 
     private func objectRowWithChildren(object: SceneObject, depth: Int) -> AnyView {
         let children = editorState.snapshot.childObjectIDs(of: object.id)
             .compactMap { editorState.snapshot.objects[$0] }
-            .filter { matchesSearch($0) }
+            .filter { $0.collectionID == object.collectionID && matchesSearch($0) }
 
         return AnyView(
             Group {
@@ -272,6 +322,7 @@ public struct SceneTreeView: View {
             hoveredObjectID = hovering ? object.id : (hoveredObjectID == object.id ? nil : hoveredObjectID)
         }
         .onTapGesture {
+            guard !effectiveLocked else { return }
             let additive = NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
             editorState.updateSelection { sel in
                 if additive {
@@ -478,7 +529,7 @@ public struct SceneTreeView: View {
     private func createCollection() {
         let trimmed = newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        _ = editorState.commit(.createCollection(name: trimmed, parentID: editorState.snapshot.rootCollectionID))
+        _ = editorState.commit(.createCollection(name: trimmed, parentID: sceneRootIDs.first))
         showingNewCollectionPopover = false
     }
 

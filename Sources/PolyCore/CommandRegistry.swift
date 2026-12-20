@@ -439,7 +439,7 @@ public final class CommandRegistry: @unchecked Sendable {
         )) { ctx in
             if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
             guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to extrude.") }
-            guard !ctx.selection.selectedFaceIDs.isEmpty else {
+            guard ctx.selection.componentCount(in: .face) > 0 else {
                 return .disabled(reason: "Select at least one face to extrude.")
             }
             return .enabled
@@ -455,7 +455,7 @@ public final class CommandRegistry: @unchecked Sendable {
         )) { ctx in
             if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
             guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to inset faces.") }
-            guard !ctx.selection.selectedFaceIDs.isEmpty else {
+            guard ctx.selection.componentCount(in: .face) > 0 else {
                 return .disabled(reason: "Select at least one face to inset.")
             }
             return .enabled
@@ -471,10 +471,35 @@ public final class CommandRegistry: @unchecked Sendable {
         )) { ctx in
             if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
             guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode to bevel edges.") }
-            guard !ctx.selection.selectedEdgeIDs.isEmpty else {
+            guard ctx.selection.componentCount(in: .edge) > 0 else {
                 return .disabled(reason: "Select at least one edge to bevel.")
             }
             return .enabled
+        }
+
+        let edits: [(String, String, ComponentDomain)] = [
+            ("model.loopCut", "Loop Cut", .edge),
+            ("model.knife", "Knife Between Edges", .edge),
+            ("model.slide", "Edge Slide", .edge),
+            ("model.connect", "Connect Vertices", .vertex),
+            ("model.fill", "Fill Boundary Loop", .edge),
+            ("model.bridge", "Bridge Edge Loops", .edge),
+            ("model.mergeCenter", "Merge Vertices to Center", .vertex),
+            ("model.mergeActive", "Merge Vertices to Active", .vertex),
+            ("model.weld", "Weld by Distance", .vertex),
+            ("model.split", "Split Edges", .edge),
+            ("model.dissolve", "Dissolve Edges", .edge),
+        ]
+        for (id, title, domain) in edits {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Modeling",
+                tooltip: title + " on each selected edit cage.", scope: .editMode)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode first.") }
+                guard id == "model.weld" || ctx.selection.componentCount(in: domain) > 0 else {
+                    return .disabled(reason: domain == .edge ? "Select edges first." : "Select vertices first.")
+                }
+                return .enabled
+            }
         }
 
         // Animation (Space, K)

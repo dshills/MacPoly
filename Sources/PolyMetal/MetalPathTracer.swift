@@ -310,8 +310,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Compile MSL 3.1 path tracer shader library at runtime
         let library = try Self.compilePathTracerLibrary(device: dev)
 
-        guard let ptFn = library.makeFunction(name: "pathtrace_kernel") else {
-            throw PolyMetalError.shaderFunctionNotFound("pathtrace_kernel")
+        guard let ptFn = library.makeFunction(name: "pathtrace_rows_kernel") else {
+            throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }
         guard let denoiseFn = library.makeFunction(name: "atrous_denoise_kernel") else {
             throw PolyMetalError.shaderFunctionNotFound("atrous_denoise_kernel")
@@ -378,7 +378,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                let source = try? String(contentsOf: url, encoding: .utf8),
                !source.isEmpty,
                let lib = try? device.makeLibrary(source: source, options: opts),
-               lib.makeFunction(name: "pathtrace_kernel") != nil,
+               lib.makeFunction(name: "pathtrace_rows_kernel") != nil,
                lib.makeFunction(name: "atrous_denoise_kernel") != nil,
                lib.makeFunction(name: "pathtrace_resolve_srgb_kernel") != nil {
                 return lib
@@ -403,6 +403,18 @@ public final class MetalPathTracer: @unchecked Sendable {
         forRender: Bool = true,
         nextCameraViewProjMatrix: simd_float4x4? = nil,
         isCancelled: @Sendable () -> Bool = { false }
+    ) throws -> PathTraceOutput {
+        try renderRows(packet: packet, width: width, height: height, settings: settings,
+                       transparentBackground: transparentBackground, forRender: forRender,
+                       nextCameraViewProjMatrix: nextCameraViewProjMatrix,
+                       pixelBudget: 384 * 384, isCancelled: isCancelled)
+    }
+
+    func renderRows(
+        packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings,
+        transparentBackground: Bool = false, forRender: Bool = true,
+        nextCameraViewProjMatrix: simd_float4x4? = nil,
+        pixelBudget: Int, isCancelled: @Sendable () -> Bool = { false }
     ) throws -> PathTraceOutput {
         guard !isCancelled() else { throw CancellationError() }
         guard device.supportsRaytracing else {
@@ -481,47 +493,44 @@ public final class MetalPathTracer: @unchecked Sendable {
         let pixelCount = max(width * height, 1)
         let hasVolumetricFog = frameUniforms.fogColorAndDensity.w > 1e-5
         let maxBatch = hasVolumetricFog ? 1 : 4
-        let batchSize = max(1, min(maxBatch, (384 * 384) / pixelCount))
-        var sampleIdx = 0
+        let batchSize = max(1, min(maxBatch, pixelBudget / pixelCount))
+        // Limit work even when one sample exceeds the command budget. The
+        // shader uses full-frame coordinates for RNG, lens, motion and AOVs.
+        let rows = pixelCount <= pixelBudget ? height : max(8, pixelBudget / width / 8 * 8)
         var inFlightCmdBuf: (any MTLCommandBuffer)?
-        while sampleIdx < spp {
-            if isCancelled() {
-                inFlightCmdBuf?.waitUntilCompleted()
-                throw CancellationError()
-            }
+        defer { inFlightCmdBuf?.waitUntilCompleted() }
+        for sampleIdx in stride(from: 0, to: spp, by: batchSize) {
             let batchEnd = min(sampleIdx + batchSize, spp)
-            guard let cmdBuf = commandQueue.makeCommandBuffer() else {
-                throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
-            }
-            cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd)"
-
-            for s in sampleIdx..<batchEnd {
-                frameUniforms.sampleIndex = UInt32(s)
-                encodePathTraceSample(
-                    commandBuffer: cmdBuf,
-                    prepared: prepared,
-                    frameUniforms: frameUniforms,
-                    accumBeauty: accumBeauty,
-                    aovAlbedo: aovAlbedo,
-                    aovNormal: aovNormal,
-                    aovDepth: aovDepth
-                )
-            }
-
-            cmdBuf.commit()
-            if let prev = inFlightCmdBuf {
-                prev.waitUntilCompleted()
-                if prev.status != .completed {
-                    cmdBuf.waitUntilCompleted()
-                    let detail = prev.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
-                    throw PolyMetalError.commandExecutionFailed("\(prev.label ?? "Trace") at \(width)×\(height): \(detail)")
+            for row in stride(from: 0, to: height, by: rows) {
+                guard !isCancelled() else { throw CancellationError() }
+                guard let cmdBuf = commandQueue.makeCommandBuffer() else {
+                    throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
+                }
+                let end = min(row + rows, height)
+                cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
+                for s in sampleIdx..<batchEnd {
+                    frameUniforms.sampleIndex = UInt32(s)
+                    try encodePathTraceSample(
+                        commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
+                        accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
+                        aovDepth: aovDepth, rowRange: row..<end
+                    )
+                }
+                cmdBuf.commit()
+                let previous = inFlightCmdBuf
+                inFlightCmdBuf = cmdBuf
+                if let previous {
+                    previous.waitUntilCompleted()
+                    if previous.status != .completed {
+                        let detail = previous.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
+                        throw PolyMetalError.commandExecutionFailed("\(previous.label ?? "Trace") at \(width)×\(height): \(detail)")
+                    }
                 }
             }
-            inFlightCmdBuf = cmdBuf
-            sampleIdx = batchEnd
         }
         if let last = inFlightCmdBuf {
             last.waitUntilCompleted()
+            inFlightCmdBuf = nil
             if last.status != .completed {
                 let detail = last.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
                 throw PolyMetalError.commandExecutionFailed("\(last.label ?? "Trace") at \(width)×\(height): \(detail)")
@@ -694,7 +703,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
-        encodePathTraceSample(
+        try encodePathTraceSample(
             commandBuffer: commandBuffer,
             prepared: prepared,
             frameUniforms: frameUniforms,
@@ -1496,9 +1505,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         accumBeauty: any MTLTexture,
         aovAlbedo: any MTLTexture,
         aovNormal: any MTLTexture,
-        aovDepth: any MTLTexture
-    ) {
-        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return }
+        aovDepth: any MTLTexture,
+        rowRange: Range<Int>? = nil
+    ) throws {
+        guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
+            throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
+        }
         encoder.label = "MacPoly.PT.TraceSample.\(frameUniforms.sampleIndex)"
         encoder.setComputePipelineState(pathTracePipeline)
 
@@ -1516,6 +1528,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setBuffer(prepared.instanceBuffer, offset: 0, index: 5)
         encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
         encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
+        var firstRow = UInt32(rowRange?.lowerBound ?? 0)
+        encoder.setBytes(&firstRow, length: MemoryLayout<UInt32>.stride, index: 8)
 
         encoder.setTexture(accumBeauty, index: 0)
         encoder.setTexture(aovAlbedo, index: 1)
@@ -1530,7 +1544,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
 
         let tg = MTLSize(width: 16, height: 8, depth: 1)
-        let grid = MTLSize(width: Int(frameUniforms.width), height: Int(frameUniforms.height), depth: 1)
+        let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: 1)
         encoder.dispatchThreads(grid, threadsPerThreadgroup: tg)
         encoder.endEncoding()
     }

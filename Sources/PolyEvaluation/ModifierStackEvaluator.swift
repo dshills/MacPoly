@@ -149,11 +149,14 @@ public struct ModifierSceneContext: Sendable {
     public let hostWorldMatrix: simd_double4x4
     public let targets: [ObjectID: ModifierTargetMeshInfo]
     public let timeSeconds: Double
+    public let materialSlotCount: Int
 
-    public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo], timeSeconds: Double = 0.0) {
+    public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo], timeSeconds: Double = 0.0,
+                materialSlotCount: Int = 0) {
         self.hostWorldMatrix = hostWorldMatrix
         self.targets = targets
         self.timeSeconds = timeSeconds
+        self.materialSlotCount = materialSlotCount
     }
 }
 
@@ -277,6 +280,17 @@ public struct ModifierStackEvaluator: Sendable {
                 feedInt64(Int64(octaves))
                 feedInt64(Int64(seed))
 
+            case .surface(let op):
+                feedTag("surface")
+                feedTag(op.contentSignature)
+                if case .transfer(let settings) = op, settings.channels.contains(.materialSlot) {
+                    feedInt64(Int64(sceneContext?.materialSlotCount ?? 0))
+                }
+                if let target = op.target, let ctx = sceneContext, let info = ctx.targets[target] {
+                    feedTag(info.meshHash)
+                    let relative = ctx.hostWorldMatrix.inverse * info.worldMatrix
+                    for c in 0..<4 { for r in 0..<4 { feedDouble(relative[c][r]) } }
+                }
             case .boolean(let operation, let targetObjectID):
                 feedTag("boolean")
                 feedTag(operation.schemaName)
@@ -463,6 +477,43 @@ public struct ModifierStackEvaluator: Sendable {
 
     /// Evaluates the modifier prefix up to and including `modifierID`, returning a unique cloned `MeshHandle`
     /// with a fresh `MeshID` alongside the remaining suffix `[ModifierSpec]`.
+    /// Bake against the same solved transforms as the viewport. A pending
+    /// preview can still be displaying an older revision or scene placement.
+    public static func applyThrough(modifierID: ModifierID, on objectID: ObjectID,
+                                    snapshot: DocumentSnapshot, clipID: ClipID?, frame: Int) throws -> ApplyThroughResult {
+        guard let data = snapshot.objects[objectID]?.kind.meshData, let mesh = snapshot.meshes[data.meshID] else {
+            throw PolyCoreError.invalidOperation("Select an existing mesh before applying the stack.")
+        }
+        guard data.geometryGraph == nil, data.skinBinding == nil, data.shapeKeys.isEmpty else {
+            throw PolyCoreError.invalidOperation("Bake the procedural or animated source on a separate mesh before applying modifiers.")
+        }
+        let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame)
+        let matrices = try ConstraintEvaluator.resolve(snapshot: snapshot, pose: pose, previous: nil).matrices
+        guard let world = matrices[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+        let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
+        let seconds = TimeClock.ticksToSeconds(TimeClock.frameToTicks(frame: frame, fps: fps))
+        let context = sceneContext(snapshot: snapshot, host: objectID, data: data, world: world,
+                                   matrices: matrices, seconds: seconds)
+        return try applyThrough(modifierID: modifierID, in: data.modifiers, baseMesh: mesh, sceneContext: context)
+    }
+
+    static func sceneContext(snapshot: DocumentSnapshot, host: ObjectID, data: MeshObjectData,
+                             world: simd_double4x4, matrices: [ObjectID: simd_double4x4],
+                             seconds: Double) -> ModifierSceneContext? {
+        var timeDependent = false
+        var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
+        for modifier in data.modifiers where modifier.enabled {
+            if case .particleEmitter = modifier.kind { timeDependent = true }
+            guard let id = modifier.kind.targetObjectID, id != host, targets[id] == nil,
+                  let target = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[target.meshID],
+                  let matrix = matrices[id] else { continue }
+            targets[id] = ModifierTargetMeshInfo(mesh: mesh, worldMatrix: matrix, meshHash: mesh.contentHashHex)
+        }
+        guard !targets.isEmpty || timeDependent else { return nil }
+        return ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
+                                    materialSlotCount: data.materialSlots.count)
+    }
+
     public static func applyThrough(
         modifierID: ModifierID,
         in modifiers: [ModifierSpec],
@@ -544,7 +595,8 @@ public struct ModifierStackEvaluator: Sendable {
         let base = mesh.estimatedMemoryBytes
         let extra: Int
         switch modifier.kind {
-        case .mirror, .array, .bevel, .solidify, .subdivide: return nil
+        case .surface(.weightedNormal), .surface(.weld): extra = product(3, base)
+        case .mirror, .array, .bevel, .solidify, .subdivide, .surface: return nil
         case .simpleDeform, .displace, .smooth, .decimate: extra = base
         case .boolean(_, let id):
             guard let id, let target = scene?.targets[id] else { return nil }
@@ -866,6 +918,52 @@ public struct ModifierStackEvaluator: Sendable {
                 seed: seed
             )
 
+        case .surface(let op):
+            do {
+                try op.validate()
+                if case .weightedNormal(let settings) = op {
+                    let result = try mesh.weightedNormals(settings).get()
+                    return .success(mesh: result.mesh, diagnostics: result.diagnostics)
+                }
+                if case .weld(let settings) = op {
+                    let result = try mesh.weld(settings).get()
+                    return .success(mesh: result.mesh, diagnostics: result.diagnostics)
+                }
+                if case .lattice(let s) = op {
+                    let result = try mesh.applyLattice(s.source, latticeToSource: s.transform.matrix, strength: s.strength,
+                        resourceBroker: resourceBroker, priority: priority, documentID: documentID).get()
+                    return .success(mesh: result.mesh, diagnostics: result.diagnostics)
+                }
+                guard let target = op.target, let context = sceneContext, let info = context.targets[target] else {
+                    return .failure(makeDiagnostic(modifier: modifier, code: "MOD_SURFACE_TARGET",
+                        message: "The target mesh is missing or is the edited object.",
+                        suggestedAction: "Choose a different target mesh or disable the modifier."))
+                }
+                let index = try info.mesh.makeSurfaceIndex(targetToSource: context.hostWorldMatrix.inverse * info.worldMatrix,
+                    resourceBroker: resourceBroker, priority: priority, documentID: documentID).get()
+                let result: SurfaceProjectionResult
+                switch op {
+                case .shrinkwrap(let s):
+                    result = try mesh.shrinkwrap(to: index, direction: s.direction, bidirectional: s.direction != nil && s.bidirectional,
+                        offset: s.offset, maxDistance: s.maxDistance, strength: s.strength).get()
+                case .transfer(let s):
+                    result = try mesh.transferAttributes(from: index, channels: s.channels, maxDistance: s.maxDistance).get()
+                    if s.channels.contains(.materialSlot) &&
+                        result.mesh.faces.contains(where: { Int($0.materialSlot) >= context.materialSlotCount }) {
+                        throw PolyCoreError.invalidOperation("Add material slots on the receiving object before copying slot indices.")
+                    }
+                case .lattice, .weightedNormal, .weld:
+                    throw PolyCoreError.invalidOperation("This operation has no surface target.")
+                }
+                guard result.matchedCount > 0 else {
+                    throw PolyCoreError.invalidOperation("No samples reached the target. Check projection direction and distance.")
+                }
+                return .success(mesh: result.mesh, diagnostics: result.diagnostics)
+            } catch let error as PolyCoreError {
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
+            } catch {
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: .invalidOperation(error.localizedDescription)))
+            }
         case .boolean(let operation, let targetObjectID):
             guard let tid = targetObjectID, let ctx = sceneContext, let targetInfo = ctx.targets[tid] else {
                 // Unassigned target acts cleanly as a non-destructive pass-through (Blender parity).

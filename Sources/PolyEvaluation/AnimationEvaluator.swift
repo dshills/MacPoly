@@ -1025,6 +1025,8 @@ struct TransformPlan: Sendable {
         let local: Transform
         let parent: ObjectID?
         let constraints: [ObjectConstraint]
+        let curve: CurveSource?
+        let placement: Transform?
         let time: Int64?
     }
 
@@ -1092,6 +1094,9 @@ enum ConstraintEvaluator {
                         case .orbitAround(let target, _, _, _, _):
                             temporal = true
                             if let target { dependencies.append(target) }
+                        case .followCurve(let target, _, _, _):
+                            temporal = true
+                            dependencies.append(target)
                         case .followPath:
                             temporal = true
                         case .limitLocation, .limitRotation:
@@ -1106,10 +1111,14 @@ enum ConstraintEvaluator {
                     path.removeLast()
                     let obj = snapshot.objects[id]!
                     let local = pose.objectTransforms[id] ?? obj.transform
+                    let placement = obj.parentID == nil ? snapshot.placementTransform(for: obj.collectionID) : nil
                     if previous != nil {
                         let input = TransformPlan.Input(local: local, parent: obj.parentID,
-                            constraints: obj.constraints, time: temporal ? pose.evaluatedTick : nil)
+                            constraints: obj.constraints, curve: snapshot.curveSource(for: id), placement: placement, time: temporal ? pose.evaluatedTick : nil)
                         plan.inputs[id] = input
+                        if let curve = input.curve {
+                            plan.estimatedBytes += curve.points.count * MemoryLayout<CurvePoint>.stride
+                        }
                         plan.estimatedBytes += 512 + obj.constraints.count * MemoryLayout<ObjectConstraint>.stride
                         for constraint in obj.constraints {
                             if case .followPath(let points, _, _, _, _) = constraint.kind {
@@ -1131,10 +1140,13 @@ enum ConstraintEvaluator {
                     if let parent = obj.parentID {
                         matrix = plan.matrices[parent]! * matrix
                         signs *= plan.signs[parent]!
+                    } else if let placement {
+                        matrix = placement.matrix * matrix
+                        signs *= axisSigns(placement.scale)
                     }
                     if !obj.constraints.isEmpty {
                         do {
-                            matrix = try apply(obj, currentWorld: matrix, worldMatrices: plan.matrices,
+                            matrix = try apply(obj, snapshot: snapshot, currentWorld: matrix, worldMatrices: plan.matrices,
                                 timeSeconds: seconds, scaleSigns: plan.signs, signs: &signs)
                         } catch {
                             throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id,
@@ -1176,7 +1188,7 @@ enum ConstraintEvaluator {
     }
 
     private static func apply(
-        _ obj: SceneObject, currentWorld: simd_double4x4,
+        _ obj: SceneObject, snapshot: DocumentSnapshot, currentWorld: simd_double4x4,
         worldMatrices: [ObjectID: simd_double4x4], timeSeconds: Double,
         scaleSigns: [ObjectID: SIMD3<Double>], signs: inout SIMD3<Double>
     ) throws -> simd_double4x4 {
@@ -1192,7 +1204,7 @@ enum ConstraintEvaluator {
         let editsBasis = constraints.contains { c in
             switch c.kind {
             case .trackTo, .copyRotation, .copyScale, .limitRotation: return true
-            case .followPath(_, _, _, _, let align): return align
+            case .followCurve(_, _, _, let align), .followPath(_, _, _, _, let align): return align
             default: return false
             }
         }
@@ -1280,6 +1292,19 @@ enum ConstraintEvaluator {
                 let upRef = upAxis.unitVector
                 let lookRot = buildTrackToQuaternion(aimDir: aimDir, trackAxis: trackAxis, upRef: upRef)
                 rot = Quatd.slerp(rot, lookRot, t: w)
+
+            case .followCurve(let id, let speed, let phase, let align):
+                guard let path = snapshot.curveSource(for: id) else {
+                    throw PolyCoreError.invalidOperation("Follow Curve requires an editable curve target.")
+                }
+                let world = try target(id).matrix
+                let frame = try path.pointAndTangent(at: phase + speed * timeSeconds)
+                pos += (world.transformPoint(frame.point) - pos) * w
+                if align {
+                    let direction = simd_normalize(world.transformDirection(frame.tangent))
+                    let pathRot = buildTrackToQuaternion(aimDir: direction, trackAxis: .negZ, upRef: SIMD3(0, 1, 0))
+                    rot = Quatd.slerp(rot, pathRot, t: w)
+                }
 
             case .followPath(let controlPoints, let cyclic, let speed, let phase, let alignToTangent):
                 let t = phase + speed * timeSeconds

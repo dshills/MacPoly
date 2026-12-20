@@ -169,10 +169,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var displayUnit: LengthUnit
     public var rootCollectionID: CollectionID
     public var collections: [CollectionID: CollectionNode]
+    /// Nil preserves the original single scene and its semantic hash.
+    public var sceneLayout: SceneLayout?
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
     public var meshNames: [MeshID: String]
+    public var geometrySources: [MeshID: GeometrySource]
     public var materials: [MaterialID: MaterialResource]
     public var images: [ImageID: ImageResource]
     public var clips: [ClipID: AnimationClip]
@@ -192,10 +195,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         displayUnit: LengthUnit = .meters,
         rootCollectionID: CollectionID,
         collections: [CollectionID: CollectionNode],
+        sceneLayout: SceneLayout? = nil,
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
         meshNames: [MeshID: String] = [:],
+        geometrySources: [MeshID: GeometrySource] = [:],
         materials: [MaterialID: MaterialResource] = [:],
         images: [ImageID: ImageResource] = [:],
         clips: [ClipID: AnimationClip] = [:],
@@ -213,10 +218,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.displayUnit = displayUnit
         self.rootCollectionID = rootCollectionID
         self.collections = collections
+        self.sceneLayout = sceneLayout
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
         self.meshNames = meshNames
+        self.geometrySources = geometrySources
         self.materials = materials
         self.images = images
         self.clips = clips
@@ -338,7 +345,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
 
     /// Recommended initial selection (selects the starter Cube if present).
     public var defaultInitialSelection: SelectionState {
-        if let firstMeshObj = objectOrder.first(where: { objects[$0]?.kind.meshData != nil }) {
+        if let firstMeshObj = objectOrder.first(where: {
+            objects[$0]?.kind.meshData != nil && (sceneLayout == nil || (effectiveViewportVisible(objectID: $0) && !effectiveLocked(objectID: $0)))
+        }) {
             return SelectionState(
                 mode: .object,
                 domain: .face,
@@ -368,33 +377,39 @@ public struct DocumentSnapshot: Sendable, Equatable {
     }
 
     public func collectionChainViewportVisible(_ collectionID: CollectionID) -> Bool {
+        let layer = sceneLayout?.activeScene?.activeLayer
+        guard sceneLayout == nil || placementRoot(for: collectionID) != nil else { return false }
+        if let isolated = layer?.isolatedCollectionID, !isCollection(collectionID, inside: isolated) { return false }
         var current: CollectionID? = collectionID
         var visited = Set<CollectionID>()
         while let cid = current, visited.insert(cid).inserted {
             guard let node = collections[cid] else { break }
-            if !node.viewportVisible { return false }
+            if !node.viewportVisible || layer?.collections[cid]?.viewportVisible == false { return false }
             current = node.parentID
         }
         return true
     }
 
     public func collectionChainRenderVisible(_ collectionID: CollectionID) -> Bool {
+        let layer = sceneLayout?.activeScene?.activeLayer
+        guard sceneLayout == nil || placementRoot(for: collectionID) != nil else { return false }
         var current: CollectionID? = collectionID
         var visited = Set<CollectionID>()
         while let cid = current, visited.insert(cid).inserted {
             guard let node = collections[cid] else { break }
-            if !node.renderVisible { return false }
+            if !node.renderVisible || layer?.collections[cid]?.renderVisible == false { return false }
             current = node.parentID
         }
         return true
     }
 
     public func collectionChainLocked(_ collectionID: CollectionID) -> Bool {
+        let layer = sceneLayout?.activeScene?.activeLayer
         var current: CollectionID? = collectionID
         var visited = Set<CollectionID>()
         while let cid = current, visited.insert(cid).inserted {
             guard let node = collections[cid] else { break }
-            if node.locked { return true }
+            if node.locked || layer?.collections[cid]?.locked == true { return true }
             current = node.parentID
         }
         return false
@@ -406,6 +421,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
         var visited = Set<ObjectID>()
         while let oid = current, visited.insert(oid).inserted, let obj = objects[oid] {
             chain.append(obj.transform.matrix)
+            if obj.parentID == nil, let placement = placementTransform(for: obj.collectionID) {
+                chain.append(placement.matrix)
+            }
             current = obj.parentID
         }
         var result = matrix_identity_double4x4
@@ -604,6 +622,40 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedString(displayUnit.rawValue)
         feedString(rootCollectionID.uuidString)
 
+        if let layout = sceneLayout {
+            feedTag("scene-layout.v1")
+            feedInt64(Int64(layout.scenes.count))
+            for scene in layout.scenes {
+                feedString(scene.id.uuidString)
+                feedString(scene.name)
+                feedString(scene.activeLayerID.uuidString)
+                feedInt64(Int64(scene.placements.count))
+                for id in scene.placements.keys.sorted() {
+                    let t = scene.placements[id]!
+                    feedString(id.uuidString)
+                    feedVec3(t.translation)
+                    feedDouble(t.rotation.x); feedDouble(t.rotation.y)
+                    feedDouble(t.rotation.z); feedDouble(t.rotation.w)
+                    feedVec3(t.scale)
+                }
+                feedInt64(Int64(scene.layers.count))
+                for layer in scene.layers {
+                    feedString(layer.id.uuidString)
+                    feedString(layer.name)
+                    feedOptionalID(layer.isolatedCollectionID)
+                    feedInt64(Int64(layer.collections.count))
+                    for id in layer.collections.keys.sorted() {
+                        let state = layer.collections[id]!
+                        feedString(id.uuidString)
+                        feedBool(state.viewportVisible)
+                        feedBool(state.renderVisible)
+                        feedBool(state.locked)
+                    }
+                }
+            }
+            feedString(layout.activeSceneID.uuidString)
+        }
+
         // Collections sorted by ID
         feedTag("collections")
         for cid in collections.keys.sorted() {
@@ -652,6 +704,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedBool(c.enabled)
                     feedDouble(c.influence)
                     feedString(c.kind.schemaName)
+                    if case .followCurve(let id, let speed, let phase, let align) = c.kind {
+                        feedString(id.uuidString)
+                        feedDouble(speed)
+                        feedDouble(phase)
+                        feedBool(align)
+                    }
                 }
             }
 
@@ -684,6 +742,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedTag("simpleDeform"); feedString(mode.rawValue); feedString(axis.rawValue); feedDouble(angle); feedDouble(factor)
                     case .displace(let strength, let scale, let octaves, let seed):
                         feedTag("displace"); feedDouble(strength); feedDouble(scale); feedInt64(Int64(octaves)); feedInt64(Int64(seed))
+                    case .surface(let operation):
+                        feedTag("surface"); feedString(operation.contentSignature)
                     case .boolean(let op, let targetID):
                         feedTag("boolean"); feedString(op.schemaName); feedOptionalID(targetID)
                     case .remesh(let voxelSize, let maxRes):
@@ -729,6 +789,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
         }
 
         // Meshes sorted by ID
+        if !geometrySources.isEmpty {
+            feedTag("geometrySources")
+            for mid in geometrySources.keys.sorted() {
+                feedString(mid.uuidString)
+                if let data = try? geometrySources[mid]?.encoded() { hasher.update(data: data) }
+            }
+        }
         feedTag("meshes")
         for mid in meshes.keys.sorted() {
             let handle = meshes[mid]!
@@ -862,5 +929,23 @@ public struct DocumentSnapshot: Sendable, Equatable {
 
         let digest = hasher.finalize()
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+public extension DocumentSnapshot {
+    func curveSource(for objectID: ObjectID) -> CurveSource? {
+        guard let id = objects[objectID]?.kind.meshData?.meshID, case .curve(let curve) = geometrySources[id] else { return nil }
+        return curve
+    }
+
+    func validateCurveTargets() throws {
+        for object in objects.values {
+            for constraint in object.constraints {
+                guard case .followCurve(let target, let speed, let phase, _) = constraint.kind else { continue }
+                guard object.id != target, curveSource(for: target) != nil, speed.isFinite, phase.isFinite else {
+                    throw PolyCoreError.invalidOperation("Check the Follow Curve target, speed and offset on “\(object.name)”. Remove the constraint before deleting or converting its target.")
+                }
+            }
+        }
     }
 }

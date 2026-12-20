@@ -2360,11 +2360,12 @@ static inline float3 ptApplyProceduralSurfaceBump(
 }
 
 // ============================================================================
-// Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_kernel`)
+// Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
 // ============================================================================
 
-kernel void pathtrace_kernel(
-    uint2 gid [[thread_position_in_grid]],
+kernel void pathtrace_rows_kernel(
+    uint2 localPixel [[thread_position_in_grid]],
+    constant uint& firstRow [[buffer(8)]],
     constant PTFrameUniforms& params [[buffer(0)]],
     instance_acceleration_structure tlas [[buffer(1)]],
     device const PTVertex* vertices [[buffer(2)]],
@@ -2385,6 +2386,7 @@ kernel void pathtrace_kernel(
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
 ) {
+    const uint2 gid = localPixel + uint2(0, firstRow);
     if (gid.x >= params.width || gid.y >= params.height) {
         return;
     }

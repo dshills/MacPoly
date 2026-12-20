@@ -389,6 +389,7 @@ public enum PickService {
         let invVP = vp.inverse
         let invWorld = inst.worldMatrix.inverse
         let occlEps = max(2e-3, evalMesh.localBounds.diagonal * 5e-3)
+        let others = !xRay && inst.isSelected ? otherCages(than: activeObjectID, packet: packet) : []
 
         switch domain {
         case .face:
@@ -433,7 +434,7 @@ public enum PickService {
                     meshCenterWorld: inst.worldMatrix.transformPoint(evalMesh.localBounds.center),
                     worldMatrix: inst.worldMatrix,
                     invWorld: invWorld,
-                    epsilon: occlEps
+                    others: others, epsilon: occlEps
                 ) {
                     continue
                 }
@@ -491,7 +492,7 @@ public enum PickService {
                     meshCenterWorld: inst.worldMatrix.transformPoint(evalMesh.localBounds.center),
                     worldMatrix: inst.worldMatrix,
                     invWorld: invWorld,
-                    epsilon: occlEps
+                    others: others, epsilon: occlEps
                 ) {
                     continue
                 }
@@ -639,6 +640,7 @@ public enum PickService {
         let invVP = vp.inverse
         let invWorld = inst.worldMatrix.inverse
         let occlEps = max(2e-3, evalMesh.localBounds.diagonal * 5e-3)
+        let others = !xRay && inst.isSelected ? otherCages(than: activeObjectID, packet: packet) : []
 
         func inside(_ p: SIMD3<Double>) -> Bool {
             p.z >= 0.0 && p.z <= 1.0 &&
@@ -664,7 +666,7 @@ public enum PickService {
                     meshCenterWorld: inst.worldMatrix.transformPoint(evalMesh.localBounds.center),
                     worldMatrix: inst.worldMatrix,
                     invWorld: invWorld,
-                    epsilon: occlEps
+                    others: others, epsilon: occlEps
                 ) { continue }
                 result.append(v.id)
             }
@@ -689,7 +691,7 @@ public enum PickService {
                     meshCenterWorld: inst.worldMatrix.transformPoint(evalMesh.localBounds.center),
                     worldMatrix: inst.worldMatrix,
                     invWorld: invWorld,
-                    epsilon: occlEps
+                    others: others, epsilon: occlEps
                 ) { continue }
                 result.append(e.id)
             }
@@ -710,7 +712,7 @@ public enum PickService {
                     meshCenterWorld: inst.worldMatrix.transformPoint(evalMesh.localBounds.center),
                     worldMatrix: inst.worldMatrix,
                     invWorld: invWorld,
-                    epsilon: occlEps
+                    others: others, epsilon: occlEps
                 ) { continue }
                 result.append(f.id)
             }
@@ -787,6 +789,21 @@ public enum PickService {
         return (worldPt, worldNorm, worldDist, hit.faceID)
     }
 
+    private struct Cage {
+        let mesh: MeshHandle
+        let world: simd_double4x4
+        let inverse: simd_double4x4
+    }
+
+    private static func otherCages(than active: ObjectID, packet: RenderPacket) -> [Cage] {
+        packet.instances.compactMap { instance in
+            guard instance.viewportVisible, instance.isSelected, instance.objectID != active,
+                  let mesh = packet.meshes[instance.editCageContentKey ?? instance.contentKey]?.meshHandle,
+                  instance.worldMatrix.inverse.isFinite else { return nil }
+            return Cage(mesh: mesh, world: instance.worldMatrix, inverse: instance.worldMatrix.inverse)
+        }
+    }
+
     private static func isPointOccluded(
         worldPoint: SIMD3<Double>,
         screenPoint: SIMD2<Double>,
@@ -797,7 +814,7 @@ public enum PickService {
         meshCenterWorld: SIMD3<Double>,
         worldMatrix: simd_double4x4,
         invWorld: simd_double4x4,
-        epsilon: Double
+        others: [Cage], epsilon: Double
     ) -> Bool {
         func testAtScreen(_ sPt: SIMD2<Double>, targetWorld: SIMD3<Double>) -> Bool? {
             guard let ray = CameraMath.screenRay(
@@ -809,6 +826,11 @@ public enum PickService {
             }
             let targetDist = simd_dot(targetWorld - ray.origin, ray.direction)
             guard targetDist > epsilon else { return false }
+            for other in others {
+                if let hit = raycastMeshLocal(mesh: other.mesh, worldMatrix: other.world, invWorld: other.inverse,
+                                              rayOrigin: ray.origin, rayDir: ray.direction),
+                   hit.worldDistance < targetDist - epsilon { return true }
+            }
             guard let hit = raycastMeshLocal(
                 mesh: mesh,
                 worldMatrix: worldMatrix,

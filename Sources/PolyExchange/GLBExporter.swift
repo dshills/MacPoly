@@ -313,7 +313,7 @@ public enum GLBExporter {
         }
 
         let constrained = Set(orderedExportIDs.filter {
-            snapshot.objects[$0]?.constraints.contains { $0.enabled && $0.influence > 0 } == true
+            ConstrainedMotion.requiresEvaluatedLocal($0, in: snapshot)
         })
         let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
         if options.currentPoseFrame == nil {

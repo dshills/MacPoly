@@ -342,22 +342,34 @@ internal struct MCPToolRegistry: Sendable {
         // 28-30: Modifiers
         MCPToolSchema(
             name: "modifier_add",
-            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, boolean, remesh, decimate, smooth, wireframe, screw) to a mesh object.",
+            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw) to a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw"]),
+                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw"]),
                     "name": MCPSchemaBuilder.string("Optional custom modifier name."),
                     "enabled": MCPSchemaBuilder.boolean("Enable modifier immediately (default true)."),
-                    "axis": MCPSchemaBuilder.string("Mirror / SimpleDeform / Screw axis.", enumValues: ["x", "y", "z"]),
+                    "axis": MCPSchemaBuilder.string("Mirror, Simple Deform, Screw or Shrinkwrap projection axis. Omit for nearest surface.", enumValues: ["x", "y", "z"]),
                     "deformMode": MCPSchemaBuilder.string("SimpleDeform mode.", enumValues: ["twist", "bend", "taper"]),
                     "factor": MCPSchemaBuilder.number("SimpleDeform taper factor or Smooth factor [0..1]."),
-                    "strength": MCPSchemaBuilder.number("Displace strength in meters (default 0.12)."),
+                    "strength": MCPSchemaBuilder.number("Displacement in meters or shrinkwrap and lattice influence from 0 to 1."),
                     "noiseScale": MCPSchemaBuilder.number("Displace 3D fBM noise frequency scale (default 2.5)."),
                     "octaves": MCPSchemaBuilder.integer("Displace noise octaves 1..8 (default 4)."),
                     "seed": MCPSchemaBuilder.integer("Displace deterministic seed (default 421)."),
                     "booleanOp": MCPSchemaBuilder.string("Boolean modifier op.", enumValues: ["union", "difference", "intersect"]),
-                    "targetObject": MCPSchemaBuilder.string("Boolean modifier target cutter mesh object name or UUID."),
+                    "targetObject": MCPSchemaBuilder.string("Boolean, shrinkwrap or transfer target mesh name or UUID."),
+                    "negativeDirection": MCPSchemaBuilder.boolean("Project along the negative axis."),
+                    "bidirectional": MCPSchemaBuilder.boolean("Try both projection directions (default true)."),
+                    "surfaceOffset": MCPSchemaBuilder.number("Shrinkwrap offset along the target normal."),
+                    "maxDistance": MCPSchemaBuilder.number("Maximum surface search distance. Zero is unlimited."),
+                    "transferChannel": MCPSchemaBuilder.string("Surface attribute.", enumValues: ["uv", "normal", "mask", "materialSlot"]),
+                    "normalMode": MCPSchemaBuilder.string("Normal weighting.", enumValues: ["faceArea", "cornerAngle", "faceAreaAndAngle"]),
+                    "normalWeight": MCPSchemaBuilder.number("Weight from 1 to 100."),
+                    "normalThreshold": MCPSchemaBuilder.number("Merge nearly equal weights."),
+                    "keepSharp": MCPSchemaBuilder.boolean("Preserve sharp edges."),
+                    "connectedOnly": MCPSchemaBuilder.boolean("Weld only connected vertices."),
+                    "latticeIndex": MCPSchemaBuilder.integer("Control index in the fitted 2 by 2 by 2 cage, 0 through 7."),
+                    "latticeOffset": MCPSchemaBuilder.vec3("Control displacement in lattice coordinates."),
                     "voxelSize": MCPSchemaBuilder.number("Remesh modifier voxel size in meters (default 0.08)."),
                     "maxResolution": MCPSchemaBuilder.integer("Remesh max grid resolution 16..192 (default 96)."),
                     "ratio": MCPSchemaBuilder.number("Decimate modifier target face ratio 0.02..1.0 (default 0.5)."),
@@ -691,6 +703,10 @@ internal struct MCPToolRegistry: Sendable {
             description: "Create a 3D mesh by sweeping a circular profile along a 3D polyline/curve path (pipes, handles, moldings).",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "editable": MCPSchemaBuilder.boolean("Keep editable sources in the package (default true). Set false for direct mesh edits."),
+                    "basis": MCPSchemaBuilder.string("Interpolation, default poly.", enumValues: ["poly", "bezier", "nurbs"]),
+                    "resolution": MCPSchemaBuilder.integer("Samples per span for Bézier or NURBS (1–128)."),
+                    "degree": MCPSchemaBuilder.integer("NURBS degree (1–8, less than point count)."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "points": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D path point [x,y,z]."), description: "Ordered 3D path vertices [[x,y,z], ...] (minimum 2 points)."),
                     "closed": MCPSchemaBuilder.boolean("Close path into a loop (default false)."),
@@ -736,6 +752,10 @@ internal struct MCPToolRegistry: Sendable {
             description: "Generate an extruded, optionally beveled 3D typography mesh from text using CoreText glyph outlines.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
+                    "editable": MCPSchemaBuilder.boolean("Keep editable sources in the package (default true). Set false for direct mesh edits."),
+                    "baselineObject": MCPSchemaBuilder.string("Copy the local path of an editable curve by object name or UUID."),
+                    "alignment": MCPSchemaBuilder.string("Text alignment on the path, default center.", enumValues: ["start", "center", "end"]),
+                    "offsetMeters": MCPSchemaBuilder.number("Offset along the baseline in local meters."),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "text": MCPSchemaBuilder.string("Text string to extrude into 3D geometry."),
                     "fontName": MCPSchemaBuilder.string("PostScript or display font name (default 'Helvetica Neue Bold')."),
@@ -4007,17 +4027,18 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "constraint_add_follow_path",
-            description: "Attach a live 3D Catmull-Rom Follow-Path spline constraint to any camera, light, or mesh object.",
+            description: "Attach a live editable curve or Catmull-Rom spline constraint to any camera, light, or mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object or camera name or UUID."),
+                    "curveObject": MCPSchemaBuilder.string("Follow a live editable curve by name or UUID. Supply either this or controlPoints."),
                     "controlPoints": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("3D path point [x,y,z]"), description: "Array of 3D path control points."),
                     "cyclic": MCPSchemaBuilder.boolean("Loop path continuously (default true)."),
                     "speed": MCPSchemaBuilder.number("Normalized path speed in loops per second (default 0.25)."),
                     "phase": MCPSchemaBuilder.number("Starting normalized path offset 0..1 (default 0.0)."),
                     "alignToTangent": MCPSchemaBuilder.boolean("Align object -Z forward along spline tangent (default true).")
                 ],
-                required: ["object", "controlPoints"]
+                required: ["object"]
             )
         ),
         // V9.4 Blender Parity Sculpting Suite: 14 Pro Brushes, N-Fold Radial Symmetry & Global Mesh Filters (274 Native MCP Tools!)
@@ -5762,7 +5783,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleModifierAdd(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let (obj, _, hostMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let kindStr = try requireString("kind", in: args).lowercased()
         let enabled = args["enabled"]?.boolValue ?? true
         let customName = args["name"]?.stringValue
@@ -5812,6 +5833,54 @@ internal struct MCPToolRegistry: Sendable {
             let octaves = max(1, min(8, args["octaves"]?.intValue ?? 4))
             let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
             modKind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
+        case "weightednormal":
+            guard let mode = WeightedNormalSettings.Mode(rawValue: args["normalMode"]?.stringValue ?? "faceArea") else {
+                throw MCPToolError(code: "INVALID_MODE", message: "Unknown normal weighting mode.")
+            }
+            modKind = .surface(.weightedNormal(.init(mode: mode, weight: args["normalWeight"]?.doubleValue ?? 50,
+                threshold: args["normalThreshold"]?.doubleValue ?? 0.01, keepSharp: args["keepSharp"]?.boolValue ?? true)))
+        case "weld":
+            modKind = .surface(.weld(.init(distance: args["weldTolerance"]?.doubleValue ?? 0.001,
+                                            connectedOnly: args["connectedOnly"]?.boolValue ?? false)))
+        case "shrinkwrap", "transfer":
+            let (target, _, _) = try resolveMeshObject(try requireString("targetObject", in: args), in: snapshot)
+            guard target.id != obj.id else {
+                throw MCPToolError(code: "INVALID_TARGET", message: "Cannot use the object as its own target.",
+                                   suggestedAction: "Choose another mesh object.")
+            }
+            let distance = args["maxDistance"]?.doubleValue ?? 0
+            if kindStr == "shrinkwrap" {
+                let axis = args["axis"]?.stringValue.flatMap(Axis3D.init(rawValue:))
+                if args["axis"] != nil && axis == nil {
+                    throw MCPToolError(code: "INVALID_AXIS", message: "Unknown projection axis.",
+                                       suggestedAction: "Use x, y or z, or omit for nearest surface.")
+                }
+                modKind = .surface(.shrinkwrap(.init(target: target.id, projectionAxis: axis,
+                    negativeDirection: args["negativeDirection"]?.boolValue ?? false,
+                    bidirectional: args["bidirectional"]?.boolValue ?? true,
+                    offset: args["surfaceOffset"]?.doubleValue ?? 0, maxDistance: distance,
+                    strength: args["strength"]?.doubleValue ?? 1)))
+            } else {
+                let channels: [String: SurfaceTransferChannels] = [
+                    "uv": .uv, "mask": .mask, "normal": .normal, "materialSlot": .materialSlot
+                ]
+                guard let channel = channels[args["transferChannel"]?.stringValue ?? "uv"] else {
+                    throw MCPToolError(code: "INVALID_CHANNEL", message: "Unknown attribute.",
+                                       suggestedAction: "Use uv, normal, mask or materialSlot.")
+                }
+                modKind = .surface(.transfer(.init(target: target.id, channels: channel, maxDistance: distance)))
+            }
+        case "lattice":
+            var fit = try LatticeSource.fitting(hostMesh)
+            let index = args["latticeIndex"]?.intValue ?? 0
+            guard fit.lattice.offsets.indices.contains(index),
+                  args["latticeOffset"] == nil || args["latticeOffset"]?.vec3Value != nil else {
+                throw MCPToolError(code: "INVALID_LATTICE", message: "Invalid lattice control.",
+                                   suggestedAction: "Use point 0 through 7 and a three-component offset.")
+            }
+            fit.lattice.offsets[index] = args["latticeOffset"]?.vec3Value ?? .zero
+            modKind = .surface(.lattice(.init(source: fit.lattice, transform: fit.transform,
+                                             strength: args["strength"]?.doubleValue ?? 1)))
         case "boolean":
             let opStr = (args["booleanOp"]?.stringValue ?? args["operation"]?.stringValue ?? "difference").lowercased()
             let op = BooleanOperation.fromSchemaName(opStr) ?? .difference
@@ -5847,7 +5916,7 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(
                 code: "INVALID_MODIFIER_KIND",
                 message: "Unknown modifier kind '\(kindStr)'.",
-                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, displace, boolean, remesh, decimate, smooth, wireframe, or screw."
+                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, or screw."
             )
         }
 
@@ -5877,40 +5946,10 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleModifierApplyThrough(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let (obj, _, baseMesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        guard case .mesh(let mData) = obj.kind else {
-            throw MCPToolError(code: "NOT_A_MESH", message: "Object '\(obj.name)' is not a mesh.")
-        }
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let targetMod = try resolveModifier(args: args, on: obj, defaultToLast: true)
-        // Build live ModifierSceneContext for cross-object Boolean modifiers
-        func computeWorld(_ oid: ObjectID) -> simd_double4x4 {
-            var chain: [SceneObject] = []
-            var cur: ObjectID? = oid
-            var depth = 0
-            while let c = cur, let o = snapshot.objects[c], depth < 64 {
-                chain.append(o); cur = o.parentID; depth += 1
-            }
-            var m = matrix_identity_double4x4
-            for o in chain.reversed() { m = m * o.transform.matrix }
-            return m
-        }
-        var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
-        for mod in mData.modifiers where mod.enabled {
-            if case .boolean(_, let tid) = mod.kind, let tid, tid != obj.id,
-               let tObj = snapshot.objects[tid],
-               case .mesh(let tData) = tObj.kind,
-               let tMesh = snapshot.meshes[tData.meshID] {
-                targets[tid] = ModifierTargetMeshInfo(mesh: tMesh, worldMatrix: computeWorld(tid), meshHash: tMesh.contentHashHex)
-            }
-        }
-        let sceneCtx = targets.isEmpty ? nil : ModifierSceneContext(hostWorldMatrix: computeWorld(obj.id), targets: targets)
-        let applied = try ModifierStackEvaluator.applyThrough(
-            modifierID: targetMod.id,
-            in: mData.modifiers,
-            baseMesh: baseMesh,
-            quality: .full,
-            sceneContext: sceneCtx
-        )
+        let applied = try ModifierStackEvaluator.applyThrough(modifierID: targetMod.id, on: obj.id,
+            snapshot: snapshot, clipID: snapshot.renderSettings.activeClipID, frame: 0)
         let (nextSnap, _, _) = try await host.applyCommand(
             .applyModifiersThrough(objectID: obj.id, modifierID: targetMod.id, evaluatedMesh: applied.mesh),
             label: nil
@@ -6936,29 +6975,35 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let meshID = MeshID()
-        let mesh = MeshHandle.curveSweep(
-            id: meshID,
-            pathPoints: pathPoints,
-            closedPath: closed,
-            profilePoints: nil,
-            defaultRadius: radius,
-            defaultProfileSegments: segments,
-            capEnds: capEnds
-        )
-        guard mesh.faceCount > 0 else {
-            throw MCPToolError(code: "EMPTY_CURVE_SWEEP", message: "Curve sweep generated an empty mesh. Check that path points are non-degenerate.")
+        let basisName = args["basis"]?.stringValue ?? "poly"
+        guard let basis = CurveSource.Basis(rawValue: basisName) else {
+            throw MCPToolError(code: "INVALID_BASIS", message: "Use poly, bezier or nurbs interpolation.")
         }
+        let path = CurveSource(points: pathPoints.map { CurvePoint($0) }, basis: basis, cyclic: closed,
+                               degree: args["degree"]?.intValue ?? min(3, pathPoints.count - 1),
+                               resolution: args["resolution"]?.intValue ?? 12, bevelRadius: radius,
+                               profileSides: Int(segments), capEnds: capEnds)
+        let source = GeometrySource.curve(path)
 
         let objName = args["name"]?.stringValue ?? makeUniqueName(base: "Curve Sweep", in: snapshot)
         let obj = SceneObject(
             name: objName,
-            collectionID: snapshot.rootCollectionID,
+            collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
             transform: transform,
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [matID]))
         )
-        _ = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: objName), label: "Add Curve Sweep")
+        let editable = args["editable"]?.boolValue ?? true
+        let command: DocumentCommand = editable
+            ? .addGeometry(object: obj, source: source)
+            : .addObject(object: obj, mesh: try source.generateMesh(id: meshID), meshName: objName)
+        let result = try await host.applyCommand(command, label: "Add Curve Sweep")
+        guard let mesh = result.snapshot.meshes[meshID] else {
+            throw MCPToolError(code: "MISSING_MESH", message: "Generated mesh is missing.")
+        }
 
         return .json(.object([
+            "editable": .bool(editable),
+            "diagnostics": .array(source.diagnostics.map { .string($0.message) }),
             "objectID": .string(obj.id.uuidString),
             "name": .string(obj.name),
             "meshID": .string(meshID.uuidString),
@@ -7051,25 +7096,40 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let meshID = MeshID()
-        let mesh = try Text3DGenerator.generateMesh(
-            id: meshID,
-            text: text,
-            fontName: fontName,
-            heightMeters: heightMeters,
-            depth: depth,
-            bevelSize: bevelSize
-        ).get()
+        var path: CurveSource?
+        if let name = args["baselineObject"]?.stringValue {
+            let baseline = try resolveObject(name, in: snapshot)
+            guard let id = baseline.kind.meshData?.meshID, case .curve(let curve) = snapshot.geometrySources[id] else {
+                throw MCPToolError(code: "INVALID_BASELINE", message: "Use a curve with editable control points for the baseline.")
+            }
+            path = curve
+        }
+        guard let alignment = TextSource.Alignment(rawValue: args["alignment"]?.stringValue ?? "center") else {
+            throw MCPToolError(code: "INVALID_ALIGNMENT", message: "Use start, center or end alignment.")
+        }
+        let source = GeometrySource.text(TextSource(text: text, fontName: fontName, heightMeters: heightMeters,
+            depth: depth, bevelSize: bevelSize, baseline: path, alignment: alignment,
+            offsetMeters: args["offsetMeters"]?.doubleValue ?? 0))
 
         let objName = args["name"]?.stringValue ?? makeUniqueName(base: "3D Text", in: snapshot)
         let obj = SceneObject(
             name: objName,
-            collectionID: snapshot.rootCollectionID,
+            collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
             transform: transform,
             kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [matID]))
         )
-        _ = try await host.applyCommand(.addObject(object: obj, mesh: mesh, meshName: objName), label: "Add 3D Text")
+        let editable = args["editable"]?.boolValue ?? true
+        let command: DocumentCommand = editable
+            ? .addGeometry(object: obj, source: source)
+            : .addObject(object: obj, mesh: try source.generateMesh(id: meshID), meshName: objName)
+        let result = try await host.applyCommand(command, label: "Add 3D Text")
+        guard let mesh = result.snapshot.meshes[meshID] else {
+            throw MCPToolError(code: "MISSING_MESH", message: "Generated mesh is missing.")
+        }
 
         return .json(.object([
+            "editable": .bool(editable),
+            "diagnostics": .array(source.diagnostics.map { .string($0.message) }),
             "objectID": .string(obj.id.uuidString),
             "name": .string(obj.name),
             "meshID": .string(meshID.uuidString),
@@ -14964,19 +15024,33 @@ internal struct MCPToolRegistry: Sendable {
     private func handleConstraintAddFollowPath(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
-        let pts = try parseVec3Array("controlPoints", in: args)
-        let cyclic = args["cyclic"]?.boolValue ?? true
+        let target: ObjectID?
+        let pts: [SIMD3<Double>]
+        let cyclic: Bool
+        if let name = args["curveObject"]?.stringValue {
+            let path = try resolveObject(name, in: snapshot)
+            guard args["controlPoints"] == nil, let source = snapshot.curveSource(for: path.id) else {
+                throw MCPToolError(code: "INVALID_CURVE", message: "Supply one editable curve or an array of path controls.")
+            }
+            target = path.id
+            pts = source.points.map(\.position)
+            cyclic = source.closed
+        } else {
+            target = nil
+            pts = try parseVec3Array("controlPoints", in: args)
+            cyclic = args["cyclic"]?.boolValue ?? true
+        }
         let speed = args["speed"]?.doubleValue ?? 0.25
         let phase = args["phase"]?.doubleValue ?? 0.0
         let align = args["alignToTangent"]?.boolValue ?? true
 
-        let constraint = ObjectConstraint(kind: .followPath(
-            controlPoints: pts,
-            cyclic: cyclic,
-            speed: speed,
-            phase: phase,
-            alignToTangent: align
-        ))
+        let kind: ObjectConstraintKind
+        if let target {
+            kind = .followCurve(targetObjectID: target, speed: speed, phase: phase, alignToTangent: align)
+        } else {
+            kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
+        }
+        let constraint = ObjectConstraint(kind: kind)
         _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add Follow Path")
         return .json(.object([
             "constraintID": .string(constraint.id.uuidString),

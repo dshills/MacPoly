@@ -153,11 +153,22 @@ public struct DocumentChangeSet: Sendable {
                 record(.mesh, id.rawValue, domain == .positions ? .positions : domain == .topology ? .geometry : .attributes, domain)
             }
         }
+        for id in changes(old.geometrySources, new.geometrySources) {
+            record(.mesh, id.rawValue, .geometry, .metadata)
+            objects.formUnion(old.objectsUsingMesh(id))
+            objects.formUnion(new.objectsUsingMesh(id))
+        }
         for id in changes(old.meshNames, new.meshNames) { record(.mesh, id.rawValue, .identity, .metadata) }
         for id in changes(old.materials, new.materials) {
             record(.material, id.rawValue, .surface, .shading)
             objects.formUnion(old.objectsUsingMaterial(id))
             objects.formUnion(new.objectsUsingMaterial(id))
+        }
+        if old.sceneLayout != new.sceneLayout {
+            record(.document, documentID.rawValue, .hierarchy, .hierarchy)
+            domains.formUnion([.transforms, .visibility, .camera])
+            objects.formUnion(old.objects.keys)
+            objects.formUnion(new.objects.keys)
         }
         for id in changes(old.collections, new.collections) {
             record(.collection, id.rawValue, .hierarchy, .hierarchy)

@@ -1,0 +1,513 @@
+import Foundation
+import simd
+
+/// A world-space transform sampled from a gesture. Numeric input is authoritative
+/// and is expressed in meters, degrees or dimensionless scale, respectively.
+public struct MeshEditTransform: Sendable {
+    public enum Motion: Sendable {
+        case move(SIMD3<Double>)
+        case rotate(degrees: Double, axis: SIMD3<Double>)
+        case scale(SIMD3<Double>)
+    }
+
+    public let motion: Motion
+    public let pivot: SIMD3<Double>
+    public let individualOrigins: Bool
+    public let basis: simd_double3x3
+    public let constraint: SnapAxisConstraint
+    public let numericOverride: Double?
+    public let proportionalRadius: Double?
+    public let falloff: FalloffMode
+
+    public init(_ motion: Motion, pivot: SIMD3<Double>, individualOrigins: Bool = false,
+                basis: simd_double3x3 = matrix_identity_double3x3, constraint: SnapAxisConstraint = .none,
+                numericOverride: Double? = nil, proportionalRadius: Double? = nil, falloff: FalloffMode = .smooth) {
+        self.motion = motion
+        self.pivot = pivot
+        self.individualOrigins = individualOrigins
+        self.basis = basis
+        self.constraint = constraint
+        self.numericOverride = numericOverride
+        self.proportionalRadius = proportionalRadius
+        self.falloff = falloff
+    }
+
+    fileprivate func matrix() throws -> simd_double4x4 {
+        guard pivot.isFinite, basis.determinant.isFinite, abs(basis.determinant) > 1e-12,
+              numericOverride?.isFinite != false,
+              proportionalRadius.map({ $0.isFinite && $0 > 0 }) ?? true else {
+            throw PolyCoreError.invalidOperation("Choose a finite transform and a positive falloff radius.")
+        }
+        let result: simd_double4x4
+        switch motion {
+        case .move(let delta):
+            let requested: SIMD3<Double>
+            if let value = numericOverride {
+                switch constraint {
+                case .none: requested = basis.columns.0 * value
+                case .axis(let axis): requested = basis * axis.unitVector * value
+                case .plane(let normal): requested = basis * (SIMD3(repeating: 1) - normal.unitVector) * value
+                }
+            } else { requested = delta }
+            let constrained = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
+                                                               constraint: constraint, basis: basis)
+            result = Transform(translation: constrained).matrix
+        case .rotate(let degrees, let axis):
+            let direction: SIMD3<Double>
+            switch constraint {
+            case .none: direction = axis
+            case .axis(let a), .plane(let a): direction = basis * a.unitVector
+            }
+            guard let unit = direction.normalized(), (numericOverride ?? degrees).isFinite else {
+                throw PolyCoreError.invalidOperation("Rotation needs a valid axis and angle.")
+            }
+            result = Transform(rotation: Quatd(axis: unit, angleDegrees: numericOverride ?? degrees)).matrix
+        case .scale(let factors):
+            var scale = numericOverride.map { SIMD3<Double>(repeating: $0) } ?? factors
+            switch constraint {
+            case .none: break
+            case .axis(let a): scale = 1 + (scale - 1) * a.unitVector
+            case .plane(let n): scale = 1 + (scale - 1) * (SIMD3(repeating: 1) - n.unitVector)
+            }
+            guard scale.isFinite, min(abs(scale.x), abs(scale.y), abs(scale.z)) > 1e-12 else {
+                throw PolyCoreError.invalidOperation("Scale must be finite and nonzero.")
+            }
+            let m = basis * simd_double3x3(diagonal: scale) * basis.inverse
+            result = simd_double4x4(SIMD4(m.columns.0, 0), SIMD4(m.columns.1, 0),
+                                    SIMD4(m.columns.2, 0), SIMD4(0, 0, 0, 1))
+        }
+        guard result.isFinite else { throw PolyCoreError.invalidOperation("Transform contains non-finite values.") }
+        return result
+    }
+}
+
+/// Each step resolves IDs against its preview base. Replaying a changed numeric
+/// value never feeds the last provisional mesh back through an edit.
+public enum MeshEditOperation: Sendable {
+    case transform(MeshEditTransform)
+    case extrude(distance: Double)
+    case inset(thickness: Double, depth: Double)
+    case bevel(width: Double, segments: UInt32)
+    case loopCut(count: UInt32, slide: Double)
+    case connect
+    case knife(firstFraction: Double, secondFraction: Double)
+    case slide(factor: Double)
+    case fill
+    case bridge(twist: Int32)
+    case split
+    case dissolve
+    case merge(toActive: Bool)
+    case weld(distance: Double)
+    case poke(offset: Double)
+    case subdivide(cuts: Int)
+    case spin(axis: Axis3D, degrees: Double, steps: Int)
+    case shrinkFatten(distance: Double)
+    case smooth(factor: Double, iterations: Int)
+    case sphere(factor: Double)
+    case flipNormals
+    case recalculateNormals
+    case edgeFlags(set: UInt32, clear: UInt32)
+    case triangulate
+    case delete
+
+    public struct Output: Sendable {
+        public let command: DocumentCommand
+        public let remaps: [ObjectID: MeshRemapTable]
+        public let selection: SelectionState
+    }
+
+    public func prepare(label: String, snapshot: DocumentSnapshot, selection: SelectionState,
+                        worldMatrices: [ObjectID: simd_double4x4] = [:]) throws -> Output {
+        guard selection.mode == .edit else { throw PolyCoreError.invalidOperation("Enter Edit mode first.") }
+        let input: ComponentDomain
+        let result: ComponentDomain?
+        switch self {
+        case .transform, .delete, .smooth, .sphere, .shrinkFatten, .recalculateNormals, .triangulate:
+            input = selection.domain; result = nil
+        case .poke, .subdivide, .spin, .flipNormals: input = .face; result = .face
+        case .edgeFlags: input = .edge; result = .edge
+        case .extrude, .inset: input = .face; result = .face
+        case .bevel, .fill, .bridge, .dissolve: input = .edge; result = .face
+        case .connect: input = .vertex; result = .edge
+        case .loopCut, .split, .knife, .slide: input = .edge; result = .edge
+        case .merge, .weld: input = .vertex; result = .vertex
+        }
+        let includeAll: Bool
+        switch self {
+        case .triangulate, .recalculateNormals:
+            includeAll = true
+        case .weld, .poke, .subdivide, .spin, .flipNormals, .smooth, .sphere, .shrinkFatten:
+            includeAll = selection.totalComponentCount == 0 && selection.componentCount(in: input) == 0
+        default: includeAll = false
+        }
+        var next = selection
+        var remaps: [ObjectID: MeshRemapTable] = [:]
+        var outputs: [(MeshID, MeshHandle)] = []
+        var seen = Set<MeshID>()
+        for id in selection.selectedObjectIDs {
+            let components = selection.components(for: id)
+            let ids = components[input].sorted()
+            guard includeAll || !ids.isEmpty else { continue }
+            guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID],
+                  !snapshot.effectiveLocked(objectID: id), snapshot.effectiveViewportVisible(objectID: id) else {
+                throw PolyCoreError.invalidOperation("The edited mesh is missing, hidden or locked.")
+            }
+            guard snapshot.geometrySources[data.meshID] == nil else {
+                throw PolyCoreError.invalidOperation("Convert an editable curve or text copy to mesh before baking or editing its vertices.")
+            }
+            guard seen.insert(data.meshID).inserted else {
+                throw PolyCoreError.invalidOperation("Choose one edit cage per linked mesh.")
+            }
+            guard ids.allSatisfy({ mesh.containsComponent($0, in: input) }) else {
+                throw PolyCoreError.invalidOperation("The component selection no longer matches the edit cage.")
+            }
+            let output: MeshEditResult
+            switch self {
+            case .transform(let request):
+                let world = worldMatrices[id] ?? snapshot.worldMatrix(objectID: id)
+                let inverse = world.inverse
+                guard inverse.isFinite else { throw PolyCoreError.invalidOperation("Cannot edit a singular transform.") }
+                let vertices = try mesh.componentVertices(input, ids: ids)
+                let center = request.individualOrigins ? mesh.componentCenter(vertices, world: world) : request.pivot
+                let local = inverse * Transform(translation: center).matrix * (try request.matrix())
+                    * Transform(translation: -center).matrix * world
+                output = try mesh.transformVertices(vertexIDs: vertices, transform: local, pivot: .zero,
+                    proportional: request.proportionalRadius != nil,
+                    proportionalRadius: request.proportionalRadius ?? 0, falloff: request.falloff).get()
+            case .extrude(let distance):
+                output = try mesh.extrudeRegion(faceIDs: ids, distance: distance).get()
+            case .inset(let thickness, let depth):
+                output = try mesh.insetFaces(faceIDs: ids, thickness: thickness, depth: depth).get()
+            case .bevel(let width, let segments):
+                output = try mesh.bevelEdges(edgeIDs: ids, width: width, segments: segments).get()
+            case .loopCut(let count, let slide):
+                let start = components.active.flatMap { components.edges.contains($0) ? $0 : nil } ?? ids[0]
+                output = try mesh.loopCut(startEdgeID: start, cutCount: count, slide: slide).get()
+            case .connect, .knife:
+                guard ids.count == 2 else {
+                    throw PolyCoreError.invalidOperation("Choose exactly two endpoints on each edited mesh.")
+                }
+                let first: Double, second: Double
+                if case .knife(let a, let b) = self { first = a; second = b }
+                else { first = 0; second = 0 }
+                let reversed = components.active == ids[0]
+                output = try mesh.cutFace(domain: MeshDomain(componentDomain: input),
+                    firstID: reversed ? ids[1] : ids[0], secondID: reversed ? ids[0] : ids[1],
+                    firstFraction: first, secondFraction: second).get()
+            case .slide(let factor):
+                output = try mesh.slideEdges(edgeIDs: ids, factor: factor).get()
+            case .fill:
+                output = try mesh.fillLoop(edgeIDs: ids).get()
+            case .bridge(let twist):
+                let pair = try mesh.boundaryPair(ids)
+                output = try mesh.bridgeLoops(loopAEdges: pair.0, loopBEdges: pair.1, twist: twist).get()
+            case .split:
+                output = try mesh.splitEdges(edgeIDs: ids).get()
+            case .dissolve:
+                output = try mesh.dissolveEdges(edgeIDs: ids).get()
+            case .merge(let toActive):
+                guard ids.count >= 2, !toActive || components.active.map(components.vertices.contains) == true else {
+                    throw PolyCoreError.invalidOperation("Select two or more vertices and an active vertex on each mesh.")
+                }
+                output = try mesh.mergeVertices(vertexIDs: ids, toActive: toActive,
+                                                activeVertexID: components.active ?? 0).get()
+            case .weld(let distance):
+                output = try mesh.weldByDistance(vertexIDs: includeAll ? nil : ids, distance: distance).get()
+            case .poke(let offset):
+                let refined = try mesh.pokeFaces(faceIDs: ids, offset: offset).get()
+                output = mesh.refinedResult(refined, selectedFaces: ids)
+            case .subdivide(let cuts):
+                let refined = try mesh.subdivideFaces(faceIDs: ids, cuts: cuts).get()
+                output = mesh.refinedResult(refined, selectedFaces: ids)
+            case .spin(let axis, let degrees, let steps):
+                let spun = try mesh.spinFaces(faceIDs: ids, axis: axis, angleDegrees: degrees, steps: steps).get()
+                output = mesh.refinedResult(spun, selectedFaces: ids)
+            case .smooth, .sphere, .shrinkFatten:
+                let vertices = includeAll ? nil : try mesh.componentVertices(input, ids: ids)
+                let edited: MeshHandle
+                switch self {
+                case .smooth(let factor, let iterations):
+                    edited = try mesh.smoothVertices(vertexIDs: vertices, factor: factor, iterations: iterations).get()
+                case .sphere(let factor):
+                    edited = try mesh.toSphere(vertexIDs: vertices, factor: factor).get()
+                case .shrinkFatten(let distance):
+                    edited = try mesh.shrinkFatten(vertexIDs: vertices, distance: distance).get()
+                default: throw PolyCoreError.invalidOperation("Unsupported vertex operation.")
+                }
+                outputs.append((data.meshID, edited))
+                continue
+            case .edgeFlags(let set, let clear):
+                let edited = try mesh.setEdgeFlags(edgeIDs: ids, setFlags: set, clearFlags: clear).get()
+                outputs.append((data.meshID, edited.mesh))
+                continue
+            case .flipNormals, .recalculateNormals:
+                let edited: MeshHandle
+                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: includeAll ? nil : ids).get().mesh }
+                else { edited = try mesh.recalculateNormals(outward: true).get().mesh }
+                outputs.append((data.meshID, edited))
+                continue
+            case .triangulate:
+                output = try mesh.commitTriangulate().get()
+            case .delete:
+                output = try mesh.deleteElements(domain: MeshDomain(componentDomain: input), elementIDs: ids).get()
+            }
+            if !output.remap.createdVertices.isEmpty || !output.remap.deletedVertices.isEmpty {
+                try snapshot.requireUnboundVertices(data.meshID)
+            }
+            outputs.append((data.meshID, output.mesh))
+            remaps[id] = output.remap
+            if case .transform = self { continue }
+            var after = MeshComponentSelection()
+            if let result {
+                next.domain = result
+                let candidates: [UInt64]
+                switch self {
+                case .merge, .weld:
+                    candidates = ids.map { output.remap.vertexRemaps[$0] ?? $0 }
+                case .split:
+                    candidates = ids.map { output.remap.edgeRemaps[$0] ?? $0 } + output.remap.createdEdges
+                default: candidates = output.remap.selectedResult
+                }
+                after[result] = Set(candidates.filter { output.mesh.containsComponent($0, in: result) })
+                after.active = after[result].min()
+            }
+            next.setComponents(after, for: id)
+        }
+        guard !outputs.isEmpty else { throw PolyCoreError.invalidOperation("Select components to edit.") }
+        let commands = outputs.map { DocumentCommand.replaceMesh(meshID: $0.0, newMesh: $0.1,
+                                                                 label: label, newSelection: next) }
+        return Output(command: .batch(commands: commands, label: label), remaps: remaps, selection: next)
+    }
+
+    @MainActor
+    @discardableResult
+    public func preview(in history: TransactionHistory, worldMatrices: [ObjectID: simd_double4x4] = [:],
+                        for request: HistoryRequest? = nil) throws -> Output {
+        guard let session = history.previewSession, request.map(history.accepts) ?? true else {
+            throw PolyCoreError.invalidPreviewState("This edit preview is no longer active.")
+        }
+        let token = request ?? history.request
+        do {
+            let output = try prepare(label: session.label, snapshot: session.baseSnapshot, selection: session.baseSelection,
+                                     worldMatrices: worldMatrices)
+            _ = try history.updatePreview(command: output.command, for: token).get()
+            return output
+        } catch {
+            history.invalidatePreviewResult(for: token)
+            throw error
+        }
+    }
+}
+
+extension MeshHandle {
+    fileprivate func refinedResult(_ edited: MeshHandle, selectedFaces: [UInt64]) -> MeshEditResult {
+        let newFaces = edited.faces.compactMap { findFace(id: $0.id) == nil ? $0.id : nil }
+        let remap = MeshRemapTable(
+            vertexRemaps: [:], edgeRemaps: [:], faceRemaps: [:],
+            createdVertices: edited.vertices.compactMap { findVertex(id: $0.id) == nil ? $0.id : nil },
+            createdEdges: edited.edges.compactMap { findEdge(id: $0.id) == nil ? $0.id : nil },
+            createdFaces: newFaces, deletedVertices: [], deletedEdges: [], deletedFaces: [],
+            selectedResult: selectedFaces.isEmpty ? [] : selectedFaces + newFaces,
+            discardedSplitNormals: false, maxFeasibleWidth: 0, mergedCount: 0)
+        return MeshEditResult(mesh: edited, remap: remap, diagnostics: [])
+    }
+
+    fileprivate func boundaryPair(_ ids: [UInt64]) throws -> ([UInt64], [UInt64]) {
+        let invalid = PolyCoreError.invalidOperation("Select two disjoint closed boundary loops on each mesh.")
+        var adjacency: [UInt64: [UInt64]] = [:]
+        for id in ids {
+            guard let edge = findEdge(id: id) else { throw invalid }
+            adjacency[edge.v0, default: []].append(id)
+            adjacency[edge.v1, default: []].append(id)
+        }
+        guard adjacency.values.allSatisfy({ $0.count == 2 }) else { throw invalid }
+        var remaining = Set(ids)
+        var loops: [[UInt64]] = []
+        for id in ids where remaining.contains(id) {
+            guard loops.count < 2 else { throw invalid }
+            var queue = [id], loop: [UInt64] = []
+            while let next = queue.popLast() {
+                guard remaining.remove(next) != nil, let edge = findEdge(id: next) else { continue }
+                loop.append(next)
+                queue.append(contentsOf: adjacency[edge.v0] ?? [])
+                queue.append(contentsOf: adjacency[edge.v1] ?? [])
+            }
+            loops.append(loop)
+        }
+        guard loops.count == 2 else { throw invalid }
+        return (loops[0], loops[1])
+    }
+
+    /// Build a right-handed orientation from an authored face's normal and first
+    /// nondegenerate edge, including world transforms and non-uniform scales.
+    public func orientation(faceID: UInt64, world: simd_double4x4) throws -> simd_double3x3 {
+        let invalid = PolyCoreError.invalidOperation("Choose a valid face with a nonzero normal.")
+        guard let face = findFace(id: faceID),
+              let z = world.transformNormal(faceNormal(faceID: faceID)).normalized() else { throw invalid }
+        let start = Int(face.cornerStart)
+        guard let first = findVertex(id: corners[start].vertexID) else { throw invalid }
+        for k in 1..<Int(face.cornerCount) {
+            guard let other = findVertex(id: corners[start + k].vertexID) else { continue }
+            let edge = world.transformDirection(SIMD3<Double>(pgVec3d: other.position) - SIMD3<Double>(pgVec3d: first.position))
+            if let y = simd_cross(z, edge).normalized() {
+                return simd_double3x3(columns: (simd_cross(y, z), y, z))
+            }
+        }
+        throw invalid
+    }
+
+    func containsComponent(_ id: UInt64, in domain: ComponentDomain) -> Bool {
+        switch domain {
+        case .vertex: return findVertex(id: id) != nil
+        case .edge: return findEdge(id: id) != nil
+        case .face: return findFace(id: id) != nil
+        }
+    }
+
+    public func componentVertices(_ domain: ComponentDomain, ids: [UInt64]) throws -> [UInt64] {
+        if domain == .vertex { return ids }
+        return try convertSelection(from: MeshDomain(componentDomain: domain), ids: ids, to: .vertex).get()
+    }
+
+    public func componentCenter(_ ids: [UInt64], world: simd_double4x4) -> SIMD3<Double> {
+        guard !ids.isEmpty else { return world.transformPoint(.zero) }
+        var sum = SIMD3<Double>.zero
+        for id in ids {
+            if let v = findVertex(id: id) { sum += world.transformPoint(SIMD3<Double>(pgVec3d: v.position)) }
+        }
+        return sum / Double(ids.count)
+    }
+}
+
+private extension DocumentSnapshot {
+    func requireUnboundVertices(_ meshID: MeshID) throws {
+        for id in objectsUsingMesh(meshID) {
+            if let data = objects[id]?.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty {
+                throw PolyCoreError.invalidOperation("Changing vertex topology would invalidate skin weights or shape keys.")
+            }
+        }
+    }
+
+    func partitionSource(_ id: ObjectID) throws -> (SceneObject, MeshObjectData, MeshHandle) {
+        guard let object = objects[id], let data = object.kind.meshData, let mesh = meshes[data.meshID],
+              !mesh.isReadOnlyPreview, !effectiveLocked(objectID: id), effectiveViewportVisible(objectID: id) else {
+            throw PolyCoreError.invalidOperation("Choose editable, visible meshes.")
+        }
+        guard geometrySources[data.meshID] == nil, data.geometryGraph == nil else {
+            throw PolyCoreError.invalidOperation("Convert an editable copy to mesh before separating or joining it.")
+        }
+        try requireUnboundVertices(data.meshID)
+        guard object.constraints.isEmpty, !clips.values.contains(where: { clip in
+            clip.tracks.contains { $0.target.objectID == id }
+        }) else {
+            throw PolyCoreError.invalidOperation("Bake the animation or constraints on a copy before separating or joining.")
+        }
+        return (object, data, mesh)
+    }
+}
+
+public extension MeshEditOperation {
+    /// Construct every part before publication. The final replacements restore
+    /// the edit selection after addObject selects its newly-created object.
+    static func separate(snapshot: DocumentSnapshot, selection: SelectionState) throws -> DocumentCommand {
+        guard selection.mode == .edit else { throw PolyCoreError.invalidOperation("Enter Edit mode first.") }
+        var add: [DocumentCommand] = []
+        var replace: [DocumentCommand] = []
+        var next = selection
+        next.clearComponentSelection()
+        var names = Set(snapshot.objects.values.map(\.name))
+        for id in selection.selectedObjectIDs {
+            let faces = selection.components(for: id).faces.sorted()
+            guard !faces.isEmpty else { continue }
+            let (object, data, mesh) = try snapshot.partitionSource(id)
+            guard snapshot.objectsUsingMesh(data.meshID).count == 1 else {
+                throw PolyCoreError.invalidOperation("Make the source mesh unique before separating its faces.")
+            }
+            guard faces.count < mesh.faceCount, faces.allSatisfy({ mesh.findFace(id: $0) != nil }) else {
+                throw PolyCoreError.invalidOperation("Choose a valid subset and leave at least one face on the source.")
+            }
+            let part = try mesh.separateFaces(faceIDs: faces).get()
+            var copied = data
+            copied.meshID = part.separated.meshID
+            copied.modifiers = data.modifiers.map { ModifierSpec(name: $0.name, enabled: $0.enabled, kind: $0.kind) }
+            let base = object.name + " Part"
+            var name = base, serial = 1
+            while !names.insert(name).inserted {
+                name = base + String(format: ".%03d", serial)
+                serial += 1
+            }
+            let new = SceneObject(name: name, collectionID: object.collectionID, parentID: object.parentID,
+                                  transform: object.transform, viewportVisible: object.viewportVisible,
+                                  renderVisible: object.renderVisible, kind: .mesh(copied))
+            add.append(.addObject(object: new, mesh: part.separated, meshName: name))
+            replace.append(.replaceMesh(meshID: data.meshID, newMesh: part.remaining, label: "Separate Faces", newSelection: next))
+        }
+        guard !add.isEmpty else { throw PolyCoreError.invalidOperation("Select faces to separate.") }
+        return .batch(commands: add + replace, label: "Separate Faces")
+    }
+
+    /// Preserve each material slot, including unassigned slots. Refuse to delete
+    /// anything still used as a dependency elsewhere in the document.
+    static func join(snapshot: DocumentSnapshot, selection: SelectionState) throws -> DocumentCommand {
+        guard selection.mode == .object, let active = selection.activeObjectID,
+              selection.selectedObjectIDs.contains(active), selection.selectedObjectIDs.count >= 2 else {
+            throw PolyCoreError.invalidOperation("Select at least two mesh objects in Object mode to join.")
+        }
+        let other = selection.selectedObjectIDs.filter { $0 != active }
+        let deleting = Set(other)
+        guard !deleting.isEmpty, deleting.count == other.count else {
+            throw PolyCoreError.invalidOperation("Choose distinct objects to join.")
+        }
+        for object in snapshot.objects.values where !deleting.contains(object.id) {
+            let targets = object.constraints.compactMap { constraint -> ObjectID? in
+                switch constraint.kind {
+                case .trackTo(let id, _, _), .copyLocation(let id, _, _, _, _), .copyRotation(let id, _, _, _),
+                     .copyScale(let id, _, _, _), .orbitAround(let id, _, _, _, _): return id
+                case .followCurve(let id, _, _, _): return id
+                default: return nil
+                }
+            }
+            let modifiers = object.kind.meshData?.modifiers.compactMap { $0.kind.targetObjectID } ?? []
+            guard deleting.isDisjoint(with: targets), deleting.isDisjoint(with: modifiers) else {
+                throw PolyCoreError.invalidOperation("Reassign the constraint or modifier targeting a joined object first.")
+            }
+        }
+        for rig in snapshot.skeletons.values where !deleting.isDisjoint(with: rig.ikConstraints.compactMap(\.targetObjectID)) {
+            throw PolyCoreError.invalidOperation("Reassign inverse kinematics targets before joining these objects.")
+        }
+        let (_, data, base) = try snapshot.partitionSource(active)
+        guard snapshot.objectsUsingMesh(data.meshID).allSatisfy({ $0 == active || deleting.contains($0) }) else {
+            throw PolyCoreError.invalidOperation("Make the active mesh unique before joining it to another object.")
+        }
+        var combined = base
+        let inverse = snapshot.worldMatrix(objectID: active).inverse
+        var assignments: [DocumentCommand] = []
+        var slots = max(1, data.materialSlots.count)
+        guard base.faces.allSatisfy({ Int($0.materialSlot) < slots }) else {
+            throw PolyCoreError.invalidOperation("Resolve missing materials on the active mesh before joining.")
+        }
+        for id in other {
+            let (_, secondary, mesh) = try snapshot.partitionSource(id)
+            guard secondary.modifiers.isEmpty else {
+                throw PolyCoreError.invalidOperation("Apply or remove modifiers from secondary objects before joining.")
+            }
+            let added = secondary.materialSlots.isEmpty ? [nil] : secondary.materialSlots
+            guard slots + added.count <= Int(UInt32.max), mesh.faces.allSatisfy({ Int($0.materialSlot) < added.count }) else {
+                throw PolyCoreError.invalidOperation("Resolve missing materials before joining.")
+            }
+            let triangles = combined.cornerCount - 2 * combined.faceCount + mesh.cornerCount - 2 * mesh.faceCount
+            guard triangles <= MeshBudget.triangles else { throw PolyCoreError.invalidOperation("Join exceeds the mesh budget.") }
+            combined = try combined.join(secondary: mesh, secondaryToPrimary: inverse * snapshot.worldMatrix(objectID: id),
+                                         materialSlotOffset: UInt32(slots)).get().mesh
+            for material in added {
+                assignments.append(.assignMaterial(objectID: active, slotIndex: slots, materialID: material))
+                slots += 1
+            }
+        }
+        var next = selection
+        next.selectSingleObject(active)
+        assignments.append(.replaceMesh(meshID: data.meshID, newMesh: combined, label: "Join Meshes", newSelection: next))
+        assignments.append(.deleteObjects(objectIDs: other, keepChildren: true))
+        return .batch(commands: assignments, label: "Join Meshes")
+    }
+}

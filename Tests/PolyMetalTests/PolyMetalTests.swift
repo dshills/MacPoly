@@ -1653,6 +1653,12 @@ final class PolyMetalTests: XCTestCase {
             height: h,
             settings: PathTracerSettings(samplesPerPixel: 4, maxBounces: 6, enableDenoiser: false, enableAOVExport: false)
         )
+        // Seven full 16-row chunks plus an uneven tail. The same global seed,
+        // camera and sample must yield exactly the same pixel coordinates.
+        let tiled = try pathTracer.renderRows(packet: packet, width: w, height: h,
+            settings: PathTracerSettings(samplesPerPixel: 4, maxBounces: 6, enableDenoiser: false, enableAOVExport: false),
+            pixelBudget: w * 16)
+        XCTAssertTrue(tiled.rgba8SRGBBytes == out4Raw.rgba8SRGBBytes)
         let out4Denoised = try pathTracer.renderFrame(
             packet: packet,
             width: w,
@@ -2498,6 +2504,49 @@ extension PolyMetalTests {
             }
             prior = update
             withExtendedLifetime(base) {}
+        }
+    }
+}
+
+extension PolyMetalTests {
+    func testQ11OverlappingEditCagesOccludeEachOtherExceptInXRay() throws {
+        let root = CollectionID()
+        let front = ObjectID(), back = ObjectID()
+        let big = MeshHandle.cube(size: SIMD3(repeating: 3))
+        let small = MeshHandle.cube(size: SIMD3(repeating: 1))
+        let subdivision = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))
+        let a = SceneObject(id: front, name: "Front", collectionID: root,
+            kind: .mesh(MeshObjectData(meshID: big.meshID, modifiers: [subdivision])))
+        let b = SceneObject(id: back, name: "Back", collectionID: root,
+            transform: Transform(translation: SIMD3(0, 0, -4)),
+            kind: .mesh(MeshObjectData(meshID: small.meshID, modifiers: [subdivision])))
+        let scene = DocumentSnapshot(rootCollectionID: root,
+            collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [front, back])],
+            objects: [front: a, back: b], objectOrder: [front, back], meshes: [big.meshID: big, small.meshID: small])
+        var selection = SelectionState(selectedObjectIDs: [front, back], activeObjectID: back)
+        try selection.beginMeshEditing(in: scene)
+        let camera = CameraOverride.lookAt(eye: SIMD3(0, 0, 10), target: .zero,
+                                           projection: .orthographic(width: 6), aspectRatio: 1)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, selection: selection, cameraOverride: camera, aspectRatio: 1)
+        XCTAssertEqual(packet.instances.count, 2)
+        for instance in packet.instances {
+            let key = try XCTUnwrap(instance.editCageContentKey)
+            XCTAssertEqual(packet.meshes[key]?.triangleCount, 12)
+            XCTAssertEqual(packet.meshes[instance.contentKey]?.triangleCount, 48)
+        }
+        let viewport = ViewportMetrics(boundsWidth: 300, boundsHeight: 300, drawableWidth: 600,
+                                       drawableHeight: 600, origin: .topLeft)
+        let box = CGRect(x: 0, y: 0, width: 300, height: 300)
+        for domain in ComponentDomain.allCases {
+            guard case .empty = PickService.boxSelectComponents(rect: box, viewport: viewport, packet: packet,
+                    activeObjectID: back, domain: domain, xRay: false) else {
+                return XCTFail("Back cage leaked through in \\(domain) selection.")
+            }
+            guard case .hit(let ids) = PickService.boxSelectComponents(rect: box, viewport: viewport, packet: packet,
+                    activeObjectID: back, domain: domain, xRay: true) else {
+                return XCTFail("X-ray should allow picking the obscured cage.")
+            }
+            XCTAssertEqual(ids.count, domain == .edge ? 12 : (domain == .vertex ? 8 : 6))
         }
     }
 }

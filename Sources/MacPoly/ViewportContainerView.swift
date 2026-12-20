@@ -391,6 +391,10 @@ public struct ViewportContainerView: View {
             return "\(faces.count) face(s) · Thickness: \(unit.format(thick)) · Depth: \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
             return "\(edges.count) edge(s) · Width: \(unit.format(width)) · Segments: \(segs)"
+        case .knife(let first, let active):
+            return String(format: "First %.3f · Active %.3f", first, active)
+        case .slide(let factor):
+            return String(format: "Slide %.3f", factor)
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

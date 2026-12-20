@@ -563,7 +563,7 @@ public final class SceneEvaluator: Sendable {
             // 4c. Optional base edit cage in viewport mode when modifiers are active or failing
             let hasEnabledModifiers = meshData.modifiers.contains(where: \.enabled)
             var editCageKey: String? = nil
-            if quality != .full && hasEnabledModifiers && ((isActive && selection.mode == .edit) || !stackResult.isValid) {
+            if quality != .full && hasEnabledModifiers && (((isActive || isSelected) && selection.mode == .edit) || !stackResult.isValid) {
                 let rawBaseMeshHash = baseMesh.contentHashHex
                 let cageKey = ModifierStackEvaluator.contentKey(
                     baseMeshHash: rawBaseMeshHash,
@@ -665,7 +665,7 @@ public final class SceneEvaluator: Sendable {
 
             let pickID = nextPickID
             nextPickID &+= 1
-            pickIDToObjectID[pickID] = oid
+            if viewportVisible { pickIDToObjectID[pickID] = oid }
 
             instances.append(RenderInstance(
                 objectID: oid,
@@ -897,35 +897,8 @@ public final class SceneEvaluator: Sendable {
             stackKeyBaseHash = baseMeshHash
         }
         // V9.0/V9.3 Build live ModifierSceneContext if any enabled Boolean or ParticleEmitter modifier needs live targets/time
-        let modSceneCtx: ModifierSceneContext? = {
-            var neededIDs: [ObjectID] = []
-            var needsTime = false
-            for mod in meshData.modifiers where mod.enabled {
-                switch mod.kind {
-                case .boolean(_, let tid):
-                    if let tid, tid != oid { neededIDs.append(tid) }
-                case .particleEmitter:
-                    needsTime = true
-                default:
-                    break
-                }
-            }
-            guard !neededIDs.isEmpty || needsTime else { return nil }
-            var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
-            for tid in neededIDs {
-                if let targetObj = snapshot.objects[tid],
-                   case .mesh(let tMeshData) = targetObj.kind,
-                   let tMesh = snapshot.meshes[tMeshData.meshID],
-                   let tWorld = worldMatrices[tid] {
-                    targets[tid] = ModifierTargetMeshInfo(
-                        mesh: tMesh,
-                        worldMatrix: tWorld,
-                        meshHash: tMesh.contentHashHex
-                    )
-                }
-            }
-            return ModifierSceneContext(hostWorldMatrix: worldMatrix, targets: targets, timeSeconds: timeSeconds)
-        }()
+        let modSceneCtx = ModifierStackEvaluator.sceneContext(snapshot: snapshot, host: oid, data: meshData,
+            world: worldMatrix, matrices: worldMatrices, seconds: timeSeconds)
 
         let contentKey = ModifierStackEvaluator.contentKey(
             baseMeshHash: stackKeyBaseHash,
@@ -1251,6 +1224,7 @@ public final class SceneEvaluator: Sendable {
                 }
             }
         }
+        if snapshot.sceneLayout != nil { result.removeAll { !snapshot.belongsToSelectedScene($0) } }
         return result
     }
 
@@ -1293,10 +1267,12 @@ public final class SceneEvaluator: Sendable {
 
         // Resolve scene camera object
         let resolvedCameraID: ObjectID? = {
-            if let explicit = cameraObjectID, snapshot.objects[explicit]?.kind.cameraData != nil {
+            if let explicit = cameraObjectID, snapshot.belongsToSelectedScene(explicit),
+               snapshot.objects[explicit]?.kind.cameraData != nil {
                 return explicit
             }
-            if let active = snapshot.renderSettings.activeCameraID, snapshot.objects[active]?.kind.cameraData != nil {
+            if let active = snapshot.renderSettings.activeCameraID, snapshot.belongsToSelectedScene(active),
+               snapshot.objects[active]?.kind.cameraData != nil {
                 return active
             }
             return orderedObjects(in: snapshot).first { snapshot.objects[$0]?.kind.cameraData != nil }

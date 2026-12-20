@@ -688,9 +688,14 @@ public struct StudioRootView: View {
                 Picker("Space", selection: $editorState.transformSpace) {
                     Text("World").tag(TransformSpace.world)
                     Text("Local").tag(TransformSpace.local)
+                    Text("Custom").tag(TransformSpace.custom).disabled(!editorState.hasCustomOrientation)
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.small)
+                if editorState.selection.mode == .edit && editorState.selection.domain == .face {
+                    Button("Use Active Face Orientation") { editorState.captureOrientation() }
+                        .disabled(editorState.selection.selectedFaceIDs.isEmpty || editorState.hasActivePreview)
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Transform Pivot").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -711,7 +716,30 @@ public struct StudioRootView: View {
                 snapTargetToggle("Vertex", target: .vertex)
                 snapTargetToggle("Edge Midpoint", target: .edgeMidpoint)
                 snapTargetToggle("Face Surface", target: .faceSurface)
-                Toggle("Align to Surface Normal", isOn: $editorState.snapSettings.alignToSurfaceNormal)
+                Picker("Target", selection: $editorState.snapSettings.targetObjectID) {
+                    Text("Visible Meshes").tag(ObjectID?.none)
+                    ForEach(editorState.snapshot.objectOrder, id: \.self) { id in
+                        if let object = editorState.snapshot.objects[id], object.kind.meshData != nil,
+                           !editorState.selection.selectedObjectIDs.contains(id),
+                           editorState.snapshot.effectiveViewportVisible(objectID: id) {
+                            Text(object.name).tag(Optional(id))
+                        }
+                    }
+                }
+                .accessibilityIdentifier("macpoly.snap.target")
+                if editorState.snapSettings.targets.contains(.faceSurface) {
+                    HStack {
+                        Text("Offset (m)")
+                        TextField("Offset", value: Binding(
+                            get: { editorState.snapSettings.surfaceOffsetMeters ?? 0 },
+                            set: { if $0.isFinite { editorState.snapSettings.surfaceOffsetMeters = $0 } }
+                        ), format: .number)
+                        .accessibilityIdentifier("macpoly.snap.offset")
+                    }
+                    if editorState.selection.mode == .object {
+                        Toggle("Align to Surface Normal", isOn: $editorState.snapSettings.alignToSurfaceNormal)
+                    }
+                }
             }
             .font(.caption)
         }
@@ -2044,7 +2072,10 @@ public struct StudioRootView: View {
         case .render:
             RenderWorkspaceView(editorState: editorState, jobManager: jobManager)
         case .model, .animate:
-            InspectorView(editorState: editorState)
+            VStack(spacing: 0) {
+                GeometrySourceInspector(editorState: editorState)
+                InspectorView(editorState: editorState)
+            }
         }
     }
 

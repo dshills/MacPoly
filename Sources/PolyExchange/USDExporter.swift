@@ -83,7 +83,7 @@ public enum USDExporter {
         }
         var subjects = frame == nil ? Set<ObjectID>() : includedIDs
         for id in includedIDs {
-            if snapshot.objects[id]?.constraints.contains(where: { $0.enabled && $0.influence > 0 }) == true {
+            if ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot) {
                 subjects.insert(id)
             }
         }

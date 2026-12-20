@@ -360,17 +360,10 @@ public final class ViewportMTKView: MTKView {
 
         // Double-click edit edge -> quad edge loop selection (UI-02)
         if event.clickCount == 2 && editorState.selection.mode == .edit && editorState.selection.domain == .edge {
-            if let activeID = editorState.selection.activeObjectID {
-                let outcome = renderer.pickComponent(
-                    at: SIMD2<Double>(Double(pt.x), Double(pt.y)),
-                    activeObjectID: activeID,
-                    domain: .edge,
-                    expectedContext: token
-                )
-                if case .hit(let hit) = outcome {
-                    editorState.selectEdgeLoop(startEdgeID: hit.elementID, additive: mods.contains(.shift))
-                    return
-                }
+            let outcome = pickEditableComponent(at: SIMD2(Double(pt.x), Double(pt.y)), token: token)
+            if case .hit(let hit) = outcome {
+                editorState.selectEdgeLoop(startEdgeID: hit.elementID, additive: mods.contains(.shift), owner: hit.objectID)
+                return
             }
         }
 
@@ -684,12 +677,7 @@ public final class ViewportMTKView: MTKView {
             case "i": if editorState.selection.mode == .edit { editorState.beginInsetPreview(); return }
             case "m":
                 if editorState.selection.mode == .edit {
-                    let verts = Array(editorState.selection.selectedVertexIDs).sorted()
-                    if verts.count >= 2 {
-                        editorState.runDirectMeshEdit(label: "Merge Vertices to Center") {
-                            $0.mergeVertices(vertexIDs: verts, toActive: false)
-                        }
-                    }
+                    editorState.applyMeshOperation(.merge(toActive: false), label: "Merge Vertices to Center")
                     return
                 }
             case "k": editorState.insertKeyframeForActiveSelection(); return
@@ -761,6 +749,21 @@ public final class ViewportMTKView: MTKView {
 
     // MARK: - Picking & Modal Drag Helpers
 
+    private func pickEditableComponent(at point: SIMD2<Double>, token: PickContextToken) -> PickOutcome<ComponentPickHit> {
+        var best: ComponentPickHit?
+        for id in editorState.selection.selectedObjectIDs {
+            let outcome = renderer.pickComponent(at: point, activeObjectID: id, domain: editorState.selection.domain,
+                                                 expectedContext: token)
+            switch outcome {
+            case .hit(let hit):
+                if PickService.isBetterComponentHit(hit, than: best) { best = hit }
+            case .empty: break
+            case .stale: return .stale
+            }
+        }
+        return best.map(PickOutcome.hit) ?? .empty
+    }
+
     private func performClickPick(at pt: NSPoint, toggle: Bool, token: PickContextToken) -> Bool {
         let viewPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
 
@@ -792,33 +795,20 @@ public final class ViewportMTKView: MTKView {
             }
 
         case .edit:
-            guard let activeID = editorState.selection.activeObjectID else { return false }
-            let outcome = renderer.pickComponent(
-                at: viewPt,
-                activeObjectID: activeID,
-                domain: editorState.selection.domain,
-                expectedContext: token
-            )
-            switch outcome {
+            switch pickEditableComponent(at: viewPt, token: token) {
             case .hit(let hit):
                 editorState.updateSelection { sel in
-                    func apply(_ set: inout Set<UInt64>) {
-                        if toggle {
-                            if set.contains(hit.elementID) {
-                                set.remove(hit.elementID)
-                            } else {
-                                set.insert(hit.elementID)
-                            }
-                        } else {
-                            set = [hit.elementID]
-                        }
+                    if !toggle { sel.clearComponentSelection() }
+                    sel.focusComponents(on: hit.objectID)
+                    var set = sel.components(for: hit.objectID)
+                    if toggle && set[sel.domain].contains(hit.elementID) {
+                        set[sel.domain].remove(hit.elementID)
+                        set.active = set[sel.domain].min()
+                    } else {
+                        set[sel.domain].insert(hit.elementID)
+                        set.active = hit.elementID
                     }
-                    switch sel.domain {
-                    case .vertex: apply(&sel.selectedVertexIDs)
-                    case .edge: apply(&sel.selectedEdgeIDs)
-                    case .face: apply(&sel.selectedFaceIDs)
-                    }
-                    sel.activeElementID = hit.elementID
+                    sel.setComponents(set, for: hit.objectID)
                 }
                 return true
             case .empty:
@@ -853,27 +843,26 @@ public final class ViewportMTKView: MTKView {
                 break
             }
         case .edit:
-            guard let activeID = editorState.selection.activeObjectID else { return }
-            switch renderer.boxSelectComponents(
-                rect: rect,
-                activeObjectID: activeID,
-                domain: editorState.selection.domain,
-                expectedContext: token
-            ) {
-            case .hit(let ids):
-                editorState.updateSelection { sel in
-                    let idSet = Set(ids)
-                    switch sel.domain {
-                    case .vertex: sel.selectedVertexIDs = additive ? sel.selectedVertexIDs.union(idSet) : idSet
-                    case .edge: sel.selectedEdgeIDs = additive ? sel.selectedEdgeIDs.union(idSet) : idSet
-                    case .face: sel.selectedFaceIDs = additive ? sel.selectedFaceIDs.union(idSet) : idSet
-                    }
-                    sel.activeElementID = ids.first
+            var hits: [(ObjectID, [UInt64])] = []
+            for id in editorState.selection.selectedObjectIDs {
+                switch renderer.boxSelectComponents(rect: rect, activeObjectID: id,
+                                                    domain: editorState.selection.domain, expectedContext: token) {
+                case .hit(let ids): hits.append((id, ids))
+                case .empty: break
+                case .stale: return
                 }
-            case .empty:
-                if !additive { editorState.clearSelection() }
-            case .stale:
-                break
+            }
+            editorState.updateSelection { sel in
+                if !additive { sel.clearComponentSelection() }
+                for (id, ids) in hits {
+                    var set = sel.components(for: id)
+                    set[sel.domain].formUnion(ids)
+                    set.active = ids.first
+                    sel.setComponents(set, for: id)
+                }
+                if let first = hits.first, !hits.contains(where: { $0.0 == sel.activeObjectID }) {
+                    sel.focusComponents(on: first.0)
+                }
             }
         case .sculpt:
             break
@@ -1010,14 +999,16 @@ public final class ViewportMTKView: MTKView {
         }
         let screenPt = SIMD2<Double>(Double(pt.x), Double(pt.y))
         let vpSize = SIMD2<Double>(max(Double(bounds.width), 1.0), max(Double(bounds.height), 1.0))
+        var snapping = editorState.snapSettings
+        if session.tool == .translate { snapping.enabled = false }
         let delta = GizmoController.updateDrag(
             session: session,
             screenPointTopLeft: screenPt,
             viewportSizePoints: vpSize,
             camera: cam,
-            snapSettings: editorState.snapSettings
+            snapSettings: snapping
         )
-        editorState.updateGizmoPreview(delta: delta)
+        editorState.updateGizmoPreview(delta: delta, cursor: screenPt, viewport: vpSize)
     }
 
     private func handlePieMenuShortcut(chars: String, keyCode: UInt16, mods: NSEvent.ModifierFlags) -> Bool {

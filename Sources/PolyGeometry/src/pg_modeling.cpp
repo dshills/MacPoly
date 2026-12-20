@@ -1411,6 +1411,452 @@ PGStatus pg_mesh_loop_cut(
     }
 }
 
+PGStatus pg_mesh_replace_positions(
+    PGMeshRef mesh, const PGVec3d* positions, size_t count,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (!checkEditable(mesh, outDiagnostics) || !outMesh || count != mesh->vertices.size() || (count && !positions))
+        return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
+    try {
+        auto* candidate = pg_mesh_clone(mesh);
+        if (!candidate) return PG_ERR_OUT_OF_MEMORY;
+        for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
+        candidate->validated = false;
+        candidate->refreshBounds();
+        return validateAndPublish(candidate, outMesh, outDiagnostics);
+    } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
+    catch (...) { return handleUnknownException(outDiagnostics); }
+}
+
+namespace {
+
+PGCornerRecord interpolateCorner(const PGCornerRecord& a, const PGCornerRecord& b, double t, uint64_t v) {
+    PGCornerRecord c{};
+    c.vertexID = v;
+    c.uv = lerpUV(a.uv, b.uv, t);
+    c.flags = (a.flags | b.flags) & PG_CORNER_UNMAPPED_UV;
+    if (a.flags & b.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
+        const auto n = normalize(lerp(toVec3d(a.splitNormal), toVec3d(b.splitNormal), t));
+        if (lengthSq(n) > 0.5) {
+            c.splitNormal = toVec3f(n);
+            c.flags |= PG_CORNER_HAS_SPLIT_NORMAL;
+        }
+    }
+    return c;
+}
+
+void appendCorner(FaceSpec& spec, const PGCornerRecord& c) {
+    spec.vertexIDs.push_back(c.vertexID);
+    spec.cornerIDs.push_back(c.id);
+    spec.uvs.push_back(c.uv);
+    spec.cornerFlags.push_back(c.flags);
+    spec.splitNormals.push_back(c.splitNormal);
+}
+
+} // namespace
+
+PGStatus pg_mesh_refine_faces(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t count, uint32_t cuts,
+    double offset, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (!checkEditable(mesh, outDiagnostics) || !outMesh)
+        return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
+    try {
+        auto reject = [&](const char* message, PGStatus status = PG_ERR_INVALID_ARGUMENT) {
+            DiagBuilder db;
+            db.add(status, PG_DOMAIN_FACE, 0, message);
+            db.flush(outDiagnostics);
+            return status;
+        };
+        if ((count && !faceIDs) || !std::isfinite(offset) || cuts > 4 || mesh->faces.empty())
+            return reject("Invalid refinement settings or empty mesh.");
+        const uint32_t steps = cuts + 1;
+        std::vector<uint8_t> selected(mesh->faces.size(), count == 0);
+        for (size_t i = 0; i < count; ++i) {
+            auto it = mesh->faceIndex.find(faceIDs[i]);
+            if (it == mesh->faceIndex.end()) return reject("The selected face is missing.");
+            selected[it->second] = true;
+        }
+        std::vector<uint8_t> split(mesh->edges.size());
+        if (cuts) {
+            for (uint32_t i = 0; i < mesh->edges.size(); ++i) {
+                for (const auto ci : mesh->edgeCorners[i]) split[i] |= selected[mesh->cornerFace[ci]];
+            }
+        }
+        uint64_t triangles = 0;
+        for (uint32_t i = 0; i < mesh->faces.size(); ++i) {
+            const auto& f = mesh->faces[i];
+            if (selected[i]) {
+                triangles += (cuts && f.cornerCount == 4) ? 2 * steps * steps : uint64_t(f.cornerCount) * steps;
+            } else {
+                triangles += f.cornerCount - 2;
+                for (uint32_t j = 0; j < f.cornerCount; ++j)
+                    triangles += cuts * split[mesh->edgeIndex.at(mesh->corners[f.cornerStart + j].edgeID)];
+            }
+        }
+        if (triangles > (maxTriangles ? maxTriangles : 5000000))
+            return reject("Face refinement exceeds the triangle limit.", PG_ERR_LIMIT_EXCEEDED);
+
+        auto edges = collectPreservedEdges(*mesh);
+        auto vertices = mesh->vertices;
+        uint64_t next = mesh->nextID;
+        std::unordered_map<uint64_t, std::array<uint64_t, 4>> splits;
+        for (uint32_t i = 0; i < mesh->edges.size(); ++i) {
+            if (!split[i]) continue;
+            const auto& e = mesh->edges[i];
+            const auto& a = mesh->vertices[mesh->vertIndex.at(e.v0)];
+            const auto& b = mesh->vertices[mesh->vertIndex.at(e.v1)];
+            auto& ids = splits[e.id];
+            edges.erase(EdgeKey(e.v0, e.v1));
+            uint64_t prev = e.v0;
+            for (uint32_t k = 1; k < steps; ++k) {
+                const double t = double(k) / steps;
+                const uint64_t id = ids[k - 1] = next++;
+                vertices.push_back({id, lerp(a.position, b.position, t), static_cast<float>(a.mask + t * (b.mask - a.mask))});
+                edges[EdgeKey(prev, id)] = {k == 1 ? e.id : next++, e.flags};
+                prev = id;
+            }
+            edges[EdgeKey(prev, e.v1)] = {next++, e.flags};
+        }
+
+        std::vector<FaceSpec> faces;
+        faces.reserve(mesh->faces.size());
+        for (uint32_t i = 0; i < mesh->faces.size(); ++i) {
+            const auto& f = mesh->faces[i];
+            const uint32_t n = f.cornerCount;
+            std::vector<PGCornerRecord> ring;
+            for (uint32_t j = 0; j < n; ++j) {
+                const auto& a = mesh->corners[f.cornerStart + j];
+                ring.push_back(a);
+                const auto it = splits.find(a.edgeID);
+                if (it == splits.end()) continue;
+                const auto& b = mesh->corners[f.cornerStart + ((j + 1) % n)];
+                const auto& e = mesh->edges[mesh->edgeIndex.at(a.edgeID)];
+                for (uint32_t k = 1; k < steps; ++k) {
+                    const auto v = it->second[(e.v0 == a.vertexID ? k : steps - k) - 1];
+                    ring.push_back(interpolateCorner(a, b, double(k) / steps, v));
+                }
+            }
+            bool first = true;
+            auto emit = [&](std::span<const PGCornerRecord> corners) {
+                auto& piece = faces.emplace_back();
+                piece.id = first ? f.id : next++;
+                first = false;
+                piece.materialSlot = f.materialSlot;
+                piece.flags = f.flags;
+                for (const auto& c : corners) appendCorner(piece, c);
+            };
+            if (!selected[i]) {
+                emit(ring);
+                continue;
+            }
+            auto vertex = [&](uint32_t j) -> const PGVertexRecord& {
+                return mesh->vertices[mesh->cornerVert[f.cornerStart + j]];
+            };
+            if (cuts && n == 4) {
+                // Reuse the oriented boundary; only the interior of this grid
+                // belongs exclusively to this face. UVs stay face-varying.
+                PGCornerRecord grid[6][6]{};
+                for (uint32_t k = 0; k <= steps; ++k) {
+                    grid[0][k] = ring[k];
+                    grid[k][steps] = ring[steps + k];
+                    grid[steps][k] = ring[3 * steps - k];
+                    grid[k][0] = ring[(4 * steps - k) % (4 * steps)];
+                }
+                for (uint32_t row = 1; row < steps; ++row) {
+                    const double v = double(row) / steps;
+                    for (uint32_t col = 1; col < steps; ++col) {
+                        const double u = double(col) / steps;
+                        const auto p = lerp(lerp(vertex(0).position, vertex(1).position, u),
+                                            lerp(vertex(3).position, vertex(2).position, u), v);
+                        const auto mask = std::lerp(std::lerp(vertex(0).mask, vertex(1).mask, u),
+                                                    std::lerp(vertex(3).mask, vertex(2).mask, u), v);
+                        const uint64_t id = next++;
+                        vertices.push_back({id, p, static_cast<float>(mask)});
+                        grid[row][col] = interpolateCorner(grid[0][col], grid[steps][col], v, id);
+                    }
+                }
+                for (uint32_t row = 0; row < steps; ++row) {
+                    for (uint32_t col = 0; col < steps; ++col)
+                        emit(std::array{grid[row][col], grid[row][col + 1], grid[row + 1][col + 1], grid[row + 1][col]});
+                }
+                continue;
+            }
+            // Poke and polygon fans need a center inside every directed edge.
+            // Reject unsupported concavities instead of emitting overlapping faces.
+            PGVec3d point{}, splitNormal{};
+            double mask = 0;
+            PGCornerRecord center{};
+            bool normals = true;
+            std::vector<PGVec3d> original;
+            for (uint32_t j = 0; j < n; ++j) {
+                const auto& c = mesh->corners[f.cornerStart + j];
+                original.push_back(vertex(j).position);
+                point = add(point, vertex(j).position);
+                mask += vertex(j).mask;
+                center.uv.x += c.uv.x / n;
+                center.uv.y += c.uv.y / n;
+                center.flags |= c.flags & PG_CORNER_UNMAPPED_UV;
+                normals &= (c.flags & PG_CORNER_HAS_SPLIT_NORMAL) != 0;
+                splitNormal = add(splitNormal, toVec3d(c.splitNormal));
+            }
+            const auto normal = computeNewellNormal(original);
+            point = add(mul(point, 1.0 / n), mul(normal, offset));
+            for (uint32_t j = 0; j < n; ++j) {
+                const auto a = original[j], b = original[(j + 1) % n];
+                if (dot(cross(sub(b, a), sub(point, a)), normal) <= 0)
+                    return reject("Face center cannot form a valid fan. Split the concave face first.");
+            }
+            if (normals && lengthSq(splitNormal) > 1e-12) {
+                center.splitNormal = toVec3f(normalize(splitNormal));
+                center.flags |= PG_CORNER_HAS_SPLIT_NORMAL;
+            }
+            center.vertexID = next++;
+            vertices.push_back({center.vertexID, point, static_cast<float>(mask / n)});
+            if (steps == 2) {
+                for (size_t j = 0; j < ring.size(); j += 2)
+                    emit(std::array{ring[j], ring[j + 1], center, ring[(j + ring.size() - 1) % ring.size()]});
+            } else {
+                for (size_t j = 0; j < ring.size(); ++j) {
+                    auto b = ring[(j + 1) % ring.size()];
+                    b.id = 0;
+                    emit(std::array{ring[j], b, center});
+                }
+            }
+        }
+        auto* candidate = buildMeshFromSpecs(mesh->uuid, next, vertices, faces, &edges, false);
+        return validateAndPublish(candidate, outMesh, outDiagnostics);
+    } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
+    catch (...) { return handleUnknownException(outDiagnostics); }
+}
+
+PGStatus pg_mesh_cut_face(
+    PGMeshRef mesh, PGDomain domain, uint64_t firstID, uint64_t secondID,
+    double firstFraction, double secondFraction, PGMeshRef* outMesh,
+    PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (!checkEditable(mesh, outDiagnostics) || !outMesh)
+        return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
+    try {
+        auto reject = [&](const char* message) {
+            DiagBuilder db;
+            db.add(PG_ERR_INVALID_ARGUMENT, domain, firstID, message);
+            db.flush(outDiagnostics);
+            return PG_ERR_INVALID_ARGUMENT;
+        };
+        const bool knife = domain == PG_DOMAIN_EDGE;
+        if ((!knife && domain != PG_DOMAIN_VERTEX) || firstID == secondID)
+            return reject("Select two distinct vertices or two distinct edges.");
+        if (knife && !(firstFraction > 0 && firstFraction < 1 && secondFraction > 0 && secondFraction < 1))
+            return reject("Knife endpoints must be inside their edges.");
+
+        // Ambiguous or already connected endpoints must fail before allocating IDs.
+        uint32_t target = kInvalidIdx;
+        for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
+            const auto& face = mesh->faces[fi];
+            bool a = false, b = false;
+            for (uint32_t i = 0; i < face.cornerCount; ++i) {
+                const auto& c = mesh->corners[face.cornerStart + i];
+                const uint64_t id = knife ? c.edgeID : c.vertexID;
+                a |= id == firstID;
+                b |= id == secondID;
+            }
+            if (!a || !b) continue;
+            if (target != kInvalidIdx) return reject("Choose endpoints that belong to exactly one common face.");
+            target = fi;
+        }
+        if (target == kInvalidIdx) return reject("Both endpoints must lie on one face.");
+        auto edges = collectPreservedEdges(*mesh);
+        if (!knife && edges.count(EdgeKey(firstID, secondID))) return reject("The vertices already share an edge.");
+        RemapBuilder remap;
+        auto vertices = mesh->vertices;
+        uint64_t next = mesh->nextID;
+        const uint64_t input[2] = {firstID, secondID};
+        const double fractions[2] = {firstFraction, secondFraction};
+        uint64_t endpoints[2] = {firstID, secondID};
+        if (knife) {
+            for (size_t i = 0; i != 2; ++i) {
+                const auto& e = mesh->edges[mesh->edgeIndex.at(input[i])];
+                const auto& a = mesh->vertices[mesh->vertIndex.at(e.v0)];
+                const auto& b = mesh->vertices[mesh->vertIndex.at(e.v1)];
+                const double t = fractions[i];
+                const uint64_t mid = endpoints[i] = next++;
+                vertices.push_back({mid, lerp(a.position, b.position, t), static_cast<float>(a.mask + t * (b.mask - a.mask))});
+                remap.createdVertices.push_back(mid);
+                // Keep one old ID and copy the full edge flag set to both children.
+                edges.erase(EdgeKey(e.v0, e.v1));
+                edges[EdgeKey(e.v0, mid)] = {e.id, e.flags};
+                const uint64_t second = next++;
+                edges[EdgeKey(mid, e.v1)] = {second, e.flags};
+                remap.createdEdges.push_back(second);
+            }
+        }
+        const uint64_t cut = next++;
+        edges[EdgeKey(endpoints[0], endpoints[1])] = {cut, PG_EDGE_NONE};
+        remap.createdEdges.push_back(cut);
+        remap.selectedResult.push_back(cut);
+        std::vector<FaceSpec> faces;
+        faces.reserve(mesh->faces.size() + 1);
+        for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
+            const auto& face = mesh->faces[fi];
+            auto spec = faceToSpec(*mesh, fi);
+            // Insert into every incident face. Differing UVs on the other side
+            // of a seam are interpolated from that face's own directed corners.
+            for (uint32_t k = face.cornerCount; knife && k > 0; --k) {
+                const uint32_t ci = face.cornerStart + k - 1;
+                const auto& a = mesh->corners[ci];
+                if (a.edgeID != firstID && a.edgeID != secondID) continue;
+                const auto& b = mesh->corners[mesh->cornerNext[ci]];
+                const auto& e = mesh->edges[mesh->edgeIndex.at(a.edgeID)];
+                const size_t i = a.edgeID == firstID ? 0 : 1;
+                const double t = a.vertexID == e.v0 ? fractions[i] : 1.0 - fractions[i];
+                const auto point = interpolateCorner(a, b, t, endpoints[i]);
+                spec.vertexIDs.insert(spec.vertexIDs.begin() + k, endpoints[i]);
+                spec.cornerIDs.insert(spec.cornerIDs.begin() + k, next++);
+                spec.uvs.insert(spec.uvs.begin() + k, point.uv);
+                spec.cornerFlags.insert(spec.cornerFlags.begin() + k, point.flags);
+                spec.splitNormals.insert(spec.splitNormals.begin() + k, point.splitNormal);
+            }
+            if (fi != target) {
+                faces.push_back(std::move(spec));
+                continue;
+            }
+            const size_t size = spec.vertexIDs.size();
+            auto index = [&](uint64_t id) {
+                return static_cast<size_t>(std::find(spec.vertexIDs.begin(), spec.vertexIDs.end(), id) - spec.vertexIDs.begin());
+            };
+            size_t start = index(endpoints[0]), end = index(endpoints[1]);
+            if (start >= size || end >= size) return reject("Missing cut endpoint.");
+            std::vector<PGVec3d> original;
+            for (uint32_t k = 0; k < face.cornerCount; ++k)
+                original.push_back(mesh->vertices[mesh->cornerVert[face.cornerStart + k]].position);
+            const auto normal = computeNewellNormal(original);
+            for (int child = 0; child < 2; ++child) {
+                FaceSpec piece;
+                piece.id = child ? next++ : face.id;
+                if (child) remap.createdFaces.push_back(piece.id);
+                piece.flags = face.flags;
+                piece.materialSlot = face.materialSlot;
+                std::vector<PGVec3d> positions;
+                for (size_t i = start;; i = (i + 1) % size) {
+                    const auto id = spec.vertexIDs[i];
+                    piece.vertexIDs.push_back(id);
+                    piece.cornerIDs.push_back(child && (i == start || i == end) ? next++ : spec.cornerIDs[i]);
+                    piece.uvs.push_back(spec.uvs[i]);
+                    piece.cornerFlags.push_back(spec.cornerFlags[i]);
+                    piece.splitNormals.push_back(spec.splitNormals[i]);
+                    if (knife && (id == endpoints[0] || id == endpoints[1]))
+                        positions.push_back(vertices[mesh->vertices.size() + (id == endpoints[1])].position);
+                    else positions.push_back(mesh->vertices[mesh->vertIndex.at(id)].position);
+                    if (i == end) break;
+                }
+                if (positions.size() < 3 || dot(normal, computeNewellNormal(positions)) <= 0)
+                    return reject("The proposed cut leaves the face boundary or inverts a face.");
+                faces.push_back(std::move(piece));
+                std::swap(start, end);
+            }
+        }
+        auto* candidate = buildMeshFromSpecs(mesh->uuid, next, vertices, faces, &edges, false);
+        const auto status = validateAndPublish(candidate, outMesh, outDiagnostics);
+        if (status == PG_OK) remap.flush(outRemap);
+        return status;
+    } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
+    catch (...) { return handleUnknownException(outDiagnostics); }
+}
+
+PGStatus pg_mesh_slide_edges(
+    PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, double factor,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    if (!checkEditable(mesh, outDiagnostics) || !outMesh)
+        return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
+    try {
+        auto reject = [&](const char* message) {
+            DiagBuilder db;
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, message);
+            db.flush(outDiagnostics);
+            return PG_ERR_INVALID_ARGUMENT;
+        };
+        if (!edgeIDs || !count || !(std::abs(factor) < 1.0))
+            return reject("Select an edge chain and a slide factor between -1 and 1.");
+        std::map<uint64_t, std::vector<uint32_t>> incident;
+        std::set<uint32_t> unused;
+        for (size_t i = 0; i < count; ++i) {
+            auto it = mesh->edgeIndex.find(edgeIDs[i]);
+            if (it == mesh->edgeIndex.end() || !unused.insert(it->second).second)
+                return reject("Select valid, distinct edges.");
+            const auto& e = mesh->edges[it->second];
+            incident[e.v0].push_back(it->second);
+            incident[e.v1].push_back(it->second);
+        }
+        // Orient the entire chain once so changing the sign consistently
+        // chooses the opposing strip, even when stored edge directions differ.
+        uint64_t at = incident.begin()->first;
+        for (auto& [v, edges] : incident) {
+            if (edges.size() > 2) return reject("An edge slide cannot branch.");
+            if (edges.size() == 1) at = v;
+            std::sort(edges.begin(), edges.end());
+        }
+        std::map<uint64_t, uint64_t> rails;
+        auto setRail = [&](uint64_t v, uint64_t to) {
+            if (incident.count(to)) return false;
+            return rails.emplace(v, to).first->second == to;
+        };
+        while (!unused.empty()) {
+            const auto& options = incident.at(at);
+            auto edge = std::find_if(options.begin(), options.end(), [&](uint32_t e) { return unused.count(e); });
+            if (edge == options.end()) return reject("Slide one connected chain per mesh.");
+            unused.erase(*edge);
+            const auto& e = mesh->edges[*edge];
+            const auto corners = mesh->edgeCorners[*edge];
+            uint32_t side = kInvalidIdx;
+            for (const auto ci : corners) {
+                if ((mesh->corners[ci].vertexID == at) == (factor >= 0)) side = ci;
+            }
+            if (side == kInvalidIdx || mesh->faces[mesh->cornerFace[side]].cornerCount != 4)
+                return reject("Choose a direction with an adjacent strip of quads.");
+            const auto next = mesh->cornerNext[side];
+            if (!setRail(mesh->corners[side].vertexID, mesh->corners[mesh->cornerPrev[side]].vertexID)
+                || !setRail(mesh->corners[next].vertexID, mesh->corners[mesh->cornerNext[next]].vertexID))
+                return reject("This chain does not have continuous, unambiguous slide rails.");
+            at = at == e.v0 ? e.v1 : e.v0;
+        }
+        auto vertices = mesh->vertices;
+        std::set<uint32_t> affected;
+        for (const auto& [v, to] : rails) {
+            const auto index = mesh->vertIndex.at(v);
+            vertices[index].position = lerp(vertices[index].position, mesh->vertices[mesh->vertIndex.at(to)].position, std::abs(factor));
+            for (const auto ci : mesh->vertexCorners[index]) affected.insert(mesh->cornerFace[ci]);
+        }
+        for (const auto fi : affected) {
+            const auto& face = mesh->faces[fi];
+            std::vector<PGVec3d> before, after;
+            for (uint32_t k = 0; k < face.cornerCount; ++k) {
+                const auto vi = mesh->cornerVert[face.cornerStart + k];
+                before.push_back(mesh->vertices[vi].position);
+                after.push_back(vertices[vi].position);
+            }
+            if (dot(computeNewellNormal(before), computeNewellNormal(after)) <= 0)
+                return reject("Slide would collapse or invert a face.");
+        }
+        RemapBuilder remap;
+        remap.selectedResult.assign(edgeIDs, edgeIDs + count);
+        auto* candidate = pg_mesh_clone(mesh);
+        if (!candidate) return PG_ERR_OUT_OF_MEMORY;
+        candidate->vertices = std::move(vertices);
+        candidate->validated = false;
+        candidate->refreshBounds();
+        const auto status = validateAndPublish(candidate, outMesh, outDiagnostics);
+        if (status == PG_OK) remap.flush(outRemap);
+        return status;
+    } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
+    catch (...) { return handleUnknownException(outDiagnostics); }
+}
+
 // ============================================================================
 // pg_mesh_bevel_edges
 // ============================================================================
@@ -2364,10 +2810,11 @@ PGStatus applyVertexMergeMap(
     const std::unordered_map<uint64_t, PGVec3d>& newTargetPositions,
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
-    PGDiagnosticList* outDiagnostics
+    PGDiagnosticList* outDiagnostics,
+    const std::unordered_map<uint64_t, float>* modifierMasks = nullptr
 ) {
     RemapBuilder remap;
-    remap.discardedSplitNormals = meshHasSplitNormals(*mesh);
+    remap.discardedSplitNormals = !modifierMasks && meshHasSplitNormals(*mesh);
     remap.mergedCount = mergeToTarget.size();
 
     // Preserve edge flags (OR flags when multiple edges merge into one)
@@ -2401,6 +2848,10 @@ PGStatus applyVertexMergeMap(
         PGVertexRecord nv = v;
         auto pit = newTargetPositions.find(v.id);
         if (pit != newTargetPositions.end()) nv.position = pit->second;
+        if (modifierMasks) {
+            auto mask = modifierMasks->find(v.id);
+            if (mask != modifierMasks->end()) nv.mask = mask->second;
+        }
         newVerts.push_back(nv);
     }
 
@@ -2419,7 +2870,7 @@ PGStatus applyVertexMergeMap(
             fs.vertexIDs.push_back(vid);
             fs.uvs.push_back(c.uv);
             fs.splitNormals.push_back(c.splitNormal);
-            fs.cornerFlags.push_back(c.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
+            fs.cornerFlags.push_back(modifierMasks ? c.flags : c.flags & ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL));
             fs.cornerIDs.push_back(c.id);
         }
         if (fs.vertexIDs.size() > 1 && fs.vertexIDs.front() == fs.vertexIDs.back()) {
@@ -2500,11 +2951,13 @@ PGStatus pg_mesh_merge_vertices(
     }
 }
 
-PGStatus pg_mesh_weld_by_distance(
+static PGStatus weldByDistance(
     PGMeshRef mesh,
     const uint64_t* vertexIDs,
     size_t vertexCount,
     double distance,
+    bool connectedOnly,
+    bool modifier,
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
@@ -2548,7 +3001,7 @@ PGStatus pg_mesh_weld_by_distance(
         };
 
         double cellSize = std::max(distance, 1e-6);
-        double d2Max = distance * distance + 1e-18;
+        double d2Max = distance * distance;
 
         struct CellKey {
             int64_t x, y, z;
@@ -2563,70 +3016,98 @@ PGStatus pg_mesh_weld_by_distance(
             }
         };
 
-        std::unordered_map<CellKey, std::vector<size_t>, CellKeyHash> grid;
-        grid.reserve(n);
-        for (size_t i = 0; i < n; ++i) {
-            const auto& p = mesh->vertices[candidates[i]].position;
-            CellKey ck{
-                static_cast<int64_t>(std::floor(p.x / cellSize)),
-                static_cast<int64_t>(std::floor(p.y / cellSize)),
-                static_cast<int64_t>(std::floor(p.z / cellSize))
+        if (connectedOnly) {
+            // Modifier inputs always include all vertices, in storage order.
+            for (const auto& edge : mesh->edges) {
+                const auto a = mesh->vertIndex.at(edge.v0), b = mesh->vertIndex.at(edge.v1);
+                if (distSq(mesh->vertices[a].position, mesh->vertices[b].position) <= d2Max) unite(a, b);
+            }
+        } else {
+            auto cell = [cellSize](double coordinate) {
+                // Leave room for +/-1 neighbor probes even on extreme coordinates.
+                return static_cast<int64_t>(std::clamp(std::floor(coordinate / cellSize), -0x1p62, 0x1p62));
             };
-            grid[ck].push_back(i);
-        }
-
-        for (size_t i = 0; i < n; ++i) {
-            const auto& pi = mesh->vertices[candidates[i]].position;
-            int64_t cx = static_cast<int64_t>(std::floor(pi.x / cellSize));
-            int64_t cy = static_cast<int64_t>(std::floor(pi.y / cellSize));
-            int64_t cz = static_cast<int64_t>(std::floor(pi.z / cellSize));
-            for (int dx = -1; dx <= 1; ++dx) {
-                for (int dy = -1; dy <= 1; ++dy) {
-                    for (int dz = -1; dz <= 1; ++dz) {
-                        auto it = grid.find({cx + dx, cy + dy, cz + dz});
-                        if (it == grid.end()) continue;
-                        for (size_t j : it->second) {
-                            if (j <= i) continue;
-                            if (distSq(pi, mesh->vertices[candidates[j]].position) <= d2Max) {
-                                unite(i, j);
+            std::unordered_map<CellKey, std::vector<size_t>, CellKeyHash> grid;
+            grid.reserve(n);
+            for (size_t i = 0; i < n; ++i) {
+                const auto& p = mesh->vertices[candidates[i]].position;
+                const CellKey key{cell(p.x), cell(p.y), cell(p.z)};
+                for (int dx = -1; dx <= 1; ++dx) {
+                    for (int dy = -1; dy <= 1; ++dy) {
+                        for (int dz = -1; dz <= 1; ++dz) {
+                            auto it = grid.find({key.x + dx, key.y + dy, key.z + dz});
+                            if (it == grid.end()) continue;
+                            for (size_t j : it->second) {
+                                if (distSq(p, mesh->vertices[candidates[j]].position) <= d2Max) unite(i, j);
                             }
                         }
                     }
                 }
+                grid[key].push_back(i);
             }
         }
 
-        std::unordered_map<size_t, std::vector<uint64_t>> clusters;
-        for (size_t i = 0; i < n; ++i) {
-            clusters[findRoot(i)].push_back(mesh->vertices[candidates[i]].id);
-        }
-
+        // Do not allocate cluster records for unaffected vertices.
+        struct Cluster {
+            PGVec3d position;
+            double mask;
+            size_t count;
+        };
+        std::unordered_map<uint64_t, Cluster> clusters;
         std::unordered_map<uint64_t, uint64_t> mergeMap;
+        for (size_t i = 0; i < n; ++i) {
+            auto root = findRoot(i);
+            if (root == i) continue;
+            const auto& vertex = mesh->vertices[candidates[i]];
+            const auto& target = mesh->vertices[candidates[root]];
+            auto& group = clusters.try_emplace(target.id, Cluster{target.position, target.mask, 1}).first->second;
+            group.position = add(group.position, vertex.position);
+            group.mask += vertex.mask;
+            ++group.count;
+            mergeMap.emplace(vertex.id, target.id);
+        }
         std::unordered_map<uint64_t, PGVec3d> targetPosMap;
-        for (const auto& [rootIdx, members] : clusters) {
-            if (members.size() <= 1) continue;
-            uint64_t targetID = mesh->vertices[candidates[rootIdx]].id;
-            PGVec3d avg{0, 0, 0};
-            for (uint64_t vid : members) {
-                avg = add(avg, mesh->vertices[mesh->vertIndex.at(vid)].position);
-                if (vid != targetID) mergeMap[vid] = targetID;
-            }
-            targetPosMap[targetID] = mul(avg, 1.0 / static_cast<double>(members.size()));
+        std::unordered_map<uint64_t, float> targetMasks;
+        for (const auto& [id, group] : clusters) {
+            targetPosMap.emplace(id, mul(group.position, 1.0 / group.count));
+            if (modifier) targetMasks.emplace(id, static_cast<float>(group.mask / group.count));
         }
 
         if (mergeMap.empty()) {
             *outMesh = pg_mesh_clone(mesh);
+            if (!*outMesh) return PG_ERR_OUT_OF_MEMORY;
             RemapBuilder rb;
             rb.mergedCount = 0;
             rb.flush(outRemap);
             return PG_OK;
         }
-        return applyVertexMergeMap(mesh, mergeMap, targetPosMap, outMesh, outRemap, outDiagnostics);
+        return applyVertexMergeMap(mesh, mergeMap, targetPosMap, outMesh, outRemap, outDiagnostics,
+                                   modifier ? &targetMasks : nullptr);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
+}
+
+PGStatus pg_mesh_weld_by_distance(
+    PGMeshRef mesh,
+    const uint64_t* vertexIDs,
+    size_t vertexCount,
+    double distance,
+    PGMeshRef* outMesh,
+    PGRemapTable* outRemap,
+    PGDiagnosticList* outDiagnostics
+) {
+    return weldByDistance(mesh, vertexIDs, vertexCount, distance, false, false, outMesh, outRemap, outDiagnostics);
+}
+
+PGStatus pg_modifier_weld(
+    PGMeshRef mesh, double distance, bool connectedOnly,
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    if (outMesh) *outMesh = nullptr;
+    return weldByDistance(mesh, nullptr, 0, distance, connectedOnly, true, outMesh, nullptr, outDiagnostics);
 }
 
 // ============================================================================

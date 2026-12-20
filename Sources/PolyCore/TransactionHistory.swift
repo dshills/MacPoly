@@ -262,6 +262,15 @@ public final class TransactionHistory: @unchecked Sendable {
         }
     }
 
+    /// Rejecting the latest sample must not leave an earlier numerical value
+    /// available for commit. Keep the base capture alive for the next update.
+    func invalidatePreviewResult(for token: HistoryRequest) {
+        guard accepts(token), var session = previewSession else { return }
+        session.latestOutcome = nil
+        previewSession = session
+        requestSerial &+= 1
+    }
+
     @discardableResult
     public func commitPreview(policy: OversizedEditPolicy = .warn, for token: HistoryRequest? = nil) -> HistoryCommitResult {
         if let token, !accepts(token) { return .failed(.invalidPreviewState("Preview has been superseded.")) }

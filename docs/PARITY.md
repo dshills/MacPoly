@@ -216,3 +216,35 @@ cli=.build/DerivedData/Build/Products/Release/macpoly
 "$cli" render Examples/KyotoSakuraTeahouseKoiBridge.macpoly --width 1600 --height 1000 --frame 0 --engine pathtracer --spp 192 --bounces 6 --output "$out/Kyoto.png"
 "$cli" render Examples/KineticOrreryTrackedCameraStudio.macpoly --clip OrreryMotion --range 0:95 --width 1280 --height 720 --format mp4 --engine pathtracer --spp 48 --bounces 5 --output "$out/orrery.mp4"
 ```
+
+## P05 · Modeling and editable scene sources
+
+[Side A project](milestones/P05-SideA.macpoly) · [Render](milestones/P05-SideA.png) · [Alpine project](milestones/P05-Alpine.macpoly) · [Render](milestones/P05-Alpine.png)
+
+The editor supports simultaneous cage edits, numeric previews, target snapping, face-derived orientation, selection remaps and single-step history across objects. Tests cover failure after a successful preview, seam interpolation at a cut, reflected joins with material remapping, partial subdivision, and separating multiple cages. Projection, UV, normal, mask and material-slot transfer, lattice deformation, weighted normals and weld are editable stack operations. The UI and MCP share the same evaluated transforms for prefix application. Material slot transfer copies indices and requires suitable bindings on the receiver.
+
+A 1.3.0 reader is required for the new geometry sources, scene layout or surface modifiers. Plain documents keep the earlier reader floors. Curve, type, loft, dense grid and metaball sources stay alongside portable meshes. A conversion can duplicate a source before destructive editing. Scene and layer changes are undoable. A collection can have different placement and visibility in different scenes. Exchange tests exercise placements in GLB and USD.
+
+### Reproduction
+
+Run the P00 build and test commands first. Both authoring tools require a fresh destination. They write a package, reopen it, revise drivers and verify the second generation.
+
+```sh
+out="$(mktemp -d "$PWD/.build/p05.XXXXXX")"
+python3 Scripts/Parity/surface.py --output "$out/surface"
+bash Scripts/Parity/enclosure.sh "$out/SideA.macpoly"
+python3 Scripts/Parity/lettering.py "$out/Alpine.macpoly"
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$cli" render "$out/SideA.macpoly" --frame 0 --width 1600 --height 1000 --engine pathtracer --spp 192 --bounces 6 --output "$out/SideA.png"
+"$cli" render "$out/Alpine.macpoly" --frame 0 --width 1440 --height 1080 --engine pathtracer --spp 192 --bounces 6 --output "$out/Alpine.png"
+```
+
+- Side A has 118 objects, a pivoted lid, a Boolean speaker port and array, a curved tonearm and a 336-vertex retopology cage. Changing the hidden Bézier guide after reopening invalidated the grip without changing unrelated geometry. The probe reorders, disables and applies a stack prefix, undoes those edits, checks the grip for closed topology, degeneracy and intersection, and compares its hash with a clean solve.
+- Alpine has 70 objects and 34 authoring resources, a curved title, a loft and a converted copy in a separate collection. The second generation increases letter and loft depths by 22 mm and 44 mm respectively. The source collection is shared between two scenes.
+- The 18 Blender comparisons passed against the Release geometry library. Maximum absolute errors were 2.59e−7 m in surface projection, 8.95e−8 in UVs, 2.20e−6 m in lattice deformation, 5.81e−5 in unit normals and 2.24e−10 m in welding. The authoring probe exposed a direction flag sent in nearest mode, now covered by a separate regression.
+- A full-frame Metal trace of Side A failed with a GPU hang on sample 84. The new renderer splits large samples into row ranges with a 384² pixel budget and full-frame random coordinates. The uneven-tail Metal test and Alpine at full resolution produced identical pixels across both paths. Three tiled Side A runs took 5.93, 5.87 and 5.89 seconds. The last two PNGs were identical and supply the gallery file. The first differed by 0.0381 of 255 per channel on average and at most five levels. Neither the source of this variation nor the original intermittent device hang has been isolated.
+- Release offscreen p95 on the M4 Pro was 9.71 ms for 250k solid, 21.28 ms for 1M material, 2.30 ms for the ID pass and 8.43 ms for a local 50k edit. These timings do not qualify displayed performance.
+
+All 297 unit, Metal and integration tests and 40 Python checks passed.
+
+**Qualification remains open.** The examples are scripted. Q11 and Q12 still need a timed artist walkthrough, broader modifier and attribute coverage, and multi-device validation. The knife currently connects two edges of a common face. Sliding requires an unbranched quad rail. The custom orientation is session-local. Surface targets use authored cages and their solved transforms. Curve text stores a copy of its baseline. Scene placements reject overlapping collection roots in one scene. Dense volumes are bounded isosurfaces, with no VDB import or volumetric transport qualification.

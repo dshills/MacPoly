@@ -41,6 +41,7 @@ public enum PivotMode: String, CaseIterable, Codable, Sendable, Hashable {
 public enum TransformSpace: String, CaseIterable, Codable, Sendable, Hashable {
     case world
     case local
+    case custom
 }
 
 public enum ShadingMode: String, CaseIterable, Codable, Sendable, Hashable {
@@ -49,6 +50,34 @@ public enum ShadingMode: String, CaseIterable, Codable, Sendable, Hashable {
     case materialPreview
     case sceneLit
     case pathTraced
+}
+
+/// Mesh-local IDs are only meaningful together with the object whose cage owns them.
+public struct MeshComponentSelection: Sendable, Hashable, Codable {
+    public var vertices: Set<UInt64> = []
+    public var edges: Set<UInt64> = []
+    public var faces: Set<UInt64> = []
+    public var corners: Set<UInt64> = []
+    public var active: UInt64?
+
+    public init() {}
+
+    public subscript(domain: ComponentDomain) -> Set<UInt64> {
+        get {
+            switch domain {
+            case .vertex: return vertices
+            case .edge: return edges
+            case .face: return faces
+            }
+        }
+        set {
+            switch domain {
+            case .vertex: vertices = newValue
+            case .edge: edges = newValue
+            case .face: faces = newValue
+            }
+        }
+    }
 }
 
 public struct SelectionState: Sendable, Hashable, Codable {
@@ -62,6 +91,8 @@ public struct SelectionState: Sendable, Hashable, Codable {
     public var selectedFaceIDs: Set<UInt64>
     public var selectedCornerIDs: Set<UInt64>
     public var activeElementID: UInt64?
+    /// Keep the active object's existing fields for older snapshots and tools.
+    private var otherComponents: [ObjectID: MeshComponentSelection]?
     public var cursor3D: SIMD3<Double>
 
     public init(
@@ -88,7 +119,92 @@ public struct SelectionState: Sendable, Hashable, Codable {
         self.cursor3D = cursor3D
     }
 
+    public func components(for object: ObjectID) -> MeshComponentSelection {
+        guard object == activeObjectID else { return otherComponents?[object] ?? MeshComponentSelection() }
+        var result = MeshComponentSelection()
+        result.vertices = selectedVertexIDs
+        result.edges = selectedEdgeIDs
+        result.faces = selectedFaceIDs
+        result.corners = selectedCornerIDs
+        result.active = activeElementID
+        return result
+    }
+
+    public mutating func setComponents(_ value: MeshComponentSelection, for object: ObjectID) {
+        if object == activeObjectID {
+            selectedVertexIDs = value.vertices
+            selectedEdgeIDs = value.edges
+            selectedFaceIDs = value.faces
+            selectedCornerIDs = value.corners
+            activeElementID = value.active
+        } else if selectedObjectIDs.contains(object) {
+            if otherComponents == nil { otherComponents = [:] }
+            otherComponents?[object] = value
+        }
+    }
+
+    public mutating func focusComponents(on object: ObjectID) {
+        guard object != activeObjectID, selectedObjectIDs.contains(object) else { return }
+        let next = otherComponents?.removeValue(forKey: object) ?? MeshComponentSelection()
+        let oldID = activeObjectID
+        let old = oldID.map { components(for: $0) }
+        activeObjectID = object
+        if let oldID, let old { setComponents(old, for: oldID) }
+        setComponents(next, for: object)
+    }
+
+    public func componentCount(in domain: ComponentDomain) -> Int {
+        let count: Int
+        switch domain {
+        case .vertex: count = selectedVertexIDs.count
+        case .edge: count = selectedEdgeIDs.count
+        case .face: count = selectedFaceIDs.count
+        }
+        return selectedObjectIDs.reduce(count) { $0 + (otherComponents?[$1]?[domain].count ?? 0) }
+    }
+
+    public var totalComponentCount: Int { componentCount(in: domain) }
+
+    /// Linked instances share their mesh. Give one cage ownership, preferring the
+    /// active instance for world-space conversion and filtering hidden/locked meshes.
+    public mutating func beginMeshEditing(in snapshot: DocumentSnapshot) throws {
+        guard let active = activeObjectID, let data = snapshot.objects[active]?.kind.meshData,
+              snapshot.effectiveViewportVisible(objectID: active), !snapshot.effectiveLocked(objectID: active)
+        else { throw PolyCoreError.invalidOperation("Select an unlocked visible mesh to edit.") }
+        guard snapshot.geometrySources[data.meshID] == nil else {
+            throw PolyCoreError.invalidOperation("Convert an editable curve or text copy to mesh before baking or editing its vertices.")
+        }
+        var seen: Set<MeshID> = [data.meshID]
+        let others = selectedObjectIDs.filter { id in
+            guard let meshID = snapshot.objects[id]?.kind.meshData?.meshID,
+                  snapshot.geometrySources[meshID] == nil,
+                  snapshot.effectiveViewportVisible(objectID: id), !snapshot.effectiveLocked(objectID: id)
+            else { return false }
+            return seen.insert(meshID).inserted
+        }
+        mode = .edit
+        selectedObjectIDs = others + [active]
+        clearComponentSelection()
+    }
+
+    public mutating func selectAllComponents(in snapshot: DocumentSnapshot, invert: Bool = false) {
+        for id in selectedObjectIDs {
+            guard let meshID = snapshot.objects[id]?.kind.meshData?.meshID, let mesh = snapshot.meshes[meshID] else { continue }
+            var selected = components(for: id)
+            let all: Set<UInt64>
+            switch domain {
+            case .vertex: all = Set(mesh.vertices.map(\.id))
+            case .edge: all = Set(mesh.edges.map(\.id))
+            case .face: all = Set(mesh.faces.map(\.id))
+            }
+            selected[domain] = invert ? all.subtracting(selected[domain]) : all
+            selected.active = selected[domain].min()
+            setComponents(selected, for: id)
+        }
+    }
+
     public mutating func clearComponentSelection() {
+        otherComponents = nil
         selectedVertexIDs.removeAll()
         selectedEdgeIDs.removeAll()
         selectedFaceIDs.removeAll()
@@ -104,6 +220,8 @@ public struct SelectionState: Sendable, Hashable, Codable {
 
     public mutating func prune(validObjectIDs: Set<ObjectID>) {
         selectedObjectIDs.removeAll { !validObjectIDs.contains($0) }
+        otherComponents = otherComponents?.filter { validObjectIDs.contains($0.key) }
+        if otherComponents?.isEmpty == true { otherComponents = nil }
         if let active = activeObjectID, !validObjectIDs.contains(active) {
             activeObjectID = selectedObjectIDs.last
             if mode != .object {
