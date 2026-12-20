@@ -1116,7 +1116,12 @@ final class PolyMCPTests: XCTestCase {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-v28-stl-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let binSTL = tmpDir.appendingPathComponent("gear.stl").path
-        let expBin = try await callTool(server: stlServer, name: "export_stl", arguments: ["outputPath": .string(binSTL), "unitScale": .double(1000.0), "ascii": .bool(false)])
+        let refusedSTL = try await callTool(server: stlServer, name: "export_stl", arguments: ["outputPath": .string(binSTL)])
+        XCTAssertTrue(refusedSTL.isError)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: binSTL))
+        let expBin = try await callTool(server: stlServer, name: "export_stl", arguments: [
+            "outputPath": .string(binSTL), "unitScale": .double(1000.0), "ascii": .bool(false),
+            "allowLoss": .array([.string("all")])])
         XCTAssertFalse(expBin.isError, "Binary export_stl failed: \(expBin.parsedText ?? .null)")
         XCTAssertGreaterThan(expBin.parsedText?["triangleCount"]?.intValue ?? 0, 200)
 

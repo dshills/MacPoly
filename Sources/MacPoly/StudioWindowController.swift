@@ -122,6 +122,19 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         _ = macPolyDocument.runSaveCopyPanel()
     }
 
+    @objc public func exchangeProfilesAction(_ sender: Any?) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow()
+        sheet.title = "Exchange Profiles"
+        sheet.styleMask = [.titled]
+        let content = ExchangeStudioView(snapshot: state.committedSnapshot, selection: state.selection,
+                                        frame: state.currentFrame) { [weak window, weak sheet] in
+            if let sheet { window?.endSheet(sheet) }
+        }
+        sheet.contentViewController = NSHostingController(rootView: content)
+        window.beginSheet(sheet)
+    }
+
     @objc public func importGLBAction(_ sender: Any?) {
         state.activeExchangeSheet = .importGLB
     }
@@ -212,11 +225,20 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         panel.title = "Export Binary STL for 3D Printing (mm)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let res = try STLExchange.exportSTL(
-                snapshot: state.snapshot,
-                to: url,
-                options: STLExportOptions(unitScale: 1000.0, ascii: false, evaluator: state.evaluator)
-            )
+            let snapshot = state.snapshot
+            var options = STLExportOptions(evaluator: state.evaluator, overwrite: true)
+            let report = STLExchange.preflight(snapshot: snapshot, options: options)
+            if report.isBlocked { throw ExchangeError.blocked(report) }
+            if !report.requiredLossCodes.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = "Export the printable geometry?"
+                alert.informativeText = report.losses.map(\.message).joined(separator: "\n")
+                alert.addButton(withTitle: "Export STL")
+                alert.addButton(withTitle: "Cancel")
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                options.approvedLosses = report.requiredLossCodes
+            }
+            let res = try STLExchange.exportSTL(snapshot: snapshot, to: url, options: options)
             let prep = STLExchange.analyze3DPrintReadiness(snapshot: state.snapshot)
             state.statusBannerMessage = String(
                 format: "Exported STL '%@' (%d tris, %.1f cm³, est %.1fg PLA)",

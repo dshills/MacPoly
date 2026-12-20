@@ -171,6 +171,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var collections: [CollectionID: CollectionNode]
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
+    public var libraryLinks: [LibraryLink]
     public var drawing: DrawingProject?
     public var filmColor: FilmColorConfiguration?
     public var calibratedLighting: Bool
@@ -205,6 +206,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         rootCollectionID: CollectionID,
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
+        libraryLinks: [LibraryLink] = [],
         drawing: DrawingProject? = nil,
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
@@ -237,6 +239,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.rootCollectionID = rootCollectionID
         self.collections = collections
         self.sceneLayout = sceneLayout
+        self.libraryLinks = libraryLinks
         self.drawing = drawing
         self.filmColor = filmColor
         self.calibratedLighting = calibratedLighting
@@ -687,6 +690,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedString(grooms[host]!.contentHash)
         }
 
+        for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
+            feedTag("asset-libraries.v1")
+            feedString((try? link.encoded().base64EncodedString()) ?? "invalid")
+        }
         if let layout = sceneLayout {
             feedTag("scene-layout.v1")
             feedInt64(Int64(layout.scenes.count))

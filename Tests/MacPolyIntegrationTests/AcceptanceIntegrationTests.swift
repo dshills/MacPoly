@@ -661,6 +661,23 @@ final class AcceptanceIntegrationTests: XCTestCase {
     // MARK: - T17: CLI Automation End-to-End (AUTO-01, ARCH-01)
     // =========================================================================
 
+    func testCLIValidatesJointTargetsAgainstSkeletons() throws {
+        guard let cli = locateCLIExecutable() else {
+            throw XCTSkip("macpoly CLI executable not built alongside test bundle.")
+        }
+        let package = try makeTempDirectory().appendingPathComponent("Rig.macpoly")
+        let base = DocumentSnapshot.makeEmpty()
+        let rig = try CharacterRigBuilder.makeAtomicCommand(for: base)
+        let scene = try DocumentReducer.apply(command: rig.command, to: base, selection: .init()).get().snapshot
+        let track = try XCTUnwrap(rig.plan.clip?.tracks.first)
+        XCTAssertNil(scene.objects[track.target.objectID])
+        _ = try PackageWriter().write(snapshot: scene, to: package)
+        let run = try runCLI(executable: cli, arguments: ["validate", package.path, "--json"])
+        let json = try parseCLIJSON(run.stdout)
+        XCTAssertEqual(run.exitCode, 0, String(describing: json["errors"]))
+        XCTAssertEqual(json["documentHash"] as? String, scene.semanticHash())
+    }
+
     func testT17CLIAutomationEndToEnd() throws {
         guard let cliURL = locateCLIExecutable() else {
             throw XCTSkip("macpoly CLI executable not built alongside test bundle.")

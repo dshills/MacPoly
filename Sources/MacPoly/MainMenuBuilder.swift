@@ -110,6 +110,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Exchange Profiles…", action: #selector(StudioWindowController.exchangeProfilesAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import Wavefront OBJ…", action: #selector(StudioWindowController.importOBJAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import USD / USDZ…", action: #selector(StudioWindowController.importUSDZAction(_:)), keyEquivalent: "")

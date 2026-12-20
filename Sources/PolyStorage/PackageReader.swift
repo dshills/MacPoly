@@ -607,6 +607,7 @@ extension PackageCodec.DecodedScenePayload {
             rootCollectionID: self.rootCollectionID,
             collections: self.collections,
             sceneLayout: self.sceneLayout,
+            libraryLinks: self.libraryLinks,
             drawing: self.drawing,
             filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
             compositeGraph: self.compositeGraph,
@@ -633,6 +634,7 @@ extension PackageCodec.DecodedScenePayload {
 
         do {
             try snapshot.compositeGraph?.validate()
+            try snapshot.validateLibraryLinks()
             try snapshot.propertyAnimation?.validate(in: snapshot)
         } catch {
             throw StorageError.schemaValidationFailed(member: "scene.json", detail: error.localizedDescription)

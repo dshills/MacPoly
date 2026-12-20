@@ -1341,7 +1341,9 @@ internal struct MCPToolRegistry: Sendable {
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .stl file path."),
                     "unitScale": MCPSchemaBuilder.number("Output coordinate scale multiplier (1000.0 = meters to mm, 1.0 = meters; default 1000.0)."),
-                    "ascii": MCPSchemaBuilder.boolean("Write ASCII STL instead of compact Binary STL (default false).")
+                    "ascii": MCPSchemaBuilder.boolean("Write ASCII STL instead of compact Binary STL (default false)."),
+                    "overwrite": MCPSchemaBuilder.boolean("Replace an existing destination (default false)."),
+                    "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved lighting, optics, materials, animation and hierarchy losses, or all.")
                 ],
                 required: ["outputPath"]
             )
@@ -10032,13 +10034,18 @@ internal struct MCPToolRegistry: Sendable {
         let result = try STLExchange.exportSTL(
             snapshot: snapshot,
             to: outURL,
-            options: STLExportOptions(unitScale: unitScale, ascii: ascii, evaluator: renderEngine.evaluator)
+            options: STLExportOptions(unitScale: unitScale, ascii: ascii, evaluator: renderEngine.evaluator,
+                                      approvedLosses: parseLossCodes(args["allowLoss"]),
+                                      overwrite: args["overwrite"]?.boolValue ?? false)
         )
         return .json(.object([
             "outputPath": .string(result.url.path),
             "triangleCount": .int(Int64(result.triangleCount)),
             "byteCount": .int(Int64(result.byteCount)),
             "isASCII": .bool(result.isASCII),
+            "approvedLosses": .array(result.report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "notes": .array(result.report.informationalNotes.map { .string($0) }),
+            "warnings": .array(result.report.warnings.map(JSONValue.from)),
             "unitScale": .double(result.unitScale)
         ]))
     }

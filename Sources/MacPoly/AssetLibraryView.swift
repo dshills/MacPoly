@@ -15,6 +15,7 @@ public struct AssetLibraryView: View {
 
     public enum LibraryTab: String, CaseIterable, Identifiable {
         case examples = "Examples"
+        case linked = "Linked"
         case props = "Generators"
         case materials = "Materials"
         case studios = "Studios"
@@ -96,6 +97,8 @@ public struct AssetLibraryView: View {
 
             ScrollView {
                 switch selectedTab {
+                case .linked:
+                    LibraryBrowserView(editor:editorState)
                 case .props:
                     propsGrid
                 case .materials:

@@ -1,0 +1,451 @@
+import Foundation
+
+/// Writable key paths keep overrides strongly typed. Structural arrays and
+/// graphs are indivisible so concurrent topology edits always need a decision.
+private struct Field<Row> {
+    let name: String
+    let hash: (Row) throws -> String
+    let retain: (inout Row,Row) -> Void
+
+    init<Value: Encodable>(_ name: String, _ path: WritableKeyPath<Row,Value>) {
+        self.name = name
+        self.hash = { try LibraryCoding.digest(LibraryCoding.data($0[keyPath:path])) }
+        self.retain = { $0[keyPath:path] = $1[keyPath:path] }
+    }
+
+    init(_ name: String, hash: @escaping (Row) throws -> String, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
+        self.name = name
+        self.hash = hash
+        self.retain = retain
+    }
+}
+
+private func stableDictionary<ID: EntityID, Value: Encodable>(_ values: [ID:Value]) throws -> String {
+    let ordered = Dictionary(uniqueKeysWithValues:values.map { ($0.key.uuidString,$0.value) })
+    return try LibraryCoding.digest(LibraryCoding.data(ordered))
+}
+
+private func stableLayers(_ scene: SceneDefinition) throws -> String {
+    let digest = try scene.layers.map { layer -> [String] in
+        var shell = layer
+        shell.collections = [:]
+        return try [LibraryCoding.digest(LibraryCoding.data(shell)),stableDictionary(layer.collections)]
+    }
+    return LibraryCoding.digest(try LibraryCoding.data(digest))
+}
+
+private struct MeshBundle {
+    let mesh: MeshHandle
+    let sculpt: MultiresSculpt?
+    let geometry: GeometrySource?
+    var name: String?
+
+    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil) throws {
+        guard let original = doc.meshes[id] else { throw LibraryError("Missing library mesh.") }
+        mesh = local.map { original.clone(withNewID:$0) } ?? original
+        if let source = doc.sculpts[id], local != nil {
+            sculpt = try MultiresSculpt(cage:mesh,record:source.record)
+        } else { sculpt = doc.sculpts[id] }
+        geometry = doc.geometrySources[id]
+        name = doc.meshNames[id]
+    }
+
+    func hash() throws -> String {
+        let values = try [mesh.contentHashHex,LibraryCoding.digest(LibraryCoding.data(sculpt?.record)),
+                          LibraryCoding.digest(LibraryCoding.data(geometry))]
+        return LibraryCoding.digest(try LibraryCoding.data(values))
+    }
+}
+
+private struct LibraryMerge {
+    let ns: LibraryNamespace
+    let old: [LibraryRecord]
+    let choices: [String:LibraryResolution]
+    var conflicts = [LibraryConflict]()
+    var added = 0, updated = 0, removed = 0, kept = 0
+    var records = [LibraryRecord]()
+
+    /// Changes are computed from upstream-vs-baseline and local-vs-baseline
+    /// independently. Decisions are bound to all three values, never just IDs.
+    private mutating func resolve(_ kind: LibraryKind, _ key: UUID, _ label: String,
+                                  _ field: String, _ reason: String, _ values: [String]) throws -> LibraryResolution {
+        let input = [kind.rawValue,key.uuidString,field] + values
+        let id = LibraryCoding.digest(try LibraryCoding.data(input))
+        if let decision = choices[id] { return decision }
+        conflicts.append(LibraryConflict(id:id,kind:kind,localID:key,label:label,field:field,reason:reason))
+        return .local
+    }
+
+    mutating func merge<K: EntityID,Value>(_ kind: LibraryKind, remote: [K:Value], local: inout [K:Value],
+                                           fields: [Field<Value>], name: (Value)->String,
+                                           mapped: (Value,K) throws -> Value) throws {
+        let prior = Dictionary(uniqueKeysWithValues:old.filter { $0.kind == kind }.map { (K($0.remoteID),$0) })
+        for sourceID in Set(prior.keys).union(remote.keys).sorted() {
+            try Task.checkCancellation()
+            let key = ns.map(sourceID)
+            let base = prior[sourceID]?.fields
+            let here = local[key]
+            let next = try remote[sourceID].map { try mapped($0,key) }
+            guard let item = next ?? here else { continue }
+            let label = name(item)
+            func digest(_ value: Value) throws -> [String:String] {
+                try Dictionary(uniqueKeysWithValues:fields.map { ($0.name,try $0.hash(value)) })
+            }
+            let incoming = try next.map(digest)
+            let current = try here.map(digest)
+            if let incoming {
+                records.append(.init(remoteID:sourceID.rawValue,kind:kind,localID:key.rawValue,fields:incoming))
+            }
+            guard let base else {
+                guard here == nil else { throw LibraryError("A local resource already owns the ID for \(label). Make a separate append.") }
+                local[key] = next
+                added += 1
+                continue
+            }
+            guard var value = next, let incoming else {
+                guard let current else { continue }
+                let decision = try resolve(kind,key.rawValue,label,"item","Removed upstream",
+                    [LibraryCoding.digest(LibraryCoding.data(base)),LibraryCoding.digest(LibraryCoding.data(current)),"absent"])
+                if decision == .upstream { local[key] = nil; removed += 1 }
+                else { kept += 1 }
+                continue
+            }
+            guard let here, let current else {
+                if incoming == base { kept += 1; continue }
+                let decision = try resolve(kind,key.rawValue,label,"item","Deleted locally and edited upstream",
+                    [LibraryCoding.digest(LibraryCoding.data(base)),"absent",LibraryCoding.digest(LibraryCoding.data(incoming))])
+                if decision == .upstream { local[key] = value; updated += 1 }
+                else { kept += 1 }
+                continue
+            }
+            var changed = false
+            for field in fields {
+                let member = field.name
+                guard let previous = base[member], let a = current[member], let b = incoming[member] else {
+                    throw LibraryError("Unsupported baseline for \(kind.rawValue) \(member).")
+                }
+                if a == b { continue }
+                let removedNodes = a == previous && (member == "data" || member == "shaderGraph")
+                    && !graphNodes(here).isSubset(of:graphNodes(value))
+                if a == previous && !removedNodes { changed = true; continue }
+                let reason = removedNodes ? "Graph nodes removed upstream" : "Edited locally and upstream"
+                let policy = b == previous ? LibraryResolution.local :
+                    try resolve(kind,key.rawValue,label,member,reason,[previous,a,b])
+                if policy == .local { field.retain(&value,here); kept += 1 } else { changed = true }
+            }
+            if changed { local[key] = value; updated += 1 }
+        }
+    }
+}
+
+public enum LibraryService {
+    public static func prepare(_ mode: LibraryImport, source: DocumentSnapshot, path: String,
+                               destination: DocumentSnapshot,
+                               resolutions: [String:LibraryResolution] = [:]) throws -> LibraryPlan {
+        guard source.documentID != destination.documentID, !source.isReadOnly, source.repairIssues.isEmpty,
+              !destination.isReadOnly else { throw LibraryError("Choose a different, complete and readable source package.") }
+        try source.validateLibraryClosure()
+        try destination.validateLibraryClosure()
+        guard source.unknownOptionalJSON.keys.allSatisfy({ $0 == "manifest:sourceInventory" }) else {
+            throw LibraryError("This source has unknown fields. Upgrade the reader before importing it.")
+        }
+        guard source.libraryLinks.isEmpty else { throw LibraryError("Make nested links local before using this source as a library.") }
+        let hash = source.semanticHash()
+        var link: LibraryLink
+        let label: String
+        let append: Bool
+        switch mode {
+        case .resync(let id):
+            guard let existing = destination.libraryLinks.first(where:{ $0.id == id }), existing.sourceID == source.documentID else {
+                throw LibraryError("The source identity changed. Reconnect the matching library document.")
+            }
+            guard !existing.pinned || (existing.sourceHash == hash && existing.generation == source.generation) else {
+                throw LibraryError("Unpin this version before loading upstream changes.")
+            }
+            guard existing.generation <= source.generation else { throw LibraryError("The selected library generation is older than this shot.") }
+            link = existing
+            label = "Resync Library"
+            append = false
+        case .append, .link:
+            if case .append = mode { append = true } else { append = false }
+            if !append && destination.libraryLinks.contains(where:{ $0.sourceID == source.documentID }) {
+                throw LibraryError("Already linked. Resync the existing link or append an independent copy.")
+            }
+            link = LibraryLink(id:UUID(),sourceID:source.documentID,name:source.name,path:path,
+                               generation:source.generation,sourceHash:hash,pinned:false,packed:false,records:[])
+            label = append ? "Append Library" : "Link Library"
+        }
+        let ns = LibraryNamespace(link.id)
+        var merge = LibraryMerge(ns:ns,old:link.records,choices:resolutions)
+        var target = destination
+        let root = destination.rootCollectionID
+        try merge.merge(.collection,remote:source.collections,local:&target.collections,fields:[
+            .init("name",\.name),.init("parent",\.parentID),.init("viewport",\.viewportVisible),
+            .init("render",\.renderVisible),.init("locked",\.locked)
+        ],name:{ $0.name }) { node,_ in
+            var value = try ns.remap(node)
+            if node.id == source.rootCollectionID { value.parentID = root; value.name = source.name }
+            return value
+        }
+        try merge.merge(.object,remote:source.objects,local:&target.objects,fields:[
+            .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
+            .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
+            .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
+            .init("locked",\.locked),.init("constraints",\.constraints),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind })
+        ],name:{ $0.name }) { value,_ in try ns.remap(value) }
+        try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
+            .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
+            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring)
+        ],name:{ $0.name }) { value,_ in try ns.remap(value) }
+        try merge.merge(.action,remote:source.clips,local:&target.clips,fields:[
+            .init("name",\.name),.init("FPS",\.fps),.init("start",\.startFrame),.init("end",\.endFrame),
+            .init("terminal",\.terminalKeyFrame),.init("tracks",\.tracks),.init("action",\.action)
+        ],name:{ $0.name }) { value,_ in try ns.remap(value) }
+        try merge.merge(.groom,remote:source.grooms,local:&target.grooms,fields:[
+            .init("guides",hash:{ LibraryCoding.digest($0.encoded()) })
+        ],name:{ _ in "Groom guides" }) { value,_ in value }
+
+        let remote = try Dictionary(uniqueKeysWithValues:source.meshes.keys.map { id in
+            (id,try MeshBundle(source,id,as:ns.map(id)))
+        })
+        var local = try Dictionary(uniqueKeysWithValues:destination.meshes.keys.map { id in
+            (id,try MeshBundle(destination,id))
+        })
+        try merge.merge(.mesh,remote:remote,local:&local,fields:[
+            .init("geometry",hash:{ try $0.hash() },retain:{ row,local in
+                let name = row.name; row = local; row.name = name
+            }),.init("name",\.name)
+        ],name:{ $0.name ?? "Mesh" }) { value,_ in value }
+        target.meshes = local.mapValues(\.mesh)
+        target.meshNames = local.compactMapValues(\.name)
+        target.sculpts = local.compactMapValues(\.sculpt)
+        target.geometrySources = local.compactMapValues(\.geometry)
+        try merge.merge(.image,remote:source.images,local:&target.images,fields:[
+            .init("content",hash:{ LibraryCoding.digest(Data($0.sha256.utf8)) },retain:{ image,local in
+                let name = image.name; image = local; image.name = name
+            }),.init("name",\.name)
+        ],name:{ $0.name }) { image,id in
+            ImageResource(id:id,name:image.name,sha256:image.sha256,format:image.format,width:image.width,
+                          height:image.height,encodedBytes:image.encodedBytes)
+        }
+        try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
+                        name:{ $0.name }) { value,_ in try ns.remap(value) }
+        try merge.properties(source:source,destination:&target,link:link)
+        try merge.scenes(source:source,destination:&target)
+        target.rebuildLibraryOrder(source:source,namespace:ns)
+        if !append {
+            link.generation = source.generation
+            link.path = path
+            link.packed = false
+            link.sourceHash = hash
+            link.name = source.name
+            link.records = merge.records
+            target.libraryLinks.removeAll { $0.id == link.id }
+            target.libraryLinks.append(link)
+            target.libraryLinks.sort { $0.id.uuidString < $1.id.uuidString }
+            try target.validateLibraryLinks()
+        }
+        if merge.conflicts.isEmpty {
+            try validateSkinOrders(local:destination,source:source,merged:target,ns:ns)
+            try target.validateLibraryClosure()
+        }
+        let changes = LibraryChange(added:merge.added,updated:merge.updated,removed:merge.removed,retainedOverrides:merge.kept)
+        return LibraryPlan(conflicts:merge.conflicts,changes:changes,sourceID:source.documentID,
+                           sourceGeneration:source.generation,sourceHash:hash,linkID:append ? nil : link.id,
+                           transition:.init(before:destination,after:target,label:label))
+    }
+
+    private static var materialFields: [Field<MaterialResource>] { [
+        .init("name",\.name),
+        .init("baseColorFactor",\.baseColorFactor),
+        .init("metallicFactor",\.metallicFactor),
+        .init("roughnessFactor",\.roughnessFactor),
+        .init("normalScale",\.normalScale),
+        .init("occlusionStrength",\.occlusionStrength),
+        .init("emissiveFactor",\.emissiveFactor),
+        .init("doubleSided",\.doubleSided),
+        .init("alphaMode",\.alphaMode),
+        .init("baseColorTexture",\.baseColorTexture),
+        .init("metallicRoughnessTexture",\.metallicRoughnessTexture),
+        .init("normalTexture",\.normalTexture),
+        .init("occlusionTexture",\.occlusionTexture),
+        .init("emissiveTexture",\.emissiveTexture),
+        .init("clearcoatFactor",\.clearcoatFactor),
+        .init("clearcoatRoughness",\.clearcoatRoughness),
+        .init("sheenColor",\.sheenColor),
+        .init("sheenRoughness",\.sheenRoughness),
+        .init("transmissionFactor",\.transmissionFactor),
+        .init("ior",\.ior),
+        .init("dispersion",\.dispersion),
+        .init("iridescenceFactor",\.iridescenceFactor),
+        .init("iridescenceThicknessNM",\.iridescenceThicknessNM),
+        .init("surfacePattern",\.surfacePattern),
+        .init("patternScale",\.patternScale),
+        .init("subsurfaceFactor",\.subsurfaceFactor),
+        .init("subsurfaceColor",\.subsurfaceColor),
+        .init("anisotropy",\.anisotropy),
+        .init("volumeDensity",\.volumeDensity),
+        .init("hairRoughness",\.hairRoughness),
+        .init("shaderGraph",\.shaderGraph),
+    ] }
+}
+
+private extension LibraryMerge {
+    mutating func properties(source: DocumentSnapshot, destination: inout DocumentSnapshot, link: LibraryLink) throws {
+        var owners = Set<UUID>()
+        for item in old where [.object,.rig,.material].contains(item.kind) { owners.insert(item.localID) }
+        let all = destination.propertyAnimation ?? PropertyAnimation()
+        func split(_ included: Bool) -> PropertyAnimation {
+            .init(curves:all.curves.filter { owners.contains($0.target.owner) == included },
+                  drivers:all.drivers.filter { owners.contains($0.target.owner) == included },
+                  custom:all.custom.filter { owners.contains($0.path.owner) == included })
+        }
+        let incoming = ns.remap(source.propertyAnimation ?? .init())
+        let ours = split(true)
+        let root = DocumentID(link.id)
+        var local = ours.isEmpty ? [:] : [root:ours]
+        try merge(.properties,remote:incoming.isEmpty ? [:] : [root:incoming],local:&local,fields:[
+            .init("curves",\.curves),.init("drivers",\.drivers),.init("custom",\.custom)
+        ],name:{ _ in "Property animation" }) { value,_ in value }
+        var result = split(false)
+        if let item = local[root] {
+            result.curves += item.curves
+            result.drivers += item.drivers
+            result.custom += item.custom
+        }
+        destination.propertyAnimation = result.isEmpty ? nil : result
+    }
+
+    mutating func scenes(source: DocumentSnapshot,destination: inout DocumentSnapshot) throws {
+        let values = source.sceneLayout?.scenes ?? []
+        guard !values.isEmpty || old.contains(where: { $0.kind == .scene }) else { return }
+        let mapper = ns
+        let before = destination.editableSceneLayout()
+        var local = Dictionary(uniqueKeysWithValues:before.scenes.map { ($0.id,$0) })
+        try merge(.scene,remote:Dictionary(uniqueKeysWithValues:values.map { ($0.id,$0) }),local:&local,fields:[
+            .init("name",\.name),
+            .init("placements",hash:{ try stableDictionary($0.placements) },retain:{ $0.placements = $1.placements }),
+            .init("layers",hash:stableLayers,retain:{ $0.layers = $1.layers }),.init("active layer",\.activeLayerID)
+        ],name:{ $0.name }) { scene,id in
+            let layers = scene.layers.map { layer in
+                SceneViewLayer(id:mapper.map(layer.id),name:layer.name,
+                    collections:Dictionary(uniqueKeysWithValues:layer.collections.map { (mapper.map($0.key),$0.value) }),
+                    isolatedCollectionID:layer.isolatedCollectionID.map(mapper.map))
+            }
+            let placements = Dictionary(uniqueKeysWithValues:scene.placements.map { (mapper.map($0.key),$0.value) })
+            var item = SceneDefinition(id:id,name:scene.name,placements:placements)
+            item.layers = layers
+            item.activeLayerID = mapper.map(scene.activeLayerID)
+            return item
+        }
+        var after = before
+        let initial = Set(before.scenes.map(\.id))
+        let order = before.scenes.map(\.id) + values.map { ns.map($0.id) }.filter { !initial.contains($0) }
+        after.scenes = order.compactMap { local[$0] }
+        destination.sceneLayout = after
+    }
+}
+
+private extension DocumentSnapshot {
+    mutating func rebuildLibraryOrder(source: DocumentSnapshot,namespace: LibraryNamespace) {
+        let present = Set(objectOrder)
+        objectOrder = objectOrder.filter { objects[$0] != nil }
+        objectOrder += source.objectOrder.map(namespace.map).filter { !present.contains($0) && objects[$0] != nil }
+        let membership = Dictionary(grouping:objectOrder,by:{ objects[$0]!.collectionID })
+        let descendants = Dictionary(grouping:collections.values.filter { $0.parentID != nil },by:{ $0.parentID! })
+        for (id, var node) in collections {
+            let children = descendants[id]?.map(\.id) ?? []
+            let old = Set(node.childCollectionIDs)
+            node.childCollectionIDs = node.childCollectionIDs.filter { collections[$0]?.parentID == id }
+            node.childCollectionIDs += children.filter { !old.contains($0) }.sorted()
+            let previous = Set(node.objectIDs)
+            node.objectIDs = node.objectIDs.filter { objects[$0]?.collectionID == id }
+            node.objectIDs += (membership[id] ?? []).filter { !previous.contains($0) }
+            collections[id] = node
+        }
+    }
+}
+
+private func meshObjectDigest(_ object: SceneObject) throws -> String {
+    guard case .mesh(var mesh) = object.kind else { return LibraryCoding.digest(try LibraryCoding.data(object.kind)) }
+    var parts = [String]()
+    if let skin = mesh.skinBinding {
+        let stable = Dictionary(uniqueKeysWithValues:skin.vertexWeights.map { (String($0.key),$0.value) })
+        parts.append(try LibraryCoding.digest(LibraryCoding.data(stable)))
+        mesh.skinBinding?.vertexWeights = [:]
+    }
+    if !mesh.shapeKeys.isEmpty {
+        var shapes = mesh.shapeKeys
+        for index in shapes.indices {
+            let stable = Dictionary(uniqueKeysWithValues:shapes[index].vertexDeltas.map { (String($0.key),$0.value) })
+            parts.append(try LibraryCoding.digest(LibraryCoding.data(stable)))
+            shapes[index].vertexDeltas = [:]
+        }
+        mesh.shapeKeys = shapes
+    }
+    parts.append(try LibraryCoding.digest(LibraryCoding.data(mesh)))
+    return LibraryCoding.digest(try LibraryCoding.data(parts))
+}
+
+
+// Skin influences contain array indices. A merged binding must refer to the
+// same joint IDs in at least one of its originating rigs, even when the new
+// rig contains the same number of joints.
+private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapshot,
+                                merged: DocumentSnapshot, ns: LibraryNamespace) throws {
+    let lookup = Dictionary(uniqueKeysWithValues:source.objects.keys.map { (ns.map($0),$0) })
+    for (id,object) in merged.objects {
+        guard let skin = object.kind.meshData?.skinBinding,
+              let rig = merged.skeletons[skin.skeletonID] else { continue }
+        let joints = rig.joints.map(\.id)
+        let here = local.objects[id]?.kind.meshData?.skinBinding
+        let oldOrder = local.skeletons[skin.skeletonID]?.joints.map(\.id)
+        if skin == here, oldOrder == joints { continue }
+        if let remoteID = lookup[id], let incoming = source.objects[remoteID]?.kind.meshData?.skinBinding,
+           ns.map(incoming.skeletonID) == skin.skeletonID, incoming.vertexWeights == skin.vertexWeights,
+           source.skeletons[incoming.skeletonID]?.joints.map(\.id) == joints {
+            // An identical array of weights cannot reliably describe a
+            // reordered rig. Require a rebind before accepting that update.
+            if let oldOrder, here == skin, oldOrder != joints {
+                for influence in skin.vertexWeights.values {
+                    for index in 0..<4 where influence.weights[index] > 0 {
+                        let joint = Int(influence.jointIndices[index])
+                        guard oldOrder.indices.contains(joint), joints.indices.contains(joint),
+                              oldOrder[joint] == joints[joint] else {
+                            throw LibraryError("Joint order changed under existing weights for \(object.name). Rebind the upstream rig.")
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        throw LibraryError("Mixed rig and weight revisions for \(object.name). Resolve the rig and mesh together.")
+    }
+}
+
+
+private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
+    var ids = Set<[String]>()
+    if let graph = (resource as? SceneObject)?.kind.meshData?.geometryGraph {
+        for node in graph.nodes {
+            let key = node.id.uuidString
+            ids.insert([key])
+            if let fields = node.fields {
+                for field in fields.nodes { ids.insert([key,field.id]) }
+                for group in fields.groups {
+                    for field in group.nodes { ids.insert([key,group.id,field.id]) }
+                }
+            }
+        }
+    }
+    if let graph = (resource as? MaterialResource)?.shaderGraph {
+        for node in graph.nodes { ids.insert(["shader",node.id.uuidString]) }
+        if let program = graph.program {
+            for node in program.nodes { ids.insert(["program",node.id]) }
+            for group in program.groups {
+                for node in group.nodes { ids.insert(["program",group.id,node.id]) }
+            }
+        }
+    }
+    return ids
+}

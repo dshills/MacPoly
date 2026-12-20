@@ -1,31 +1,36 @@
-# Third-Party Notices & Dependency Policy
+# Third-party notices and dependency policy
 
-**Product:** MacPoly 1.0 (`MacPoly.app` and bundled `macpoly` CLI)
-**Baseline:** 1.0 · **Policy Reference:** `SPEC.md` (`ARCH-01`, `SHIP-01`)
+MacPoly.app and its bundled macpoly CLI include a third-party source component in PolyGeometry. They use Apple system libraries and frameworks on macOS 15 and later, including AppKit, Metal, ImageIO, AVFoundation, Accelerate, CryptoKit, zlib and libc++. No separate codec installation is required. The optional Blender test tools, Python integration clients and external applications are distributed separately.
 
----
+## 1. Bundled components
 
-## 1. Runtime Dependencies: Zero External Third-Party Libraries
+### meshoptimizer v1.3
 
-MacPoly 1.0 ships with **zero external third-party runtime dependencies**.
+MacPoly imports compressed glTF buffers with the codec subset of meshoptimizer by Arseny Kapoulkine. The [source record](third-party/meshoptimizer/PROVENANCE.md) identifies upstream commit `9e1f07b159d3cb777f1c67ed31fc11fd117986f4`, the archive digest and the selected files.
 
-Both `MacPoly.app` and the bundled `macpoly` command-line executable link exclusively against first-party MacPoly source modules (`PolyGeometry`, `PolyCore`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, `PolyMetal`, `PolyJobs`, `MacPoly`, `MacPolyCLI`) and standard **Apple macOS system frameworks & libraries** provided by macOS 15.0+:
+```text
+MIT License
 
-- `AppKit.framework`
-- `SwiftUI.framework`
-- `Foundation.framework`
-- `Metal.framework`
-- `MetalKit.framework`
-- `CoreGraphics.framework`
-- `ImageIO.framework`
-- `CryptoKit.framework`
-- `UniformTypeIdentifiers.framework`
-- `simd` / `Accelerate` (Apple system headers)
-- `libc++` (Apple LLVM C++20 standard library)
+Copyright (c) 2016-2026 Arseny Kapoulkine
 
-No third-party dynamic libraries, static libraries, embedded scripting runtimes (e.g., Python), or external rendering engines (e.g., Blender) are bundled in the MacPoly distribution disk image.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
----
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## 2. Build & Development Tools (Not Bundled at Runtime)
 
@@ -81,7 +86,7 @@ None of these tools are required to install or run MacPoly, and none of their so
 
 ## 3. Policy for Future Third-Party Dependency Adoption (`ARCH-01`)
 
-If a future milestone or post-1.0 release adopts a third-party library (for example, a sparse linear solver or exact Boolean predicate kernel inside `PolyGeometry`), it MUST satisfy all of the following before merging:
+Each new bundled dependency must satisfy the following requirements before merging.
 
 1. **Version Pinning:** Pin an exact release tag and commit/archive SHA-256 digest.
 2. **License Compatibility:** Confirm compatibility with closed/direct-download notarized macOS distribution (permissive licenses such as MIT, BSD, Apache 2.0, Zlib, or MPL-2.0 with compliance). Reject copyleft licenses incompatible with the distribution model.

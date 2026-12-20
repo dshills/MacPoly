@@ -530,6 +530,35 @@ public enum OBJExchange {
         return report
     }
 
+    public static func preflightWithMaterials(snapshot: DocumentSnapshot,
+                                              options: OBJExportOptions = .init()) -> ExchangeConversionReport {
+        var report = preflightOBJExport(snapshot: snapshot, options: options)
+        for i in report.losses.indices where report.losses[i].code == .materials &&
+            report.losses[i].message.hasPrefix("Single-file OBJ") {
+            report.losses[i] = .init(code: .materials,
+                message: "MTL retains diffuse color, opacity, Pr, Pm and the primary PNG or JPEG diffuse map. Other nodes, UDIM, alpha cutoffs and placement colors are omitted.",
+                affectedEntities: report.losses[i].affectedEntities)
+        }
+        return report
+    }
+
+    public static func exportWithMaterials(snapshot: DocumentSnapshot, to file: URL,
+                                           options: OBJExportOptions = .init(),
+                                           overwrite: Bool = false) throws -> ExchangeConversionReport {
+        let report = preflightWithMaterials(snapshot: snapshot, options: options)
+        guard !report.isBlocked else { throw ExchangeError.blocked(report) }
+        let missing = report.requiredLossCodes.subtracting(options.approvedLosses)
+        guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }
+        let plan = prepareOBJExportPlan(snapshot: snapshot, options: options)
+        let output = try ExchangeFiles(file)
+        let ids = Set(plan.exportedMeshIDs.flatMap { snapshot.objects[$0]?.kind.meshData?.materialSlots.compactMap { $0 } ?? [] })
+        let resources = try OBJMaterials.assets(ids, snapshot: snapshot)
+        let text = encodeOBJ(snapshot: snapshot, plan: plan, profile: options.axisProfile,
+                             library: output.prefix + "Scene.mtl")
+        try output.publish(Data(text.utf8), resources: resources, overwrite: overwrite)
+        return report
+    }
+
     private static func prepareOBJExportPlan(
         snapshot: DocumentSnapshot,
         options: OBJExportOptions
@@ -765,6 +794,7 @@ public enum OBJExchange {
             )
         }
 
+        ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
         let report = ExchangeConversionReport(
             losses: losses,
             informationalNotes: informationalNotes,
@@ -778,7 +808,8 @@ public enum OBJExchange {
     private static func encodeOBJ(
         snapshot: DocumentSnapshot,
         plan: OBJExportPlan,
-        profile: OBJAxisProfile
+        profile: OBJAxisProfile,
+        library: String? = nil
     ) -> String {
         let instancesByID = Dictionary(uniqueKeysWithValues: plan.packet.instances.map { ($0.objectID, $0) })
         var lines: [String] = []
@@ -786,9 +817,10 @@ public enum OBJExchange {
         lines.append("# Units: \(profile.sourceUnit.rawValue), Up-Axis: +\(profile.upAxis.rawValue.uppercased())")
 
         var nameAllocator = UniqueNameAllocator()
+        if let library { lines.append("mtllib " + library) }
         var globalVertexOffset = 1 // 1-based Wavefront OBJ indexing
 
-        func write(_ name: String, mesh: EvaluatedRenderMesh, worldMatrix: simd_double4x4) {
+        func write(_ name: String, mesh: EvaluatedRenderMesh, slots: [MaterialID?], worldMatrix: simd_double4x4) {
             let dm = mesh.displayMesh
             let vertices = dm.vertices
             let indices = dm.indices
@@ -824,7 +856,16 @@ public enum OBJExchange {
 
             // Write triangles, reversing winding when det(worldMatrix3x3) < 0 (T09!)
             let triCount = indices.count / 3
+            var bindings = [Int: String]()
+            if library != nil {
+                for submesh in dm.submeshes {
+                    let index = Int(submesh.materialSlot)
+                    let id = slots.indices.contains(index) ? slots[index] : nil
+                    bindings[Int(submesh.indexOffset) / 3] = id.map { OBJMaterials.name($0, in: snapshot) } ?? "Default"
+                }
+            }
             for t in 0..<triCount {
+                if let binding = bindings[t] { lines.append("usemtl " + binding) }
                 let a = Int(indices[t * 3]) + globalVertexOffset
                 let b = Int(indices[t * 3 + 1]) + globalVertexOffset
                 let c = Int(indices[t * 3 + 2]) + globalVertexOffset
@@ -841,13 +882,13 @@ public enum OBJExchange {
         let batches = Dictionary(grouping: plan.packet.instanceBatches, by: { $0.prototype.objectID })
         for oid in plan.exportedMeshIDs {
             if let inst = instancesByID[oid], let mesh = plan.packet.meshes[inst.contentKey] {
-                write(inst.name, mesh: mesh, worldMatrix: inst.worldMatrix)
+                write(inst.name, mesh: mesh, slots: inst.materialSlots, worldMatrix: inst.worldMatrix)
             }
             for batch in batches[oid] ?? [] {
                 let host = batch.prototype
                 guard let mesh = plan.packet.meshes[host.contentKey] else { continue }
                 for p in batch.placements {
-                    write("\(host.name)_\(p.stableID)", mesh: mesh,
+                    write("\(host.name)_\(p.stableID)", mesh: mesh, slots: host.materialSlots,
                           worldMatrix: host.worldMatrix * p.localMatrix.placementMatrix)
                 }
             }

@@ -6,6 +6,7 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case assetLibraries = "asset-libraries.v1"
     case drawing = "drawing.v1"
     case tracking = "tracking.v1"
     case sequenceTimeline = "sequence-timeline.v1"
@@ -28,6 +29,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .assetLibraries: return "1.11.0"
         case .drawing: return "1.10.0"
         case .tracking: return "1.10.0"
         case .sequenceTimeline: return "1.10.0"
@@ -45,6 +47,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .drawing: return "Keep drawing layers, stroke timing and pressure."
         case .tracking: return "Keep calibrated markers, masks and camera tracking."
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
@@ -88,6 +91,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if !snapshot.libraryLinks.isEmpty {
+            for link in snapshot.libraryLinks { try link.validate() }
+            features.append(.assetLibraries)
+        }
         if let resource = snapshot.drawing {
             try resource.validate()
             features.append(.drawing)

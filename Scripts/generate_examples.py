@@ -303,7 +303,7 @@ def build_scifi_spacecraft():
         ("camera_frame_subject", {"name": "InterceptorCam", "azimuthDegrees": 42.0, "elevationDegrees": 26.0, "focalLengthMM": 50.0, "distanceScale": 2.65}),
         ("scene_save", {"path": macpoly_path}),
         ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("export_stl", {"outputPath": stl_path, "unitScale": 40.0, "ascii": False}),
+        ("export_stl", {"outputPath": stl_path, "unitScale": 40.0, "ascii": False, "allowLoss": ["all"], "overwrite": True}),
         ("render_frame", {"engine": "pathtracer", "camera": "InterceptorCam", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("SciFiSpacecraft", calls)

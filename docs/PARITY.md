@@ -513,3 +513,33 @@ bash Scripts/Parity/signal.sh "$d" Release export
 ### Regression and rerun
 
 The first complete run exhausted a Debug MCP worker stack when a studio-stage batch called the full reducer recursively. Nested operations now execute in order through an iterative transaction wrapper. A 128-level test checks rollback, ordering, one revision and one-step undo. The isolated studio-stage case and the full rerun passed, with 464 distinct native tests and 40 Python tests. The rebuilt Release CLI reproduced all 24 revised insert frames byte for byte.
+
+## P14 · Asset libraries and exchange
+
+[Summit still](milestones/P14-Summit.png) · [Crossing film](milestones/P14-Summit.mp4) · [packed shot](milestones/P14-Summit.macpoly) · [editable source](milestones/P14-Cabin.macpoly) · [GLB](milestones/P14-Cabin.glb) · [USDZ](milestones/P14-Cabin.usdz)
+
+The red gondola links to the cabin library. Changing the paint finish in both places produces a conflict. Choosing the local roughness (0.16) still brings in the upstream metallic factor (0.27). The yellow car is an appended copy that can be repainted independently. Both travel on their own cables in the 272-object shot. To continue updating the red cabin, relink the packed shot to the supplied source package.
+
+* [Library operations and offline verification](PARITY_LIBRARIES.md) cover the animated, textured rig in two linked shots and an independent append. Both offline passes used the same macOS account, the second in a new process with an empty home directory. A clean account remains unverified.
+* [Primary exchange](PARITY_EXCHANGE.md) and [additional formats](PARITY_ADDITIONAL_FORMATS.md) specify imported and exported fields separately. Library editing data stays in the native shot. With approval for hierarchy loss withheld, twelve available writers reported the lost links and preserved the original destination. The unconfigured OpenVDB profile blocked the request outright. The separate grid test supplies an OpenVDB runtime.
+* Blender 5.3.0 read 52 parts and 18,432 vertices in each cabin. World extents measured 1.452 × 0.932 × 1.77524 m. The GLB and USDZ extents differed by at most 0.00000006 m. OpenUSD counted all 52 meshes and usdchecker accepted the archive. This measures the cabin alone. The landscape, animation and live link are available in the packed shot.
+
+Reproduce with the Release tools and a new working directory.
+
+```sh
+d=$(mktemp -d)
+bin=.build/DerivedData/Build/Products/Release/macpoly
+bash Scripts/Parity/summit.sh "$d/Summit" Release 96
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/summit_verify.py -- "$d/Summit"
+python3 Scripts/Parity/linked_exports.py "$bin" "$d/Summit/Summit.macpoly"
+bash Scripts/Parity/exchange_profiles.sh "$d/profiles" Release
+python3 Scripts/Parity/additional_formats.py --output "$d/additional.json"
+```
+
+### Reruns and limits
+
+Two Debug Windmill runs exhausted the cooperative worker stack, first entering the reducer and then during material comparison. Library transitions now store both snapshots indirectly. Six command families have independent stack frames with one exhaustive dispatcher, change set and undo boundary. The focused Windmill rerun, all 485 distinct native tests, 40 Python checks and the Release benchmark passed. The CLI now checks joint animation targets against skeletons. Medusa reopened without the previous false missing-target diagnostics.
+
+Run `bash Scripts/Parity/exchange_regression.sh "$d/regression"` for the earlier character, texture and placement cases. The placement position error across three frames stayed below 0.00000048 m. All 200 independent texel samples matched. The 120-joint export had 112 moving joints, eight shape keys and a maximum surface discrepancy of 0.001216 mm across 9,344 samples.
+
+Summit rendered at 1600 × 1000 with 192 samples, six bounces and 54 Metal tiles with no retries. The 1280 × 800 raster movie had 96 distinct decoded frames at 24 fps. This example and the exchange probes exercise the named subsets. Clean-account recovery, every externally authored field and the broader application inventory remain open under Q29 and Q30.

@@ -259,6 +259,7 @@ public enum USDExporter {
             }
         }
 
+        ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,

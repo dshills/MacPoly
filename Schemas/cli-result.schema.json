@@ -26,6 +26,7 @@
       "enum": [
         "validate",
         "inspect",
+        "exchange",
         "export",
         "render"
       ]
@@ -77,6 +78,7 @@
       "oneOf": [
         { "$ref": "#/$defs/validateResult" },
         { "$ref": "#/$defs/inspectResult" },
+        { "$ref": "#/$defs/exchangeResult" },
         { "$ref": "#/$defs/exportResult" },
         { "$ref": "#/$defs/renderResult" },
         { "$ref": "#/$defs/deliveryResult" },
@@ -167,7 +169,7 @@
           "description": "Artifact category.",
           "type": "string",
           "enum": [
-            "glb",
+            "glb", "gltf", "usd", "usda", "usdc", "usdz", "stl", "ply", "abc", "fbx", "svg", "vdb", "macpoly", "tiff", "mov", "mp4",
             "obj",
             "png",
             "exr",
@@ -408,6 +410,36 @@
         "semanticHash": { "$ref": "#/$defs/sha256Hex" }
       },
       "additionalProperties": true
+    },
+    "exchangeResult": {
+      "type": "object",
+      "required": ["kind", "operation", "profiles"],
+      "properties": {
+        "kind": { "const": "exchange" },
+        "operation": { "enum": ["profiles", "preflight", "export", "import"] },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["version", "format", "direction", "units", "axes", "available", "capabilities", "notes"],
+            "properties": {
+              "version": { "const": 1 },
+              "format": { "type": "string" },
+              "direction": { "enum": ["read", "write"] },
+              "units": { "type": "string" }, "axes": { "type": "string" },
+              "available": { "type": "boolean" },
+              "capabilities": { "type": "object", "additionalProperties": { "enum": ["unsupported", "partial", "native"] } },
+              "notes": { "type": "array", "items": { "type": "string" } }
+            },
+            "additionalProperties": false
+          }
+        },
+        "report": {
+          "type": "object",
+          "required": ["losses", "informationalNotes", "warnings", "errors", "requiredLossCodes", "isBlocked"]
+        }
+      },
+      "additionalProperties": false
     },
     "exportResult": {
       "type": "object",

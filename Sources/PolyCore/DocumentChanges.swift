@@ -191,6 +191,9 @@ public struct DocumentChangeSet: Sendable {
             record(.object, id.rawValue, .geometry, .topology)
             record(.object, id.rawValue, .bindings, .bindings)
         }
+        if old.libraryLinks != new.libraryLinks {
+            record(.document,documentID.rawValue,.identity,.metadata)
+        }
         if old.sceneLayout != new.sceneLayout {
             record(.document, documentID.rawValue, .hierarchy, .hierarchy)
             domains.formUnion([.transforms, .visibility, .camera])

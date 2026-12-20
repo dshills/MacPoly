@@ -121,6 +121,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
   Returning all four views in one compact image lets vision-capable AI agents immediately verify silhouette, proportions, alignment, floating parts, and lighting in a single round-trip.
 
 ### Interchange, 3D Printing (STL), Round-Trip USDZ & One-Click Asset Delivery (V1.7–V2.8)
+- **STL approvals**. Pass `allowLoss` to `export_stl` only for the omissions you accept. A missing approval returns `UNAPPROVED_EXCHANGE_LOSS` with the required codes before output changes. Existing files require `overwrite: true`. An unstyled triangle mesh in an empty transparent scene requires no loss approval. See [exchange profiles](PARITY_ADDITIONAL_FORMATS.md).
 - **Export, Import & 3D Print Prep:** Export `.glb` (with skins & morph targets), `.obj`, **Binary/ASCII millimeter `.stl` (`export_stl`)**, or 64-byte-aligned Apple Quick Look / RealityKit `.usdz` / `.usda` (`export_usdz`), **round-trip import `.stl` with automatic spatial vertex welding (`import_stl`)** and `.usdz`/`.usda` (`import_usdz`), run **`scene_print_prep_check`** to inspect watertightness, build-plate fit (mm), exact volume (cm³), and estimated PLA filament weight (g), or invoke **`deliver_asset_package`** to atomically produce `.glb`, `.usdz`, `.obj`, a 2×2 multiview contact sheet PNG (with inline base64 preview), and a SHA-256 checksummed `delivery-manifest.json` in one call!
 
 ---

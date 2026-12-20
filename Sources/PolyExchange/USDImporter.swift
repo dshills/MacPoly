@@ -33,6 +33,7 @@ public enum USDImporter {
     public static func importUSDZ(data: Data, name: String = "Imported USDZ") throws -> USDImportResult {
         let files = try extractUncompressedZIP(data: data)
         guard let usdaEntry = files.first(where: { $0.key.lowercased().hasSuffix(".usda") }),
+              files.keys.filter({ $0.lowercased().hasSuffix(".usda") }).count == 1,
               let usdaText = String(data: usdaEntry.value, encoding: .utf8) else {
             throw ExchangeError.unsupportedFeature(
                 "USDZ archive does not contain an ASCII .usda root layer (binary Crate .usdc layers require conversion to .usda)."
@@ -77,10 +78,15 @@ public enum USDImporter {
                 throw ExchangeError.invalidInput("Truncated ZIP entry at offset \(offset).")
             }
             let nameData = data.subdata(in: nameStart..<(nameStart + nameLen))
-            let fileName = String(data: nameData, encoding: .utf8) ?? "entry_\(offset)"
-            if compMethod == 0 {
-                result[fileName] = data.subdata(in: dataStart..<dataEnd)
+            let payload = data.subdata(in: dataStart..<dataEnd)
+            guard let fileName = String(data: nameData, encoding: .utf8), !fileName.contains("\\"),
+                  fileName.split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != ".." && $0 != "." }),
+                  result[fileName] == nil, result.count < 4096, compMethod == 0,
+                  readU16(offset + 6) & 9 == 0, Int(readU32(offset + 22)) == compSize,
+                  USDZArchiveWriter.computeCRC32(payload) == readU32(offset + 14) else {
+                throw ExchangeError.invalidInput("Invalid, compressed or damaged USDZ entry.")
             }
+            result[fileName] = payload
             offset = dataEnd
         }
         return result
@@ -104,7 +110,7 @@ public enum USDImporter {
         }
     }
 
-    private static func parseUSDA(
+    static func parseUSDA(
         text: String,
         embeddedFiles: [String: Data],
         name: String
@@ -138,6 +144,7 @@ public enum USDImporter {
             }
 
             if trimmed.hasPrefix("def ") {
+                guard stack.count < 128 else { throw ExchangeError.invalidInput("USD hierarchy is too deep.") }
                 if let (pType, pName) = parseDefHeader(trimmed) {
                     let parent = stack.last!
                     let fullPath = parent.path.isEmpty ? "/\(pName)" : "\(parent.path)/\(pName)"
@@ -294,6 +301,7 @@ public enum USDImporter {
                 )
             }
             if applyRootUpFix && isZUp {
+                t = SIMD3(t.x, t.z, -t.y)
                 r = (zUpFix * r).normalized() ?? .identity
             }
             return Transform(translation: t, rotation: r, scale: s)

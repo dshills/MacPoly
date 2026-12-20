@@ -105,6 +105,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case help(topic: String?)
     case validate(ValidateOptions)
     case inspect(InspectOptions)
+    case exchange(ExchangeOptions)
     case export(ExportOptions)
     case render(RenderOptions)
     case deliver(DeliveryOptions)
@@ -155,6 +156,9 @@ internal enum CLIArgumentParser {
         case "inspect":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "inspect") }
             return try .inspect(parseInspect(Array(args.dropFirst())))
+        case "exchange":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "exchange") }
+            return try .exchange(ExchangeOptions(Array(args.dropFirst())))
         case "export":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "export") }
             return try .export(parseExport(Array(args.dropFirst())))
@@ -1125,6 +1129,7 @@ internal enum CLIArgumentParser {
               --json                    Emit structured JSON envelope on stdout (progress goes to stderr).
               -h, --help                Show this help message.
             """
+        case "exchange": return ExchangeOptions.help
         case "sequence": return SequenceOptions.help
         case "benchmark":
             return """
@@ -1166,6 +1171,7 @@ internal enum CLIArgumentParser {
               macpoly deliver <job.json> [--resume] [--json]
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
+              macpoly exchange profiles|preflight|export|import [options]
               macpoly sequence <edit.mpsequence> --output <directory> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly fluid <tank|plume|settings.json|file.mpvolume> --output <directory> [options]

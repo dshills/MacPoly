@@ -543,11 +543,23 @@ internal enum ValidateCommand {
                 hasStructuralOrInputError = true
             }
             for track in clip.tracks {
-                if snapshot.objects[track.target.objectID] == nil {
+                let missing: String?
+                switch track.target {
+                case .jointTranslation(let skeleton, let joint), .jointRotation(let skeleton, let joint):
+                    let exists = snapshot.skeletons[skeleton]?.joints.contains { $0.id == joint } == true
+                    missing = exists ? nil : "joint \(joint.uuidString) on skeleton \(skeleton.uuidString)"
+                case .shapeKeyWeight(let object, let shape):
+                    let exists = snapshot.objects[object]?.kind.meshData?.shapeKeys.contains { $0.id == shape } == true
+                    missing = exists ? nil : "shape key \(shape.uuidString) on object \(object.uuidString)"
+                case .objectTranslation(let object), .objectRotation(let object), .objectScale(let object),
+                     .lightIntensity(let object), .cameraFocalLength(let object):
+                    missing = snapshot.objects[object] == nil ? "object \(object.uuidString)" : nil
+                }
+                if let missing {
                     errors.append(CLIDiagnostic(
                         code: "anim.missing_target",
                         severity: .error,
-                        message: "Track \(track.id.uuidString) in clip '\(clip.name)' targets missing object \(track.target.objectID.uuidString).",
+                        message: "Track \(track.id.uuidString) in clip '\(clip.name)' targets missing \(missing).",
                         member: member,
                         entity: track.id.uuidString,
                         suggestedAction: "Remove orphaned animation track."

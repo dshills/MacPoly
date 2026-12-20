@@ -969,6 +969,7 @@ public enum GLBExporter {
             ))
         }
 
+        ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
         let report = ExchangeConversionReport(
             losses: losses,
             informationalNotes: informationalNotes,

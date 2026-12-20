@@ -15,6 +15,14 @@
   ],
   "properties": {
     "sceneLayout": { "$ref": "#/$defs/sceneLayout" },
+    "libraryLinks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "sourceID", "name", "path", "generation", "sourceHash", "pinned", "packed", "records"],
+        "properties": { "generation": { "type": "integer", "minimum": 0 }, "records": { "type": "array" } }
+      }
+    },
     "drawing": {
       "type": "object", "required": ["version", "width", "height", "rate", "start", "end", "layers", "materials"],
       "properties": { "version": { "const": 1 }, "layers": { "type": "array" }, "materials": { "type": "array" } }

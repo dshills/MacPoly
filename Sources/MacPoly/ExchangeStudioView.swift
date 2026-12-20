@@ -1,0 +1,188 @@
+import AppKit
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+import PolyCore
+import PolyExchange
+import PolyStorage
+
+/// An immutable revision is reviewed and written together. Imports publish a
+/// separate, verified native document, preserving IDs, skeletons and animation.
+struct ExchangeStudioView: View {
+    let snapshot: DocumentSnapshot
+    let selection: SelectionState
+    let frame: Int
+    let close: () -> Void
+    @State private var format = ExchangeFormat.gltf
+    @State private var direction = ExchangeDirection.write
+    @State private var sidecars = false
+    @State private var selected = false
+    @State private var pose = false
+    @State private var root: URL?
+    @State private var check: ExchangeConversionReport?
+    @State private var approvals = Set<ExchangeLossCode>()
+    @State private var imported: ExchangeImportResult?
+    @State private var failure: String?
+    @State private var busy = false
+
+    private var profile: ExchangeProfile { ExchangeRegistry.profile(format, direction: direction) }
+    private var needsMTL: Bool { format == .obj && sidecars }
+    private var reviewKey: String { "\(profile.id)/\(needsMTL)/\(selected)/\(pose)/\(root?.path ?? "")" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Picker("Operation", selection: $direction) {
+                    Text("Export").tag(ExchangeDirection.write)
+                    Text("Import").tag(ExchangeDirection.read)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 190)
+                Spacer()
+                Picker("Format", selection: $format) {
+                    ForEach(ExchangeFormat.allCases, id: \.self) { item in
+                        Text(item.rawValue.uppercased()).tag(item)
+                    }
+                }.frame(width: 160)
+            }
+            Text("\(profile.id)   ·   \(profile.units)   ·   \(profile.axes)").font(.subheadline).foregroundStyle(.secondary)
+            ForEach(profile.notes, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+            DisclosureGroup("Supported channels") {
+                ForEach([ExchangeSupport.native,.partial,.unsupported], id: \.rawValue) { status in
+                    LabeledContent(status.rawValue.capitalized) {
+                        Text(ExchangeCapability.allCases.filter { profile[$0] == status }.map(\.rawValue).joined(separator: ", "))
+                            .font(.caption).multilineTextAlignment(.trailing)
+                    }
+                }
+            }
+            Divider()
+            if direction == .write {
+                HStack {
+                    Toggle("Selection only", isOn: $selected).disabled(selection.selectedObjectIDs.isEmpty)
+                    Toggle("Freeze frame \(frame)", isOn: $pose)
+                    if format == .obj { Toggle("Include MTL", isOn: $sidecars) }
+                }
+            } else {
+                Text("Import into a new MacPoly document. Existing files will remain unchanged.").font(.caption)
+                HStack {
+                    Button("Choose Source…", action: readFile).disabled(!profile.available)
+                    if [.obj,.gltf,.usd,.usda,.usdc].contains(format) {
+                        Button("Authorize Folder…", action: chooseRoot)
+                        if let root {
+                            Text(root.path).lineLimit(1).truncationMode(.middle)
+                            Button("Clear") { self.root = nil }
+                        }
+                    }
+                }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let check {
+                        if direction == .read, let imported {
+                            Text("Ready to import \(imported.snapshot.objects.count) objects and \(imported.snapshot.meshes.count) meshes.")
+                        } else if check.losses.isEmpty && !check.isBlocked { Text("No approval required.") }
+                        ForEach(Array(check.errors + check.warnings), id: \.id) { diagnostic in
+                            Text(diagnostic.message).foregroundStyle(diagnostic.severity == .error ? Color.red : .orange)
+                        }
+                        ForEach(ExchangeLossCode.allCases.filter(check.requiredLossCodes.contains), id: \.rawValue) { code in
+                            Toggle("Allow \(code.rawValue) loss", isOn: approval(code)).font(.headline)
+                            ForEach(check.losses.filter { $0.code == code }, id: \.self) { item in
+                                Text(item.message).font(.callout)
+                                if !item.affectedEntities.isEmpty {
+                                    Text(item.affectedEntities.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    } else if direction == .write { ProgressView("Reviewing scene…") }
+                    if let failure { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider()
+            HStack {
+                if busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Close", action: close).keyboardShortcut(.cancelAction)
+                Button(direction == .write ? "Export…" : "Save Imported Copy…", action: publish)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!ready)
+            }
+        }
+        .padding(20).frame(width: 600, height: 555).disabled(busy)
+        .task(id: reviewKey) {
+            failure = nil
+            check = nil
+            imported = nil
+            approvals.removeAll()
+            guard direction == .write else { return }
+            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL
+            let report = await Task.detached { [snapshot] in
+                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl)
+            }.value
+            if !Task.isCancelled { check = report }
+        }
+        .accessibilityIdentifier("macpoly.exchange.profiles")
+    }
+
+    private var ready: Bool {
+        guard profile.available, let check, !check.isBlocked, check.requiredLossCodes.isSubset(of: approvals) else { return false }
+        return direction == .write || imported?.isPartialPreview == false
+    }
+
+    private func approval(_ code: ExchangeLossCode) -> Binding<Bool> {
+        Binding(get: { approvals.contains(code) }, set: { enabled in
+            if enabled { approvals.insert(code) } else { approvals.remove(code) }
+        })
+    }
+
+    private func chooseRoot() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        if panel.runModal() == .OK { root = panel.url }
+    }
+
+    private func readFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: format.rawValue) ?? .data]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        failure = nil
+        imported = nil
+        check = nil
+        busy = true
+        let target = format, folder = root
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await Task.detached { try ExchangeRegistry.read(target, from: url, authorizedRoot: folder) }.value
+                imported = result
+                check = result.report
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
+    private func publish() {
+        guard ready else { return }
+        let panel = NSSavePanel()
+        let ext = direction == .write ? format.rawValue : "macpoly"
+        panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data]
+        panel.nameFieldStringValue = (imported?.snapshot.name ?? snapshot.name) + "." + ext
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        busy = true
+        failure = nil
+        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL
+        let approved = approvals, copy = imported?.snapshot
+        Task {
+            defer { busy = false }
+            do {
+                try await Task.detached { [snapshot] in
+                    if let copy {
+                        try PackageWriter().publishImport(copy, to: url)
+                    } else {
+                        try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
+                            approved: approved, sidecars: mtl, overwrite: true)
+                    }
+                }.value
+                close()
+                if copy != nil { NSWorkspace.shared.open(url) }
+            } catch { failure = error.localizedDescription }
+        }
+    }
+}

@@ -1080,6 +1080,11 @@ PGStatus pg_mesh_auto_repair(
     PGDiagnosticList* outDiagnostics
 );
 
+// Bounded EXT/KHR_meshopt_compression decode. Modes: attributes, triangles,
+// indices. Filters: none, octahedral, quaternion, exponential, color.
+bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, size_t length,
+                       size_t count, size_t stride, uint32_t mode, uint32_t filter);
+
 #ifdef __cplusplus
 }
 #endif

@@ -61,6 +61,9 @@ private func runCLI() -> CLIExitCode {
     case .inspect(let options):
         return InspectCommand.run(options)
 
+    case .exchange(let options):
+        return ExchangeCommand.run(options)
+
     case .export(let options):
         return ExportCommand.run(options)
 

@@ -1380,7 +1380,7 @@ public enum PackageCodec {
     private static let sceneKnownKeys: Set<String> = [
         "drawing", "tracking", "sequenceTimeline",
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "compositeGraph", "propertyAnimation", "filmColor", "calibratedLighting",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1700,6 +1700,12 @@ public enum PackageCodec {
                 return .object(["hostID": .string(host.uuidString), "data": .string(groom.encoded().base64EncodedString())])
             })
         }
+        if !snapshot.libraryLinks.isEmpty {
+            try snapshot.validateLibraryLinks()
+            sceneObj["libraryLinks"] = .array(try snapshot.libraryLinks.map { link in
+                .object(try CanonicalJSONParser.parseObject(data:link.encoded(),memberName:member,limits:limits))
+            })
+        }
         if let layout = snapshot.sceneLayout {
             try layout.validate(collections: snapshot.collections, objects: snapshot.objects)
             sceneObj["sceneLayout"] = .object(try CanonicalJSONParser.parseObject(
@@ -1721,6 +1727,7 @@ public enum PackageCodec {
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
+        let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
         let calibratedLighting: Bool
@@ -2369,6 +2376,21 @@ public enum PackageCodec {
                 grooms[host] = groom
             }
         }
+        var libraryLinks: [LibraryLink] = []
+        if let item = dict["libraryLinks"] {
+            guard let entries = item.arrayValue, entries.count <= 512 else {
+                throw StorageError.schemaValidationFailed(member:member,detail:"Invalid library index.")
+            }
+            for entry in entries {
+                let bytes = try CanonicalJSONEncoder.encode(entry,memberName:member,limits:limits)
+                let link = try JSONDecoder().decode(LibraryLink.self,from:bytes)
+                let canonical = try CanonicalJSONParser.parseObject(data:link.encoded(),memberName:member,limits:limits)
+                if try CanonicalJSONEncoder.encode(.object(canonical),memberName:member,limits:limits) != bytes {
+                    lossless = false
+                }
+                libraryLinks.append(link)
+            }
+        }
         let layout: SceneLayout?
         if let value = dict["sceneLayout"] {
             do {
@@ -2408,6 +2430,7 @@ public enum PackageCodec {
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
+            libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
             compositeGraph: compositeGraph,
@@ -3142,10 +3165,19 @@ public enum PackageCodec {
                       let w3 = wArr[3].doubleValue else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Invalid joint indices or weights for vertex \(k).")
                 }
-                vertexWeights[vid] = VertexSkinInfluence(
+                let weights = SIMD4<Float>(Float(w0),Float(w1),Float(w2),Float(w3))
+                let sum = weights.x + weights.y + weights.z + weights.w
+                guard sum.isFinite else {
+                    throw StorageError.schemaValidationFailed(member:member, detail:"Unrepresentable skin influence.")
+                }
+                var influence = VertexSkinInfluence(
                     jointIndices: SIMD4<UInt16>(UInt16(j0), UInt16(j1), UInt16(j2), UInt16(j3)),
-                    weights: SIMD4<Float>(Float(w0), Float(w1), Float(w2), Float(w3))
+                    weights: weights
                 )
+                // A second normalization of valid Float weights can alternate
+                // between two adjacent values, changing a rig's baseline hash.
+                if weights.min() >= 0, abs(sum - 1) <= 3 * Float.ulpOfOne { influence.weights = weights }
+                vertexWeights[vid] = influence
             }
         }
         return MeshSkinBinding(

@@ -1,0 +1,157 @@
+import Foundation
+import PolyCore
+
+/// Shared by the app, command line and framework clients. A format's declared
+/// ceiling never substitutes for checking the selected scene and pose.
+public enum ExchangeRegistry {
+    public static var profiles: [ExchangeProfile] {
+        ExchangeFormat.allCases.flatMap { format in
+            ExchangeDirection.allCases.map { profile(format, direction: $0) }
+        }
+    }
+
+    public static func profile(_ format: ExchangeFormat, direction: ExchangeDirection) -> ExchangeProfile {
+        let axis = "Right handed, +Y up"
+        switch format {
+        case .glb, .gltf:
+            var partial: Set<ExchangeCapability> = [.normals,.uvSets,.materials,.alpha,.cameras,
+                .animation,.skin,.morph,.instances,.timing]
+            var notes = ["glTF 2.0 triangle meshes, PBR and supported material extensions. No punctual light or authored visibility channel.",
+                         "Skin, morph and transform channels are subject to the scene conversion report."]
+            if direction == .read {
+                partial.formUnion([.compressed,.sparse])
+                notes.append("EXT and KHR meshopt streams and bounded sparse accessors. Draco requires an uncompressed copy.")
+            } else {
+                notes.append("Dense accessors and uncompressed geometry. Shared placements use referenced meshes.")
+            }
+            if format == .gltf { notes.append("External buffers and PNG/JPEG images require an authorized directory on import.") }
+            return ExchangeProfile(format: format, direction: direction, units: "m", axes: axis,
+                                   native: [.geometry,.hierarchy], partial: partial, notes: notes)
+        case .obj:
+            return ExchangeProfile(format: format, direction: direction, units: "m by default", axes: axis,
+                partial: [.geometry,.normals,.uvSets,.materials,.alpha],
+                notes: ["Geometry and one UV set. No hierarchy or animation.",
+                        "Optional Wavefront MTL carries diffuse color, opacity, Pr, Pm and diffuse PNG/JPEG. Import requires an authorized directory."])
+        case .usd,.usda,.usdc,.usdz:
+            var partial: Set<ExchangeCapability> = [.geometry,.hierarchy,.uvSets,.materials,.alpha,.cameras,.lights]
+            if direction == .write { partial.formUnion([.animation,.timing,.instances,.normals]) }
+            if format != .usdz { partial.insert(.layers); partial.insert(.variants) }
+            let composed = format == .usdz ? "USDZ with a single ASCII root and uncompressed embedded files." :
+                "Explicit directory required for referenced assets. System usdcat resolves approved layers, variant selections and binary crates."
+            let directionNote = direction == .read ?
+                "Imports the selected composition as static prim data. Motion, skeletons, instance identity, layer edits and variant alternatives are omitted. Use TRS Xform ops." :
+                "PreviewSurface, evaluated meshes, transform samples and shared placements. .usd writes a root with a sublayer. Use writeVariants for named alternatives in .usd or .usda."
+            return ExchangeProfile(format: format, direction: direction,
+                units: direction == .read ? "metersPerUnit" : "m", axes: direction == .read ? "+Y or +Z up" : axis,
+                partial: partial, notes: [composed, directionNote],
+                available: format != .usdc || USDLayerExchange.hasConverter)
+        default: return AdditionalExchange.profile(format, direction: direction)
+        }
+    }
+
+    // Kept inside the legacy export plans too, so a direct exporter call cannot
+    // bypass disclosures that were presented by the registry.
+    static func appendAuthoringLosses(_ snapshot: DocumentSnapshot, to losses: inout [ExchangeLossItem]) {
+        let extras = authoringResources(snapshot)
+        if !extras.isEmpty {
+            losses.append(.init(code: .hierarchy,
+                message: "The exchange file omits native editing resources. Keep a native package.",
+                affectedEntities: extras))
+        }
+    }
+
+    static func authoringResources(_ snapshot: DocumentSnapshot) -> [String] {
+        var extras = [String]()
+        if !snapshot.libraryLinks.isEmpty { extras.append("Library links and local overrides") }
+        if snapshot.drawing != nil { extras.append("Drawing layers and exposures") }
+        if snapshot.tracking != nil { extras.append("Tracking markers and solves") }
+        if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }
+        if snapshot.compositeGraph != nil { extras.append("Compositor") }
+        if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
+        if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
+        return extras
+    }
+
+    public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
+                                 selection: SelectionState? = nil, frame: Int? = nil,
+                                 sidecars: Bool = false) -> ExchangeConversionReport {
+        let id = profile(format, direction: .write)
+        if !id.available || (sidecars && format != .obj) || (frame.map { !(-10_000_000...10_000_000).contains($0) } ?? false) {
+            let message = !id.available ? id.notes.joined(separator: " ") :
+                (sidecars && format != .obj ? "The sidecars option is only valid for OBJ." : "Frame exceeds the supported range.")
+            return .init(errors: [.init(code: "exchange.profile", severity: .error, message: message)])
+        }
+        let ids = selection.map { Set($0.selectedObjectIDs) }
+        switch format {
+        case .glb, .gltf:
+            return GLBExporter.preflightGLBExport(snapshot: snapshot, options: .init(selectedObjectIDs: ids, currentPoseFrame: frame))
+        case .obj:
+            let options = OBJExportOptions(currentPoseFrame: frame, selectedObjectIDs: ids)
+            return sidecars ? OBJExchange.preflightWithMaterials(snapshot: snapshot, options: options) :
+                              OBJExchange.preflightOBJExport(snapshot: snapshot, options: options)
+        case .usd, .usda, .usdc, .usdz:
+            return USDExporter.preflightUSDExport(snapshot: snapshot, options: .init(selectedObjectIDs: ids, currentPoseFrame: frame))
+        default: return AdditionalExchange.preflight(format, snapshot: snapshot, selection: selection, frame: frame)
+        }
+    }
+
+    @discardableResult
+    public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL,
+                             selection: SelectionState? = nil, frame: Int? = nil,
+                             approved: Set<ExchangeLossCode> = [], sidecars: Bool = false,
+                             overwrite: Bool = false) throws -> ExchangeConversionReport {
+        guard url.pathExtension.lowercased() == format.rawValue else {
+            throw ExchangeError.invalidInput("The destination extension does not match the selected profile.")
+        }
+        let report = preflight(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars)
+        guard !report.isBlocked else { throw ExchangeError.blocked(report) }
+        let missing = report.requiredLossCodes.subtracting(approved)
+        guard missing.isEmpty else { throw ExchangeError.unapprovedLosses(missing, report) }
+        let ids = selection.map { Set($0.selectedObjectIDs) }
+        switch format {
+        case .glb,.gltf:
+            let options = GLBExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved)
+            if format == .gltf { return try GLTFExchange.write(snapshot, to: url, options: options, overwrite: overwrite) }
+            let result = try GLBExporter.exportGLB(snapshot: snapshot, options: options)
+            try ExchangeFiles(url).publish(result.data, overwrite: overwrite)
+            return result.report
+        case .obj:
+            let options = OBJExportOptions(currentPoseFrame: frame, selectedObjectIDs: ids, approvedLosses: approved)
+            if sidecars { return try OBJExchange.exportWithMaterials(snapshot: snapshot, to: url, options: options, overwrite: overwrite) }
+            let result = try OBJExchange.exportOBJ(snapshot: snapshot, options: options)
+            try ExchangeFiles(url).publish(result.data, overwrite: overwrite)
+            return result.report
+        case .usd, .usda, .usdc, .usdz:
+            return try USDLayerExchange.write(snapshot, to: url,
+                options: .init(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved), overwrite: overwrite)
+        default:
+            return try AdditionalExchange.write(format, snapshot: snapshot, to: url, selection: selection,
+                                                frame: frame, approved: approved, overwrite: overwrite)
+        }
+    }
+
+    public static func read(_ format: ExchangeFormat, from url: URL,
+                            authorizedRoot: URL? = nil) throws -> ExchangeImportResult {
+        let title = url.deletingPathExtension().lastPathComponent
+        switch format {
+        case .glb: return try GLBImporter.importGLB(data: ExchangeFiles.read(url), name: title)
+        case .gltf: return try GLTFExchange.read(from: url, authorizedRoot: authorizedRoot)
+        case .obj:
+            if let authorizedRoot { return try OBJMaterials.read(from: url, authorizedRoot: authorizedRoot) }
+            return try OBJExchange.importOBJ(data: ExchangeFiles.read(url), name: title)
+        case .usd, .usda, .usdc, .usdz:
+            let value = try USDLayerExchange.read(from: url, authorizedRoot: authorizedRoot)
+            let snapshot = value.snapshot
+            guard !snapshot.objects.isEmpty else { throw ExchangeError.unsupportedFeature("USD contains no importable objects.") }
+            var bounds = BoundingBox3d.empty
+            for obj in snapshot.objects.values {
+                guard let meshID = obj.kind.meshData?.meshID, let mesh = snapshot.meshes[meshID] else { continue }
+                bounds = bounds.union(mesh.bounds.transformed(by: snapshot.worldMatrix(objectID: obj.id)))
+            }
+            return .init(snapshot: snapshot, bounds: bounds,
+                report: .init(informationalNotes: profile(format, direction: .read).notes,
+                              warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }))
+        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot)
+        }
+    }
+}

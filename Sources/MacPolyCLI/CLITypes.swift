@@ -39,6 +39,7 @@ internal enum CLIExitCode: Int32, Sendable, Equatable {
 internal enum CLICommandName: String, Sendable, Codable {
     case validate
     case inspect
+    case exchange
     case export
     case render
 }
@@ -51,6 +52,7 @@ internal enum CLIStatus: String, Sendable, Codable {
 
 internal enum CLIOutputKind: String, Sendable, Codable {
     case glb
+    case gltf, usd, usdc, stl, ply, abc, fbx, svg, vdb, macpoly
     case obj
     case usdz
     case usda
@@ -527,6 +529,7 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
 internal enum CLIResultPayload: Sendable, Equatable {
     case validate(ValidateResultPayload)
     case inspect(InspectResultPayload)
+    case exchange(ExchangeCommandResult)
     case export(ExportResultPayload)
     case render(RenderResultPayload)
     case delivery(DeliveryResult)
@@ -597,6 +600,8 @@ internal struct CLIEnvelope: Sendable, Encodable {
         case .validate(let v):
             try container.encode(v, forKey: .result)
         case .inspect(let v):
+            try container.encode(v, forKey: .result)
+        case .exchange(let v):
             try container.encode(v, forKey: .result)
         case .export(let v):
             try container.encode(v, forKey: .result)

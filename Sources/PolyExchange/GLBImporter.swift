@@ -84,6 +84,11 @@ public enum GLBImporter {
         var informationalNotes: [String] = []
         var isPartialPreview = false
 
+        if GLTFExchange.containsCompressedViews(root) {
+            let unpacked = try GLTFExchange.normalize(root, embedded: binChunk)
+            return try importGLB(data: unpacked, name: name, options: options)
+        }
+
         // 4. Reject unknown required extensions
         if let reqExts = root["extensionsRequired"] as? [Any] {
             var unknownReq: [String] = []
@@ -138,7 +143,11 @@ public enum GLBImporter {
         // 7. Validate bufferViews (strict bounds & stride checks)
         let parsedBufferViews = try parseBufferViews(root: root, buffers: parsedBuffers)
 
-        // 8. Validate accessors (reject sparse, validate strides, alignment, and overflow-safe bounds)
+        // 8. Validate sparse overlays, strides, alignment and overflow-safe bounds.
+        if let entries = root["accessors"] as? [[String: Any]], entries.contains(where: { $0["sparse"] != nil }) {
+            let expanded = try expandSparse(root, views: parsedBufferViews, bytes: binChunk ?? Data())
+            return try importGLB(data: expanded, name: name, options: options)
+        }
         let parsedAccessors = try parseAccessors(root: root, bufferViews: parsedBufferViews)
 
         let reader = AccessorReader(
@@ -543,7 +552,7 @@ public enum GLBImporter {
 
     // MARK: - GLB Binary Container Parser
 
-    private static func parseGLBContainer(data: Data) throws -> (json: Data, bin: Data?) {
+    static func parseGLBContainer(data: Data) throws -> (json: Data, bin: Data?) {
         guard data.count >= 20 else {
             throw ExchangeError.invalidInput("GLB file too small (\(data.count) bytes; minimum 20 bytes).")
         }
@@ -755,6 +764,81 @@ public enum GLBImporter {
             ))
         }
         return result
+    }
+
+    /// Normalize sparse overlays once before any typed reads. Validate the
+    /// source base and both sparse streams before allocating the dense view.
+    private static func expandSparse(_ original: [String: Any], views: [ParsedBufferView],
+                                     bytes: Data) throws -> Data {
+        typealias Record = [String: Any]
+        guard var entries = original["accessors"] as? [Record],
+              var rawViews = original["bufferViews"] as? [Record] else {
+            throw ExchangeError.invalidInput("Invalid sparse accessor arrays.")
+        }
+        var binary = bytes
+        var root = original
+        for index in entries.indices where entries[index]["sparse"] != nil {
+            let item = entries[index]
+            let error = ExchangeError.invalidInput("Malformed or oversized sparse accessor \(index).")
+            guard let component = intValue(item["componentType"]).flatMap(AccessorComponentType.init(rawValue:)),
+                  let type = (item["type"] as? String).flatMap(AccessorElementType.init(rawValue:)),
+                  let count = intValue(item["count"]), count > 0,
+                  let sparse = item["sparse"] as? Record, let updates = intValue(sparse["count"]),
+                  (1...count).contains(updates), let ids = sparse["indices"] as? Record,
+                  let raw = intValue(ids["componentType"]), [5121,5123,5125].contains(raw),
+                  let values = sparse["values"] as? Record else { throw error }
+            let element = packedElementByteSize(elementType: type, componentType: component)
+            let indexSize = raw == 5121 ? 1 : (raw == 5123 ? 2 : 4)
+            guard count <= (GLTFExchange.maxBytes - binary.count) / element else { throw error }
+            func stream(_ dictionary: Record, items: Int, size: Int, alignment: Int,
+                        base: Bool = false) throws -> (start: Int, stride: Int) {
+                guard let index = intValue(dictionary["bufferView"]), views.indices.contains(index),
+                      let offset = intValue(dictionary["byteOffset"] ?? 0), offset >= 0 else { throw error }
+                let view = views[index]
+                let stride = view.byteStride ?? size
+                guard base || (view.byteStride == nil && view.target == nil), stride >= size,
+                      offset <= view.byteLength, size <= view.byteLength - offset,
+                      items - 1 <= (view.byteLength - offset - size) / stride,
+                      offset % alignment == 0, (view.byteOffset + offset) % alignment == 0 else { throw error }
+                return (view.byteOffset + offset, stride)
+            }
+            let indices = try stream(ids, items: updates, size: indexSize, alignment: indexSize)
+            let replacements = try stream(values, items: updates, size: element, alignment: component.byteSize)
+            let base = try item["bufferView"] == nil ? nil :
+                stream(item, items: count, size: element, alignment: component.byteSize, base: true)
+            guard base != nil || item["byteOffset"] == nil else { throw error }
+            var dense = Data(count: count * element)
+            try dense.withUnsafeMutableBytes { (target: UnsafeMutableRawBufferPointer) in
+                try bytes.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+                    if let base {
+                        for i in 0..<count {
+                            target.baseAddress!.advanced(by:i*element).copyMemory(
+                                from: source.baseAddress!.advanced(by:base.start + i*base.stride), byteCount: element)
+                        }
+                    }
+                    var previous = -1
+                    for row in 0..<updates {
+                        let position = indices.start + row * indexSize
+                        var address = 0
+                        for byte in 0..<indexSize { address |= Int(source[position+byte]) << (8*byte) }
+                        guard address > previous && address < count else { throw error }
+                        previous = address
+                        target.baseAddress!.advanced(by:address*element).copyMemory(
+                            from: source.baseAddress!.advanced(by:replacements.start + row*element), byteCount: element)
+                    }
+                }
+            }
+            while !binary.count.isMultiple(of: 4) { binary.append(0) }
+            entries[index]["sparse"] = nil
+            entries[index]["bufferView"] = rawViews.count
+            entries[index]["byteOffset"] = 0
+            rawViews.append(["buffer":0, "byteOffset":binary.count, "byteLength":dense.count])
+            binary.append(dense)
+        }
+        root["buffers"] = [["byteLength":binary.count]]
+        root["bufferViews"] = rawViews
+        root["accessors"] = entries
+        return try GLTFExchange.pack(root: root, bytes: binary)
     }
 
     private static func parseAccessors(root: [String: Any], bufferViews: [ParsedBufferView]) throws -> [ParsedAccessor] {
@@ -2632,13 +2716,13 @@ public enum GLBImporter {
             | (UInt32(data[offset + 3]) << 24)
     }
 
-    private static func intValue(_ any: Any?) -> Int? {
+    static func intValue(_ any: Any?) -> Int? {
         guard let num = any as? NSNumber else { return nil }
         // Reject booleans masquerading as NSNumber
         if CFGetTypeID(num) == CFBooleanGetTypeID() { return nil }
         let d = num.doubleValue
         guard d.isFinite, d.rounded(.towardZero) == d,
-              d >= Double(Int.min), d <= Double(Int.max) else { return nil }
+              d >= Double(Int.min), d < Double(Int.max) else { return nil }
         return Int(d)
     }
 
