@@ -147,6 +147,7 @@ public enum MeshEditOperation: Sendable {
     case shading(MeshShadingAction)
     case triangulate
     case delete
+    case deleteLoose
 
     public struct Output: Sendable {
         public let command: DocumentCommand
@@ -160,7 +161,7 @@ public enum MeshEditOperation: Sendable {
         let input: ComponentDomain
         let result: ComponentDomain?
         switch self {
-        case .transform, .delete, .smooth, .sphere, .shrinkFatten, .recalculateNormals, .triangulate:
+        case .transform, .delete, .deleteLoose, .smooth, .sphere, .shrinkFatten, .recalculateNormals, .triangulate:
             input = selection.domain; result = nil
         case .poke, .subdivide, .spin, .flipNormals: input = .face; result = .face
         case .edgeFlags: input = .edge; result = .edge
@@ -302,6 +303,11 @@ public enum MeshEditOperation: Sendable {
                 continue
             case .triangulate:
                 output = try mesh.commitTriangulate().get()
+            case .deleteLoose:
+                let loose = Set(try mesh.selectTopology(.loose(input)))
+                let removing = ids.filter { loose.contains($0) }
+                guard !removing.isEmpty else { continue }
+                output = try mesh.deleteElements(domain:MeshDomain(componentDomain:input),elementIDs:removing).get()
             case .delete:
                 output = try mesh.deleteElements(domain: MeshDomain(componentDomain: input), elementIDs: ids).get()
             }
@@ -312,6 +318,10 @@ public enum MeshEditOperation: Sendable {
             remaps[id] = output.remap
             if case .transform = self { continue }
             var after = MeshComponentSelection()
+            if case .deleteLoose = self {
+                after[input] = Set(ids.filter { output.mesh.containsComponent($0, in:input) })
+                after.active = components.active.flatMap { after[input].contains($0) ? $0 : nil } ?? after[input].min()
+            }
             if let result {
                 next.domain = result
                 let candidates: [UInt64]
@@ -329,6 +339,9 @@ public enum MeshEditOperation: Sendable {
         }
         if case .mergeFaces = self, outputs.isEmpty {
             throw PolyCoreError.invalidOperation("No compatible adjacent faces. Check your selection, angles and protected boundaries.")
+        }
+        if outputs.isEmpty, case .deleteLoose = self {
+            throw PolyCoreError.invalidOperation("Select loose components in the active vertex, edge or face domain.")
         }
         guard !outputs.isEmpty else { throw PolyCoreError.invalidOperation("Select components to edit.") }
         let commands = outputs.map { DocumentCommand.replaceMesh(meshID: $0.0, newMesh: $0.1,

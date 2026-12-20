@@ -3385,33 +3385,50 @@ PGStatus pg_mesh_delete_elements(
         }
 
         RemapBuilder remap;
-        auto preservedEdges = collectPreservedEdges(*mesh);
-        std::vector<FaceSpec> keptFaces;
-        std::unordered_set<uint64_t> keptVerts;
-        std::unordered_set<EdgeKey, EdgeKeyHash> keptEdgeKeys;
-
+        // Prune only what belonged to the deleted region. A separate loose
+        // point or wire can be the start of another part of the model.
+        auto candidate = std::make_unique<PGMeshOpaque>();
+        std::memcpy(candidate->uuid, mesh->uuid, sizeof(candidate->uuid));
+        candidate->nextID = mesh->nextID;
+        std::vector<uint32_t> source;
+        if (mesh->layers) source.reserve(mesh->corners.size());
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
-            if (facesToDelete.count(fi)) {
-                remap.deletedFaces.push_back(mesh->faces[fi].id);
+            auto f = mesh->faces[fi];
+            if (facesToDelete.contains(fi)) {
+                remap.deletedFaces.push_back(f.id);
                 continue;
             }
-            FaceSpec fs = faceToSpec(*mesh, fi, false);
-            for (size_t k = 0; k < fs.vertexIDs.size(); ++k) {
-                keptVerts.insert(fs.vertexIDs[k]);
-                keptEdgeKeys.insert(EdgeKey(fs.vertexIDs[k], fs.vertexIDs[(k + 1) % fs.vertexIDs.size()]));
+            const uint32_t start = f.cornerStart;
+            f.cornerStart = static_cast<uint32_t>(candidate->corners.size());
+            candidate->faces.push_back(f);
+            for (uint32_t i = 0; i < f.cornerCount; ++i) {
+                candidate->corners.push_back(mesh->corners[start+i]);
+                if (mesh->layers) source.push_back(start+i);
             }
-            keptFaces.push_back(std::move(fs));
         }
-
-        for (const auto& v : mesh->vertices) {
-            if (!keptVerts.count(v.id)) remap.deletedVertices.push_back(v.id);
+        std::vector<uint8_t> keep(mesh->vertices.size());
+        for (size_t i = 0; i < mesh->edges.size(); ++i) {
+            const auto& e = mesh->edges[i];
+            const auto uses = mesh->edgeCorners[i];
+            const bool removed = explicitDelEdges.contains(e.id) || explicitDelVerts.contains(e.v0) ||
+                explicitDelVerts.contains(e.v1) || (!uses.empty() && std::all_of(uses.begin(),uses.end(),
+                    [&](uint32_t ci) { return facesToDelete.contains(mesh->cornerFace[ci]); }));
+            if (removed) {
+                remap.deletedEdges.push_back(e.id);
+                continue;
+            }
+            candidate->edges.push_back(e);
+            keep[mesh->vertIndex.at(e.v0)] = keep[mesh->vertIndex.at(e.v1)] = 1;
         }
-        for (const auto& e : mesh->edges) {
-            if (!keptEdgeKeys.count(EdgeKey(e.v0, e.v1))) remap.deletedEdges.push_back(e.id);
+        for (size_t i = 0; i < mesh->vertices.size(); ++i) {
+            const auto& vertex = mesh->vertices[i];
+            if (keep[i] || (mesh->vertexEdges[i].empty() && !explicitDelVerts.contains(vertex.id)))
+                candidate->vertices.push_back(vertex);
+            else remap.deletedVertices.push_back(vertex.id);
         }
-
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, mesh->nextID, mesh->vertices, keptFaces, &preservedEdges, true);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        candidate->rebuildTopology();
+        transferMapLayers(*mesh,*candidate,source);
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {

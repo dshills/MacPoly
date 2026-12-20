@@ -25,3 +25,26 @@ cmp /tmp/topology-530.json /tmp/topology-531.json
 ```
 
 Both Blender builds produced identical selections for all 15 probes. [Native tests](../Tests/PolyCoreTests/TopologyQueryTests.swift) compare the original vertex and face indices and undirected edge endpoints. The 90° fold is included at 89° and excluded at 90°. The unused point, isolated triangle and all nine boundary edges are detected. Additional tests cover a closed cube, two closed shells sharing a single vertex, invalid parameters and two independent cages. Dense interactive timing and manual artist review remain outstanding.
+
+## Delete Loose Selected
+
+Choose **Mesh → Delete Loose Selected** to remove only loose components in the current selection. In vertex mode this removes points with no incident edges. In edge mode this removes wires and their newly orphaned endpoints. In face mode it removes selected polygons with no shared edges, pruning their unused boundaries. Use **Edit → Mesh Selection → Loose Geometry** first to select the full set in that domain. Cleanup preserves selected components that did not meet the predicate. A single Undo restores all participating cages.
+
+The ordinary deletion kernel now also keeps unrelated loose points and wires and remaps every retained UV and color layer by source corner. Existing flags and surviving stable IDs remain intact. Binding checks still prevent unsafe vertex changes. Multi-domain cleanup in one command and automatic repair of non-manifold previews are outside this route.
+
+The two Blender builds, the Debug kernel and the Release kernel agree on these vertex, edge and face counts after the selected cleanup. The native wire fixture separately checks the unselected wire’s ID and seam flag.
+
+| Selection | Vertices | Edges | Faces |
+| --- | ---: | ---: | ---: |
+| One loose and two connected points | 10 | 10 | 3 |
+| One of two wires | 11 | 11 | 3 |
+| One isolated face and one connected face | 8 | 7 | 2 |
+
+```sh
+d=$(mktemp -d)
+"$blender" -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/loose.py -- "$d/blender.json"
+xcrun clang++ -std=c++20 -O2 -I Sources/PolyGeometry/include -I Sources/PolyGeometry/src \
+  Scripts/Parity/loose_probe.cpp .build/DerivedData/Build/Products/Release/libPolyGeometry.a -o "$d/cleanup"
+"$d/cleanup" > "$d/native.json"
+cmp "$d/blender.json" "$d/native.json"
+```

@@ -112,6 +112,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshMergeCenter(_:)),
             #selector(meshMergeActive(_:)),
             #selector(meshWeldByDistance(_:)),
+            #selector(meshDeleteLoose(_:)),
             #selector(meshSplitEdges(_:)),
             #selector(meshDissolveEdges(_:)),
             #selector(meshSeparateFaces(_:)),
@@ -697,6 +698,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func meshWeldByDistance(_ sender: Any?) {
         state.applyMeshOperation(.weld(distance: 1e-3), label: "Weld by Distance")
+    }
+
+    @objc public func meshDeleteLoose(_ sender: Any?) {
+        state.applyMeshOperation(.deleteLoose, label:"Delete Loose Selected")
     }
 
     @objc public func meshSplitEdges(_ sender: Any?) {
