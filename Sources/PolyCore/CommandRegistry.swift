@@ -465,6 +465,21 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         reg.register(CommandDescriptor(
+            id: "model.extrudeIndividual",
+            title: "Extrude Individual Faces",
+            category: "Modeling",
+            tooltip: "Move each face along its own normal, with separate side walls for adjacent faces.",
+            scope: .editMode,
+            menuPath: "Mesh > Extrude Individual Faces"
+        )) { ctx in
+            if case .disabled(let reason) = requireEditable(ctx) { return .disabled(reason: reason) }
+            guard ctx.mode == .edit, ctx.selection.componentCount(in: .face) > 0 else {
+                return .disabled(reason: "Enter Edit mode and select faces.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(
             id: "model.inset",
             title: "Inset Faces",
             category: "Modeling",

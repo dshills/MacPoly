@@ -389,8 +389,9 @@ public struct ViewportContainerView: View {
                 valStr = String(format: "%.3f×", value)
             }
             return "Axis: \(axisStr) · Value: \(valStr) · Return=Apply, Esc=Cancel"
-        case .extrude(_, let faces, let dist):
-            return "\(faces.count) face(s) · Distance: \(unit.format(dist))"
+        case .extrude(_, _, let dist, _):
+            let count = editorState.selection.componentCount(in: .face)
+            return "\(count) face(s) · Distance: \(unit.format(dist))"
         case .inset(_, let faces, let thick, let depth):
             return "\(faces.count) face(s) · Thickness: \(unit.format(thick)) · Depth: \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):

@@ -91,6 +91,30 @@ final class PolyMCPTests: XCTestCase {
 
     // MARK: - 1. Protocol Handshake, Tools, Resources, Prompts & Error Handling
 
+    func testIndividualExtrudeUsesSeparateCapsAndUndo() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let source = await host.readSnapshot()
+        let cube = try XCTUnwrap(source.defaultInitialSelection.activeObjectID)
+        let args: [String: JSONValue] = [
+            "object": .string(cube.uuidString), "faceDirection": .string("all"),
+            "distance": .double(0.25), "individual": .bool(true)
+        ]
+        var invalid = args
+        invalid["customDirection"] = .array([.double(0), .double(1), .double(0)])
+        let blocked = try await callTool(server: server, name: "mesh_extrude", arguments: invalid)
+        XCTAssertTrue(blocked.isError)
+        let edit = try await callTool(server: server, name: "mesh_extrude", arguments: args)
+        XCTAssertFalse(edit.isError)
+        XCTAssertEqual(edit.parsedText?["faceCount"]?.intValue, 30)
+        XCTAssertEqual(edit.parsedText?["vertexCount"]?.intValue, 32)
+        XCTAssertEqual(edit.parsedText?["selectedResultFaceIDs"]?.arrayValue?.count, 6)
+        let undo = try await callTool(server: server, name: "scene_undo")
+        XCTAssertFalse(undo.isError)
+        let original = await host.readSnapshot()
+        XCTAssertEqual(original.semanticHash(), source.semanticHash())
+    }
+
     func testCollectionExportAllPreflightAndPublish() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)

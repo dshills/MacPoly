@@ -264,6 +264,7 @@ internal struct MCPToolRegistry: Sendable {
                     "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
                     "distance": MCPSchemaBuilder.number("Extrusion distance in meters."),
+                    "individual": MCPSchemaBuilder.boolean("Extrude each face separately along its own normal. Omit customDirection. Default false."),
                     "customDirection": MCPSchemaBuilder.vec3("Optional custom extrusion direction vector [dx,dy,dz].")
                 ],
                 required: ["object", "distance"]
@@ -5578,6 +5579,30 @@ internal struct MCPToolRegistry: Sendable {
         let customDir = args["customDirection"]?.vec3Value
         let faceIDs = try resolveTargetFaces(args: args, objectID: obj.id, mesh: mesh, selection: selection)
 
+        if let option = args["individual"] {
+            guard let individual = option.boolValue else {
+                throw MCPToolError(code: "INVALID_PARAM", message: "individual must be a boolean.")
+            }
+            if individual {
+                guard args["customDirection"] == nil, Set(faceIDs).count == faceIDs.count else {
+                    throw MCPToolError(code: "INVALID_PARAM", message: "Use distinct faces without customDirection for individual extrusion.")
+                }
+                let input = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [obj.id], activeObjectID: obj.id,
+                    selectedFaceIDs: Set(faceIDs), activeElementID: faceIDs.first, cursor3D: selection.cursor3D)
+                let edit = try MeshEditOperation.extrude(distance: distance, individual: true)
+                    .prepare(label: "Extrude Individual Faces", snapshot: snapshot, selection: input)
+                let (after, _, _) = try await host.applyCommand(edit.command, label: "Extrude Individual Faces")
+                guard let result = after.meshes[meshID] else { throw PolyCoreError.meshNotFound(meshID) }
+                return .json(.object([
+                    "objectID": .string(obj.id.uuidString), "meshID": .string(meshID.uuidString),
+                    "extrudedInputFaceCount": .int(Int64(faceIDs.count)), "individual": .bool(true),
+                    "distance": .double(distance), "vertexCount": .int(Int64(result.vertexCount)),
+                    "edgeCount": .int(Int64(result.edgeCount)), "faceCount": .int(Int64(result.faceCount)),
+                    "selectedResultFaceIDs": .array(edit.selection.selectedFaceIDs.sorted().map { .int(Int64(bitPattern: $0)) }),
+                    "bounds": .from(result.bounds)
+                ]))
+            }
+        }
         let editResult = try mesh.extrudeRegion(faceIDs: faceIDs, distance: distance, customDirection: customDir).get()
         var nextSelection = selection
         nextSelection.mode = .edit

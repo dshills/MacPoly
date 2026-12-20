@@ -586,6 +586,13 @@ PGStatus pg_mesh_apply_transform(
     PGDiagnosticList* outDiagnostics
 );
 
+// Extrude each selected face along its local normal. Returned selection
+// contains stable cap IDs. Input face IDs must be distinct and present.
+PGStatus pg_mesh_extrude_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double distance,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+);
+
 PGStatus pg_mesh_extrude_region(
     PGMeshRef mesh,
     const uint64_t* faceIDs,

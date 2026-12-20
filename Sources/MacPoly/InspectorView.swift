@@ -238,7 +238,11 @@ public struct InspectorView: View {
                 }
 
                 switch session {
-                case .extrude(_, _, let dist):
+                case .extrude(_, _, let dist, let individual):
+                    if individual {
+                        Text("Each face moves along its local normal. Adjacent faces get separate walls.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text("Distance")
                         Slider(value: Binding(

@@ -251,6 +251,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Face Domain (3)", action: #selector(StudioWindowController.domainFace(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Extrude Region (E)", action: #selector(StudioWindowController.meshExtrude(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Extrude Individual Faces", action: #selector(StudioWindowController.meshExtrudeIndividual(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inset Faces (I)", action: #selector(StudioWindowController.meshInset(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bevel Edges", action: #selector(StudioWindowController.meshBevel(_:)), keyEquivalent: "b")
         menu.addItem(withTitle: "Loop Cut & Slide", action: #selector(StudioWindowController.meshLoopCut(_:)), keyEquivalent: "r")

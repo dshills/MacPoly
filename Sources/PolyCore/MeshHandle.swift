@@ -1098,6 +1098,25 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
+    /// Each cap follows its own face normal. Its face and loop IDs stay stable.
+    public func extrudeIndividualFaces(faceIDs: [UInt64], distance: Double) -> Result<MeshEditResult, PolyCoreError> {
+        var outMesh: PGMeshRef?
+        var remap = makeEmptyRemapTable()
+        var list = PGDiagnosticList(items: nil, count: 0)
+        defer {
+            pg_remap_table_free(&remap)
+            pg_diagnostic_list_free(&list)
+        }
+        let status = faceIDs.withUnsafeBufferPointer {
+            pg_mesh_extrude_individual(rawRef, $0.baseAddress, $0.count, distance, &outMesh, &remap, &list)
+        }
+        let diagnostics = extractDiagnostics(list)
+        guard status == PG_OK, let ref = outMesh else {
+            return .failure(makeGeometryError(status, diagnostics: diagnostics, fallback: "Individual face extrusion failed"))
+        }
+        return .success(.init(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diagnostics))
+    }
+
     public func extrudeRegion(
         faceIDs: [UInt64],
         distance: Double,

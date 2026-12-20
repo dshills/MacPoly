@@ -67,7 +67,7 @@ public enum ModalToolSession: Sendable, Equatable {
         proportional: Bool,
         proportionalRadius: Double
     )
-    case extrude(objectID: ObjectID, faceIDs: [UInt64], distance: Double)
+    case extrude(objectID: ObjectID, faceIDs: [UInt64], distance: Double, individual: Bool = false)
     case inset(objectID: ObjectID, faceIDs: [UInt64], thickness: Double, depth: Double)
     case bevel(objectID: ObjectID, edgeIDs: [UInt64], width: Double, segments: Int)
     case loopCut(objectID: ObjectID, startEdgeID: UInt64, cutCount: Int, slide: Double)
@@ -77,7 +77,7 @@ public enum ModalToolSession: Sendable, Equatable {
     public var title: String {
         switch self {
         case .transform(let kind, _, _, _, _, _, _, _, _, _): return kind.rawValue
-        case .extrude: return "Extrude Region"
+        case .extrude(_, _, _, let individual): return individual ? "Extrude Individual Faces" : "Extrude Region"
         case .inset: return "Inset Faces"
         case .bevel: return "Bevel Edges"
         case .loopCut: return "Loop Cut & Slide"
@@ -2156,7 +2156,7 @@ public final class DocumentEditorState {
 
     // MARK: - Modeling Live Preview Sessions (Extrude, Inset, Bevel, Loop Cut)
 
-    public func beginExtrudePreview(initialDistance: Double = 0.25) {
+    public func beginExtrudePreview(initialDistance: Double = 0.25, individual: Bool = false) {
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2170,16 +2170,17 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one face before running Extrude.")
             return
         }
-        guard case .success = history.beginPreview(label: "Extrude Region") else { return }
+        let label = individual ? "Extrude Individual Faces" : "Extrude Region"
+        guard case .success = history.beginPreview(label: label) else { return }
         activeTool = .extrude
-        modalSession = .extrude(objectID: activeID, faceIDs: faces, distance: initialDistance)
+        modalSession = .extrude(objectID: activeID, faceIDs: faces, distance: initialDistance, individual: individual)
         updateExtrudePreview(distance: initialDistance)
     }
 
     public func updateExtrudePreview(distance: Double) {
-        guard case .extrude(let oid, let faceIDs, _) = modalSession else { return }
-        modalSession = .extrude(objectID: oid, faceIDs: faceIDs, distance: distance)
-        previewMeshEdit(.extrude(distance: distance))
+        guard case .extrude(let oid, let faceIDs, _, let individual) = modalSession else { return }
+        modalSession = .extrude(objectID: oid, faceIDs: faceIDs, distance: distance, individual: individual)
+        previewMeshEdit(.extrude(distance: distance, individual: individual))
     }
 
     public func beginInsetPreview(initialThickness: Double = 0.12, depth: Double = 0.0) {
@@ -4011,6 +4012,7 @@ public final class DocumentEditorState {
         case "transform.rotate": beginModalTransform(.rotate)
         case "transform.scale": beginModalTransform(.scale)
         case "model.extrude": beginExtrudePreview()
+        case "model.extrudeIndividual": beginExtrudePreview(individual: true)
         case "model.inset": beginInsetPreview()
         case "model.bevel": beginBevelPreview()
         case "model.loopCut": beginLoopCutPreview()

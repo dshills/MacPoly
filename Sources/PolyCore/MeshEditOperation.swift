@@ -121,7 +121,7 @@ public enum MeshShadingAction: String, CaseIterable, Sendable {
 /// value never feeds the last provisional mesh back through an edit.
 public enum MeshEditOperation: Sendable {
     case transform(MeshEditTransform)
-    case extrude(distance: Double)
+    case extrude(distance: Double, individual: Bool = false)
     case inset(thickness: Double, depth: Double)
     case bevel(width: Double, segments: UInt32)
     case loopCut(count: UInt32, slide: Double)
@@ -232,8 +232,12 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.transformVertices(vertexIDs: vertices, transform: local, pivot: .zero,
                     proportional: request.proportionalRadius != nil,
                     proportionalRadius: request.proportionalRadius ?? 0, falloff: request.falloff).get()
-            case .extrude(let distance):
-                output = try mesh.extrudeRegion(faceIDs: ids, distance: distance).get()
+            case .extrude(let distance, let individual):
+                if individual {
+                    output = try mesh.extrudeIndividualFaces(faceIDs: ids, distance: distance).get()
+                } else {
+                    output = try mesh.extrudeRegion(faceIDs: ids, distance: distance).get()
+                }
             case .inset(let thickness, let depth):
                 output = try mesh.insetFaces(faceIDs: ids, thickness: thickness, depth: depth).get()
             case .bevel(let width, let segments):
@@ -347,7 +351,11 @@ public enum MeshEditOperation: Sendable {
                 default: candidates = output.remap.selectedResult
                 }
                 after[result] = Set(candidates.filter { output.mesh.containsComponent($0, in: result) })
-                after.active = after[result].min()
+                if case .extrude(_, true) = self, let active = components.active, after.faces.contains(active) {
+                    after.active = active
+                } else {
+                    after.active = after[result].min()
+                }
             }
             next.setComponents(after, for: id)
         }
