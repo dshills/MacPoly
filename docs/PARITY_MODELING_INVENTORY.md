@@ -1,0 +1,33 @@
+# Additional review of 45 mesh operators
+
+The [modeling decisions](../Fixtures/Parity/Catalogue/modeling.json) cover 45 mesh operator IDs from the pinned Blender 5.3.0 catalogue. All were unreviewed in P00 and absent from the [218-row review](PARITY_INVENTORY.md). Each decision retains its Q11 assignment. Each points to a specific implementation and a native test. For gaps these anchors show the nearest supported behavior and where it falls short.
+
+**No operation qualifies from this audit.** The generator verifies evidence locations and file digests. It runs no modeling operations. A candidate covers only its stated action. The review grants no credit to separate option, gesture or menu IDs.
+
+## Reproduce
+
+Use a verified P00 evidence folder containing `reference.json` and `catalogue.json`. Write to a fresh output directory. Both flags must match when verifying.
+
+```sh
+base=.build/parity/inventory-p00
+out=.build/parity/modeling-audit
+python3 Scripts/Parity/inventory_delta_tests.py
+python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --out "$out"
+python3 Scripts/Parity/inventory_delta.py "$base" --followup --modeling --verify "$out"
+```
+
+Omit `--followup` to combine the original P15 decisions directly with these rows. Omit `--modeling` to reproduce the earlier review modes. The [separate checksum](../Fixtures/Parity/Catalogue/modeling.sha256) covers the canonical JSON. An unknown ID, overlap, reassignment, invalid test or ambiguous anchor stops the audit.
+
+## Scope
+
+There are 33 candidate routes and 12 gaps among these 45 decisions. The combined review covers 263 of 18,212 IDs and leaves 17,949 unreviewed.
+
+| Area | Examples and remaining checks |
+| --- | --- |
+| Selection | Compare edge-loop termination, ring delimiters, open boundaries, connectivity, angle cutoffs and multi-object selection. A flood does not compute a shortest path. |
+| Topology | Check delete scope, disconnection, weld, cut offsets, poke, refinement and separation. Gaps cover loose deletion, vertex and face dissolve, rotating an edge, grid fill, triangle pairing and connecting a path across several faces. |
+| Movement | Verify arbitrary translation after region extrusion. Individual face extrusion remains a gap. Spin currently covers disconnected copies. |
+| Normals and layers | Compare winding, seams and active UV map replacement. Sharp marking and flat or smooth face shading have kernel support. Selected-component editor commands were missing at review. |
+| Primitives | Four generation routes need independent comparisons for dimensions, caps, poles, generated UVs and alignment in Edit mode. |
+
+The [focused native tests](../Tests/PolyCoreTests/ModelingInventoryTests.swift) check selections on a grid and separated islands, invert and clear, independent sharp and seam flags, face smoothing and winding, and duplicate-only spin endpoints. Run `ModelingInventoryTests` in `PolyCoreTests` separately from the inventory audit. Cross-tool geometry, modal behavior and the complete hinged case in Q11 remain distinct checks.

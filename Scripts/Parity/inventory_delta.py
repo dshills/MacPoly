@@ -112,7 +112,27 @@ def overlay(review, followup):
     return {**review, "rows": {**review["rows"], **followup["rows"]}}
 
 
-def generate(baseline, *, followup=False):
+def modeling_group():
+    data = read_review(catalogue.FIXTURES / "modeling.json")
+    if catalogue.digest(data) != (catalogue.FIXTURES / "modeling.sha256").read_text().strip():
+        raise ValueError("modeling review changed, reconcile IDs and anchors before re-pinning")
+    return data
+
+
+def extend_modeling(review, group, cat):
+    """Add first-review mesh operators only. A candidate never implies option coverage."""
+    for key, fields in group["rows"].items():
+        prior = cat["rows"].get(key)
+        if (not key.startswith("operator:mesh.") or key in review["rows"] or not prior
+                or prior["state"] != "unreviewed"):
+            raise ValueError(f"expected a new, unreviewed mesh operator: {key}")
+        if (not isinstance(fields, list) or len(fields) != len(COLUMNS) or fields[0] != prior["test"]
+                or not isinstance(fields[4], str) or not fields[4].startswith("Tests/")):
+            raise ValueError(f"retain P00 assignment and supply a native test for {key}")
+    return {**review, "rows": {**review["rows"], **group["rows"]}}
+
+
+def generate(baseline, *, followup=False, modeling=False):
     ref = catalogue.load(baseline / "reference.json")
     cat = catalogue.load(baseline / "catalogue.json")
     catalogue.verify(ref, cat, catalogue.load(BASE), catalogue.load(catalogue.FIXTURES / "review.json"))
@@ -121,6 +141,8 @@ def generate(baseline, *, followup=False):
         raise ValueError("candidate review changed, reconcile IDs and anchors before re-pinning")
     if followup:
         review = overlay(review, read_review(catalogue.FIXTURES / "followup.json"))
+    if modeling:
+        review = extend_modeling(review, modeling_group(), cat)
     return reconcile(ref, cat, review)
 
 
@@ -141,11 +163,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path, help="verified P00 reference.json and catalogue.json directory")
     parser.add_argument("--followup", action="store_true", help="Include candidate routes added after P16")
+    parser.add_argument("--modeling", action="store_true", help="Add independently reviewed mesh operators")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--out", type=Path, help="new evidence directory")
     mode.add_argument("--verify", type=Path, help="recompute against this tree and compare")
     args = parser.parse_args()
-    files = generate(args.baseline, followup=args.followup)
+    files = generate(args.baseline, followup=args.followup, modeling=args.modeling)
     if args.out:
         publish(files, args.out)
     else:

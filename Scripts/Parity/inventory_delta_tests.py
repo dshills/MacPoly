@@ -58,6 +58,47 @@ class InventoryDeltaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inv.overlay(self.review, {"rows": {"unknown": next(iter(followup["rows"].values()))}})
 
+    def testModelingOperatorsAreDisjointAndKeepIndividualEvidence(self):
+        group = inv.modeling_group()
+        followup = inv.read_review(inv.catalogue.FIXTURES / "followup.json")
+        rows = {key: {"state": "unreviewed", "test": "Q11"} for key in group["rows"]}
+        cat = {**self.cat, "rows": rows}
+        prior = inv.overlay(self.review, followup)
+        untouched = deepcopy(prior)
+        combined = inv.extend_modeling(prior, group, cat)
+        self.assertEqual(prior, untouched)
+        self.assertEqual(len(combined["rows"]), len(prior["rows"]) + len(rows))
+        self.assertEqual(combined, inv.overlay(inv.extend_modeling(self.review, group, cat), followup))
+        cache = {}
+        for key, fields in group["rows"].items():
+            with self.subTest(key=key):
+                item, evidence = inv.proposal(key, fields, cat, cache)
+                self.assertIn(item["state"], {"candidate", "gap"})
+                self.assertEqual([locator["kind"] for locator in evidence], ["implementation", "test"])
+        with self.assertRaises(ValueError):
+            inv.extend_modeling(combined, group, cat)
+
+    def testModelingCannotChangePriorCasesOrCreditOptions(self):
+        mesh = "operator:mesh.select_more"
+        option = "option:mesh.select_more.use_face_step"
+        fields = inv.modeling_group()["rows"][mesh]
+        rows = {k: {"state": "unreviewed", "test": "Q11"} for k in (mesh, option)}
+        cat = {**self.cat, "rows": rows}
+        ref = {**self.ref, "entries": {k: {"label": k} for k in rows}}
+        blank = {"rows": {}}
+        review = inv.extend_modeling(blank, {"rows": {mesh: fields}}, cat)
+        files = inv.reconcile(ref, cat, review)
+        self.assertEqual(files["inventory.json"]["rows"][option], rows[option])
+        self.assertEqual(files["summary.json"]["qualified"], 0)
+        self.assertEqual(files["summary.json"]["checksRun"], 0)
+        for key, value in [(option, fields), ("operator:mesh.invalid", fields),
+                           (mesh, ["Q10", *fields[1:]]), (mesh, [*fields[:4], "docs/scope.md#Example"])]:
+            with self.assertRaises(ValueError):
+                inv.extend_modeling(blank, {"rows": {key: value}}, cat)
+        rows[mesh]["state"] = "gap"
+        with self.assertRaises(ValueError):
+            inv.extend_modeling(blank, review, cat)
+
     def testDoesNotAwardNearbyCasesOrMutateOriginal(self):
         before = deepcopy(self.cat)
         files = self.small()
