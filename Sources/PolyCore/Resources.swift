@@ -123,6 +123,18 @@ public enum ModifierKind: Sendable, Hashable, Codable {
     case simpleDeform(mode: SimpleDeformMode, axis: Axis3D, angleDegrees: Double, factor: Double)
     /// V2.3 non-destructive procedural 3D fBM normal displacement.
     case displace(strength: Double, scale: Double, octaves: Int, seed: UInt32)
+    /// V9.0 non-destructive live CSG Boolean (Union / Difference / Intersect) against another scene object.
+    case boolean(operation: BooleanOperation, targetObjectID: ObjectID?)
+    /// V9.0 non-destructive SDF Voxel Remesh modifier.
+    case remesh(voxelSize: Double, maxResolution: Int)
+    /// V9.0 non-destructive QEM polygon decimation modifier.
+    case decimate(ratio: Double, preserveBoundaries: Bool)
+    /// V9.0 non-destructive Laplacian surface smoothing / fairing modifier.
+    case smooth(factor: Double, iterations: Int)
+    /// V9.0 non-destructive architectural / sci-fi Wireframe strut-cage modifier.
+    case wireframe(thickness: Double, replaceOriginal: Bool)
+    /// V9.0 non-destructive helical Screw / Lathe revolution modifier.
+    case screw(angleDegrees: Double, steps: Int, screwOffset: Double, axis: Axis3D)
 
     public var defaultName: String {
         switch self {
@@ -133,6 +145,12 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .subdivide: return "Subdivide"
         case .simpleDeform(let mode, _, _, _): return mode.displayName
         case .displace: return "Displace"
+        case .boolean(let op, _): return "Boolean (\(op.displayName))"
+        case .remesh: return "Remesh"
+        case .decimate: return "Decimate"
+        case .smooth: return "Smooth"
+        case .wireframe: return "Wireframe"
+        case .screw: return "Screw"
         }
     }
 }

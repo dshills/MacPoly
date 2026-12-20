@@ -76,6 +76,23 @@ public enum BooleanOperation: Int32, Sendable, CaseIterable, Codable, Hashable {
         case .intersection: return "Intersection"
         }
     }
+
+    public var schemaName: String {
+        switch self {
+        case .union: return "union"
+        case .difference: return "difference"
+        case .intersection: return "intersection"
+        }
+    }
+
+    public static func fromSchemaName(_ s: String) -> BooleanOperation? {
+        switch s.lowercased() {
+        case "union": return .union
+        case "difference", "diff", "subtract": return .difference
+        case "intersection", "intersect": return .intersection
+        default: return nil
+        }
+    }
 }
 
 public enum BakeMapType: Int32, Sendable, CaseIterable, Codable, Hashable {

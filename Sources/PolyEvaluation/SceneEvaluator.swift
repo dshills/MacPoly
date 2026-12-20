@@ -258,10 +258,36 @@ public final class SceneEvaluator: Sendable {
             } else {
                 stackKeyBaseHash = baseMeshHash
             }
+            // V9.0 Build live ModifierSceneContext if any enabled Boolean modifier references a scene target object
+            let modSceneCtx: ModifierSceneContext? = {
+                var neededIDs: [ObjectID] = []
+                for mod in meshData.modifiers where mod.enabled {
+                    if case .boolean(_, let tid) = mod.kind, let tid, tid != oid {
+                        neededIDs.append(tid)
+                    }
+                }
+                guard !neededIDs.isEmpty else { return nil }
+                var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
+                for tid in neededIDs {
+                    if let targetObj = snapshot.objects[tid],
+                       case .mesh(let tMeshData) = targetObj.kind,
+                       let tMesh = snapshot.meshes[tMeshData.meshID],
+                       let tWorld = worldMatrices[tid] {
+                        targets[tid] = ModifierTargetMeshInfo(
+                            mesh: tMesh,
+                            worldMatrix: tWorld,
+                            meshHash: tMesh.contentHashHex
+                        )
+                    }
+                }
+                return ModifierSceneContext(hostWorldMatrix: worldMatrix, targets: targets)
+            }()
+
             let stackKey = ModifierStackEvaluator.contentKey(
                 baseMeshHash: stackKeyBaseHash,
                 modifiers: meshData.modifiers,
-                quality: quality
+                quality: quality,
+                sceneContext: modSceneCtx
             )
             protectedStackKeys.insert(stackKey)
 
@@ -289,7 +315,8 @@ public final class SceneEvaluator: Sendable {
                             baseMesh: geoResult.mesh,
                             modifiers: meshData.modifiers,
                             quality: quality,
-                            maxTriangles: maxTriangles
+                            maxTriangles: maxTriangles,
+                            sceneContext: modSceneCtx
                         )
                         if geoResult.diagnostics.isEmpty && modResult.contentKey == stackKey {
                             evaluated = modResult
@@ -331,7 +358,8 @@ public final class SceneEvaluator: Sendable {
                         baseMesh: effectiveBaseMesh,
                         modifiers: meshData.modifiers,
                         quality: quality,
-                        maxTriangles: maxTriangles
+                        maxTriangles: maxTriangles,
+                        sceneContext: modSceneCtx
                     )
                 }
                 let evalHash = evaluated.mesh.contentHashHex

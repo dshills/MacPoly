@@ -598,33 +598,57 @@ public struct InspectorView: View {
                         .font(.subheadline.weight(.semibold))
                     Spacer()
                     Menu("Add") {
-                        Button("Mirror (X)") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false))))
+                        Section("Generate") {
+                            Button("Mirror (X)") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 1e-4, bisect: false))))
+                            }
+                            Button("Array") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .array(count: 3, offset: SIMD3<Double>(2.5, 0, 0), rotationDegrees: .zero, scale: .one))))
+                            }
+                            Button("Bevel") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .bevel(width: 0.05, segments: 2, filter: .angle, angleDegrees: 30.0))))
+                            }
+                            Button("Solidify") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .solidify(thickness: 0.05, offset: 0.0, createRim: true))))
+                            }
+                            Button("Subdivide") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))))
+                            }
+                            Button("Boolean (Live CSG)") {
+                                let firstTarget = editorState.snapshot.objectOrder.first { oid in
+                                    oid != obj.id && editorState.snapshot.objects[oid]?.kind.meshData != nil
+                                }
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: firstTarget))))
+                            }
+                            Button("Wireframe Struts") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .wireframe(thickness: 0.05, replaceOriginal: true))))
+                            }
+                            Button("Screw / Lathe") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .screw(angleDegrees: 360.0, steps: 24, screwOffset: 0.0, axis: .y))))
+                            }
                         }
-                        Button("Array") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .array(count: 3, offset: SIMD3<Double>(2.5, 0, 0), rotationDegrees: .zero, scale: .one))))
-                        }
-                        Button("Bevel") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .bevel(width: 0.05, segments: 2, filter: .angle, angleDegrees: 30.0))))
-                        }
-                        Button("Solidify") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .solidify(thickness: 0.05, offset: 0.0, createRim: true))))
-                        }
-                        Button("Subdivide") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))))
-                        }
-                        Divider()
-                        Button("Simple Deform (Twist)") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))))
-                        }
-                        Button("Simple Deform (Bend)") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 60.0, factor: 0.0))))
-                        }
-                        Button("Simple Deform (Taper)") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.45))))
-                        }
-                        Button("Noise Displace") {
-                            _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .displace(strength: 0.12, scale: 2.5, octaves: 4, seed: 421))))
+                        Section("Deform & Surface") {
+                            Button("Simple Deform (Twist)") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 90.0, factor: 0.0))))
+                            }
+                            Button("Simple Deform (Bend)") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .bend, axis: .y, angleDegrees: 60.0, factor: 0.0))))
+                            }
+                            Button("Simple Deform (Taper)") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .simpleDeform(mode: .taper, axis: .y, angleDegrees: 0.0, factor: -0.45))))
+                            }
+                            Button("Noise Displace") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .displace(strength: 0.12, scale: 2.5, octaves: 4, seed: 421))))
+                            }
+                            Button("Laplacian Smooth") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .smooth(factor: 0.5, iterations: 3))))
+                            }
+                            Button("Voxel Remesh") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .remesh(voxelSize: 0.08, maxResolution: 96))))
+                            }
+                            Button("Decimate (QEM)") {
+                                _ = editorState.commit(.addModifier(objectID: obj.id, modifier: ModifierSpec(kind: .decimate(ratio: 0.5, preserveBoundaries: true))))
+                            }
                         }
                     }
                     .controlSize(.small)
@@ -942,6 +966,173 @@ public struct InspectorView: View {
                     _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
                 }
             ), in: 1...6)
+            .font(.caption)
+
+        case .boolean(let operation, let targetObjectID):
+            let candidates: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
+                guard oid != obj.id, let c = editorState.snapshot.objects[oid], c.kind.meshData != nil else { return nil }
+                return c
+            }
+            Picker("Operation", selection: Binding(
+                get: { operation },
+                set: { op in
+                    var copy = modifier
+                    copy.kind = .boolean(operation: op, targetObjectID: targetObjectID)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            )) {
+                ForEach(BooleanOperation.allCases, id: \.self) { op in
+                    Text(op.displayName).tag(op)
+                }
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.mini)
+            Picker("Target Object", selection: Binding<ObjectID?>(
+                get: { targetObjectID },
+                set: { tid in
+                    var copy = modifier
+                    copy.kind = .boolean(operation: operation, targetObjectID: tid)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            )) {
+                Text("None").tag(Optional<ObjectID>.none)
+                ForEach(candidates, id: \.id) { c in
+                    Text(c.name).tag(Optional(c.id))
+                }
+            }
+            .controlSize(.small)
+
+        case .remesh(let voxelSize, let maxResolution):
+            HStack {
+                Text("Voxel: \(String(format: "%.3f", voxelSize))m").font(.caption)
+                Slider(value: Binding(
+                    get: { voxelSize },
+                    set: { v in
+                        var copy = modifier
+                        copy.kind = .remesh(voxelSize: v, maxResolution: maxResolution)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.015...0.35)
+            }
+            Stepper("Max Res: \(maxResolution)", value: Binding(
+                get: { maxResolution },
+                set: { r in
+                    var copy = modifier
+                    copy.kind = .remesh(voxelSize: voxelSize, maxResolution: r)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ), in: 24...160, step: 16)
+            .font(.caption)
+
+        case .decimate(let ratio, let preserveBoundaries):
+            HStack {
+                Text("Ratio: \(Int((ratio * 100).rounded()))%").font(.caption)
+                Slider(value: Binding(
+                    get: { ratio },
+                    set: { r in
+                        var copy = modifier
+                        copy.kind = .decimate(ratio: r, preserveBoundaries: preserveBoundaries)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.05...1.0)
+            }
+            Toggle("Preserve Boundaries", isOn: Binding(
+                get: { preserveBoundaries },
+                set: { pb in
+                    var copy = modifier
+                    copy.kind = .decimate(ratio: ratio, preserveBoundaries: pb)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ))
+            .font(.caption)
+
+        case .smooth(let factor, let iterations):
+            HStack {
+                Text("Factor: \(String(format: "%.2f", factor))").font(.caption)
+                Slider(value: Binding(
+                    get: { factor },
+                    set: { f in
+                        var copy = modifier
+                        copy.kind = .smooth(factor: f, iterations: iterations)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.05...1.0)
+            }
+            Stepper("Iterations: \(iterations)", value: Binding(
+                get: { iterations },
+                set: { it in
+                    var copy = modifier
+                    copy.kind = .smooth(factor: factor, iterations: it)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ), in: 1...30)
+            .font(.caption)
+
+        case .wireframe(let thickness, let replaceOriginal):
+            HStack {
+                Text("Thickness: \(String(format: "%.3f", thickness))m").font(.caption)
+                Slider(value: Binding(
+                    get: { thickness },
+                    set: { th in
+                        var copy = modifier
+                        copy.kind = .wireframe(thickness: th, replaceOriginal: replaceOriginal)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: 0.005...0.30)
+            }
+            Toggle("Replace Original Surface", isOn: Binding(
+                get: { replaceOriginal },
+                set: { rep in
+                    var copy = modifier
+                    copy.kind = .wireframe(thickness: thickness, replaceOriginal: rep)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ))
+            .font(.caption)
+
+        case .screw(let angleDegrees, let steps, let screwOffset, let axis):
+            Picker("Axis", selection: Binding(
+                get: { axis },
+                set: { ax in
+                    var copy = modifier
+                    copy.kind = .screw(angleDegrees: angleDegrees, steps: steps, screwOffset: screwOffset, axis: ax)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            )) {
+                Text("X").tag(Axis3D.x); Text("Y").tag(Axis3D.y); Text("Z").tag(Axis3D.z)
+            }
+            .pickerStyle(.segmented)
+            .controlSize(.mini)
+            HStack {
+                Text("Angle: \(Int(angleDegrees.rounded()))°").font(.caption)
+                Slider(value: Binding(
+                    get: { angleDegrees },
+                    set: { a in
+                        var copy = modifier
+                        copy.kind = .screw(angleDegrees: a, steps: steps, screwOffset: screwOffset, axis: axis)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: -720...720)
+            }
+            HStack {
+                Text("Screw: \(String(format: "%.2f", screwOffset))m").font(.caption)
+                Slider(value: Binding(
+                    get: { screwOffset },
+                    set: { off in
+                        var copy = modifier
+                        copy.kind = .screw(angleDegrees: angleDegrees, steps: steps, screwOffset: off, axis: axis)
+                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                    }
+                ), in: -6.0...6.0)
+            }
+            Stepper("Steps: \(steps)", value: Binding(
+                get: { steps },
+                set: { st in
+                    var copy = modifier
+                    copy.kind = .screw(angleDegrees: angleDegrees, steps: st, screwOffset: screwOffset, axis: axis)
+                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
+                }
+            ), in: 3...64)
             .font(.caption)
         }
     }

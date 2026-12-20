@@ -649,6 +649,18 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedTag("simpleDeform"); feedString(mode.rawValue); feedString(axis.rawValue); feedDouble(angle); feedDouble(factor)
                     case .displace(let strength, let scale, let octaves, let seed):
                         feedTag("displace"); feedDouble(strength); feedDouble(scale); feedInt64(Int64(octaves)); feedInt64(Int64(seed))
+                    case .boolean(let op, let targetID):
+                        feedTag("boolean"); feedString(op.schemaName); feedOptionalID(targetID)
+                    case .remesh(let voxelSize, let maxRes):
+                        feedTag("remesh"); feedDouble(voxelSize); feedInt64(Int64(maxRes))
+                    case .decimate(let ratio, let preserve):
+                        feedTag("decimate"); feedDouble(ratio); feedBool(preserve)
+                    case .smooth(let factor, let iterations):
+                        feedTag("smooth"); feedDouble(factor); feedInt64(Int64(iterations))
+                    case .wireframe(let thickness, let replaceOriginal):
+                        feedTag("wireframe"); feedDouble(thickness); feedBool(replaceOriginal)
+                    case .screw(let angle, let steps, let offset, let axis):
+                        feedTag("screw"); feedDouble(angle); feedInt64(Int64(steps)); feedDouble(offset); feedString(axis.rawValue)
                     }
                 }
             case .camera(let cam):

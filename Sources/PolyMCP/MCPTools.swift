@@ -344,20 +344,29 @@ internal struct MCPToolRegistry: Sendable {
         // 28-30: Modifiers
         MCPToolSchema(
             name: "modifier_add",
-            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace) to a mesh object.",
+            description: "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, boolean, remesh, decimate, smooth, wireframe, screw) to a mesh object.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace"]),
+                    "kind": MCPSchemaBuilder.string("Modifier kind.", enumValues: ["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw"]),
                     "name": MCPSchemaBuilder.string("Optional custom modifier name."),
                     "enabled": MCPSchemaBuilder.boolean("Enable modifier immediately (default true)."),
-                    "axis": MCPSchemaBuilder.string("Mirror / SimpleDeform axis.", enumValues: ["x", "y", "z"]),
+                    "axis": MCPSchemaBuilder.string("Mirror / SimpleDeform / Screw axis.", enumValues: ["x", "y", "z"]),
                     "deformMode": MCPSchemaBuilder.string("SimpleDeform mode.", enumValues: ["twist", "bend", "taper"]),
-                    "factor": MCPSchemaBuilder.number("SimpleDeform taper factor [-0.95..4.0] (default -0.45)."),
+                    "factor": MCPSchemaBuilder.number("SimpleDeform taper factor or Smooth factor [0..1]."),
                     "strength": MCPSchemaBuilder.number("Displace strength in meters (default 0.12)."),
                     "noiseScale": MCPSchemaBuilder.number("Displace 3D fBM noise frequency scale (default 2.5)."),
                     "octaves": MCPSchemaBuilder.integer("Displace noise octaves 1..8 (default 4)."),
                     "seed": MCPSchemaBuilder.integer("Displace deterministic seed (default 421)."),
+                    "booleanOp": MCPSchemaBuilder.string("Boolean modifier op.", enumValues: ["union", "difference", "intersect"]),
+                    "targetObject": MCPSchemaBuilder.string("Boolean modifier target cutter mesh object name or UUID."),
+                    "voxelSize": MCPSchemaBuilder.number("Remesh modifier voxel size in meters (default 0.08)."),
+                    "maxResolution": MCPSchemaBuilder.integer("Remesh max grid resolution 16..192 (default 96)."),
+                    "ratio": MCPSchemaBuilder.number("Decimate modifier target face ratio 0.02..1.0 (default 0.5)."),
+                    "iterations": MCPSchemaBuilder.integer("Smooth modifier Laplacian iterations 1..50 (default 3)."),
+                    "replaceOriginal": MCPSchemaBuilder.boolean("Wireframe modifier: replace original faces with struts (default true)."),
+                    "steps": MCPSchemaBuilder.integer("Screw modifier angular steps 3..128 (default 24)."),
+                    "screwOffset": MCPSchemaBuilder.number("Screw modifier helical axial pitch in meters (default 0.0)."),
                     "weldCenter": MCPSchemaBuilder.boolean("Mirror: weld center seam vertices (default true)."),
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: center weld tolerance in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: bisect negative side before mirroring (default true)."),
@@ -5524,11 +5533,42 @@ internal struct MCPToolRegistry: Sendable {
             let octaves = max(1, min(8, args["octaves"]?.intValue ?? 4))
             let seed = UInt32(max(0, args["seed"]?.intValue ?? 421))
             modKind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
+        case "boolean":
+            let opStr = (args["booleanOp"]?.stringValue ?? args["operation"]?.stringValue ?? "difference").lowercased()
+            let op = BooleanOperation.fromSchemaName(opStr) ?? .difference
+            var targetID: ObjectID? = nil
+            if let tName = args["targetObject"]?.stringValue ?? args["target"]?.stringValue {
+                let (tObj, _, _) = try resolveMeshObject(tName, in: snapshot)
+                targetID = tObj.id
+            }
+            modKind = .boolean(operation: op, targetObjectID: targetID)
+        case "remesh":
+            let voxelSize = max(0.005, min(5.0, args["voxelSize"]?.doubleValue ?? 0.08))
+            let maxRes = max(16, min(192, args["maxResolution"]?.intValue ?? 96))
+            modKind = .remesh(voxelSize: voxelSize, maxResolution: maxRes)
+        case "decimate":
+            let ratio = max(0.02, min(1.0, args["ratio"]?.doubleValue ?? 0.5))
+            let preserve = args["preserveBoundaries"]?.boolValue ?? true
+            modKind = .decimate(ratio: ratio, preserveBoundaries: preserve)
+        case "smooth":
+            let factor = max(0.0, min(1.0, args["factor"]?.doubleValue ?? 0.5))
+            let iterations = max(1, min(50, args["iterations"]?.intValue ?? 3))
+            modKind = .smooth(factor: factor, iterations: iterations)
+        case "wireframe":
+            let thickness = max(0.002, min(2.0, args["thickness"]?.doubleValue ?? 0.05))
+            let replaceOriginal = args["replaceOriginal"]?.boolValue ?? true
+            modKind = .wireframe(thickness: thickness, replaceOriginal: replaceOriginal)
+        case "screw":
+            let angleDeg = args["angleDegrees"]?.doubleValue ?? 360.0
+            let steps = max(3, min(128, args["steps"]?.intValue ?? 24))
+            let screwOffset = args["screwOffset"]?.doubleValue ?? 0.0
+            let axis = parseAxis(args["axis"]?.stringValue ?? "y")
+            modKind = .screw(angleDegrees: angleDeg, steps: steps, screwOffset: screwOffset, axis: axis)
         default:
             throw MCPToolError(
                 code: "INVALID_MODIFIER_KIND",
                 message: "Unknown modifier kind '\(kindStr)'.",
-                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, or displace."
+                suggestedAction: "Use mirror, array, bevel, solidify, subdivide, simpleDeform, displace, boolean, remesh, decimate, smooth, wireframe, or screw."
             )
         }
 
@@ -5563,11 +5603,34 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "NOT_A_MESH", message: "Object '\(obj.name)' is not a mesh.")
         }
         let targetMod = try resolveModifier(args: args, on: obj, defaultToLast: true)
+        // Build live ModifierSceneContext for cross-object Boolean modifiers
+        func computeWorld(_ oid: ObjectID) -> simd_double4x4 {
+            var chain: [SceneObject] = []
+            var cur: ObjectID? = oid
+            var depth = 0
+            while let c = cur, let o = snapshot.objects[c], depth < 64 {
+                chain.append(o); cur = o.parentID; depth += 1
+            }
+            var m = matrix_identity_double4x4
+            for o in chain.reversed() { m = m * o.transform.matrix }
+            return m
+        }
+        var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
+        for mod in mData.modifiers where mod.enabled {
+            if case .boolean(_, let tid) = mod.kind, let tid, tid != obj.id,
+               let tObj = snapshot.objects[tid],
+               case .mesh(let tData) = tObj.kind,
+               let tMesh = snapshot.meshes[tData.meshID] {
+                targets[tid] = ModifierTargetMeshInfo(mesh: tMesh, worldMatrix: computeWorld(tid), meshHash: tMesh.contentHashHex)
+            }
+        }
+        let sceneCtx = targets.isEmpty ? nil : ModifierSceneContext(hostWorldMatrix: computeWorld(obj.id), targets: targets)
         let applied = try ModifierStackEvaluator.applyThrough(
             modifierID: targetMod.id,
             in: mData.modifiers,
             baseMesh: baseMesh,
-            quality: .full
+            quality: .full,
+            sceneContext: sceneCtx
         )
         let (nextSnap, _, _) = try await host.applyCommand(
             .applyModifiersThrough(objectID: obj.id, modifierID: targetMod.id, evaluatedMesh: applied.mesh),
@@ -14001,7 +14064,13 @@ internal struct MCPToolRegistry: Sendable {
         guard !targetIDs.isEmpty else {
             throw MCPToolError(code: "NO_MATCHING_OBJECTS", message: "No scene objects matched the given objects list or prefix.")
         }
-        let (updated, _, _) = try await host.applyCommand(.setVisibility(objectIDs: targetIDs, viewportVisible: visible), label: visible ? "Batch Show Objects" : "Batch Hide Objects")
+        let (updated, _, _) = try await host.applyCommand(
+            .batch(commands: [
+                .setVisibility(objectIDs: targetIDs, viewportVisible: visible),
+                .setRenderIncluded(objectIDs: targetIDs, renderVisible: visible)
+            ], label: visible ? "Batch Show Objects" : "Batch Hide Objects"),
+            label: visible ? "Batch Show Objects" : "Batch Hide Objects"
+        )
         return .json(.object([
             "visible": .bool(visible),
             "updatedCount": .int(Int64(targetIDs.count)),

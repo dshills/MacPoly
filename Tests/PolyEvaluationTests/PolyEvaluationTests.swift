@@ -848,4 +848,67 @@ final class PolyEvaluationTests: XCTestCase {
         XCTAssertNoThrow(try history.undo().get())
         XCTAssertEqual(history.currentSnapshot.semanticHash(), hashBefore)
     }
+
+    func testV90BlenderParityNonDestructiveModifiersBooleanRemeshDecimateSmoothWireframeScrew() throws {
+        // 1. Live Cross-Object Non-Destructive Boolean (Difference)
+        var doc = DocumentSnapshot.makeDefault(name: "V90ModifierParityTest")
+        let baseObjID = try XCTUnwrap(doc.objectOrder.first { doc.objects[$0]?.kind.meshData != nil })
+        let cutterMesh = MeshHandle.uvSphere(radius: 0.9, segments: 16, rings: 10)
+        let cutterObj = SceneObject(
+            id: ObjectID(),
+            name: "BooleanCutter",
+            collectionID: doc.rootCollectionID,
+            transform: Transform(translation: SIMD3(0.65, 0.55, 0.55)),
+            kind: .mesh(MeshObjectData(meshID: cutterMesh.meshID, materialSlots: [nil]))
+        )
+        let r1 = DocumentReducer.apply(command: .addObject(object: cutterObj, mesh: cutterMesh, meshName: "CutterMesh"), to: doc, selection: SelectionState())
+        doc = try r1.get().snapshot
+
+        let boolMod = ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: cutterObj.id))
+        doc = try DocumentReducer.apply(command: .addModifier(objectID: baseObjID, modifier: boolMod), to: doc, selection: SelectionState()).get().snapshot
+
+        let evaluator = SceneEvaluator()
+        let packet1 = evaluator.evaluate(snapshot: doc, quality: .full)
+        let inst1 = try XCTUnwrap(packet1.instances.first { $0.objectID == baseObjID })
+        let evalMesh1 = try XCTUnwrap(packet1.meshes[inst1.contentKey])
+        XCTAssertGreaterThan(evalMesh1.triangleCount, 12, "Live Boolean difference should carve geometry cleanly")
+
+        // Moving cutter object dynamically invalidates Boolean cache and updates carved mesh!
+        var movedXf = cutterObj.transform
+        movedXf.translation = SIMD3(-0.4, 0.4, 0.4)
+        doc = try DocumentReducer.apply(command: .setTransform(objectID: cutterObj.id, transform: movedXf), to: doc, selection: SelectionState()).get().snapshot
+        let packet2 = evaluator.evaluate(snapshot: doc, quality: .full)
+        let inst2 = try XCTUnwrap(packet2.instances.first { $0.objectID == baseObjID })
+        let evalMesh2 = try XCTUnwrap(packet2.meshes[inst2.contentKey])
+        XCTAssertNotEqual(evalMesh1.evaluatedMeshHash, evalMesh2.evaluatedMeshHash, "Moving Boolean cutter must invalidate cached evaluated mesh")
+
+        // 2. Wireframe Struts Modifier
+        let cube = MeshHandle.cube(size: SIMD3(2, 2, 2))
+        let wireRes = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [ModifierSpec(kind: .wireframe(thickness: 0.08, replaceOriginal: true))])
+        XCTAssertTrue(wireRes.isValid)
+        XCTAssertGreaterThan(wireRes.mesh.faceCount, 120, "Wireframe modifier should generate solid hexagonal struts for all 12 cube edges")
+
+        // 3. Laplacian Smooth Modifier (on subdivided cube)
+        let subSmooth = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [
+            ModifierSpec(kind: .subdivide(levels: 2, viewportLevels: nil, preserveBoundaries: true)),
+            ModifierSpec(kind: .smooth(factor: 0.6, iterations: 4))
+        ])
+        XCTAssertTrue(subSmooth.isValid)
+        XCTAssertGreaterThan(subSmooth.mesh.faceCount, 80)
+
+        // 4. Voxel Remesh + QEM Decimate Modifiers
+        let remeshDecimate = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [
+            ModifierSpec(kind: .remesh(voxelSize: 0.25, maxResolution: 48)),
+            ModifierSpec(kind: .decimate(ratio: 0.5, preserveBoundaries: true))
+        ])
+        XCTAssertTrue(remeshDecimate.isValid)
+        XCTAssertGreaterThan(remeshDecimate.mesh.faceCount, 10)
+
+        // 5. Helical Screw Modifier
+        let screwRes = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [
+            ModifierSpec(kind: .screw(angleDegrees: 360.0, steps: 12, screwOffset: 2.0, axis: .y))
+        ])
+        XCTAssertTrue(screwRes.isValid)
+        XCTAssertGreaterThan(screwRes.mesh.faceCount, cube.faceCount * 4)
+    }
 }

@@ -2370,16 +2370,49 @@ public final class DocumentEditorState {
               case .mesh(let mData) = obj.kind,
               let baseMesh = snapshot.meshes[mData.meshID] else { return }
         do {
+            // Build live ModifierSceneContext so Boolean modifiers bake cleanly with exact world-to-local transforms!
+            let hostWorld = worldMatrixForObject(activeID, in: snapshot)
+            var targets: [ObjectID: ModifierTargetMeshInfo] = [:]
+            for mod in mData.modifiers where mod.enabled {
+                if case .boolean(_, let tid) = mod.kind, let tid, tid != activeID,
+                   let tObj = snapshot.objects[tid],
+                   case .mesh(let tData) = tObj.kind,
+                   let tMesh = snapshot.meshes[tData.meshID] {
+                    targets[tid] = ModifierTargetMeshInfo(
+                        mesh: tMesh,
+                        worldMatrix: worldMatrixForObject(tid, in: snapshot),
+                        meshHash: tMesh.contentHashHex
+                    )
+                }
+            }
+            let sceneCtx = targets.isEmpty ? nil : ModifierSceneContext(hostWorldMatrix: hostWorld, targets: targets)
             let applied = try ModifierStackEvaluator.applyThrough(
                 modifierID: modifierID,
                 in: mData.modifiers,
                 baseMesh: baseMesh,
-                quality: .full
+                quality: .full,
+                sceneContext: sceneCtx
             )
             _ = commit(.applyModifiersThrough(objectID: activeID, modifierID: modifierID, evaluatedMesh: applied.mesh))
         } catch {
             reportTransientError(error.localizedDescription)
         }
+    }
+
+    private func worldMatrixForObject(_ id: ObjectID, in snap: DocumentSnapshot) -> simd_double4x4 {
+        var chain: [SceneObject] = []
+        var cursor: ObjectID? = id
+        var guardDepth = 0
+        while let cid = cursor, let o = snap.objects[cid], guardDepth < 64 {
+            chain.append(o)
+            cursor = o.parentID
+            guardDepth += 1
+        }
+        var m = matrix_identity_double4x4
+        for o in chain.reversed() {
+            m = m * o.transform.matrix
+        }
+        return m
     }
 
     // MARK: - Sculpt Stroke Lifecycle (GEO-04)

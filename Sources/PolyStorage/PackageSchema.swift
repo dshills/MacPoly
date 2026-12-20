@@ -2149,6 +2149,34 @@ public enum PackageCodec {
             obj["noiseScale"] = .double(scale)
             obj["octaves"] = .int64(Int64(octaves))
             obj["seed"] = .int64(Int64(seed))
+        case .boolean(let operation, let targetObjectID):
+            obj["type"] = .string("boolean")
+            obj["booleanOp"] = .string(operation.schemaName)
+            if let tid = targetObjectID {
+                obj["targetObjectID"] = .string(tid.uuidString)
+            }
+        case .remesh(let voxelSize, let maxResolution):
+            obj["type"] = .string("remesh")
+            obj["voxelSize"] = .double(voxelSize)
+            obj["maxResolution"] = .int64(Int64(maxResolution))
+        case .decimate(let ratio, let preserveBoundaries):
+            obj["type"] = .string("decimate")
+            obj["ratio"] = .double(ratio)
+            obj["preserveBoundaries"] = .bool(preserveBoundaries)
+        case .smooth(let factor, let iterations):
+            obj["type"] = .string("smooth")
+            obj["factor"] = .double(factor)
+            obj["iterations"] = .int64(Int64(iterations))
+        case .wireframe(let thickness, let replaceOriginal):
+            obj["type"] = .string("wireframe")
+            obj["thickness"] = .double(thickness)
+            obj["replaceOriginal"] = .bool(replaceOriginal)
+        case .screw(let angleDegrees, let steps, let screwOffset, let axis):
+            obj["type"] = .string("screw")
+            obj["angleDegrees"] = .double(angleDegrees)
+            obj["steps"] = .int64(Int64(steps))
+            obj["screwOffset"] = .double(screwOffset)
+            obj["axis"] = .string(axis.rawValue)
         }
         return .object(obj)
     }
@@ -2247,6 +2275,33 @@ public enum PackageCodec {
             let octaves = max(1, min(8, obj["octaves"]?.intValue ?? 4))
             let seed = UInt32(max(0, obj["seed"]?.intValue ?? 421))
             kind = .displace(strength: strength, scale: scale, octaves: octaves, seed: seed)
+        case "boolean":
+            let opStr = obj["booleanOp"]?.stringValue ?? "difference"
+            let op = BooleanOperation.fromSchemaName(opStr) ?? .difference
+            let targetID = obj["targetObjectID"]?.stringValue.flatMap { ObjectID(uuidString: $0) }
+            kind = .boolean(operation: op, targetObjectID: targetID)
+        case "remesh":
+            let voxelSize = obj["voxelSize"]?.doubleValue ?? 0.08
+            let maxRes = max(16, min(192, obj["maxResolution"]?.intValue ?? 96))
+            kind = .remesh(voxelSize: voxelSize, maxResolution: maxRes)
+        case "decimate":
+            let ratio = max(0.02, min(1.0, obj["ratio"]?.doubleValue ?? 0.5))
+            let preserve = obj["preserveBoundaries"]?.boolValue ?? true
+            kind = .decimate(ratio: ratio, preserveBoundaries: preserve)
+        case "smooth":
+            let factor = max(0.0, min(1.0, obj["factor"]?.doubleValue ?? 0.5))
+            let iters = max(1, min(50, obj["iterations"]?.intValue ?? 3))
+            kind = .smooth(factor: factor, iterations: iters)
+        case "wireframe":
+            let thickness = max(0.002, min(2.0, obj["thickness"]?.doubleValue ?? 0.04))
+            let replace = obj["replaceOriginal"]?.boolValue ?? true
+            kind = .wireframe(thickness: thickness, replaceOriginal: replace)
+        case "screw":
+            let angle = obj["angleDegrees"]?.doubleValue ?? 360.0
+            let steps = max(3, min(128, obj["steps"]?.intValue ?? 24))
+            let offset = obj["screwOffset"]?.doubleValue ?? 0.0
+            let axis = obj["axis"]?.stringValue.flatMap { Axis3D(rawValue: $0) } ?? .y
+            kind = .screw(angleDegrees: angle, steps: steps, screwOffset: offset, axis: axis)
         default:
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
         }

@@ -1645,6 +1645,28 @@ public enum DocumentReducer {
             guard (1...8).contains(octaves) else {
                 throw PolyCoreError.invalidOperation("Displace octaves must be in 1...8.")
             }
+        case .boolean:
+            break
+        case .remesh(let voxelSize, let maxResolution):
+            guard voxelSize.isFinite, voxelSize > 1e-4, voxelSize <= 10.0, (16...192).contains(maxResolution) else {
+                throw PolyCoreError.invalidOperation("Remesh requires voxelSize in (0.0001, 10.0] and maxResolution in 16...192.")
+            }
+        case .decimate(let ratio, _):
+            guard ratio.isFinite, ratio >= 0.02, ratio <= 1.0 else {
+                throw PolyCoreError.invalidOperation("Decimate ratio must be in [0.02, 1.0].")
+            }
+        case .smooth(let factor, let iterations):
+            guard factor.isFinite, (0.0...1.0).contains(factor), (1...50).contains(iterations) else {
+                throw PolyCoreError.invalidOperation("Smooth requires factor in [0, 1] and iterations in 1...50.")
+            }
+        case .wireframe(let thickness, _):
+            guard thickness.isFinite, thickness > 1e-4, thickness <= 2.0 else {
+                throw PolyCoreError.invalidOperation("Wireframe thickness must be in (0.0001, 2.0] m.")
+            }
+        case .screw(let angleDegrees, let steps, let screwOffset, _):
+            guard angleDegrees.isFinite, abs(angleDegrees) <= 3600.0, (3...128).contains(steps), screwOffset.isFinite, abs(screwOffset) <= 100.0 else {
+                throw PolyCoreError.invalidOperation("Screw requires angle in [-3600, 3600]°, steps in 3...128, and finite offset.")
+            }
         }
     }
 

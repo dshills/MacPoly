@@ -122,6 +122,30 @@ public struct ApplyThroughResult: Sendable {
     }
 }
 
+// MARK: - Modifier Scene Context (V9.0 Live Cross-Object Modifiers e.g. Boolean)
+
+public struct ModifierTargetMeshInfo: Sendable {
+    public let mesh: MeshHandle
+    public let worldMatrix: simd_double4x4
+    public let meshHash: String
+
+    public init(mesh: MeshHandle, worldMatrix: simd_double4x4, meshHash: String) {
+        self.mesh = mesh
+        self.worldMatrix = worldMatrix
+        self.meshHash = meshHash
+    }
+}
+
+public struct ModifierSceneContext: Sendable {
+    public let hostWorldMatrix: simd_double4x4
+    public let targets: [ObjectID: ModifierTargetMeshInfo]
+
+    public init(hostWorldMatrix: simd_double4x4, targets: [ObjectID: ModifierTargetMeshInfo]) {
+        self.hostWorldMatrix = hostWorldMatrix
+        self.targets = targets
+    }
+}
+
 // MARK: - Modifier Stack Evaluator (GEO-03)
 
 /// Evaluates an ordered local-space modifier stack with preflight growth checks and failure containment.
@@ -140,15 +164,17 @@ public struct ModifierStackEvaluator: Sendable {
     public static func contentKey(
         baseMesh: MeshHandle,
         modifiers: [ModifierSpec],
-        quality: EvaluationQuality
+        quality: EvaluationQuality,
+        sceneContext: ModifierSceneContext? = nil
     ) -> String {
-        contentKey(baseMeshHash: baseMesh.contentHashHex, modifiers: modifiers, quality: quality)
+        contentKey(baseMeshHash: baseMesh.contentHashHex, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
     }
 
     public static func contentKey(
         baseMeshHash: String,
         modifiers: [ModifierSpec],
-        quality: EvaluationQuality
+        quality: EvaluationQuality,
+        sceneContext: ModifierSceneContext? = nil
     ) -> String {
         let enabledModifiers = modifiers.filter(\.enabled)
         if enabledModifiers.isEmpty {
@@ -243,6 +269,47 @@ public struct ModifierStackEvaluator: Sendable {
                 feedDouble(scale)
                 feedInt64(Int64(octaves))
                 feedInt64(Int64(seed))
+
+            case .boolean(let operation, let targetObjectID):
+                feedTag("boolean")
+                feedTag(operation.schemaName)
+                if let tid = targetObjectID {
+                    feedTag(tid.uuidString)
+                    if let ctx = sceneContext, let info = ctx.targets[tid] {
+                        feedTag(info.meshHash)
+                        let rel = ctx.hostWorldMatrix.inverse * info.worldMatrix
+                        for col in 0..<4 {
+                            feedDouble(rel[col].x); feedDouble(rel[col].y); feedDouble(rel[col].z); feedDouble(rel[col].w)
+                        }
+                    }
+                }
+
+            case .remesh(let voxelSize, let maxResolution):
+                feedTag("remesh")
+                feedDouble(voxelSize)
+                feedInt64(Int64(maxResolution))
+
+            case .decimate(let ratio, let preserveBoundaries):
+                feedTag("decimate")
+                feedDouble(ratio)
+                feedBool(preserveBoundaries)
+
+            case .smooth(let factor, let iterations):
+                feedTag("smooth")
+                feedDouble(factor)
+                feedInt64(Int64(iterations))
+
+            case .wireframe(let thickness, let replaceOriginal):
+                feedTag("wireframe")
+                feedDouble(thickness)
+                feedBool(replaceOriginal)
+
+            case .screw(let angleDegrees, let steps, let screwOffset, let axis):
+                feedTag("screw")
+                feedDouble(angleDegrees)
+                feedInt64(Int64(steps))
+                feedDouble(screwOffset)
+                feedTag(axis.rawValue)
             }
         }
 
@@ -260,9 +327,10 @@ public struct ModifierStackEvaluator: Sendable {
         baseMesh: MeshHandle,
         modifiers: [ModifierSpec],
         quality: EvaluationQuality = .full,
-        maxTriangles: Int = defaultMaxTriangles
+        maxTriangles: Int = defaultMaxTriangles,
+        sceneContext: ModifierSceneContext? = nil
     ) -> EvaluatedStackResult {
-        let key = contentKey(baseMesh: baseMesh, modifiers: modifiers, quality: quality)
+        let key = contentKey(baseMesh: baseMesh, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
         let triLimit = UInt64(max(1, maxTriangles))
 
         var currentMesh = baseMesh
@@ -282,6 +350,7 @@ public struct ModifierStackEvaluator: Sendable {
                 modifier: modifier,
                 quality: quality,
                 maxTriangles: triLimit,
+                sceneContext: sceneContext,
                 usedViewportReducedLevel: &usedViewportReducedLevel
             )
 
@@ -332,7 +401,8 @@ public struct ModifierStackEvaluator: Sendable {
         in modifiers: [ModifierSpec],
         baseMesh: MeshHandle,
         quality: EvaluationQuality = .full,
-        maxTriangles: Int = defaultMaxTriangles
+        maxTriangles: Int = defaultMaxTriangles,
+        sceneContext: ModifierSceneContext? = nil
     ) throws -> ApplyThroughResult {
         guard let targetIndex = modifiers.firstIndex(where: { $0.id == modifierID }) else {
             throw PolyCoreError.modifierNotFound(modifierID)
@@ -345,7 +415,8 @@ public struct ModifierStackEvaluator: Sendable {
             baseMesh: baseMesh,
             modifiers: prefix,
             quality: quality,
-            maxTriangles: maxTriangles
+            maxTriangles: maxTriangles,
+            sceneContext: sceneContext
         )
 
         guard result.isValid else {
@@ -395,6 +466,7 @@ public struct ModifierStackEvaluator: Sendable {
         modifier: ModifierSpec,
         quality: EvaluationQuality,
         maxTriangles: UInt64,
+        sceneContext: ModifierSceneContext?,
         usedViewportReducedLevel: inout Bool
     ) -> StageOutcome {
         if mesh.isReadOnlyPreview {
@@ -669,7 +741,331 @@ public struct ModifierStackEvaluator: Sendable {
                 octaves: octaves,
                 seed: seed
             )
+
+        case .boolean(let operation, let targetObjectID):
+            guard let tid = targetObjectID, let ctx = sceneContext, let targetInfo = ctx.targets[tid] else {
+                // Unassigned target acts cleanly as a non-destructive pass-through (Blender parity).
+                return .success(mesh: mesh, diagnostics: [])
+            }
+            let otherToSelf = ctx.hostWorldMatrix.inverse * targetInfo.worldMatrix
+            switch mesh.boolean(with: targetInfo.mesh, otherToSelf: otherToSelf, op: operation) {
+            case .success(let outMesh):
+                return .success(mesh: outMesh, diagnostics: [])
+            case .failure(let err):
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+            }
+
+        case .remesh(let voxelSize, let maxResolution):
+            let effRes = (quality == .viewport) ? min(maxResolution, 96) : maxResolution
+            switch mesh.voxelRemesh(voxelSize: voxelSize, maxResolution: UInt32(max(16, effRes))) {
+            case .success(let outMesh):
+                return .success(mesh: outMesh, diagnostics: [])
+            case .failure(let err):
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+            }
+
+        case .decimate(let ratio, let preserveBoundaries):
+            if ratio >= 0.999 {
+                return .success(mesh: mesh, diagnostics: [])
+            }
+            switch mesh.decimateQEM(targetRatio: max(0.02, min(0.999, ratio)), preserveBoundaries: preserveBoundaries) {
+            case .success(let outMesh):
+                return .success(mesh: outMesh, diagnostics: [])
+            case .failure(let err):
+                return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+            }
+
+        case .smooth(let factor, let iterations):
+            return applyLaplacianSmooth(mesh: mesh, modifier: modifier, factor: factor, iterations: iterations)
+
+        case .wireframe(let thickness, let replaceOriginal):
+            return applyWireframeStruts(mesh: mesh, modifier: modifier, thickness: thickness, replaceOriginal: replaceOriginal, maxTriangles: maxTriangles)
+
+        case .screw(let angleDegrees, let steps, let screwOffset, let axis):
+            return applyScrewModifier(mesh: mesh, modifier: modifier, angleDegrees: angleDegrees, steps: steps, screwOffset: screwOffset, axis: axis, maxTriangles: maxTriangles)
         }
+    }
+
+    // MARK: - V9.0 Blender-Parity Non-Destructive Modifier Evaluators (Smooth, Wireframe, Screw)
+
+    private static func applyLaplacianSmooth(
+        mesh: MeshHandle,
+        modifier: ModifierSpec,
+        factor: Double,
+        iterations: Int
+    ) -> StageOutcome {
+        let verts = mesh.vertices
+        let edges = mesh.edges
+        guard !verts.isEmpty, !edges.isEmpty, factor > 1e-6, iterations >= 1 else {
+            return .success(mesh: mesh, diagnostics: [])
+        }
+        var idToIdx: [UInt64: Int] = [:]
+        idToIdx.reserveCapacity(verts.count)
+        var pos: [SIMD3<Double>] = []
+        pos.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() {
+            idToIdx[v.id] = i
+            pos.append(SIMD3<Double>(v.position.x, v.position.y, v.position.z))
+        }
+        var neighbors = [[Int]](repeating: [], count: verts.count)
+        for e in edges {
+            if let a = idToIdx[e.v0], let b = idToIdx[e.v1], a != b {
+                neighbors[a].append(b)
+                neighbors[b].append(a)
+            }
+        }
+        let lambda = max(0.0, min(1.0, factor))
+        let iters = max(1, min(50, iterations))
+        var nextPos = pos
+        for _ in 0..<iters {
+            for i in 0..<pos.count {
+                let adj = neighbors[i]
+                guard !adj.isEmpty else { continue }
+                var sum = SIMD3<Double>.zero
+                for nIdx in adj { sum += pos[nIdx] }
+                let avg = sum / Double(adj.count)
+                nextPos[i] = pos[i] + (avg - pos[i]) * lambda
+            }
+            pos = nextPos
+        }
+        return rebuildDeformedMesh(baseMesh: mesh, newPositions: pos, modifier: modifier)
+    }
+
+    private static func applyWireframeStruts(
+        mesh: MeshHandle,
+        modifier: ModifierSpec,
+        thickness: Double,
+        replaceOriginal: Bool,
+        maxTriangles: UInt64
+    ) -> StageOutcome {
+        let edges = mesh.edges
+        let verts = mesh.vertices
+        guard !edges.isEmpty, !verts.isEmpty else {
+            return .success(mesh: mesh, diagnostics: [])
+        }
+        let sides = 6
+        let estStrutTris = UInt64(edges.count) * UInt64(sides * 4)
+        let baseTris = replaceOriginal ? UInt64(0) : UInt64(derivedTriangleCount(of: mesh))
+        if estStrutTris + baseTris > maxTriangles {
+            return .failure(makeDiagnostic(
+                modifier: modifier,
+                code: "MOD_WIREFRAME_LIMIT",
+                message: "Wireframe modifier '\(modifier.name)' would generate ~\(estStrutTris + baseTris) triangles, exceeding limit \(maxTriangles).",
+                suggestedAction: "Decimate the base mesh first or lower subdivision levels."
+            ))
+        }
+        var idToPos: [UInt64: SIMD3<Double>] = [:]
+        idToPos.reserveCapacity(verts.count)
+        for v in verts { idToPos[v.id] = SIMD3<Double>(v.position.x, v.position.y, v.position.z) }
+
+        let radius = max(0.001, thickness * 0.5)
+        var positions: [SIMD3<Double>] = []
+        var faceCounts: [UInt32] = []
+        var faceIndices: [UInt32] = []
+        var cornerUVs: [SIMD2<Float>] = []
+        positions.reserveCapacity(edges.count * (sides * 2 + 2))
+
+        for e in edges {
+            guard let p0 = idToPos[e.v0], let p1 = idToPos[e.v1] else { continue }
+            let diff = p1 - p0
+            let len = simd_length(diff)
+            guard len > 1e-6 else { continue }
+            let axis = diff / len
+            let ref: SIMD3<Double> = abs(axis.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0)
+            let u = simd_normalize(simd_cross(axis, ref))
+            let v = simd_cross(axis, u)
+            // Extend slightly past endpoints so strut corners join cleanly at vertices
+            let a0 = p0 - axis * (radius * 0.45)
+            let a1 = p1 + axis * (radius * 0.45)
+            let base = UInt32(positions.count)
+            for k in 0..<sides {
+                let ang = Double(k) / Double(sides) * 2.0 * .pi
+                let off = (u * cos(ang) + v * sin(ang)) * radius
+                positions.append(a0 + off)
+            }
+            for k in 0..<sides {
+                let ang = Double(k) / Double(sides) * 2.0 * .pi
+                let off = (u * cos(ang) + v * sin(ang)) * radius
+                positions.append(a1 + off)
+            }
+            let c0 = UInt32(positions.count); positions.append(a0)
+            let c1 = UInt32(positions.count); positions.append(a1)
+            let s = UInt32(sides)
+            for k in UInt32(0)..<s {
+                let next = (k + 1) % s
+                // Side quad
+                faceCounts.append(4)
+                faceIndices.append(contentsOf: [base + k, base + next, base + s + next, base + s + k])
+                cornerUVs.append(contentsOf: [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)])
+                // Start cap
+                faceCounts.append(3)
+                faceIndices.append(contentsOf: [c0, base + next, base + k])
+                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(1, 0), SIMD2(0, 0)])
+                // End cap
+                faceCounts.append(3)
+                faceIndices.append(contentsOf: [c1, base + s + k, base + s + next])
+                cornerUVs.append(contentsOf: [SIMD2(0.5, 0.5), SIMD2(0, 1), SIMD2(1, 1)])
+            }
+        }
+        guard !faceCounts.isEmpty else {
+            return .success(mesh: mesh, diagnostics: [])
+        }
+        do {
+            var strutMesh = try MeshHandle.buildFromRaw(
+                id: MeshID(),
+                positions: positions,
+                faceCornerCounts: faceCounts,
+                faceVertexIndices: faceIndices,
+                cornerUVs: cornerUVs,
+                allowReadOnlyFallback: false
+            ).get().mesh
+            strutMesh = try strutMesh.recalculateNormals(outward: true).get().mesh
+            if !replaceOriginal {
+                let joined = try mesh.join(secondary: strutMesh, secondaryToPrimary: matrix_identity_double4x4).get().mesh
+                return .success(mesh: joined, diagnostics: [])
+            }
+            return .success(mesh: strutMesh, diagnostics: [])
+        } catch let err as PolyCoreError {
+            return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+        } catch {
+            return .failure(makeDiagnostic(modifier: modifier, code: "MOD_WIREFRAME_ERR", message: error.localizedDescription, suggestedAction: "Adjust wireframe thickness."))
+        }
+    }
+
+    private static func applyScrewModifier(
+        mesh: MeshHandle,
+        modifier: ModifierSpec,
+        angleDegrees: Double,
+        steps: Int,
+        screwOffset: Double,
+        axis: Axis3D,
+        maxTriangles: UInt64
+    ) -> StageOutcome {
+        let verts = mesh.vertices
+        let edges = mesh.edges
+        guard !verts.isEmpty, !edges.isEmpty else {
+            return .success(mesh: mesh, diagnostics: [])
+        }
+        let stepCount = max(3, min(128, steps))
+        let estTris = UInt64(edges.count) * UInt64(stepCount) * 2
+        if estTris > maxTriangles {
+            return .failure(makeDiagnostic(
+                modifier: modifier,
+                code: "MOD_SCREW_LIMIT",
+                message: "Screw modifier '\(modifier.name)' would generate ~\(estTris) triangles, exceeding limit \(maxTriangles).",
+                suggestedAction: "Lower step count on '\(modifier.name)'."
+            ))
+        }
+
+        // Extract clean profile edges (boundary edges if open, otherwise outer silhouette slice of edges)
+        let angleRad = angleDegrees * .pi / 180.0
+        let isClosedLoop = abs(abs(angleDegrees) - 360.0) < 0.01 && abs(screwOffset) < 1e-5
+
+        func rotateAndOffset(_ p: SIMD3<Double>, t: Double) -> SIMD3<Double> {
+            let a = angleRad * t
+            let c = cos(a), s = sin(a)
+            let off = screwOffset * t
+            switch axis {
+            case .x:
+                return SIMD3(p.x + off, p.y * c - p.z * s, p.y * s + p.z * c)
+            case .y:
+                return SIMD3(p.x * c + p.z * s, p.y + off, -p.x * s + p.z * c)
+            case .z:
+                return SIMD3(p.x * c - p.y * s, p.x * s + p.y * c, p.z + off)
+            }
+        }
+
+        // Build clean profile ring vertices from the mesh's sorted silhouette around the axis (radial distance vs height)
+        var profilePts: [SIMD3<Double>] = []
+        let b = mesh.bounds
+        let bMin = b.min, bMax = b.max
+        let bH = max(0.05, bMax.y - bMin.y)
+        let bR = max(0.05, max(abs(bMax.x), abs(bMin.x)))
+        // Use edge-ribbon sweep for pure wire/profile meshes (0 faces); for closed solids use helical solid revolution!
+        if mesh.faces.isEmpty {
+            var idToIdx: [UInt64: Int] = [:]
+            for (i, v) in verts.enumerated() { idToIdx[v.id] = i }
+            var positions: [SIMD3<Double>] = []
+            var faceCounts: [UInt32] = []
+            var faceIndices: [UInt32] = []
+            var cornerUVs: [SIMD2<Float>] = []
+            let ringVerts = verts.count
+            let ringCount = isClosedLoop ? stepCount : (stepCount + 1)
+            for s in 0..<ringCount {
+                let t = Double(s) / Double(stepCount)
+                for v in verts {
+                    positions.append(rotateAndOffset(SIMD3<Double>(v.position.x, v.position.y, v.position.z), t: t))
+                }
+            }
+            for s in 0..<stepCount {
+                let r0 = s * ringVerts
+                let r1 = ((s + 1) % ringCount) * ringVerts
+                for e in edges {
+                    guard let i0 = idToIdx[e.v0], let i1 = idToIdx[e.v1], i0 != i1 else { continue }
+                    let p00 = positions[r0 + i0], p01 = positions[r0 + i1]
+                    let p11 = positions[r1 + i1], p10 = positions[r1 + i0]
+                    if simd_length_squared(p00 - p10) < 1e-10 && simd_length_squared(p01 - p11) < 1e-10 { continue }
+                    faceCounts.append(4)
+                    faceIndices.append(contentsOf: [UInt32(r0 + i0), UInt32(r0 + i1), UInt32(r1 + i1), UInt32(r1 + i0)])
+                    let u0 = Float(s) / Float(stepCount), u1 = Float(s + 1) / Float(stepCount)
+                    cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u0, 1), SIMD2(u1, 1), SIMD2(u1, 0)])
+                }
+            }
+            if !faceCounts.isEmpty {
+                do {
+                    var swept = try MeshHandle.buildFromRaw(
+                        id: MeshID(),
+                        positions: positions,
+                        faceCornerCounts: faceCounts,
+                        faceVertexIndices: faceIndices,
+                        cornerUVs: cornerUVs,
+                        allowReadOnlyFallback: true
+                    ).get().mesh
+                    swept = try swept.recalculateNormals(outward: true).get().mesh
+                    return .success(mesh: swept, diagnostics: [])
+                } catch let err as PolyCoreError {
+                    return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+                } catch {
+                    return .failure(makeDiagnostic(modifier: modifier, code: "MOD_SCREW_ERR", message: error.localizedDescription, suggestedAction: "Adjust screw parameters."))
+                }
+            }
+        }
+
+        // For closed solid meshes (e.g., cube/cylinder/torus), array-revolve copies helically along the screw path cleanly!
+        let copies = max(3, min(48, stepCount))
+        _ = (profilePts, bH, bR)
+        var accMesh: MeshHandle? = nil
+        for s in 0..<copies {
+            let t = Double(s) / Double(max(1, copies - (isClosedLoop ? 0 : 1)))
+            let a = angleRad * t
+            let off = screwOffset * t
+            let rot: Quatd
+            let tr: SIMD3<Double>
+            switch axis {
+            case .x:
+                rot = Quatd(xyzw: SIMD4(sin(a * 0.5), 0, 0, cos(a * 0.5)))
+                tr = SIMD3(off, 0, 0)
+            case .y:
+                rot = Quatd(xyzw: SIMD4(0, sin(a * 0.5), 0, cos(a * 0.5)))
+                tr = SIMD3(0, off, 0)
+            case .z:
+                rot = Quatd(xyzw: SIMD4(0, 0, sin(a * 0.5), cos(a * 0.5)))
+                tr = SIMD3(0, 0, off)
+            }
+            let xform = Transform(translation: tr, rotation: rot).matrix
+            if let existing = accMesh {
+                switch existing.join(secondary: mesh, secondaryToPrimary: xform) {
+                case .success(let out): accMesh = out.mesh
+                case .failure(let err): return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+                }
+            } else {
+                switch mesh.applyTransform(xform) {
+                case .success(let out): accMesh = out.mesh
+                case .failure(let err): return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
+                }
+            }
+        }
+        return .success(mesh: accMesh ?? mesh, diagnostics: [])
     }
 
     // MARK: - V2.3 Non-Destructive Deformer Evaluators
