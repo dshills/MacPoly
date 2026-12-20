@@ -472,6 +472,37 @@
         "displayP95": 16.54273796081543,
         "fractionWithinTwo": 0.22668526785714285
       }
+    },
+    "Gloss.exr": {
+      "sha256": "7f528a11a6848c58386dbb9c7d0d412b6e7bc632cc9732c6fa100ba8dd36ae55",
+      "engine": "cpu",
+      "samples": 256,
+      "metrics": {
+        "reference": "reference-32768-mean.exr",
+        "candidate": "Gloss.exr",
+        "relativeRMSE": 0.10429569154496462,
+        "alphaMax": 0.0,
+        "silhouetteDisagreement": 0.0,
+        "meanReferenceRGB": [
+          0.6735299825668335,
+          0.4587995111942291,
+          0.2496645152568817
+        ],
+        "meanCandidateRGB": [
+          0.6520009636878967,
+          0.4505467414855957,
+          0.24486969411373138
+        ],
+        "regionRMSE": {
+          "cap": 0.23647622921312292,
+          "glass": 0.26872047441666275,
+          "shadow": 0.07519918032422904
+        },
+        "displaySSIM": 0.9207944287077081,
+        "displayMean": 5.165563106536865,
+        "displayP95": 13.926667213439941,
+        "fractionWithinTwo": 0.2879977678571429
+      }
     }
   }
 }

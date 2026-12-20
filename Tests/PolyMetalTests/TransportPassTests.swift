@@ -126,13 +126,13 @@ final class TransportPassTests: XCTestCase {
                         distance: Double = 1, offset: Double = 0, block: Double? = nil,
                         linked: Bool = true, range: Double? = nil, reverse: Bool = false,
                         calibrated: Bool = true, roughness: Double = 0.02, ior: Double = 1.01,
-                        exitCosine: Double? = nil) throws -> PathTraceTile {
+                        exitCosine: Double? = nil, mirror: Bool = false) throws -> PathTraceTile {
         let pane = try MeshHandle.buildFromRaw(
             positions: [SIMD3(-1,-1,0), SIMD3(1,-1,0), SIMD3(1,1,0), SIMD3(-1,1,0)],
             faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
         let mesh = slab ? MeshHandle.cube(size: [2,2,0.1]) : pane
-        let glass = MaterialResource(baseColorFactor: [0.16,0.36,0.64,1], roughnessFactor: roughness,
-                                     transmissionFactor: 1, ior: ior)
+        let glass = MaterialResource(baseColorFactor: [0.16,0.36,0.64,1], metallicFactor: mirror ? 1 : 0,
+                                     roughnessFactor: roughness, transmissionFactor: mirror ? 0 : 1, ior: ior)
         var scene = DocumentSnapshot.makeEmpty()
         let root = scene.rootCollectionID
         let panel = SceneObject(name: "Window", collectionID: root,
@@ -176,6 +176,31 @@ final class TransportPassTests: XCTestCase {
             _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { result = $0 }
         }
         return try XCTUnwrap(result)
+    }
+
+    func testPortableSpecularRectangleHasBoundedEnergy() throws {
+        // At normal incidence an enclosing, uniform rectangle has radiance
+        // 4. A perfect conductor returns that value multiplied by its tint.
+        let image = try window(nil, distance: -1, reverse: true, mirror: true)
+        let glossy = try XCTUnwrap(image.passes["Glossy"])
+        let direct = try XCTUnwrap(image.passes["Direct"])
+        let expected = SIMD3<Float>(0.16,0.36,0.64) * 4
+        for (i, color) in image.beauty.enumerated() {
+            for c in 0..<3 {
+                XCTAssertEqual(color[c], expected[c], accuracy: 0.0001)
+                XCTAssertEqual(glossy[i][c], color[c], accuracy: 0.0001)
+                XCTAssertEqual(direct[i][c], color[c], accuracy: 0.0001)
+            }
+        }
+        let satin = try window(nil, distance: -1, reverse: true, roughness: 0.14, mirror: true)
+        let red = satin.beauty.map(\.x)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(red.max()), expected.x + 0.001)
+        XCTAssertGreaterThan(red.reduce(0,+) / Float(red.count), expected.x * 0.9)
+        for tile in [try window(nil, distance: -1, offset: 1, reverse: true, mirror: true),
+                     try window(nil, distance: -1, linked: false, reverse: true, mirror: true),
+                     try window(nil, distance: -1, range: 0.5, reverse: true, mirror: true)] {
+            XCTAssertTrue(tile.beauty.allSatisfy { $0.x == 0 && $0.y == 0 && $0.z == 0 })
+        }
     }
 
     func testAreaRadianceSeenThroughGlass() throws {
