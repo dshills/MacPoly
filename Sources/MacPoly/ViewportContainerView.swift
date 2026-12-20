@@ -117,6 +117,26 @@ public struct ViewportContainerView: View {
                                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.75))
                         }
 
+                        if editorState.selection.mode == .edit && editorState.proportionalEditingEnabled {
+                            Button {
+                                editorState.toggleProportionalEditing()
+                            } label: {
+                                Label(
+                                    String(format: "Proportional · %@ · %.2fm", editorState.proportionalFalloff.displayName, editorState.proportionalRadius),
+                                    systemImage: "circle.circle.fill"
+                                )
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().strokeBorder(Color.orange.opacity(0.45), lineWidth: 0.9))
+                            }
+                            .buttonStyle(.plain)
+                            .help("Proportional Editing active (Press O to toggle, [ / ] to adjust radius)")
+                            .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
+                        }
+
                         if editorState.isTurntableActive {
                             Button {
                                 editorState.stopTurntable()

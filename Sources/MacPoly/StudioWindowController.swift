@@ -87,6 +87,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             #selector(meshInset(_:)),
             #selector(meshBevel(_:)),
             #selector(meshLoopCut(_:)),
+            #selector(toggleProportionalEditingAction(_:)),
+            #selector(meshPokeFaces(_:)),
+            #selector(meshShrinkFatten(_:)),
+            #selector(meshSmoothVertices(_:)),
+            #selector(meshToSphere(_:)),
+            #selector(meshSubdivideFaces(_:)),
+            #selector(meshSymmetrize(_:)),
+            #selector(meshSpinFaces(_:)),
             #selector(meshFillLoop(_:)),
             #selector(meshMergeCenter(_:)),
             #selector(meshMergeActive(_:)),
@@ -451,6 +459,14 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func meshInset(_ sender: Any?) { state.beginInsetPreview() }
     @objc public func meshBevel(_ sender: Any?) { state.beginBevelPreview() }
     @objc public func meshLoopCut(_ sender: Any?) { state.beginLoopCutPreview() }
+    @objc public func toggleProportionalEditingAction(_ sender: Any?) { state.toggleProportionalEditing() }
+    @objc public func meshPokeFaces(_ sender: Any?) { state.pokeSelectedFaces(offset: 0.0) }
+    @objc public func meshShrinkFatten(_ sender: Any?) { state.shrinkFattenSelectedVertices(distance: 0.08) }
+    @objc public func meshSmoothVertices(_ sender: Any?) { state.smoothSelectedVertices(factor: 0.5, iterations: 4) }
+    @objc public func meshToSphere(_ sender: Any?) { state.toSphereSelectedVertices(factor: 1.0) }
+    @objc public func meshSubdivideFaces(_ sender: Any?) { state.subdivideSelectedFaces(cuts: 1) }
+    @objc public func meshSymmetrize(_ sender: Any?) { state.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) }
+    @objc public func meshSpinFaces(_ sender: Any?) { state.spinSelectedFaces(axis: .y, angleDegrees: 360.0, steps: 8) }
 
     @objc public func meshFillLoop(_ sender: Any?) {
         let edges = Array(state.selection.selectedEdgeIDs).sorted()

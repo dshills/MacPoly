@@ -3932,6 +3932,100 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["outputPath"]
             )
+        ),
+        // V9.1 Blender Parity Edit-Mode & Proportional Editing Tools (263 Native MCP Tools!)
+        MCPToolSchema(
+            name: "mesh_poke_faces",
+            description: "Blender-parity Poke Faces: inserts a center vertex at each target face centroid (optionally offset along face normal) and fans triangles to boundary edges.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "faceIDs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.integer("Face ID"), description: "Optional list of face IDs; omit or empty to poke all faces."),
+                    "offset": MCPSchemaBuilder.number("Normal spike offset in meters (default 0.0).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_shrink_fatten",
+            description: "Blender-parity Shrink/Fatten (Alt+S): displaces target vertices along their smooth vertex normals.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "vertexIDs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.integer("Vertex ID"), description: "Optional list of vertex IDs; omit to affect all vertices."),
+                    "distance": MCPSchemaBuilder.number("Displacement distance along vertex normals in meters (+ fattens, - shrinks).")
+                ],
+                required: ["object", "distance"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_smooth_vertices",
+            description: "Blender-parity Laplacian Smooth Vertices: relaxes target vertices toward neighbor averages.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "vertexIDs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.integer("Vertex ID"), description: "Optional list of vertex IDs; omit to smooth all vertices."),
+                    "factor": MCPSchemaBuilder.number("Smoothing blend factor 0..1 (default 0.5)."),
+                    "iterations": MCPSchemaBuilder.integer("Iteration count 1..64 (default 4).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_to_sphere",
+            description: "Blender-parity To Sphere / Circularize (Shift+Alt+S): morphs target vertices smoothly toward a sphere of best-fit or explicit radius.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "vertexIDs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.integer("Vertex ID"), description: "Optional list of vertex IDs; omit to morph all vertices."),
+                    "factor": MCPSchemaBuilder.number("Blend factor 0..1 (default 1.0)."),
+                    "center": MCPSchemaBuilder.vec3("Optional sphere center in local coordinates."),
+                    "radius": MCPSchemaBuilder.number("Optional explicit sphere radius in meters.")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_symmetrize",
+            description: "Blender-parity Symmetrize: bisects along an axis plane, keeps the chosen half, mirrors it, and welds center seam vertices.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "axis": MCPSchemaBuilder.string("Symmetry axis: 'x', 'y', or 'z' (default 'x').", enumValues: ["x", "y", "z"]),
+                    "positiveToNegative": MCPSchemaBuilder.boolean("If true copies +axis to -axis; if false copies -axis to +axis (default true)."),
+                    "weldTolerance": MCPSchemaBuilder.number("Center seam weld tolerance in meters (default 0.0001).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_subdivide_faces",
+            description: "Blender-parity Local Subdivide Faces: splits target quad/tri/ngon faces into finer grids while preserving UVs and material slots.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "faceIDs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.integer("Face ID"), description: "Optional list of face IDs; omit to subdivide all faces."),
+                    "cuts": MCPSchemaBuilder.integer("Number of interior edge cuts 1..4 (default 1).")
+                ],
+                required: ["object"]
+            )
+        ),
+        MCPToolSchema(
+            name: "mesh_proportional_transform",
+            description: "Blender-parity Proportional Editing (O): transforms selected or spatially matched vertices with smooth/sphere/linear/sharp soft-selection falloff.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "vertexIDs": MCPSchemaBuilder.array(items: MCPSchemaBuilder.integer("Vertex ID"), description: "Optional seed vertex IDs; if omitted uses nearest vertex to 'center'."),
+                    "center": MCPSchemaBuilder.vec3("Local-space center point used to find seed vertex if vertexIDs is omitted (default [0,0,0])."),
+                    "translation": MCPSchemaBuilder.vec3("Local-space translation delta [dx, dy, dz]."),
+                    "rotationDegrees": MCPSchemaBuilder.vec3("Local-space Euler rotation delta [rx, ry, rz] in degrees."),
+                    "scale": MCPSchemaBuilder.vec3("Local-space scale multiplier [sx, sy, sz]."),
+                    "radius": MCPSchemaBuilder.number("Proportional falloff radius in meters (default 1.0)."),
+                    "falloff": MCPSchemaBuilder.string("Falloff curve: smooth, linear, sphere, sharp (default smooth).", enumValues: ["smooth", "linear", "sphere", "sharp"])
+                ],
+                required: ["object"]
+            )
         )
     ]
 
@@ -4341,6 +4435,15 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_deep_sea_jellyfish": return try await handleObjectAddDeepSeaJellyfish(arguments)
             case "scene_create_hanging_botanical_planters": return try await handleSceneCreateHangingBotanicalPlanters(arguments)
             case "scene_export_lookboard_contact_sheet": return try await handleSceneExportLookboardContactSheet(arguments)
+
+            // V9.1 Blender Parity Edit-Mode & Proportional Editing (263 Native MCP Tools!)
+            case "mesh_poke_faces": return try await handleMeshPokeFaces(arguments)
+            case "mesh_shrink_fatten": return try await handleMeshShrinkFatten(arguments)
+            case "mesh_smooth_vertices": return try await handleMeshSmoothVertices(arguments)
+            case "mesh_to_sphere": return try await handleMeshToSphere(arguments)
+            case "mesh_symmetrize": return try await handleMeshSymmetrize(arguments)
+            case "mesh_subdivide_faces": return try await handleMeshSubdivideFaces(arguments)
+            case "mesh_proportional_transform": return try await handleMeshProportionalTransform(arguments)
 
             default:
                 return .error(
@@ -16580,6 +16683,170 @@ internal struct MCPToolRegistry: Sendable {
             "looks": .array(looks.map { .string($0.0) }),
             "renderTimeMilliseconds": .double(totalMs),
             "bytes": .int(Int64(pngData.count))
+        ]))
+    }
+
+    // MARK: - V9.1 Blender Parity Edit-Mode & Proportional Editing Handlers
+
+    private func parseOptionalUInt64Array(_ key: String, in args: [String: JSONValue]) -> [UInt64]? {
+        guard case .array(let items) = args[key] else { return nil }
+        let ids = items.compactMap { $0.intValue.map { UInt64(max(0, $0)) } }
+        return ids.isEmpty ? nil : ids
+    }
+
+    private func handleMeshPokeFaces(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let faceIDs = parseOptionalUInt64Array("faceIDs", in: args)
+        let offset = args["offset"]?.doubleValue ?? 0.0
+        let newMesh = try mesh.pokeFaces(faceIDs: faceIDs, offset: offset).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Poke Faces"), label: "Poke Faces")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "vertexCount": .int(Int64(newMesh.vertexCount)),
+            "faceCount": .int(Int64(newMesh.faceCount)),
+            "offset": .double(offset)
+        ]))
+    }
+
+    private func handleMeshShrinkFatten(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let vertexIDs = parseOptionalUInt64Array("vertexIDs", in: args)
+        let distance = try requireDouble("distance", in: args)
+        let newMesh = try mesh.shrinkFatten(vertexIDs: vertexIDs, distance: distance).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Shrink/Fatten"), label: "Shrink/Fatten")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "vertexCount": .int(Int64(newMesh.vertexCount)),
+            "distance": .double(distance)
+        ]))
+    }
+
+    private func handleMeshSmoothVertices(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let vertexIDs = parseOptionalUInt64Array("vertexIDs", in: args)
+        let factor = args["factor"]?.doubleValue ?? 0.5
+        let iterations = Int(args["iterations"]?.intValue ?? 4)
+        let newMesh = try mesh.smoothVertices(vertexIDs: vertexIDs, factor: factor, iterations: iterations).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Smooth Vertices"), label: "Smooth Vertices")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "vertexCount": .int(Int64(newMesh.vertexCount)),
+            "factor": .double(factor),
+            "iterations": .int(Int64(iterations))
+        ]))
+    }
+
+    private func handleMeshToSphere(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let vertexIDs = parseOptionalUInt64Array("vertexIDs", in: args)
+        let factor = args["factor"]?.doubleValue ?? 1.0
+        let center = args["center"]?.vec3Value
+        let radius = args["radius"]?.doubleValue
+        let newMesh = try mesh.toSphere(vertexIDs: vertexIDs, factor: factor, center: center, radius: radius).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "To Sphere"), label: "To Sphere")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "vertexCount": .int(Int64(newMesh.vertexCount)),
+            "factor": .double(factor)
+        ]))
+    }
+
+    private func handleMeshSymmetrize(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let axisStr = (args["axis"]?.stringValue ?? "x").lowercased()
+        let axis = Axis3D(rawValue: axisStr) ?? .x
+        let posToNeg = args["positiveToNegative"]?.boolValue ?? true
+        let tol = args["weldTolerance"]?.doubleValue ?? 1e-4
+        let newMesh = try mesh.symmetrize(axis: axis, positiveToNegative: posToNeg, weldTolerance: tol).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Symmetrize"), label: "Symmetrize")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "axis": .string(axis.rawValue),
+            "positiveToNegative": .bool(posToNeg),
+            "vertexCount": .int(Int64(newMesh.vertexCount)),
+            "faceCount": .int(Int64(newMesh.faceCount))
+        ]))
+    }
+
+    private func handleMeshSubdivideFaces(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let faceIDs = parseOptionalUInt64Array("faceIDs", in: args)
+        let cuts = Int(args["cuts"]?.intValue ?? 1)
+        let newMesh = try mesh.subdivideFaces(faceIDs: faceIDs, cuts: cuts).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Subdivide Faces"), label: "Subdivide Faces")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "vertexCount": .int(Int64(newMesh.vertexCount)),
+            "faceCount": .int(Int64(newMesh.faceCount)),
+            "cuts": .int(Int64(cuts))
+        ]))
+    }
+
+    private func handleMeshProportionalTransform(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let center = args["center"]?.vec3Value ?? .zero
+        var vertexIDs = parseOptionalUInt64Array("vertexIDs", in: args) ?? []
+        if vertexIDs.isEmpty {
+            // Find closest vertex to `center` in local space
+            var bestID: UInt64?
+            var bestDist = Double.greatestFiniteMagnitude
+            for v in mesh.vertices {
+                let p = SIMD3<Double>(v.position.x, v.position.y, v.position.z)
+                let d = simd_length_squared(p - center)
+                if d < bestDist {
+                    bestDist = d
+                    bestID = v.id
+                }
+            }
+            if let bid = bestID { vertexIDs = [bid] }
+        }
+        guard !vertexIDs.isEmpty else {
+            throw MCPToolError(code: "NO_VERTICES", message: "Mesh has no vertices to transform.")
+        }
+        let translation = args["translation"]?.vec3Value ?? .zero
+        let rotDeg = args["rotationDegrees"]?.vec3Value ?? .zero
+        let scale = args["scale"]?.vec3Value ?? SIMD3<Double>(1, 1, 1)
+        let radius = max(1e-4, args["radius"]?.doubleValue ?? 1.0)
+        let falloffStr = (args["falloff"]?.stringValue ?? "smooth").lowercased()
+        let falloff = FalloffMode(rawValue: falloffStr) ?? .smooth
+
+        let qx = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: rotDeg.x)
+        let qy = Quatd(axis: SIMD3<Double>(0, 1, 0), angleDegrees: rotDeg.y)
+        let qz = Quatd(axis: SIMD3<Double>(0, 0, 1), angleDegrees: rotDeg.z)
+        let xf = Transform(
+            translation: translation,
+            rotation: qz * qy * qx,
+            scale: scale
+        )
+        let editRes = try mesh.transformVertices(
+            vertexIDs: vertexIDs,
+            transform: xf.matrix,
+            pivot: center,
+            proportional: true,
+            proportionalRadius: radius,
+            falloff: falloff
+        ).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: editRes.mesh, label: "Proportional Transform"), label: "Proportional Transform")
+        return .json(.object([
+            "objectID": .string(obj.id.rawValue.uuidString),
+            "objectName": .string(obj.name),
+            "seedVertexCount": .int(Int64(vertexIDs.count)),
+            "radius": .double(radius),
+            "falloff": .string(falloff.rawValue),
+            "vertexCount": .int(Int64(editRes.mesh.vertexCount))
         ]))
     }
 

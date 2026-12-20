@@ -632,6 +632,21 @@ public final class ViewportMTKView: MTKView {
                     return
                 }
             case "k": editorState.insertKeyframeForActiveSelection(); return
+            case "o":
+                if editorState.selection.mode == .edit {
+                    editorState.toggleProportionalEditing()
+                    return
+                }
+            case "[":
+                if editorState.selection.mode == .edit && editorState.proportionalEditingEnabled {
+                    editorState.adjustProportionalRadius(factor: 0.85)
+                    return
+                }
+            case "]":
+                if editorState.selection.mode == .edit && editorState.proportionalEditingEnabled {
+                    editorState.adjustProportionalRadius(factor: 1.18)
+                    return
+                }
             case " ": editorState.togglePlayback(); return
             default: break
             }
@@ -653,6 +668,11 @@ public final class ViewportMTKView: MTKView {
         if mods == .option {
             switch chars {
             case "z": editorState.xRayEnabled.toggle(); editorState.reevaluateScene(); return
+            case "s":
+                if editorState.selection.mode == .edit {
+                    editorState.shrinkFattenSelectedVertices(distance: 0.08)
+                    return
+                }
             case "d":
                 if !editorState.selection.selectedObjectIDs.isEmpty {
                     _ = editorState.commit(.duplicateObjects(objectIDs: editorState.selection.selectedObjectIDs, linked: true, offset: SIMD3<Double>(0.5, 0, 0)))

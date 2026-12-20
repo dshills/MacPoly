@@ -3857,4 +3857,90 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(ProceduralSurfacePattern.wroughtIronScrollwork.shaderCode, 68)
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 256, "Expected 256+ native MCP tools in MacPoly V8.5!")
     }
+
+    func testV91BlenderParityEditModeOperationsAndProportionalEditing263Tools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V91EditModeParity")])
+
+        // 1. Subdivide Faces -> Poke Faces (with normal spike offset)
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("cube"),
+            "name": .string("PokedCrystal")
+        ])
+        let subRes = try await callTool(server: server, name: "mesh_subdivide_faces", arguments: [
+            "object": .string("PokedCrystal"),
+            "cuts": .int(1)
+        ])
+        XCTAssertFalse(subRes.isError, "mesh_subdivide_faces failed: \(subRes.parsedText ?? .null)")
+        XCTAssertEqual(subRes.parsedText?["faceCount"]?.intValue, 24)
+
+        let pokeRes = try await callTool(server: server, name: "mesh_poke_faces", arguments: [
+            "object": .string("PokedCrystal"),
+            "offset": .double(0.35)
+        ])
+        XCTAssertFalse(pokeRes.isError, "mesh_poke_faces failed: \(pokeRes.parsedText ?? .null)")
+        XCTAssertEqual(pokeRes.parsedText?["faceCount"]?.intValue, 96)
+
+        // 2. To Sphere + Shrink/Fatten + Smooth Vertices
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("cube"),
+            "name": .string("SpheredCube")
+        ])
+        _ = try await callTool(server: server, name: "mesh_subdivide_faces", arguments: [
+            "object": .string("SpheredCube"),
+            "cuts": .int(2)
+        ])
+        let sphereRes = try await callTool(server: server, name: "mesh_to_sphere", arguments: [
+            "object": .string("SpheredCube"),
+            "factor": .double(1.0),
+            "radius": .double(1.2)
+        ])
+        XCTAssertFalse(sphereRes.isError, "mesh_to_sphere failed: \(sphereRes.parsedText ?? .null)")
+
+        let fattenRes = try await callTool(server: server, name: "mesh_shrink_fatten", arguments: [
+            "object": .string("SpheredCube"),
+            "distance": .double(0.15)
+        ])
+        XCTAssertFalse(fattenRes.isError, "mesh_shrink_fatten failed: \(fattenRes.parsedText ?? .null)")
+
+        let smoothRes = try await callTool(server: server, name: "mesh_smooth_vertices", arguments: [
+            "object": .string("SpheredCube"),
+            "factor": .double(0.5),
+            "iterations": .int(3)
+        ])
+        XCTAssertFalse(smoothRes.isError, "mesh_smooth_vertices failed: \(smoothRes.parsedText ?? .null)")
+
+        // 3. Proportional Transform (Smooth & Sphere falloff on subdivided plane)
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("plane"),
+            "name": .string("WaveCanopy"),
+            "size": .double(6.0),
+            "segments": .int(10)
+        ])
+        let propRes = try await callTool(server: server, name: "mesh_proportional_transform", arguments: [
+            "object": .string("WaveCanopy"),
+            "center": .array([.double(0.0), .double(0.0), .double(0.0)]),
+            "translation": .array([.double(0.0), .double(1.4), .double(0.0)]),
+            "radius": .double(2.2),
+            "falloff": .string("smooth")
+        ])
+        XCTAssertFalse(propRes.isError, "mesh_proportional_transform failed: \(propRes.parsedText ?? .null)")
+
+        // 4. Symmetrize (+X -> -X) & Spin
+        let symRes = try await callTool(server: server, name: "mesh_symmetrize", arguments: [
+            "object": .string("PokedCrystal"),
+            "axis": .string("x"),
+            "positiveToNegative": .bool(true)
+        ])
+        XCTAssertFalse(symRes.isError, "mesh_symmetrize failed: \(symRes.parsedText ?? .null)")
+        XCTAssertGreaterThan(symRes.parsedText?["faceCount"]?.intValue ?? 0, 20)
+
+        let spinCheck = try MeshHandle.cube(size: SIMD3(0.4, 0.4, 0.4))
+            .applyTransform(Transform(translation: SIMD3(1.2, 0, 0)).matrix).get().mesh
+            .spinFaces(faceIDs: nil, axis: .y, angleDegrees: 360.0, steps: 6).get()
+        XCTAssertEqual(spinCheck.faceCount, 36)
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 263, "Expected 263+ native MCP tools in MacPoly V9.1!")
+    }
 }

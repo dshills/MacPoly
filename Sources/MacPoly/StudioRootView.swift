@@ -24,6 +24,8 @@ public struct StudioRootView: View {
     @State private var showingQuickMatPopover: Bool = false
     @State private var showingBeautySnapPopover: Bool = false
     @State private var showingPrecisionPopover: Bool = false
+    @State private var showingProportionalPopover: Bool = false
+    @State private var showingEditOpsPopover: Bool = false
     @State private var showingQuickAddPopover: Bool = false
     @State private var showingRenderCompareSheet: Bool = false
     @State private var quickAddSearch: String = ""
@@ -462,6 +464,35 @@ public struct StudioRootView: View {
                 StudioDockIconButton(systemImage: StudioTool.loopCut.systemImage, label: "Loop Cut (⌘R)") {
                     editorState.activeTool = .loopCut; editorState.beginLoopCutPreview()
                 }
+
+                StudioHairlineDivider(vertical: false, length: 20)
+                    .padding(.vertical, 2)
+
+                // V9.1 Proportional Editing (O) + Falloff & Radius Popover
+                StudioDockIconButton(
+                    systemImage: editorState.proportionalEditingEnabled ? "circle.circle.fill" : "circle.circle",
+                    label: "Proportional Editing (O)",
+                    isActive: editorState.proportionalEditingEnabled || showingProportionalPopover,
+                    tint: .orange
+                ) {
+                    showingProportionalPopover.toggle()
+                }
+                .popover(isPresented: $showingProportionalPopover, arrowEdge: .trailing) {
+                    proportionalEditingPopover
+                }
+
+                // V9.1 Advanced Edit-Mode Operations Popover (Poke, Shrink/Fatten, Smooth, To Sphere, Subdivide, Symmetrize, Spin)
+                StudioDockIconButton(
+                    systemImage: "wand.and.stars",
+                    label: "Mesh Edit Operations (Poke, Smooth, To Sphere, Symmetrize, Spin)",
+                    isActive: showingEditOpsPopover,
+                    tint: .orange
+                ) {
+                    showingEditOpsPopover.toggle()
+                }
+                .popover(isPresented: $showingEditOpsPopover, arrowEdge: .trailing) {
+                    editOperationsPopover
+                }
             }
 
             StudioHairlineDivider(vertical: false, length: 20)
@@ -500,6 +531,141 @@ public struct StudioRootView: View {
         .studioGlassPanel(cornerRadius: 14)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.toolbar.gizmoPicker")
+    }
+
+    // MARK: - V9.1 Proportional Editing & Advanced Edit-Mode Operations Popovers
+
+    private var proportionalEditingPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Proportional Editing", systemImage: "circle.circle.fill")
+                    .font(.headline)
+                Spacer()
+                Toggle("Enable", isOn: $editorState.proportionalEditingEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+            }
+            Text("Soft-selection falloff when moving, rotating, or scaling components (Shortcut: O, adjust radius: [ / ]).")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Falloff Curve").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Picker("Falloff", selection: $editorState.proportionalFalloff) {
+                    ForEach(FalloffMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Influence Radius").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(String(format: "%.2f m", editorState.proportionalRadius))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.primary)
+                }
+                Slider(value: $editorState.proportionalRadius, in: 0.05...5.0)
+            }
+        }
+        .padding(14)
+        .frame(width: 270)
+    }
+
+    private var editOperationsPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Mesh Edit Operations", systemImage: "wand.and.stars")
+                .font(.headline)
+
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.pokeSelectedFaces(offset: 0.0)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Poke Faces", systemImage: "star.fill").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        editorState.pokeSelectedFaces(offset: 0.25)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Spike Poke", systemImage: "pyramid.fill").frame(maxWidth: .infinity)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.shrinkFattenSelectedVertices(distance: 0.08)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Fatten +", systemImage: "arrow.up.left.and.arrow.down.right").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        editorState.shrinkFattenSelectedVertices(distance: -0.08)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Shrink −", systemImage: "arrow.down.right.and.arrow.up.left").frame(maxWidth: .infinity)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.smoothSelectedVertices(factor: 0.5, iterations: 4)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Smooth Verts", systemImage: "aqi.medium").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        editorState.toSphereSelectedVertices(factor: 1.0)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("To Sphere", systemImage: "globe").frame(maxWidth: .infinity)
+                    }
+                }
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.subdivideSelectedFaces(cuts: 1)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Subdivide ×2", systemImage: "square.grid.2x2").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        editorState.subdivideSelectedFaces(cuts: 2)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Subdivide ×3", systemImage: "square.grid.3x3").frame(maxWidth: .infinity)
+                    }
+                }
+                Divider()
+                HStack(spacing: 6) {
+                    Button {
+                        editorState.symmetrizeActiveMesh(axis: .x, positiveToNegative: true)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Sym +X→−X", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right").frame(maxWidth: .infinity)
+                    }
+                    Button {
+                        editorState.symmetrizeActiveMesh(axis: .x, positiveToNegative: false)
+                        showingEditOpsPopover = false
+                    } label: {
+                        Label("Sym −X→+X", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right").frame(maxWidth: .infinity)
+                    }
+                }
+                Button {
+                    editorState.spinSelectedFaces(axis: .y, angleDegrees: 360.0, steps: 8)
+                    showingEditOpsPopover = false
+                } label: {
+                    Label("Spin 360° (8 Steps around Y)", systemImage: "arrow.trianglehead.2.clockwise.rotate.90").frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(14)
+        .frame(width: 280)
     }
 
     private var precisionToolsPopover: some View {

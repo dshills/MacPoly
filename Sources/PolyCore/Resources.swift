@@ -55,6 +55,15 @@ public enum FalloffMode: String, CaseIterable, Codable, Sendable, Hashable {
         case .sharp: return PG_FALLOFF_SHARP
         }
     }
+
+    public var displayName: String {
+        switch self {
+        case .smooth: return "Smooth"
+        case .linear: return "Linear"
+        case .sphere: return "Sphere"
+        case .sharp: return "Sharp"
+        }
+    }
 }
 
 public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {

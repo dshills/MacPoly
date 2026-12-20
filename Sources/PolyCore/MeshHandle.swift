@@ -2261,4 +2261,502 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         )
         return .success((working, report))
     }
+
+    // MARK: - V9.1 Blender Parity Edit-Mode Modeling Operations
+
+    /// Rebuilds the mesh with updated vertex positions while preserving faces, UVs, and material slots.
+    public func rebuildingWithPositions(_ newPositions: [SIMD3<Double>]) -> Result<MeshHandle, PolyCoreError> {
+        let verts = self.vertices
+        guard newPositions.count == verts.count else {
+            return .failure(.invalidOperation("Vertex count mismatch in mesh rebuild."))
+        }
+        var vIdxByID: [UInt64: UInt32] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() {
+            vIdxByID[v.id] = UInt32(i)
+        }
+        let faces = self.faces
+        let corners = self.corners
+        var faceCounts: [UInt32] = []
+        var faceIndices: [UInt32] = []
+        var cornerUVs: [SIMD2<Float>] = []
+        var faceMats: [UInt32] = []
+        faceCounts.reserveCapacity(faces.count)
+        faceIndices.reserveCapacity(corners.count)
+        cornerUVs.reserveCapacity(corners.count)
+        faceMats.reserveCapacity(faces.count)
+
+        for f in faces {
+            let start = Int(f.cornerStart)
+            let cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            var indices: [UInt32] = []
+            var uvs: [SIMD2<Float>] = []
+            indices.reserveCapacity(cnt)
+            uvs.reserveCapacity(cnt)
+            var valid = true
+            for k in 0..<cnt {
+                let c = corners[start + k]
+                guard let idx = vIdxByID[c.vertexID] else { valid = false; break }
+                indices.append(idx)
+                uvs.append(SIMD2<Float>(c.uv.x, c.uv.y))
+            }
+            guard valid else { continue }
+            faceCounts.append(UInt32(cnt))
+            faceIndices.append(contentsOf: indices)
+            cornerUVs.append(contentsOf: uvs)
+            faceMats.append(f.materialSlot)
+        }
+        return Self.buildFromRaw(
+            id: self.meshID,
+            positions: newPositions,
+            faceCornerCounts: faceCounts,
+            faceVertexIndices: faceIndices,
+            cornerUVs: cornerUVs,
+            faceMaterialSlots: faceMats
+        ).map(\.mesh)
+    }
+
+    /// Computes area-weighted smooth vertex normals across all vertices in index order.
+    private func computeSmoothVertexNormals() -> ([SIMD3<Double>], [SIMD3<Double>]) {
+        let verts = self.vertices
+        let positions = verts.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        var vIdxByID: [UInt64: Int] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { vIdxByID[v.id] = i }
+
+        var accum = Array(repeating: SIMD3<Double>.zero, count: verts.count)
+        let faces = self.faces
+        let corners = self.corners
+        for f in faces {
+            let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            var n = SIMD3<Double>.zero
+            var fVerts: [Int] = []
+            fVerts.reserveCapacity(cnt)
+            for k in 0..<cnt {
+                if let idx = vIdxByID[corners[start + k].vertexID] {
+                    fVerts.append(idx)
+                }
+            }
+            guard fVerts.count >= 3 else { continue }
+            for k in 0..<fVerts.count {
+                let p0 = positions[fVerts[k]]
+                let p1 = positions[fVerts[(k + 1) % fVerts.count]]
+                n.x += (p0.y - p1.y) * (p0.z + p1.z)
+                n.y += (p0.z - p1.z) * (p0.x + p1.x)
+                n.z += (p0.x - p1.x) * (p0.y + p1.y)
+            }
+            for idx in fVerts {
+                accum[idx] += n
+            }
+        }
+        let normals = accum.map { v -> SIMD3<Double> in
+            let len = simd_length(v)
+            return len > 1e-12 ? (v / len) : SIMD3<Double>(0, 1, 0)
+        }
+        return (positions, normals)
+    }
+
+    /// Blender-parity Poke Faces: inserts a center vertex at each selected face's centroid (optionally offset along face normal)
+    /// and fans triangles from the center to every boundary edge, preserving UVs and material slots.
+    public func pokeFaces(faceIDs: [UInt64]?, offset: Double = 0.0) -> Result<MeshHandle, PolyCoreError> {
+        let verts = self.vertices
+        let faces = self.faces
+        let corners = self.corners
+        guard !faces.isEmpty else { return .failure(.invalidOperation("Mesh has no faces to poke.")) }
+
+        let targetSet: Set<UInt64>? = (faceIDs != nil && !(faceIDs!.isEmpty)) ? Set(faceIDs!) : nil
+        var positions = verts.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        var vIdxByID: [UInt64: UInt32] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { vIdxByID[v.id] = UInt32(i) }
+
+        var faceCounts: [UInt32] = []
+        var faceIndices: [UInt32] = []
+        var cornerUVs: [SIMD2<Float>] = []
+        var faceMats: [UInt32] = []
+        var pokedCount = 0
+
+        for f in faces {
+            let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            var idxList: [UInt32] = []
+            var uvList: [SIMD2<Float>] = []
+            idxList.reserveCapacity(cnt)
+            uvList.reserveCapacity(cnt)
+            var ok = true
+            for k in 0..<cnt {
+                let c = corners[start + k]
+                guard let idx = vIdxByID[c.vertexID] else { ok = false; break }
+                idxList.append(idx)
+                uvList.append(SIMD2<Float>(c.uv.x, c.uv.y))
+            }
+            guard ok else { continue }
+
+            let shouldPoke = targetSet == nil || targetSet!.contains(f.id)
+            if !shouldPoke {
+                faceCounts.append(UInt32(cnt))
+                faceIndices.append(contentsOf: idxList)
+                cornerUVs.append(contentsOf: uvList)
+                faceMats.append(f.materialSlot)
+            } else {
+                var centroid = SIMD3<Double>.zero
+                var avgUV = SIMD2<Float>.zero
+                var n = SIMD3<Double>.zero
+                for k in 0..<cnt {
+                    let p0 = positions[Int(idxList[k])]
+                    let p1 = positions[Int(idxList[(k + 1) % cnt])]
+                    centroid += p0
+                    avgUV += uvList[k]
+                    n.x += (p0.y - p1.y) * (p0.z + p1.z)
+                    n.y += (p0.z - p1.z) * (p0.x + p1.x)
+                    n.z += (p0.x - p1.x) * (p0.y + p1.y)
+                }
+                centroid /= Double(cnt)
+                avgUV /= Float(cnt)
+                let nLen = simd_length(n)
+                let unitN = nLen > 1e-12 ? (n / nLen) : SIMD3<Double>(0, 1, 0)
+                let centerIdx = UInt32(positions.count)
+                positions.append(centroid + unitN * offset)
+
+                for k in 0..<cnt {
+                    let next = (k + 1) % cnt
+                    faceCounts.append(3)
+                    faceIndices.append(idxList[k])
+                    faceIndices.append(idxList[next])
+                    faceIndices.append(centerIdx)
+                    cornerUVs.append(uvList[k])
+                    cornerUVs.append(uvList[next])
+                    cornerUVs.append(avgUV)
+                    faceMats.append(f.materialSlot)
+                }
+                pokedCount += 1
+            }
+        }
+        guard pokedCount > 0 else { return .failure(.invalidOperation("No matching faces selected to poke.")) }
+        return Self.buildFromRaw(
+            id: self.meshID,
+            positions: positions,
+            faceCornerCounts: faceCounts,
+            faceVertexIndices: faceIndices,
+            cornerUVs: cornerUVs,
+            faceMaterialSlots: faceMats
+        ).map(\.mesh)
+    }
+
+    /// Blender-parity Shrink / Fatten (Alt+S): moves selected vertices (or all vertices if nil/empty) along their smooth vertex normals.
+    public func shrinkFatten(vertexIDs: [UInt64]?, distance: Double) -> Result<MeshHandle, PolyCoreError> {
+        guard distance.isFinite else { return .failure(.invalidOperation("Shrink/Fatten distance must be finite.")) }
+        let verts = self.vertices
+        guard !verts.isEmpty else { return .failure(.invalidOperation("Mesh has no vertices.")) }
+        let targetSet: Set<UInt64>? = (vertexIDs != nil && !(vertexIDs!.isEmpty)) ? Set(vertexIDs!) : nil
+        var (positions, normals) = computeSmoothVertexNormals()
+        for (i, v) in verts.enumerated() {
+            if targetSet == nil || targetSet!.contains(v.id) {
+                positions[i] += normals[i] * distance
+            }
+        }
+        return rebuildingWithPositions(positions)
+    }
+
+    /// Blender-parity Laplacian Smooth Vertices: iteratively relaxes selected vertices (or all if nil/empty) toward neighbor averages.
+    public func smoothVertices(vertexIDs: [UInt64]?, factor: Double = 0.5, iterations: Int = 3) -> Result<MeshHandle, PolyCoreError> {
+        let clampedFactor = max(0.0, min(1.0, factor))
+        let clampedIter = max(1, min(64, iterations))
+        let verts = self.vertices
+        guard !verts.isEmpty else { return .failure(.invalidOperation("Mesh has no vertices.")) }
+        let targetSet: Set<UInt64>? = (vertexIDs != nil && !(vertexIDs!.isEmpty)) ? Set(vertexIDs!) : nil
+
+        var positions = verts.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        var vIdxByID: [UInt64: Int] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { vIdxByID[v.id] = i }
+
+        var neighbors = Array(repeating: [Int](), count: verts.count)
+        for e in self.edges {
+            if let a = vIdxByID[e.v0], let b = vIdxByID[e.v1] {
+                neighbors[a].append(b)
+                neighbors[b].append(a)
+            }
+        }
+
+        let activeFlags = verts.map { targetSet == nil || targetSet!.contains($0.id) }
+        for _ in 0..<clampedIter {
+            var nextPos = positions
+            for i in 0..<positions.count where activeFlags[i] {
+                let adj = neighbors[i]
+                guard !adj.isEmpty else { continue }
+                var avg = SIMD3<Double>.zero
+                for nIdx in adj { avg += positions[nIdx] }
+                avg /= Double(adj.count)
+                nextPos[i] = positions[i] + (avg - positions[i]) * clampedFactor
+            }
+            positions = nextPos
+        }
+        return rebuildingWithPositions(positions)
+    }
+
+    /// Blender-parity To Sphere / Circularize (Shift+Alt+S): morphs selected vertices toward a sphere of best-fit or explicit radius.
+    public func toSphere(vertexIDs: [UInt64]?, factor: Double = 1.0, center: SIMD3<Double>? = nil, radius: Double? = nil) -> Result<MeshHandle, PolyCoreError> {
+        let t = max(0.0, min(1.0, factor))
+        let verts = self.vertices
+        guard !verts.isEmpty else { return .failure(.invalidOperation("Mesh has no vertices.")) }
+        let targetSet: Set<UInt64>? = (vertexIDs != nil && !(vertexIDs!.isEmpty)) ? Set(vertexIDs!) : nil
+
+        var positions = verts.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        var activeIndices: [Int] = []
+        activeIndices.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() where targetSet == nil || targetSet!.contains(v.id) {
+            activeIndices.append(i)
+        }
+        guard !activeIndices.isEmpty else { return .failure(.invalidOperation("No vertices selected for To Sphere.")) }
+
+        let sphereCenter: SIMD3<Double>
+        if let c = center {
+            sphereCenter = c
+        } else {
+            var sum = SIMD3<Double>.zero
+            for i in activeIndices { sum += positions[i] }
+            sphereCenter = sum / Double(activeIndices.count)
+        }
+
+        let sphereRadius: Double
+        if let r = radius, r > 1e-6 {
+            sphereRadius = r
+        } else {
+            var sumR = 0.0
+            for i in activeIndices { sumR += simd_length(positions[i] - sphereCenter) }
+            sphereRadius = max(sumR / Double(activeIndices.count), 1e-4)
+        }
+
+        for i in activeIndices {
+            let delta = positions[i] - sphereCenter
+            let len = simd_length(delta)
+            guard len > 1e-9 else { continue }
+            let targetPos = sphereCenter + (delta / len) * sphereRadius
+            positions[i] = positions[i] + (targetPos - positions[i]) * t
+        }
+        return rebuildingWithPositions(positions)
+    }
+
+    /// Blender-parity Symmetrize: bisects along `axis = 0`, keeps the chosen half, mirrors it across the plane, and welds center vertices.
+    public func symmetrize(axis: Axis3D = .x, positiveToNegative: Bool = true, weldTolerance: Double = 1e-4) -> Result<MeshHandle, PolyCoreError> {
+        let normal = axis.unitVector
+        // If positiveToNegative is true, we keep the +side (clearInner = true clears the negative half).
+        let clearInner = positiveToNegative
+        let clearOuter = !positiveToNegative
+        let halfMesh: MeshHandle
+        switch self.bisect(planeOrigin: .zero, planeNormal: normal, clearInner: clearInner, clearOuter: clearOuter, fillCap: false) {
+        case .success(let cut):
+            halfMesh = cut
+        case .failure:
+            // If mesh lies entirely on the kept side, bisect may report no intersection; mirror directly!
+            halfMesh = self
+        }
+        return halfMesh.applyMirror(axis: axis, weldCenter: true, weldTolerance: max(1e-6, weldTolerance), bisect: false)
+            .map(\.mesh)
+    }
+
+    /// Blender-parity Local Subdivide Selected Faces: splits selected faces into finer sub-quads (for quads) or midpoint sub-triangles (for tris/ngons),
+    /// leaving unselected faces untouched. Note: T-junctions on partial selection are cleanly resolved when all adjacent faces are included or via fan triangulation.
+    public func subdivideFaces(faceIDs: [UInt64]?, cuts: Int = 1) -> Result<MeshHandle, PolyCoreError> {
+        let clampedCuts = max(1, min(4, cuts))
+        let steps = clampedCuts + 1
+        let verts = self.vertices
+        let faces = self.faces
+        let corners = self.corners
+        guard !faces.isEmpty else { return .failure(.invalidOperation("Mesh has no faces to subdivide.")) }
+        let targetSet: Set<UInt64>? = (faceIDs != nil && !(faceIDs!.isEmpty)) ? Set(faceIDs!) : nil
+
+        var positions = verts.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
+        var vIdxByID: [UInt64: UInt32] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { vIdxByID[v.id] = UInt32(i) }
+
+        // Edge subdivision vertex cache so shared subdivided edges weld automatically with zero cracks!
+        struct EdgeSubKey: Hashable {
+            let a: UInt32
+            let b: UInt32
+            let step: Int
+        }
+        var edgePointCache: [EdgeSubKey: UInt32] = [:]
+        func edgePoint(_ a: UInt32, _ b: UInt32, tStep: Int, total: Int) -> UInt32 {
+            if tStep == 0 { return a }
+            if tStep == total { return b }
+            let lo = min(a, b), hi = max(a, b)
+            let canonicalStep = (a < b) ? tStep : (total - tStep)
+            let key = EdgeSubKey(a: lo, b: hi, step: canonicalStep)
+            if let existing = edgePointCache[key] { return existing }
+            let frac = Double(canonicalStep) / Double(total)
+            let p = positions[Int(lo)] * (1.0 - frac) + positions[Int(hi)] * frac
+            let idx = UInt32(positions.count)
+            positions.append(p)
+            edgePointCache[key] = idx
+            return idx
+        }
+
+        var faceCounts: [UInt32] = []
+        var faceIndices: [UInt32] = []
+        var cornerUVs: [SIMD2<Float>] = []
+        var faceMats: [UInt32] = []
+        var subdividedCount = 0
+
+        for f in faces {
+            let start = Int(f.cornerStart), cnt = Int(f.cornerCount)
+            guard cnt >= 3, start + cnt <= corners.count else { continue }
+            var idxList: [UInt32] = []
+            var uvList: [SIMD2<Float>] = []
+            var ok = true
+            for k in 0..<cnt {
+                let c = corners[start + k]
+                guard let idx = vIdxByID[c.vertexID] else { ok = false; break }
+                idxList.append(idx)
+                uvList.append(SIMD2<Float>(c.uv.x, c.uv.y))
+            }
+            guard ok else { continue }
+
+            let shouldSubdivide = targetSet == nil || targetSet!.contains(f.id)
+            if !shouldSubdivide {
+                faceCounts.append(UInt32(cnt))
+                faceIndices.append(contentsOf: idxList)
+                cornerUVs.append(contentsOf: uvList)
+                faceMats.append(f.materialSlot)
+            } else if cnt == 4 {
+                // Clean bilinear (steps x steps) quad grid!
+                let i0 = idxList[0], i1 = idxList[1], i2 = idxList[2], i3 = idxList[3]
+                let p0 = positions[Int(i0)], p1 = positions[Int(i1)], p2 = positions[Int(i2)], p3 = positions[Int(i3)]
+                let u0 = uvList[0], u1 = uvList[1], u2 = uvList[2], u3 = uvList[3]
+
+                var grid = Array(repeating: Array(repeating: UInt32(0), count: steps + 1), count: steps + 1)
+                var uvGrid = Array(repeating: Array(repeating: SIMD2<Float>.zero, count: steps + 1), count: steps + 1)
+                for row in 0...steps {
+                    let v = Double(row) / Double(steps)
+                    let vf = Float(v)
+                    for col in 0...steps {
+                        let u = Double(col) / Double(steps)
+                        let uf = Float(u)
+                        let uvBot = u0 * (1 - uf) + u1 * uf
+                        let uvTop = u3 * (1 - uf) + u2 * uf
+                        uvGrid[row][col] = uvBot * (1 - vf) + uvTop * vf
+
+                        if row == 0 {
+                            grid[row][col] = edgePoint(i0, i1, tStep: col, total: steps)
+                        } else if row == steps {
+                            grid[row][col] = edgePoint(i3, i2, tStep: col, total: steps)
+                        } else if col == 0 {
+                            grid[row][col] = edgePoint(i0, i3, tStep: row, total: steps)
+                        } else if col == steps {
+                            grid[row][col] = edgePoint(i1, i2, tStep: row, total: steps)
+                        } else {
+                            let pBot = p0 * (1 - u) + p1 * u
+                            let pTop = p3 * (1 - u) + p2 * u
+                            let p = pBot * (1 - v) + pTop * v
+                            let idx = UInt32(positions.count)
+                            positions.append(p)
+                            grid[row][col] = idx
+                        }
+                    }
+                }
+                for row in 0..<steps {
+                    for col in 0..<steps {
+                        faceCounts.append(4)
+                        faceIndices.append(grid[row][col])
+                        faceIndices.append(grid[row][col + 1])
+                        faceIndices.append(grid[row + 1][col + 1])
+                        faceIndices.append(grid[row + 1][col])
+                        cornerUVs.append(uvGrid[row][col])
+                        cornerUVs.append(uvGrid[row][col + 1])
+                        cornerUVs.append(uvGrid[row + 1][col + 1])
+                        cornerUVs.append(uvGrid[row + 1][col])
+                        faceMats.append(f.materialSlot)
+                    }
+                }
+                subdividedCount += 1
+            } else {
+                // Triangles & N-gons: midpoint edge split + center fan into clean quads/tris
+                var centroid = SIMD3<Double>.zero
+                var avgUV = SIMD2<Float>.zero
+                for k in 0..<cnt {
+                    centroid += positions[Int(idxList[k])]
+                    avgUV += uvList[k]
+                }
+                centroid /= Double(cnt)
+                avgUV /= Float(cnt)
+                let centerIdx = UInt32(positions.count)
+                positions.append(centroid)
+
+                var midIndices: [UInt32] = []
+                var midUVs: [SIMD2<Float>] = []
+                for k in 0..<cnt {
+                    let next = (k + 1) % cnt
+                    midIndices.append(edgePoint(idxList[k], idxList[next], tStep: 1, total: 2))
+                    midUVs.append((uvList[k] + uvList[next]) * 0.5)
+                }
+                for k in 0..<cnt {
+                    let prev = (k + cnt - 1) % cnt
+                    faceCounts.append(4)
+                    faceIndices.append(idxList[k])
+                    faceIndices.append(midIndices[k])
+                    faceIndices.append(centerIdx)
+                    faceIndices.append(midIndices[prev])
+                    cornerUVs.append(uvList[k])
+                    cornerUVs.append(midUVs[k])
+                    cornerUVs.append(avgUV)
+                    cornerUVs.append(midUVs[prev])
+                    faceMats.append(f.materialSlot)
+                }
+                subdividedCount += 1
+            }
+        }
+        guard subdividedCount > 0 else { return .failure(.invalidOperation("No faces selected to subdivide.")) }
+        return Self.buildFromRaw(
+            id: self.meshID,
+            positions: positions,
+            faceCornerCounts: faceCounts,
+            faceVertexIndices: faceIndices,
+            cornerUVs: cornerUVs,
+            faceMaterialSlots: faceMats
+        ).map(\.mesh)
+    }
+
+    /// Blender-parity Spin Tool: radially duplicates/sweeps selected faces (or entire mesh) around `axis` through `center`.
+    public func spinFaces(
+        faceIDs: [UInt64]?,
+        axis: Axis3D = .y,
+        center: SIMD3<Double> = .zero,
+        angleDegrees: Double = 360.0,
+        steps: Int = 8
+    ) -> Result<MeshHandle, PolyCoreError> {
+        let clampedSteps = max(2, min(64, steps))
+        let clampedAngle = max(-720.0, min(720.0, angleDegrees))
+        guard abs(clampedAngle) > 1e-4 else { return .failure(.invalidOperation("Spin angle must be non-zero.")) }
+
+        // If a subset of faces is selected, separate their geometry cleanly into a sub-mesh and spin-join it onto self.
+        let sourceMesh: MeshHandle
+        if let fids = faceIDs, !fids.isEmpty, fids.count < self.faceCount {
+            switch self.separateFaces(faceIDs: fids) {
+            case .success(let sep): sourceMesh = sep.separated
+            case .failure: sourceMesh = self
+            }
+        } else {
+            sourceMesh = self
+        }
+
+        var accum = self
+        let isFullCircle = abs(abs(clampedAngle) - 360.0) < 1e-3
+        let count = isFullCircle ? (clampedSteps - 1) : clampedSteps
+        let stepDeg = clampedAngle / Double(clampedSteps)
+        for s in 1...max(1, count) {
+            let q = Quatd(axis: axis.unitVector, angleDegrees: stepDeg * Double(s))
+            let tToOrigin = Transform(translation: -center).matrix
+            let rMat = Transform(rotation: q).matrix
+            let tBack = Transform(translation: center).matrix
+            let xform = tBack * rMat * tToOrigin
+            if case .success(let joined) = accum.join(secondary: sourceMesh, secondaryToPrimary: xform) {
+                accum = joined.mesh
+            }
+        }
+        return .success(accum)
+    }
 }

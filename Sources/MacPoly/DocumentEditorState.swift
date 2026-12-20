@@ -255,6 +255,11 @@ public final class DocumentEditorState {
     public var measurePointA: SIMD3<Double>?
     public var measurePointB: SIMD3<Double>?
 
+    // V9.1 Proportional Editing (Soft Selection) state for Edit Mode (O hotkey + Falloff + Radius)
+    public var proportionalEditingEnabled: Bool = false
+    public var proportionalRadius: Double = 0.75
+    public var proportionalFalloff: FalloffMode = .smooth
+
     // Internal guard against re-entrant NSUndoManager callbacks
     private var isPerformingUndoRedo: Bool = false
 
@@ -1510,9 +1515,9 @@ public final class DocumentEditorState {
                 vertexIDs: gizmoBaseVertexIDs,
                 transform: localMat,
                 pivot: localPivot,
-                proportional: false,
-                proportionalRadius: 0.5,
-                falloff: .smooth
+                proportional: proportionalEditingEnabled,
+                proportionalRadius: proportionalRadius,
+                falloff: proportionalFalloff
             ) {
             case .success(let editRes):
                 _ = history.updatePreview(command: .replaceMesh(meshID: meshID, newMesh: editRes.mesh, label: "\(label) Components"))
@@ -1779,8 +1784,8 @@ public final class DocumentEditorState {
                 baseTransforms: [:],
                 baseVertexIDs: vertIDs,
                 pivotWorld: pivot,
-                proportional: false,
-                proportionalRadius: 0.5
+                proportional: proportionalEditingEnabled,
+                proportionalRadius: proportionalRadius
             )
             reevaluateScene()
         }
@@ -2003,9 +2008,9 @@ public final class DocumentEditorState {
                 vertexIDs: baseVertexIDs,
                 transform: localMat,
                 pivot: localPivot,
-                proportional: prop,
-                proportionalRadius: propR,
-                falloff: .smooth
+                proportional: prop || proportionalEditingEnabled,
+                proportionalRadius: proportionalEditingEnabled ? proportionalRadius : propR,
+                falloff: proportionalFalloff
             ) {
             case .success(let editRes):
                 _ = history.updatePreview(command: .replaceMesh(meshID: mData.meshID, newMesh: editRes.mesh, label: "\(kind.rawValue) Components"))
@@ -2241,6 +2246,118 @@ public final class DocumentEditorState {
         case .failure(let err):
             reportTransientError(err.localizedDescription)
         }
+    }
+
+    // MARK: - V9.1 Proportional Editing & Blender Parity Edit-Mode Operations
+
+    public func toggleProportionalEditing() {
+        proportionalEditingEnabled.toggle()
+        if case .transform(let kind, let axis, let text, let val, let vec, let baseT, let baseV, let pivot, _, _) = modalSession {
+            modalSession = .transform(
+                kind: kind,
+                axis: axis,
+                numericText: text,
+                deltaValue: val,
+                deltaVector: vec,
+                baseTransforms: baseT,
+                baseVertexIDs: baseV,
+                pivotWorld: pivot,
+                proportional: proportionalEditingEnabled,
+                proportionalRadius: proportionalRadius
+            )
+            applyModalTransformPreview(deltaValue: val, deltaVector: vec)
+        }
+        statusBannerMessage = proportionalEditingEnabled
+            ? "Proportional Editing ON (\(proportionalFalloff.displayName), radius \(String(format: "%.2f", proportionalRadius)) m)"
+            : "Proportional Editing OFF"
+    }
+
+    public func adjustProportionalRadius(factor: Double) {
+        proportionalRadius = max(0.05, min(25.0, proportionalRadius * factor))
+        if case .transform(let kind, let axis, let text, let val, let vec, let baseT, let baseV, let pivot, _, _) = modalSession {
+            modalSession = .transform(
+                kind: kind,
+                axis: axis,
+                numericText: text,
+                deltaValue: val,
+                deltaVector: vec,
+                baseTransforms: baseT,
+                baseVertexIDs: baseV,
+                pivotWorld: pivot,
+                proportional: proportionalEditingEnabled,
+                proportionalRadius: proportionalRadius
+            )
+            applyModalTransformPreview(deltaValue: val, deltaVector: vec)
+        }
+        statusBannerMessage = String(format: "Proportional Radius: %.2f m", proportionalRadius)
+    }
+
+    private func runSimpleMeshTransform(label: String, transform: (MeshHandle) -> Result<MeshHandle, PolyCoreError>) {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return
+        }
+        guard let activeID = selection.activeObjectID,
+              let obj = snapshot.objects[activeID],
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else {
+            reportTransientError("Select a mesh object first.")
+            return
+        }
+        switch transform(mesh) {
+        case .success(let newMesh):
+            var nextSel = selection
+            nextSel.selectedVertexIDs = []
+            nextSel.selectedEdgeIDs = []
+            nextSel.selectedFaceIDs = []
+            nextSel.activeElementID = nil
+            _ = commit(.replaceMesh(meshID: mData.meshID, newMesh: newMesh, label: label, newSelection: nextSel))
+            statusBannerMessage = "\(label) applied (\(newMesh.faceCount) faces)."
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func pokeSelectedFaces(offset: Double = 0.0) {
+        let fids = selection.mode == .edit && !selection.selectedFaceIDs.isEmpty ? Array(selection.selectedFaceIDs).sorted() : nil
+        runSimpleMeshTransform(label: "Poke Faces") { $0.pokeFaces(faceIDs: fids, offset: offset) }
+    }
+
+    public func shrinkFattenSelectedVertices(distance: Double = 0.08) {
+        runSimpleMeshTransform(label: distance >= 0 ? "Fatten Along Normals" : "Shrink Along Normals") { mesh in
+            let vids = selection.mode == .edit ? selectedVerticesForCurrentDomain(in: mesh) : []
+            return mesh.shrinkFatten(vertexIDs: vids.isEmpty ? nil : vids, distance: distance)
+        }
+    }
+
+    public func smoothSelectedVertices(factor: Double = 0.5, iterations: Int = 3) {
+        runSimpleMeshTransform(label: "Smooth Vertices") { mesh in
+            let vids = selection.mode == .edit ? selectedVerticesForCurrentDomain(in: mesh) : []
+            return mesh.smoothVertices(vertexIDs: vids.isEmpty ? nil : vids, factor: factor, iterations: iterations)
+        }
+    }
+
+    public func toSphereSelectedVertices(factor: Double = 1.0) {
+        runSimpleMeshTransform(label: "To Sphere") { mesh in
+            let vids = selection.mode == .edit ? selectedVerticesForCurrentDomain(in: mesh) : []
+            return mesh.toSphere(vertexIDs: vids.isEmpty ? nil : vids, factor: factor)
+        }
+    }
+
+    public func symmetrizeActiveMesh(axis: Axis3D = .x, positiveToNegative: Bool = true) {
+        runSimpleMeshTransform(label: "Symmetrize \(positiveToNegative ? "+" : "-")\(axis.rawValue.uppercased())") {
+            $0.symmetrize(axis: axis, positiveToNegative: positiveToNegative)
+        }
+    }
+
+    public func subdivideSelectedFaces(cuts: Int = 1) {
+        let fids = selection.mode == .edit && !selection.selectedFaceIDs.isEmpty ? Array(selection.selectedFaceIDs).sorted() : nil
+        runSimpleMeshTransform(label: "Subdivide Faces") { $0.subdivideFaces(faceIDs: fids, cuts: cuts) }
+    }
+
+    public func spinSelectedFaces(axis: Axis3D = .y, angleDegrees: Double = 360.0, steps: Int = 8) {
+        let fids = selection.mode == .edit && !selection.selectedFaceIDs.isEmpty ? Array(selection.selectedFaceIDs).sorted() : nil
+        runSimpleMeshTransform(label: "Spin Faces") { $0.spinFaces(faceIDs: fids, axis: axis, angleDegrees: angleDegrees, steps: steps) }
     }
 
     public func runDirectMeshOp(label: String, transform: (MeshHandle) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError>) {
