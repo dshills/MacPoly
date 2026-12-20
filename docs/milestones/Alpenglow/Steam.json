@@ -1,0 +1,31 @@
+{
+  "buoyancy" : 1.25,
+  "burnRate" : 0,
+  "collider" : [
+
+  ],
+  "colliderRadius" : 0,
+  "fill" : 0.41,
+  "gravity" : 9.81,
+  "medium" : "gas",
+  "origin" : [
+    -1,
+    0,
+    -1
+  ],
+  "pressureIterations" : 40,
+  "resolution" : 32,
+  "seed" : 918,
+  "sideMeters" : 2,
+  "source" : {
+    "center" : [
+      0.282,
+      0.52,
+      0.5
+    ],
+    "radius" : 0.052,
+    "rate" : 3.6
+  },
+  "turbulence" : 3.9,
+  "viscosity" : 0.001
+}

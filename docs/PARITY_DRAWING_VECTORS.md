@@ -40,3 +40,9 @@ python3 Scripts/Parity/ink_vectors.py \
 | Blender PDF | Poppler recovered the fill and all 290 sampled positions along the last green segment. Blender uses a 640 × 360 point page here. The native page is 480 × 270 points. Render at 72 and 96 dpi respectively for matching pixel dimensions. |
 
 **Known discrepancy.** In this headless camera configuration Blender's uniform-width SVG exporter emitted 0.0945859328 and 0.12602073 px for the 6 and 8 px strokes, although Blender imported the original radii accurately. The native reader honors the emitted widths. The report records `sourceWidthsSurviveBlenderExport: false`. Keep the native drawing for stroke-width-sensitive exchanges. The probe establishes the tested geometry and color correspondence only.
+
+## Alpenglow Express
+
+[Watch the 48-frame shot](milestones/Alpenglow.mp4), [inspect the still](milestones/Alpenglow.png) or [compare four wheel positions](milestones/Alpenglow/WheelStudy.pdf). The [source folder](milestones/Alpenglow) includes the two editable drawings, original SVG layers and settings for both gas bakes.
+
+With Release products built, run `bash Scripts/Parity/alpenglow.sh .build/alpenglow-replay Release 48` in the repository. Choose a fresh directory and allow about 1.3 GiB for caches. Use 1 in place of 48 for the still. The script imports both drawings, keys the driving rods and wheels and advances the trestle by one 59 px radius wheel circumference each second. A 32³ gas simulation drives a separate 96³ [detail bake](PARITY_GAS_DETAIL.md). The example uses density to composite gold-lit steam between the landscape and engine at double drawing resolution. MacPoly encodes the result at 1024 × 640 and 24 fps. FFmpeg decoded 48 distinct pictures in the published file.
