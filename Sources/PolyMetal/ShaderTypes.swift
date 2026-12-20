@@ -409,6 +409,7 @@ public struct FrameUniforms: Sendable {
     public static let flagXRay: UInt32 = 1 << 0
     public static let flagStudioOverride: UInt32 = 1 << 1
     public static let flagHighContrast: UInt32 = 1 << 2
+    public static let flagCalibrated: UInt32 = 1 << 3
 
     public var hdriRotationRadians: Float {
         get { hdriParams.x }

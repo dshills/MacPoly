@@ -197,6 +197,10 @@ public struct DocumentChangeSet: Sendable {
         for id in changes(old.images, new.images) { record(.image, id.rawValue, .contents, .externalInputs) }
         for id in changes(old.clips, new.clips) { record(.clip, id.rawValue, .animation, .time) }
         for id in changes(old.skeletons, new.skeletons) { record(.skeleton, id.rawValue, .rig, .bindings) }
+        if old.filmColor != new.filmColor || old.calibratedLighting != new.calibratedLighting {
+            record(.document, documentID.rawValue, .renderSettings, .shading)
+            domains.insert(.settings)
+        }
         if old.renderSettings != new.renderSettings { record(.document, documentID.rawValue, .renderSettings, .settings) }
         if old.environment != new.environment { record(.document, documentID.rawValue, .environment, .shading) }
         if old.objectOrder != new.objectOrder { record(.document, documentID.rawValue, .hierarchy, .hierarchy) }

@@ -79,6 +79,7 @@
         { "$ref": "#/$defs/inspectResult" },
         { "$ref": "#/$defs/exportResult" },
         { "$ref": "#/$defs/renderResult" },
+        { "$ref": "#/$defs/tileResult" },
         { "type": "null" }
       ]
     }
@@ -121,6 +122,24 @@
       "maxItems": 3,
       "items": false
     },
+    "tileResult": {
+      "type": "object",
+      "required": ["width", "height", "engine", "metrics", "sampleStart", "samplesPerPixel", "encodingMilliseconds"],
+      "properties": {
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "engine": { "enum": ["metal", "cpu"] },
+        "sampleStart": { "type": "integer", "minimum": 0 },
+        "samplesPerPixel": { "type": "integer", "minimum": 1 },
+        "encodingMilliseconds": { "type": "number", "minimum": 0 },
+        "metrics": {
+          "type": "object",
+          "required": ["totalTiles", "completedTiles", "resumedTiles", "peakTileBytes", "elapsedMilliseconds"],
+          "additionalProperties": { "type": "number", "minimum": 0 }
+        }
+      },
+      "additionalProperties": false
+    },
     "outputRecord": {
       "type": "object",
       "description": "Metadata for an output artifact written by export or render.",
@@ -138,6 +157,7 @@
             "glb",
             "obj",
             "png",
+            "exr",
             "renderManifest"
           ]
         },

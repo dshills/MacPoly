@@ -1,0 +1,129 @@
+import Foundation
+import Metal
+import os
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+final class PathTraceTileTests: XCTestCase {
+    func testBatchReplayIsBoundedAndOnlyForTransientFailures() throws {
+        let timeout = TraceBatchFailure(cause: NSError(domain: MTLCommandBufferErrorDomain,
+            code: Int(MTLCommandBufferError.timeout.rawValue)), message: "timeout")
+        let fault = TraceBatchFailure(cause: NSError(domain: MTLCommandBufferErrorDomain,
+            code: Int(MTLCommandBufferError.pageFault.rawValue)), message: "fault")
+        var attempts: [Int] = []
+        var retries = 0
+        func run(_ error: TraceBatchFailure, cancel: Bool = false, persist: Bool = false) throws -> Int {
+            attempts = []
+            retries = 0
+            return try TraceBatchFailure.replay(budget: 192 * 192, cancelled: { cancel }, retry: { retries += 1 }) { size in
+                attempts.append(size)
+                if persist || attempts.count == 1 { throw error }
+                return 42
+            }
+        }
+        XCTAssertEqual(try run(timeout), 42)
+        XCTAssertEqual(attempts, [192 * 192, 64 * 64])
+        XCTAssertEqual(retries, 1)
+        XCTAssertThrowsError(try run(timeout, persist: true))
+        XCTAssertEqual(retries, 1)
+        XCTAssertThrowsError(try run(timeout, cancel: true)) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(retries, 0)
+        XCTAssertThrowsError(try run(fault))
+        XCTAssertEqual(retries, 0)
+    }
+
+    func testRestartVerifiesPayloadAndIdentity() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+        let plan = PathTraceTilePlan(width: 61, height: 33, tileSize: 23, overscan: 3)
+        let settings = PathTracerSettings(samplesPerPixel: 2)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stop = OSAllocatedUnfairLock(initialState: false)
+        func generate(_ work: PathTraceTileWork) throws -> PathTraceTile {
+            let n = work.width * work.height
+            let plane = [SIMD4<Float>](repeating: SIMD4(Float(work.filmX), Float(work.filmY), 0, 1), count: n)
+            return PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
+                beauty: plane, albedo: plane, normal: plane, depth: .init(repeating: 1, count: n),
+                rgba8: .init(repeating: 80, count: n * 4))
+        }
+        XCTAssertThrowsError(try plan.render(packet: packet, settings: settings, engine: "test",
+            checkpointDirectory: folder, isCancelled: { stop.withLock { $0 } },
+            progress: { if $0.completedTiles == 2 { stop.withLock { $0 = true } } },
+            consume: { _ in }, trace: generate)) { XCTAssertTrue($0 is CancellationError) }
+        let fm = FileManager.default
+        let cache = try XCTUnwrap(fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        let file = try XCTUnwrap(fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil).first)
+        var data = try Data(contentsOf: file)
+        data[data.count / 2] ^= 1
+        try data.write(to: file, options: .atomic)
+        var count = 0
+        let restarted = try plan.render(packet: packet, settings: settings, engine: "test",
+            checkpointDirectory: folder, consume: { tile in
+                count += tile.beauty.count
+                XCTAssertEqual(tile.beauty[0].x, Float(tile.x - 3))
+                XCTAssertEqual(tile.beauty[0].y, Float(tile.y - 3))
+            }, trace: generate)
+        XCTAssertEqual(restarted.resumedTiles, 1)
+        XCTAssertEqual(count, 67 * 39)
+        let changed = try plan.render(packet: packet, settings: settings, engine: "other",
+            checkpointDirectory: folder, consume: { _ in }, trace: generate)
+        XCTAssertEqual(changed.resumedTiles, 0)
+        let warm = try plan.render(packet: packet, settings: settings, engine: "test",
+            checkpointDirectory: folder, consume: { _ in }, trace: { _ in
+                throw PolyCoreError.invalidOperation("A complete checkpoint should not trace any tiles.")
+            })
+        XCTAssertEqual(warm.completedTiles, warm.resumedTiles)
+    }
+
+    func testRejectsOversizedCropAndSampleRangeBeforeTracing() throws {
+        let settings = PathTracerSettings(samplesPerPixel: 2)
+        for plan in [PathTraceTilePlan(width: 8000, height: 4300, cropX: Int.max),
+                     .init(width: Int.max, height: 1),
+                     .init(width: 8000, height: 4300, sampleStart: 16_777_215),
+                     .init(width: 8000, height: 4300, tileSize: 0)] {
+            XCTAssertThrowsError(try plan.validate(settings: settings))
+        }
+        XCTAssertNoThrow(try PathTraceTilePlan(width: 7680, height: 4320).validate(settings: settings))
+    }
+
+    func testOddCropMatchesUntiledAndCancelledRestart() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 157.0 / 121)
+        let plan = PathTraceTilePlan(width: 157, height: 121, tileSize: 61, cropX: 5, cropY: 7, cropWidth: 145, cropHeight: 111)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for denoise in [false, true] {
+            let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 2, enableDenoiser: denoise, enableAOVExport: true)
+            let frame = try tracer.renderFrame(packet: packet, width: 157, height: 121, settings: settings)
+            let stop = OSAllocatedUnfairLock(initialState: false)
+            XCTAssertThrowsError(try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
+                checkpointDirectory: folder, isCancelled: { stop.withLock { $0 } },
+                progress: { if $0.completedTiles == 2 { stop.withLock { $0 = true } } },
+                consume: { _ in })) { XCTAssertTrue($0 is CancellationError) }
+            var seen = 0
+            let restart = try tracer.renderTiles(packet: packet, settings: settings, plan: plan,
+                checkpointDirectory: folder) { tile in
+                XCTAssertEqual(tile.passes.count, 12)
+                for row in 0..<tile.height {
+                    let input = ((tile.y + row + plan.cropY) * plan.width + tile.x + plan.cropX) * 4
+                    let output = row * tile.width * 4
+                    let length = tile.width * 4
+                    XCTAssertTrue(frame.rgba8SRGBBytes[input..<(input + length)]
+                        .elementsEqual(tile.rgba8[output..<(output + length)]))
+                }
+                seen += tile.width * tile.height
+            }
+            XCTAssertEqual(seen, 145 * 111)
+            XCTAssertEqual(restart.resumedTiles, 2)
+            XCTAssertEqual(restart.completedTiles, 6)
+            XCTAssertEqual(restart.blasBuilds, 0)
+            XCTAssertLessThanOrEqual(restart.peakTileBytes, plan.memoryLimitBytes)
+        }
+    }
+}

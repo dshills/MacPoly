@@ -607,6 +607,7 @@ extension PackageCodec.DecodedScenePayload {
             rootCollectionID: self.rootCollectionID,
             collections: self.collections,
             sceneLayout: self.sceneLayout,
+            filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
             propertyAnimation: self.propertyAnimation,
             grooms: self.grooms,
             objects: self.objects,

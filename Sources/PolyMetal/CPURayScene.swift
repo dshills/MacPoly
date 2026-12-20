@@ -1,0 +1,301 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import PolyGeometry
+import simd
+
+struct CPURayHit: Sendable {
+    let distance: Float
+    let normal: SIMD3<Float>
+    let uv: SIMD2<Float>
+    let materialID: MaterialID?
+    let pickID: UInt32
+    let tint: SIMD4<Float>
+}
+
+private typealias Point = SIMD3<Float>
+
+private struct RayBounds: Sendable {
+    var lo = Point(repeating: .infinity)
+    var hi = Point(repeating: -.infinity)
+    var center: Point { lo * 0.5 + hi * 0.5 }
+
+    mutating func include(_ point: Point) {
+        lo = simd_min(lo, point)
+        hi = simd_max(hi, point)
+    }
+
+    func transformed(_ basis: simd_float3x3, _ translation: Point) -> Self {
+        let half = (hi - lo) * 0.5
+        let center = basis * self.center + translation
+        let extent = simd_abs(basis.columns.0) * half.x +
+            simd_abs(basis.columns.1) * half.y + simd_abs(basis.columns.2) * half.z
+        let margin = (simd_abs(center) + extent + 1) * (Float.ulpOfOne * 4)
+        return Self(lo: center - extent - margin, hi: center + extent + margin)
+    }
+}
+
+private struct QueryRay {
+    let origin, direction, reciprocal: Point
+
+    init(_ origin: Point, _ direction: Point) {
+        self.origin = origin
+        self.direction = direction
+        reciprocal = 1 / direction
+    }
+
+    @inline(__always) func entry(_ box: RayBounds, near: Float, far: Float) -> Float {
+        var start = near, stop = far
+        for axis in 0..<3 {
+            if direction[axis] == 0 {
+                if origin[axis] < box.lo[axis] || origin[axis] > box.hi[axis] { return .infinity }
+                continue
+            }
+            let a = (box.lo[axis] - origin[axis]) * reciprocal[axis]
+            let b = (box.hi[axis] - origin[axis]) * reciprocal[axis]
+            start = max(start, min(a, b))
+            stop = min(stop, max(a, b))
+            if stop < start { return .infinity }
+        }
+        return start
+    }
+}
+
+/// A packed binary tree over either object bounds or local triangles. A spatial
+/// midpoint split falls back to an index median on degenerate or skewed input.
+private struct RayHierarchy: Sendable {
+    private struct Node: Sendable {
+        var box: RayBounds
+        var first, count: Int
+        var right = 0
+    }
+    private var nodes: [Node] = []
+    private var order: [Int]
+    var bounds: RayBounds? { nodes.first?.box }
+
+    init(boxes: [RayBounds], isCancelled: @Sendable () -> Bool) throws {
+        order = Array(boxes.indices)
+        if boxes.isEmpty { return }
+        nodes.reserveCapacity(boxes.count / 2)
+        try build(boxes, 0, boxes.count, 0, isCancelled)
+    }
+
+    private mutating func build(_ boxes: [RayBounds], _ first: Int, _ end: Int, _ depth: Int,
+                                _ isCancelled: @Sendable () -> Bool) throws {
+        if nodes.count.isMultiple(of: 1024), isCancelled() { throw CancellationError() }
+        var bounds = RayBounds(), centers = RayBounds()
+        for index in first..<end {
+            let box = boxes[order[index]]
+            bounds.include(box.lo)
+            bounds.include(box.hi)
+            centers.include(box.center)
+        }
+        let index = nodes.count
+        let n = end - first
+        nodes.append(Node(box: bounds, first: first, count: n))
+        guard n > 6, depth < 48 else { return }
+        let extent = centers.hi - centers.lo
+        let axis = extent.x >= extent.y && extent.x >= extent.z ? 0 : (extent.y >= extent.z ? 1 : 2)
+        let pivot = centers.center[axis]
+        var middle = first
+        for i in first..<end where boxes[order[i]].center[axis] < pivot {
+            order.swapAt(middle, i)
+            middle += 1
+        }
+        if min(middle - first, end - middle) <= n / 16 { middle = first + n / 2 }
+        try build(boxes, first, middle, depth + 1, isCancelled)
+        nodes[index].right = nodes.count
+        try build(boxes, middle, end, depth + 1, isCancelled)
+    }
+
+    func visit(_ ray: QueryRay, near: Float, far: inout Float,
+               _ test: (Int, inout Float) -> Void) {
+        guard let root = nodes.first, ray.entry(root.box, near: near, far: far).isFinite else { return }
+        // Leaves and inverse transforms are immutable. The bounded traversal
+        // stack is private to this ray, including during concurrent rendering.
+        withUnsafeTemporaryAllocation(of: Int.self, capacity: 50) { stack in
+            var count = 1
+            stack[0] = 0
+            while count != 0 {
+                count -= 1
+                let index = stack[count]
+                let node = nodes[index]
+                if node.right == 0 {
+                    for i in node.first..<(node.first + node.count) { test(order[i], &far) }
+                    continue
+                }
+                let left = index + 1
+                let a = ray.entry(nodes[left].box, near: near, far: far)
+                let b = ray.entry(nodes[node.right].box, near: near, far: far)
+                if a.isFinite && b.isFinite {
+                    stack[count] = a < b ? node.right : left
+                    stack[count + 1] = a < b ? left : node.right
+                    count += 2
+                } else if a.isFinite || b.isFinite {
+                    stack[count] = a.isFinite ? left : node.right
+                    count += 1
+                }
+            }
+        }
+    }
+}
+
+private struct RayPrototype: Sendable {
+    let display: DisplayMeshHandle
+    let hierarchy: RayHierarchy
+    let slots: [UInt32]
+
+    init(_ display: DisplayMeshHandle, isCancelled: @Sendable () -> Bool) throws {
+        self.display = display
+        let vertices = display.vertices, indices = display.indices
+        var boxes = [RayBounds]()
+        boxes.reserveCapacity(indices.count / 3)
+        guard indices.count.isMultiple(of: 3) else {
+            throw PolyCoreError.invalidOperation("Invalid display triangle count.")
+        }
+        var slots = [UInt32](repeating: 0, count: indices.count / 3)
+        for submesh in display.submeshes {
+            let start = Int(submesh.indexOffset), end = start + Int(submesh.indexCount)
+            guard start.isMultiple(of: 3), end.isMultiple(of: 3), end <= indices.count else {
+                throw PolyCoreError.invalidOperation("Invalid display submesh range.")
+            }
+            for i in (start / 3)..<(end / 3) { slots[i] = submesh.materialSlot }
+        }
+        self.slots = slots
+        for i in stride(from: 0, to: indices.count, by: 3) {
+            if i.isMultiple(of: 4096), isCancelled() { throw CancellationError() }
+            var box = RayBounds()
+            for j in i..<(i + 3) {
+                let id = Int(indices[j])
+                guard id < vertices.count else { throw PolyCoreError.invalidOperation("Invalid display vertex index.") }
+                let p = vertices[id].position
+                guard p.x.isFinite, p.y.isFinite, p.z.isFinite else {
+                    throw PolyCoreError.invalidOperation("Non-finite display position.")
+                }
+                box.include(Point(p.x, p.y, p.z))
+            }
+            boxes.append(box)
+        }
+        hierarchy = try RayHierarchy(boxes: boxes, isCancelled: isCancelled)
+    }
+}
+
+private struct RayInstance: Sendable {
+    let inverse: simd_float3x3
+    let translation: Point
+    let mesh: Int
+    let slots: [MaterialID?]
+    let pickID: UInt32
+    let tint: SIMD4<Float>
+}
+
+/// Two-level acceleration in world space. A nested placement shares the display
+/// vertex, index and triangle hierarchy of its prototype with every sibling.
+struct CPURayScene: Sendable {
+    private let prototypes: [RayPrototype]
+    private let instances: [RayInstance]
+    private let hierarchy: RayHierarchy
+    private let lease: ResourceLease
+    var prototypeCount: Int { prototypes.count }
+    var instanceCount: Int { instances.count }
+
+    init(packet: RenderPacket, isCancelled: @Sendable () -> Bool = { false }) throws {
+        guard !isCancelled() else { throw CancellationError() }
+        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
+            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
+        var hashes = Set<String>()
+        var bytes = 0
+        for (host, placements) in hosts where host.renderVisible && placements?.isEmpty != true {
+            guard let mesh = packet.meshes[host.contentKey] else {
+                throw PolyCoreError.invalidOperation("Missing display mesh for '\(host.name)'.")
+            }
+            bytes += (placements?.count ?? 1) * 256
+            if hashes.insert(mesh.evaluatedMeshHash).inserted { bytes += mesh.displayMesh.indexCount / 3 * 120 }
+        }
+        lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes), priority: .background,
+                                                  documentID: packet.documentID)
+        var meshes = [RayPrototype](), instances = [RayInstance](), boxes = [RayBounds]()
+        var lookup = [String: Int]()
+        for (host, placements) in hosts where host.renderVisible && placements?.isEmpty != true {
+            guard let mesh = packet.meshes[host.contentKey] else { continue }
+            let key = mesh.evaluatedMeshHash
+            let meshIndex: Int
+            if let index = lookup[key] { meshIndex = index }
+            else {
+                meshIndex = meshes.count
+                meshes.append(try RayPrototype(mesh.displayMesh, isCancelled: isCancelled))
+                lookup[key] = meshIndex
+            }
+            guard let bounds = meshes[meshIndex].hierarchy.bounds else { continue }
+            let transform = simd_float4x4(SIMD4<Float>(host.worldMatrix.columns.0), SIMD4<Float>(host.worldMatrix.columns.1),
+                                         SIMD4<Float>(host.worldMatrix.columns.2), SIMD4<Float>(host.worldMatrix.columns.3))
+            func append(_ placement: RenderPlacement?) throws {
+                if instances.count.isMultiple(of: 1024), isCancelled() { throw CancellationError() }
+                let m = placement.map { transform * $0.localMatrix } ?? transform
+                let basis = simd_float3x3(xyz(m.columns.0), xyz(m.columns.1), xyz(m.columns.2))
+                let translation = xyz(m.columns.3)
+                guard basis.determinant.isFinite, basis.determinant != 0, finitePoint(translation) else {
+                    throw PolyCoreError.invalidOperation("Singular CPU render placement for '\(host.name)'.")
+                }
+                instances.append(RayInstance(inverse: basis.inverse, translation: translation, mesh: meshIndex,
+                    slots: host.materialSlots, pickID: placement?.pickID ?? host.pickID, tint: placement?.color ?? .one))
+                boxes.append(bounds.transformed(basis, translation))
+            }
+            if let placements {
+                for placement in placements { try append(placement) }
+            } else { try append(nil) }
+        }
+        self.instances = instances
+        prototypes = meshes
+        hierarchy = try RayHierarchy(boxes: boxes, isCancelled: isCancelled)
+    }
+
+    func intersect(origin: SIMD3<Float>, direction: SIMD3<Float>, near: Float, far: Float) -> CPURayHit? {
+        guard near.isFinite, near <= far, finitePoint(origin), finitePoint(direction),
+              simd_length_squared(direction) > 0 else { return nil }
+        var distance = far
+        var result: CPURayHit?
+        hierarchy.visit(QueryRay(origin, direction), near: near, far: &distance) { index, nearest in
+            let instance = instances[index]
+            let mesh = prototypes[instance.mesh]
+            // Do not normalize after applying the inverse. This preserves the
+            // caller's ray parameter even for nonuniform and reflected scales.
+            let ray = QueryRay(instance.inverse * (origin - instance.translation), instance.inverse * direction)
+            let vertices = mesh.display.vertices, indices = mesh.display.indices
+            mesh.hierarchy.visit(ray, near: near, far: &nearest) { triangle, best in
+                let offset = triangle * 3
+                let a = vertices[Int(indices[offset])]
+                let b = vertices[Int(indices[offset + 1])]
+                let c = vertices[Int(indices[offset + 2])]
+                let p = point(a.position)
+                let ab = point(b.position) - p, ac = point(c.position) - p
+                let cross = simd_cross(ray.direction, ac)
+                let det = simd_dot(ab, cross)
+                guard det.isNormal else { return }
+                let t = ray.origin - p
+                let u = simd_dot(t, cross) / det
+                guard u >= 0 && u <= 1 else { return }
+                let q = simd_cross(t, ab)
+                let v = simd_dot(ray.direction, q) / det
+                guard v >= 0 && u + v <= 1 else { return }
+                let d = simd_dot(ac, q) / det
+                guard d.isFinite, d >= near, d <= best else { return }
+                let w = 1 - u - v
+                let n = w * point(a.normal) + u * point(b.normal) + v * point(c.normal)
+                let face = simd_length_squared(n) > 1e-14 ? n : simd_cross(ab, ac)
+                let normal = simd_normalize(instance.inverse.transpose * face)
+                let uv = w * SIMD2(a.uv.x, a.uv.y) + u * SIMD2(b.uv.x, b.uv.y) + v * SIMD2(c.uv.x, c.uv.y)
+                let slot = Int(mesh.slots[triangle])
+                best = d
+                result = CPURayHit(distance: d, normal: normal, uv: uv,
+                    materialID: slot < instance.slots.count ? instance.slots[slot] : nil,
+                    pickID: instance.pickID, tint: instance.tint)
+            }
+        }
+        return result
+    }
+}
+
+private func xyz(_ p: SIMD4<Float>) -> Point { Point(p.x, p.y, p.z) }
+private func point(_ p: PGVec3f) -> Point { Point(p.x, p.y, p.z) }
+private func finitePoint(_ p: Point) -> Bool { p.x.isFinite && p.y.isFinite && p.z.isFinite }

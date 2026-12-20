@@ -362,3 +362,71 @@ Earlier timings used optimized isolated evaluation and exchange builds. Both mea
 **Qualification remains open.** These are local timings. Matched Blender performance, presented playback, longer production shots and the second hardware tier still need measurement. The GLB samples the action at output rate. Editable driver expressions, material animation, light curves and the environment stay in the native source. The independent consumer compares selected positions against their nearest imported vertices. A dense bind correspondence check, continuous moving-target IK/FK handoff and a single end-to-end retargeted walk with reach remain open.
 
 All 386 native tests and 40 Python checks passed. The Release measurements used the completed rig, action, driver and triangle validation work. The subsequent shared recovery-reader refactor was covered by the Debug suite and recovery gates.
+
+## P10 · Lighting, passes and color
+
+[Solstice](milestones/P10-Solstice.png) and [Dayroom](milestones/P10-Dayroom.png) are native path traces. The editable [studio](milestones/P10-Solstice.macpoly) and [interior](milestones/P10-Dayroom.macpoly) contain 69 and 113 visible meshes respectively. The studio uses 256 samples per pixel at 1600 × 1120. The interior uses 192 samples at 1600 × 1000. Both allow eight bounces. Use **Render → Lighting and film** to toggle physical units, load a display profile and adjust exposure. The package embeds a sampled AgX transform. These features require reader 1.8.0. Legacy scenes retain the earlier lighting and display mapping by default.
+
+### Reproduction on the M4 Pro
+
+Use a fresh output directory with the Release CLI built by `Scripts/benchmark.sh`. Blender 5.3 provides OCIO, NumPy and OpenEXR. Run commands serially. Both Blender and MacPoly use the same GPU.
+
+```sh
+o=.build/studio-proof
+cli=.build/DerivedData/Build/Products/Release/macpoly
+bl=/Applications/Blender.app/Contents
+py="$bl/Resources/5.3/python/bin/python3.13"
+bash Scripts/Parity/solstice.sh "$o" Release
+bash Scripts/Parity/solstice.sh "$o" Release room
+"$cli" render-tiles "$o/Solstice.macpoly" --output "$o/Solstice.png" --width 1600 --height 1120 --tile-size 192 --bounces 8 --spp 256 --checkpoint-dir "$o/studio-cache" --json
+"$cli" render-tiles "$o/Dayroom.macpoly" --output "$o/Dayroom.png" --width 1600 --height 1000 --tile-size 192 --bounces 8 --spp 192 --checkpoint-dir "$o/room-cache" --json
+"$cli" render-tiles "$o/Dayroom.macpoly" --output "$o/insidepasses.exr" --width 800 --height 500 --tile-size 192 --bounces 8 --spp 128 --no-denoise --passes --json
+for engine in metal cpu; do
+  "$cli" render-tiles "$o/Solstice.macpoly" --engine "$engine" --output "$o/$engine.exr" --width 800 --height 560 --tile-size 192 --bounces 8 --spp 256 --no-denoise --passes --json
+done
+"$cli" render-tiles "$o/Solstice.macpoly" --output "$o/filtered.exr" --width 800 --height 560 --tile-size 192 --bounces 8 --spp 256 --json
+bash Scripts/Parity/studio_resolution.sh "$o"
+bash Scripts/Parity/studio_raster.sh "$o" Release
+for seed in 421 422; do
+  "$bl/MacOS/Blender" -b --factory-startup --python-exit-code 1 --python Scripts/Parity/studio_reference.py -- "$o" cycles 256 "$seed"
+done
+"$bl/MacOS/Blender" -b --factory-startup --python-exit-code 1 --python Scripts/Parity/studio_reference.py -- "$o" eevee 64 421
+for candidate in cycles-256-422 metal cpu filtered; do
+  "$py" Scripts/Parity/studio_compare.py "$o/cycles-256-421.exr" "$o/$candidate.exr"
+done
+"$py" Scripts/Parity/studio_compare.py "$o/eevee-64-421.exr" "$o/Raster.exr"
+```
+
+### Q21 · Diagnostic results
+
+The studio comparison rebuilds 24,836 evaluated triangles, split normals, camera, materials, three rectangular emitters and black world in Blender 5.3.0. The independent reader unassociates linear RGB, checks transport reconstruction when present, and applies the same OCIO AgX display transform. SSIM uses channel averages over valid 11 × 11 Gaussian windows. Display errors are the maximum absolute channel difference at each pixel on a 0–255 scale. All opacity values match on this opaque shot. The three regions in the script were selected during development.
+
+| Candidate | Reference | Linear relative RMS | Display SSIM | Mean display error | p95 |
+|---|---|---:|---:|---:|---:|
+| Raster 1× | EEVEE 64 | 36.15% | 0.891 | 12.18 | 48.98 |
+| Metal 256 raw | Cycles 256 | 17.82% | 0.914 | 5.63 | 14.43 |
+| Metal 256 filtered | Cycles 256 | 18.92% | 0.933 | 5.81 | 18.04 |
+| CPU 256 raw | Cycles 256 | 28.41% | 0.886 | 8.38 | 35.26 |
+| Cycles 256 second seed | Cycles 256 | 4.65% | 0.949 | 2.37 | 7.09 |
+
+Two Cycles seeds missed the required 0.5% convergence threshold. A 32,768-sample reference attempt was interrupted by a Metal reset. The 3% global quality target remains open. The glass region alone has 65.8% raw Metal error, the brass cap 24.8% and the shadow 9.0%. Denoising improved SSIM but increased linear error. These diagnostics cannot establish relative speed at matched quality.
+
+| Release measurement | Observed result |
+|---|---|
+| Raster diagnostic linear readback, 800 × 560 | 60.76 ms cold, 14.00 ms warm |
+| Raw Metal EXR with passes, 800 × 560 | 6.51 s including tile checkpoint writes |
+| CPU raw EXR with passes, same camera | 63.99 s with 128 × 128 tiles during other tests |
+| Filtered Metal EXR, same camera | 14.10 s including overlapping denoise margins |
+| Interior raw Metal EXR with passes, 800 × 500 | 3.71 s at 128 samples |
+| 3840 × 2160 PNG, 16 samples and denoising | 12.69 s process time, 591,266,656 bytes peak footprint |
+| 7680 × 4320 PNG, 4 samples, no filter | 10.09 s process time, 577,127,240 bytes peak footprint |
+
+The 8K frame used 336 tiles. A 601 × 509 crop at (3631, 2089) with a different tile size matched the decoded RGBA bytes exactly, including after verification and reuse of all six crop tiles. Earlier GPU interruptions left 42 of 54 studio tiles and 21 of 54 interior tiles intact. Restart validated and reused them. One interruption also affected the Windmill queue test. Calibrated tiles now limit each dispatch to roughly 192² sample pixels and retry an unpublished region once on a Metal timeout or internal error after draining its commands. Replay uses fresh scratch buffers and serialized batches of at most 64² sample pixels. Cancellation and resource faults propagate. The final resolution run needed no retry. The cause of the GPU resets remains unresolved.
+
+### Q22 · Film verification
+
+[Film tests and limits](PARITY_FILM.md) and [light transport](PARITY_TRANSPORT.md) document the reader, display transform, shutter, surface model and pass conventions. OpenEXR 3.4.10 read both layers of the synthetic file. All 88,023 values across 39 channels and their reconstruction matched exactly. The native reader recovered independent uncompressed, ZIP and ZIPS samples. A 65³ OCIO table on 16 patches gave 0.002422 maximum absolute display error. The milestone documents use 33³ tables. Both raw scene exports reconstructed linear beauty from direct, indirect, emission and volume channels within 0.0001 relative and absolute tolerances.
+
+**Qualification remains open.** The CPU implementation traces rays through a two-level software hierarchy on the M4 Pro. It approximates material response and transmission. A physical device without accelerated tracing has not been tested. Render layers, per-light separation, fractional matte coverage, true subsurface and volume scattering, matching hair transport, the second hardware tier, time to converged quality and motion flicker remain open. The display SSIM, RMS and region checks above are diagnostic measurements on one opaque studio fixture. The 4K and 8K runs check output size and assembly only.
+
+The final build passed 405 native tests across nine suites, the recovery rerun, CLI smoke and exchange checks, and 40 Python checks.

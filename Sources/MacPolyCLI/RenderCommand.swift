@@ -12,7 +12,7 @@ import PolyJobs
 // MARK: - `macpoly render` (REND-02, REND-03, AUTO-01)
 
 internal enum RenderCommand {
-    private final class SignalController: @unchecked Sendable {
+    final class SignalController: @unchecked Sendable {
         private let queue = DispatchQueue(label: "com.macpoly.cli.signals", qos: .userInteractive)
         private let sigintSource: any DispatchSourceSignal
         private let sigtermSource: any DispatchSourceSignal

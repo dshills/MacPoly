@@ -9,6 +9,20 @@ using namespace metal;
 constant float kPI = 3.14159265358979323846f;
 constant uint kMaxLights = 16;
 
+// In calibrated mode directional intensity is irradiance. Local emitters use
+// total radiant power, normalized by the integral of their emission profile.
+inline float radiantIntensity(uint kind, float power, float2 profile) {
+    if (kind == 1u) return power / (4.0f * M_PI_F);
+    if (kind == 2u) {
+        // The smoothstep penumbra integrates to half of its cosine interval.
+        float omega = 2.0f * M_PI_F * (1.0f - 0.5f * (profile.x + profile.y));
+        return power / max(omega, 1e-6f);
+    }
+    if (kind == 3u) return power / (M_PI_F * max(profile.x, 1e-3f) * max(profile.y, 1e-3f));
+    return power;
+}
+
+
 // Matches PGDisplayVertex (poly_geometry.h) byte-for-byte (stride = 72 bytes).
 struct PGDisplayVertexMSL {
     packed_float3 position;
@@ -2747,145 +2761,157 @@ fragment float4 pbr_fragment_instanced(
         uint kind = uint(light.positionAndKind.w + 0.5f);
         float3 lightColor = light.colorAndIntensity.rgb;
         float intensity = max(light.colorAndIntensity.w, 0.0f);
+        if ((frame.flags & 8u) != 0u) intensity = radiantIntensity(kind, intensity, light.spotParams.xy);
         if (intensity <= 0.0f) {
             continue;
         }
 
-        float3 L = float3(0.0f, 1.0f, 0.0f);
-        float attenuation = 1.0f;
-        float shadowFactor = 1.0f;
+        // Calibrated rectangles integrate the BRDF across the emitter. The
+        // legacy single representative sample keeps its original attenuation.
+        uint samples = kind == 3u && (frame.flags & 8u) != 0u ? 4u : 1u;
+        intensity /= float(samples);
+        for (uint tap = 0u; tap < samples; ++tap) {
+            float3 L = float3(0.0f, 1.0f, 0.0f);
+            float attenuation = 1.0f;
+            float shadowFactor = 1.0f;
 
-        if (kind == 0u) {
-            // Directional light (intensity in lux)
-            L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
-            if (!shadowUsed && light.spotParams.z > 0.5f) {
-                shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
-                shadowUsed = true;
-            }
-        } else if (kind == 3u) {
-            // V1.8 Real-Time Rect Area Light (representative closest point on rectangular softbox)
-            float areaW = max(light.spotParams.x, 1e-3f);
-            float areaH = max(light.spotParams.y, 1e-3f);
-            float rollRad = light.spotParams.w;
-            float3 areaDir = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-            float3 baseT, baseB;
-            makeOrthoBasis(areaDir, baseT, baseB);
-            float cr = cos(rollRad);
-            float sr = sin(rollRad);
-            float3 areaRight = baseT * cr + baseB * sr;
-            float3 areaUp = -baseT * sr + baseB * cr;
-
-            float3 relP = in.worldPos - light.positionAndKind.xyz;
-            float localX = clamp(dot(relP, areaRight), -areaW * 0.5f, areaW * 0.5f);
-            float localY = clamp(dot(relP, areaUp), -areaH * 0.5f, areaH * 0.5f);
-            float3 closestPos = light.positionAndKind.xyz + areaRight * localX + areaUp * localY;
-            float3 toLight = closestPos - in.worldPos;
-            float distSq = max(dot(toLight, toLight), 1e-3f);
-            float dist = sqrt(distSq);
-            L = toLight / dist;
-            float cosLight = max(dot(-L, areaDir), 0.0f);
-            attenuation = (cosLight * areaW * areaH) / max(distSq + 0.25f * areaW * areaH, 1e-3f);
-            float range = light.directionAndRange.w;
-            if (range > 0.0f) {
-                float ratio = dist / range;
-                float r2 = ratio * ratio;
-                float window = saturate(1.0f - r2 * r2);
-                attenuation *= window * window;
-            }
-        } else {
-            // Point (1) or Spot (2) light (intensity in candela)
-            float3 toLight = light.positionAndKind.xyz - in.worldPos;
-            float distSq = max(dot(toLight, toLight), 1e-4f);
-            float dist = sqrt(distSq);
-            L = toLight / dist;
-            attenuation = 1.0f / distSq;
-
-            float range = light.directionAndRange.w;
-            if (range > 0.0f) {
-                float ratio = dist / range;
-                float r2 = ratio * ratio;
-                float r4 = r2 * r2;
-                float window = saturate(1.0f - r4);
-                attenuation *= window * window;
-            }
-
-            if (kind == 2u) {
-                float3 spotAxis = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-                float cosAngle = dot(-L, spotAxis);
-                float innerCos = light.spotParams.x;
-                float outerCos = light.spotParams.y;
-                float cone = 0.0f;
-                if (innerCos > outerCos + 1e-5f) {
-                    cone = smoothstep(outerCos, innerCos, cosAngle);
-                } else {
-                    cone = (cosAngle >= outerCos) ? 1.0f : 0.0f;
+            if (kind == 0u) {
+                // Directional light (intensity in lux)
+                L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
+                if (!shadowUsed && light.spotParams.z > 0.5f) {
+                    shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+                    shadowUsed = true;
                 }
-                attenuation *= cone;
+            } else if (kind == 3u) {
+                // V1.8 Real-Time Rect Area Light (representative closest point on rectangular softbox)
+                float areaW = max(light.spotParams.x, 1e-3f);
+                float areaH = max(light.spotParams.y, 1e-3f);
+                float rollRad = light.spotParams.w;
+                float3 areaDir = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                float3 baseT, baseB;
+                makeOrthoBasis(areaDir, baseT, baseB);
+                float cr = cos(rollRad);
+                float sr = sin(rollRad);
+                float3 areaRight = baseT * cr + baseB * sr;
+                float3 areaUp = -baseT * sr + baseB * cr;
+
+                float3 relP = in.worldPos - light.positionAndKind.xyz;
+                float localX = clamp(dot(relP, areaRight), -areaW * 0.5f, areaW * 0.5f);
+                float localY = clamp(dot(relP, areaUp), -areaH * 0.5f, areaH * 0.5f);
+                if (samples == 4u) {
+                    // Two-point Gauss-Legendre per emitter axis, on [-0.5, 0.5].
+                    localX = ((tap & 1u) == 0u ? -1.0f : 1.0f) * 0.2886751346f * areaW;
+                    localY = ((tap & 2u) == 0u ? -1.0f : 1.0f) * 0.2886751346f * areaH;
+                }
+                float3 closestPos = light.positionAndKind.xyz + areaRight * localX + areaUp * localY;
+                float3 toLight = closestPos - in.worldPos;
+                float distSq = max(dot(toLight, toLight), 1e-3f);
+                float dist = sqrt(distSq);
+                L = toLight / dist;
+                float cosLight = max(dot(-L, areaDir), 0.0f);
+                attenuation = (cosLight * areaW * areaH) / max(distSq + (samples == 4u ? 0.0f : 0.25f * areaW * areaH), 1e-3f);
+                float range = light.directionAndRange.w;
+                if (range > 0.0f) {
+                    float ratio = dist / range;
+                    float r2 = ratio * ratio;
+                    float window = saturate(1.0f - r2 * r2);
+                    attenuation *= window * window;
+                }
+            } else {
+                // Point (1) or Spot (2) light (intensity in candela)
+                float3 toLight = light.positionAndKind.xyz - in.worldPos;
+                float distSq = max(dot(toLight, toLight), 1e-4f);
+                float dist = sqrt(distSq);
+                L = toLight / dist;
+                attenuation = 1.0f / distSq;
+
+                float range = light.directionAndRange.w;
+                if (range > 0.0f) {
+                    float ratio = dist / range;
+                    float r2 = ratio * ratio;
+                    float r4 = r2 * r2;
+                    float window = saturate(1.0f - r4);
+                    attenuation *= window * window;
+                }
+
+                if (kind == 2u) {
+                    float3 spotAxis = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
+                    float cosAngle = dot(-L, spotAxis);
+                    float innerCos = light.spotParams.x;
+                    float outerCos = light.spotParams.y;
+                    float cone = 0.0f;
+                    if (innerCos > outerCos + 1e-5f) {
+                        cone = smoothstep(outerCos, innerCos, cosAngle);
+                    } else {
+                        cone = (cosAngle >= outerCos) ? 1.0f : 0.0f;
+                    }
+                    attenuation *= cone;
+                }
             }
-        }
 
-        float rawNdotL = dot(N, L);
-        float NdotL = max(rawNdotL, 0.0f);
-        if (attenuation <= 0.0f || (NdotL <= 0.0f && sssFactor <= 1e-4f)) {
-            continue;
-        }
-
-        float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
-        float3 directContrib = float3(0.0f);
-
-        if (NdotL > 0.0f) {
-            float3 H = safeNormalize(V + L, N);
-            float NdotH = max(dot(N, H), 0.0f);
-            float HdotV = max(dot(H, V), 0.0f);
-
-            float D = maps.closure.x > 0.0f
-                ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
-                : distributionGGX(NdotH, clampedRoughness);
-            float G = geometrySmith(NdotV, NdotL, clampedRoughness);
-            float3 F = fresnelSchlick(HdotV, F0);
-
-            float3 kS = F;
-            float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
-
-            float3 diffuse = (kD * baseColor.rgb) / kPI;
-            float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
-            float3 brdf = diffuse + specular;
-
-            // Charlie velvet sheen lobe
-            if (sheenMax > 1e-5f) {
-                float Dsh = distributionCharlie(NdotH, sheenRoughness);
-                float Vsh = visibilityAshikhmin(NdotV, NdotL);
-                float3 sheenLobe = sheenColor * (Dsh * Vsh);
-                float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
-                brdf = brdf * sheenScale + sheenLobe;
+            float rawNdotL = dot(N, L);
+            float NdotL = max(rawNdotL, 0.0f);
+            if (attenuation <= 0.0f || (NdotL <= 0.0f && sssFactor <= 1e-4f)) {
+                continue;
             }
 
-            directContrib = brdf * NdotL;
+            float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
+            float3 directContrib = float3(0.0f);
 
-            // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
-            if (clearcoatFactor > 1e-5f) {
-                float NdotL_cc = max(dot(geomN, L), 0.0f);
-                float NdotH_cc = max(dot(geomN, H), 0.0f);
-                float Fc = fresnelSchlick(HdotV, float3(0.04f)).r * clearcoatFactor;
-                float Dc = distributionGGX(NdotH_cc, clearcoatRoughness);
-                float Gc = geometrySmith(NdotV_cc, max(NdotL_cc, 1e-4f), clearcoatRoughness);
-                float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV_cc * max(NdotL_cc, 1e-4f), 1e-5f);
-                directContrib = directContrib * (1.0f - Fc) + float3(ccSpec) * NdotL_cc;
+            if (NdotL > 0.0f) {
+                float3 H = safeNormalize(V + L, N);
+                float NdotH = max(dot(N, H), 0.0f);
+                float HdotV = max(dot(H, V), 0.0f);
+
+                float D = maps.closure.x > 0.0f
+                    ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
+                    : distributionGGX(NdotH, clampedRoughness);
+                float G = geometrySmith(NdotV, NdotL, clampedRoughness);
+                float3 F = fresnelSchlick(HdotV, F0);
+
+                float3 kS = F;
+                float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
+
+                float3 diffuse = (kD * baseColor.rgb) / kPI;
+                float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
+                float3 brdf = diffuse + specular;
+
+                // Charlie velvet sheen lobe
+                if (sheenMax > 1e-5f) {
+                    float Dsh = distributionCharlie(NdotH, sheenRoughness);
+                    float Vsh = visibilityAshikhmin(NdotV, NdotL);
+                    float3 sheenLobe = sheenColor * (Dsh * Vsh);
+                    float sheenScale = saturate(1.0f - sheenMax * (0.15f + 0.35f * pow(1.0f - NdotV, 2.0f)));
+                    brdf = brdf * sheenScale + sheenLobe;
+                }
+
+                directContrib = brdf * NdotL;
+
+                // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
+                if (clearcoatFactor > 1e-5f) {
+                    float NdotL_cc = max(dot(geomN, L), 0.0f);
+                    float NdotH_cc = max(dot(geomN, H), 0.0f);
+                    float Fc = fresnelSchlick(HdotV, float3(0.04f)).r * clearcoatFactor;
+                    float Dc = distributionGGX(NdotH_cc, clearcoatRoughness);
+                    float Gc = geometrySmith(NdotV_cc, max(NdotL_cc, 1e-4f), clearcoatRoughness);
+                    float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV_cc * max(NdotL_cc, 1e-4f), 1e-5f);
+                    directContrib = directContrib * (1.0f - Fc) + float3(ccSpec) * NdotL_cc;
+                }
             }
-        }
 
-        // V4.1 Physically-Based Subsurface Scattering (wrap diffuse terminator + view-dependent backlit translucency)
-        if (sssFactor > 1e-4f) {
-            float wrap = sssFactor * 0.65f;
-            float wrapDiff = saturate((rawNdotL + wrap) / (1.0f + wrap));
-            float terminator = pow(saturate(1.0f - abs(rawNdotL)), 2.0f) * wrapDiff;
-            float3 Hback = safeNormalize(L + N * 0.35f, L);
-            float backTrans = pow(saturate(dot(V, -Hback)), 3.0f) * sssFactor * 0.85f;
-            float3 sssRad = lightColor * (intensity * attenuation * mix(1.0f, shadowFactor, 0.35f));
-            Lo += (sssColor * baseColor.rgb * terminator * 0.42f + sssColor * backTrans * 0.55f) / kPI * sssRad;
-        }
+            // V4.1 Physically-Based Subsurface Scattering (wrap diffuse terminator + view-dependent backlit translucency)
+            if (sssFactor > 1e-4f) {
+                float wrap = sssFactor * 0.65f;
+                float wrapDiff = saturate((rawNdotL + wrap) / (1.0f + wrap));
+                float terminator = pow(saturate(1.0f - abs(rawNdotL)), 2.0f) * wrapDiff;
+                float3 Hback = safeNormalize(L + N * 0.35f, L);
+                float backTrans = pow(saturate(dot(V, -Hback)), 3.0f) * sssFactor * 0.85f;
+                float3 sssRad = lightColor * (intensity * attenuation * mix(1.0f, shadowFactor, 0.35f));
+                Lo += (sssColor * baseColor.rgb * terminator * 0.42f + sssColor * backTrans * 0.55f) / kPI * sssRad;
+            }
 
-        Lo += directContrib * radiance;
+            Lo += directContrib * radiance;
+        }
     }
 
     // 7. HDRI Environment Diffuse Irradiance + Roughness-Driven Specular IBL + Clearcoat/Sheen/Transmission
@@ -2926,7 +2952,7 @@ fragment float4 pbr_fragment_instanced(
             }
             float3 refrEnv = sampleHDRISpecular(hdriTex, hdriSampler, refrDir, clampedRoughness * 0.55f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
-            float transScale = skyboxVisible ? max(ambientIntensity, 1.0f) : ambientIntensity;
+            float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
             float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
             // Ensure specular reflection on glass stays bright at grazing angles
             float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);

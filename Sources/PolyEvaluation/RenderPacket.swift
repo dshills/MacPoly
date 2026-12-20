@@ -455,6 +455,8 @@ public struct RenderPacket: Sendable {
     public let cameraPositionWorld: SIMD3<Double>
     public let activeCamera: EvaluatedCamera
     public let lights: [EvaluatedLight]
+    public let filmColor: FilmColorConfiguration?
+    public let calibratedLighting: Bool
     public let environment: EnvironmentSettings
     public let meshes: [String: EvaluatedRenderMesh]
     public let instances: [RenderInstance]
@@ -485,6 +487,8 @@ public struct RenderPacket: Sendable {
         activeCamera: EvaluatedCamera,
         lights: [EvaluatedLight],
         environment: EnvironmentSettings,
+        filmColor: FilmColorConfiguration? = nil,
+        calibratedLighting: Bool = false,
         meshes: [String: EvaluatedRenderMesh],
         instances: [RenderInstance],
         pickIDToObjectID: [UInt32: ObjectID],
@@ -510,6 +514,8 @@ public struct RenderPacket: Sendable {
         self.activeCamera = activeCamera
         self.lights = lights
         self.environment = environment
+        self.calibratedLighting = calibratedLighting
+        self.filmColor = filmColor
         self.meshes = meshes
         self.instances = instances
         self.pickIDToObjectID = pickIDToObjectID

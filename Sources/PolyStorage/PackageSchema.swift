@@ -1379,7 +1379,7 @@ public enum PackageCodec {
 
     private static let sceneKnownKeys: Set<String> = [
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "propertyAnimation",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "grooms", "propertyAnimation", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1669,6 +1669,11 @@ public enum PackageCodec {
         if !snapshot.geometrySources.isEmpty {
             sceneObj["geometrySources"] = try encodeGeometrySources(snapshot, limits: limits)
         }
+        if snapshot.calibratedLighting { sceneObj["calibratedLighting"] = .bool(true) }
+        if let film = snapshot.filmColor {
+            sceneObj["filmColor"] = .object(try CanonicalJSONParser.parseObject(
+                data: film.encoded(), memberName: member, limits: limits))
+        }
         if let animation = snapshot.propertyAnimation {
             try animation.validate(in: snapshot)
             sceneObj["propertyAnimation"] = .object(try CanonicalJSONParser.parseObject(
@@ -1698,6 +1703,8 @@ public enum PackageCodec {
         let activeClipID: ClipID?
         let rootCollectionID: CollectionID
         let sceneLayout: SceneLayout?
+        let filmColor: FilmColorConfiguration?
+        let calibratedLighting: Bool
         let propertyAnimation: PropertyAnimation?
         let grooms: [ObjectID: GroomResource]
         let collections: [CollectionID: CollectionNode]
@@ -2260,6 +2267,20 @@ public enum PackageCodec {
         let geometrySources = try decodeGeometrySources(dict["geometrySources"], declared: declaredMeshIDs,
                                                         limits: limits, lossless: &lossless)
         let propertyAnimation: PropertyAnimation?
+        let filmColor: FilmColorConfiguration?
+        if let item = dict["filmColor"] {
+            let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
+            let color = try JSONDecoder().decode(FilmColorConfiguration.self, from: bytes)
+            try color.validate()
+            let canonical = try CanonicalJSONParser.parseObject(data: color.encoded(), memberName: member, limits: limits)
+            if try CanonicalJSONEncoder.encode(.object(canonical), memberName: member, limits: limits) != bytes {
+                lossless = false
+            }
+            filmColor = color
+        } else { filmColor = nil }
+        if let flag = dict["calibratedLighting"], flag.boolValue == nil {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid lighting units.")
+        }
         if let item = dict["propertyAnimation"] {
             do {
                 let bytes = try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)
@@ -2313,6 +2334,7 @@ public enum PackageCodec {
             activeClipID: activeClipID,
             rootCollectionID: rootCollectionID,
             sceneLayout: layout,
+            filmColor: filmColor, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
             propertyAnimation: propertyAnimation,
             grooms: grooms,
             collections: collections,

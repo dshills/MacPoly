@@ -1,0 +1,434 @@
+import Foundation
+import Dispatch
+import PolyCore
+import PolyEvaluation
+import simd
+
+private typealias RGB = SIMD3<Float>
+private typealias Pixel = SIMD4<Float>
+
+private struct RaySampler {
+    var state: UInt32
+    init(_ x: Int, _ y: Int, _ sample: Int) {
+        state = 0x9E37_79B9 ^ (UInt32(truncatingIfNeeded:x) &* 0xb5297a4d)
+            ^ (UInt32(truncatingIfNeeded:y) &* 0x68e31da4) ^ (UInt32(truncatingIfNeeded:sample) &* 0x1b56c4e9)
+    }
+    mutating func unit() -> Float {
+        state = state &* 747796405 &+ 2891336453
+        var bits = ((state >> ((state >> 28) + 4)) ^ state) &* 277803737
+        bits = (bits >> 22) ^ bits
+        return Float(bits >> 8) / 16777216
+    }
+    mutating func disk() -> SIMD2<Float> {
+        let angle = 2 * Float.pi * unit()
+        return SIMD2(cos(angle),sin(angle)) * sqrt(unit())
+    }
+    mutating func hemisphere(_ n: RGB) -> RGB {
+        let u = simd_normalize(simd_cross(abs(n.x) < 0.8 ? RGB(1,0,0) : RGB(0,1,0),n))
+        let v = simd_cross(n,u)
+        let p = disk()
+        return u*p.x + v*p.y + n*sqrt(max(0,1-simd_length_squared(p)))
+    }
+}
+
+private struct Surface: Sendable {
+    var tint = Pixel(0.5,0.5,0.5,1)
+    var light = RGB.zero
+    var glass: Float = 0
+    var eta: Float = 1.5
+    var metal: Float = 0
+    var rough: Float = 0.5
+    var texture: TextureBinding?
+    var alpha = AlphaMode.opaque
+    var code: UInt32 = 0
+    init() {}
+    init(_ m: MaterialResource, _ id: UInt32) {
+        tint = Pixel(m.baseColorFactor)
+        light = RGB(m.emissiveFactor)
+        glass = Float(m.transmissionFactor)
+        eta = max(1,Float(m.ior))
+        metal = Float(m.metallicFactor)
+        rough = max(0.035,Float(m.roughnessFactor))
+        alpha = m.alphaMode
+        texture = m.baseColorTexture
+        code = id
+    }
+}
+
+private struct Contribution {
+    var direct = RGB.zero, indirect = RGB.zero, emission = RGB.zero
+    var glossy = RGB.zero, diffuse = RGB.zero, transmission = RGB.zero
+    var normal = RGB.zero, albedo = RGB.zero, position = RGB.zero
+    var alpha: Float = 0, depth: Float = 0, shadow: Float = 0
+    var object: UInt32 = 0, material: UInt32 = 0
+
+    enum Lobe { case diffuse, glossy, transmission }
+
+    mutating func recordIndirect(_ value: RGB, from first: Lobe) {
+        indirect += value
+        switch first {
+        case .diffuse: diffuse += value
+        case .glossy: glossy += value
+        case .transmission: transmission += value
+        }
+    }
+
+    mutating func accumulate(_ s: Contribution) {
+        direct += s.direct
+        indirect += s.indirect
+        emission += s.emission
+        diffuse += s.diffuse
+        glossy += s.glossy
+        transmission += s.transmission
+        alpha += s.alpha
+        shadow += s.shadow
+        if object == 0 && s.object != 0 {
+            object = s.object
+            material = s.material
+            position = s.position
+            normal = s.normal
+            albedo = s.albedo
+            depth = s.depth
+        }
+    }
+}
+
+private struct CPUIntegrator: Sendable {
+    let packet: RenderPacket
+    let settings: PathTracerSettings
+    let plan: PathTraceTilePlan
+    let scene: CPURayScene
+    let inverse: simd_double4x4
+    let surfaces: [MaterialID:Surface]
+    let maps: [ImageID:TexturePaintCanvas]
+    let calibrated: Bool
+
+    init(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
+         isCancelled: @Sendable () -> Bool) throws {
+        self.packet = packet
+        self.settings = settings
+        self.plan = plan
+        self.calibrated = packet.calibratedLighting || plan.calibrated
+        inverse = simd_inverse(packet.activeCamera.viewProjMatrix)
+        scene = try CPURayScene(packet:packet,isCancelled:isCancelled)
+        var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas]()
+        for (index,id) in packet.materials.keys.sorted().enumerated() {
+            guard let material = packet.materials[id] else { continue }
+            table[id] = Surface(material,UInt32(index+1))
+            if let texture = material.baseColorTexture {
+                for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where images[key] == nil {
+                    if isCancelled() { throw CancellationError() }
+                    if let image = packet.images[key] { images[key] = try .init(decoding:image) }
+                }
+            }
+        }
+        surfaces = table
+        maps = images
+    }
+
+    func texel(_ binding: TextureBinding, _ uv: SIMD2<Float>) -> Pixel {
+        guard uv.x.isFinite && uv.y.isFinite else { return .one }
+        var key = binding.imageID
+        if let tiles = binding.udimTiles, uv.x >= 0, uv.x < 10, uv.y >= 0, uv.y < 1000 {
+            key = tiles[1001+Int(uv.x)+10*Int(uv.y)] ?? key
+        }
+        guard let image = maps[key] else { return .one }
+        let p = Pixel(image.pixel(atUV:uv))/255
+        func linear(_ n: Float) -> Float { n <= 0.04045 ? n/12.92 : pow((n+0.055)/1.055,2.4) }
+        return Pixel(linear(p.x),linear(p.y),linear(p.z),p.w)
+    }
+
+    func ray(_ x: Int, _ y: Int, _ rng: inout RaySampler) -> (RGB,RGB) {
+        let uv = (SIMD2(Double(x),Double(y)) + SIMD2(Double(rng.unit()),Double(rng.unit()))) /
+                 SIMD2(Double(plan.width),Double(plan.height))
+        let clip = SIMD4<Double>(2*uv.x-1,1-2*uv.y,0,1)
+        let p = inverse * clip
+        let q = inverse * (clip+SIMD4(0,0,0.5,0))
+        let camera = packet.activeCamera
+        let a = SIMD3(p.x,p.y,p.z)/p.w, b = SIMD3(q.x,q.y,q.z)/q.w
+        let start = camera.orthoWidth == nil ? camera.position : a
+        let projected = plan.transport.ray(uv:uv,camera:camera,origin:start,direction:simd_normalize(b-a))
+        var o = RGB(projected.origin), d = RGB(projected.direction)
+        if settings.apertureFStop > 0, let mm = camera.focalLengthMM {
+            let blur = rng.disk() * Float(mm/2000/settings.apertureFStop)
+            let forward = RGB(camera.forward), up = RGB(camera.up)
+            let focus = o+d*(Float(settings.focusDistance)/max(0.001,simd_dot(d,forward)))
+            o += simd_normalize(simd_cross(forward,up))*blur.x+up*blur.y
+            d = simd_normalize(focus-o)
+        }
+        return (o,d)
+    }
+
+    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> (direction: RGB, distance: Float, flux: RGB)? {
+        var power = RGB(l.linearColor)*Float(l.intensity)
+        let axis = RGB(l.worldDirection)
+        if case .directional = l.kind { return (-axis,.greatestFiniteMagnitude,power) }
+        var source = RGB(l.worldPosition)
+        if case .area = l.kind {
+            source += RGB(l.worldRight)*((rng.unit()-0.5)*Float(l.areaWidth))
+            source += RGB(l.worldUp)*((rng.unit()-0.5)*Float(l.areaHeight))
+        }
+        let delta = source-p
+        let r = simd_length(delta)
+        guard r > 0.0001 else { return nil }
+        let dir = delta/r
+        let cosine = simd_dot(-dir,axis)
+        if let limit = l.range, limit > 0 {
+            let ratio = r/Float(limit)
+            let w = max(0,1-ratio*ratio*ratio*ratio)
+            power *= w*w
+        }
+        power /= r*r
+        switch l.kind {
+        case .area:
+            guard cosine > 0 else { return nil }
+            power *= cosine / (calibrated ? .pi : 1)
+        case .spot:
+            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
+            guard cosine > lo else { return nil }
+            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
+            power *= s*s*(3-2*s)
+            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
+        case .point:
+            if calibrated { power /= 4 * .pi }
+        case .directional: break
+        }
+        return (dir,r,power)
+    }
+
+    func trace(_ x: Int, _ y: Int, _ sample: Int) -> Contribution {
+        var result = Contribution()
+        var rng = RaySampler(x,y,sample)
+        var (o,d) = ray(x,y,&rng)
+        var throughput = RGB.one, bounce = 0, skipped = 0
+        var firstLobe = Contribution.Lobe.diffuse
+        let epsilon: Float = 0.00005
+        while bounce < settings.maxBounces {
+            let start = bounce == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
+                ? Float(packet.activeCamera.near) : epsilon
+            guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
+                let sky = RGB(packet.environment.backgroundColor)
+                if bounce == 0 {
+                    if !plan.transparentBackground {
+                        result.alpha = 1
+                        result.emission = sky
+                    }
+                } else {
+                    let light = throughput*sky*Float(packet.environment.ambientIntensity)
+                    result.recordIndirect(light, from:firstLobe)
+                }
+                break
+            }
+            let m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
+            var base = m.tint*hit.tint
+            if let binding = m.texture { base *= texel(binding,hit.uv) }
+            let p = o + d*hit.distance
+            let skip: Bool
+            switch m.alpha {
+            case .opaque: skip = false
+            case .mask(let cutoff): skip = base.w < Float(cutoff)
+            case .blend: skip = rng.unit() >= base.w
+            }
+            if skip && skipped < 32 {
+                skipped += 1
+                o = p + d*epsilon
+                continue
+            }
+            let color = RGB(base.x,base.y,base.z)
+            let inside = simd_dot(hit.normal,d) > 0
+            let n = inside ? -hit.normal : hit.normal
+            if bounce == 0 {
+                result.emission = m.light
+                result.normal = n
+                result.alpha = 1
+                result.object = hit.pickID
+                result.material = m.code
+                result.position = p
+                result.depth = simd_distance(p, RGB(packet.activeCamera.position))
+                result.albedo = color
+            } else {
+                result.recordIndirect(throughput*m.light, from:firstLobe)
+            }
+            let nv = max(0.00001,simd_dot(-d,n))
+            let f = (m.eta-1)/(m.eta+1)
+            let f0 = RGB(repeating:f*f)*(1-m.metal)+color*m.metal
+            let a = m.rough*m.rough
+            let alpha2 = a*a
+            for light in packet.lights where light.renderVisible {
+                if let object = packet.pickIDToObjectID[hit.pickID],
+                   !plan.transport.allows(light:light.objectID,receiver:object) { continue }
+                guard let l = lamp(light,at:p,rng:&rng) else { continue }
+                let nl = simd_dot(n,l.direction)
+                guard nl > 0 else { continue }
+                if light.castsShadows, scene.intersect(origin:p+n*epsilon,direction:l.direction,near:epsilon,
+                                                         far:l.distance - epsilon) != nil {
+                    if bounce == 0 { result.shadow = 1 }
+                    continue
+                }
+                let h = simd_normalize(l.direction-d)
+                let nh = max(0,simd_dot(n,h)), vh = max(0,simd_dot(-d,h))
+                let fresnel = f0 + (RGB.one-f0)*pow(max(0,1-vh),5)
+                let den = nh*nh*(alpha2-1)+1
+                let distribution = alpha2/(Float.pi*den*den)
+                let gv = nl*sqrt(nv*nv*(1-alpha2)+alpha2)
+                let gl = nv*sqrt(nl*nl*(1-alpha2)+alpha2)
+                let spec = fresnel * (distribution*0.5/max(1e-7,gv+gl))
+                let diffuse = color*(RGB.one-fresnel)*((1-m.metal)*(1-m.glass)/Float.pi)
+                let power = throughput*l.flux*nl
+                if bounce == 0 {
+                    result.direct += power*(diffuse+spec)
+                    result.diffuse += power*diffuse
+                    result.glossy += power*spec
+                } else {
+                    let radiance = power*(diffuse+spec)
+                    result.recordIndirect(radiance, from:firstLobe)
+                }
+            }
+            let fresnel = f0 + (RGB.one-f0)*pow(1-min(1,nv),5)
+            let pr = min(1,max(0.001,fresnel.max()))
+            if rng.unit() < pr {
+                let r = simd_reflect(d,n)
+                d = simd_normalize(r*(1-a)+rng.hemisphere(n)*a)
+                if simd_dot(n,d) <= 0 { break }
+                throughput *= fresnel/pr
+                if bounce == 0 { firstLobe = .glossy }
+            } else if rng.unit() < m.glass {
+                let transmitted = simd_refract(d,n,inside ? m.eta : 1/m.eta)
+                d = simd_length_squared(transmitted) < 1e-10 ? simd_reflect(d,n) : simd_normalize(transmitted)
+                throughput *= color * (RGB.one-fresnel) * ((1-m.metal)/(1-pr))
+                if bounce == 0 { firstLobe = .transmission }
+            } else {
+                d = rng.hemisphere(n)
+                throughput *= color * (RGB.one-fresnel) * ((1-m.metal)/(1-pr))
+            }
+            o = p + n * (simd_dot(d,n) >= 0 ? epsilon : -epsilon)
+            bounce += 1
+            if throughput.max() < 0.0001 { break }
+            if bounce >= 3 {
+                let chance = min(0.95,throughput.max())
+                guard rng.unit() < chance else { break }
+                throughput /= chance
+            }
+        }
+        return result
+    }
+
+    func tile(_ work: PathTraceTileWork, cancelled: @Sendable () -> Bool) throws -> PathTraceTile {
+        let n = work.width*work.height
+        let halo = settings.enableDenoiser ? 1 : 0
+        let stride = work.width+2*halo
+        let rows = work.height+2*halo
+        let scale = 1 / Float(settings.samplesPerPixel)
+        // Each worker owns one row. No pointers escape concurrentPerform.
+        var samples = Array(repeating:Contribution(),count:rows*stride)
+        try samples.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let pixels = buffer.baseAddress!
+            withoutActuallyEscaping(cancelled) { stop in
+                DispatchQueue.concurrentPerform(iterations:rows) { y in
+                    if stop() { return }
+                    for x in 0..<stride {
+                        let px = work.filmX+x-halo, py = work.filmY+y-halo
+                        var value = Contribution()
+                        for i in 0..<settings.samplesPerPixel {
+                            if i % 64 == 0 && stop() { return }
+                            value.accumulate(trace(px,py,plan.sampleStart+i))
+                        }
+                        pixels[y*stride+x] = value
+                    }
+                }
+            }
+            if cancelled() { throw CancellationError() }
+        }
+        var beauty = [Pixel](), albedo = [Pixel](), normal = [Pixel](), depth = [Float](), rgba = [UInt8]()
+        var passes = [String:[Pixel]]()
+        beauty.reserveCapacity(n)
+        normal.reserveCapacity(n)
+        albedo.reserveCapacity(n)
+        depth.reserveCapacity(n)
+        rgba.reserveCapacity(n*4)
+        let exposure = exp2(Float(packet.environment.exposureStops))
+        func encode(_ linear: Float) -> UInt8 {
+            guard linear.isFinite else { return 0 }
+            let v = min(1,max(0,linear*exposure))
+            let out = v <= 0.0031308 ? 12.92*v : 1.055*pow(v,1/2.4)-0.055
+            return UInt8(clamping:Int((out*255).rounded()))
+        }
+        for y in 0..<work.height {
+            if cancelled() { throw CancellationError() }
+            for x in 0..<work.width {
+                let offset = (y+halo)*stride+x+halo
+                let c = samples[offset]
+                let alpha = c.alpha*scale
+                let raw = (c.direct+c.indirect+c.emission)*scale
+                beauty.append(Pixel(raw,alpha))
+                albedo.append(Pixel(c.albedo,alpha))
+                normal.append(Pixel(c.normal,alpha))
+                depth.append(c.depth)
+                // Filter the display copy only. The EXR stays linear and reconstructable.
+                var color = raw
+                if halo > 0 && c.object != 0 {
+                    var weight: Float = 4
+                    color *= weight
+                    for delta in [-stride,-1,1,stride] {
+                        let adj = samples[offset+delta]
+                        guard adj.object == c.object, adj.alpha == c.alpha else { continue }
+                        let w = pow(max(0,simd_dot(c.normal,adj.normal)),16) /
+                                (1+abs(c.depth-adj.depth)*8)
+                        color += (adj.direct+adj.indirect+adj.emission)*(scale*w)
+                        weight += w
+                    }
+                    color /= weight
+                }
+                if alpha > 0 { color /= alpha }
+                rgba.append(encode(color.x))
+                rgba.append(encode(color.y))
+                rgba.append(encode(color.z))
+                rgba.append(UInt8(clamping:Int((alpha*255).rounded())))
+                if settings.enableAOVExport {
+                    passes["Direct",default:[]].append(Pixel(c.direct*scale,alpha))
+                    passes["Indirect",default:[]].append(Pixel(c.indirect*scale,alpha))
+                    passes["Glossy",default:[]].append(Pixel(c.glossy*scale,alpha))
+                    passes["Diffuse",default:[]].append(Pixel(c.diffuse*scale,alpha))
+                    passes["Emission",default:[]].append(Pixel(c.emission*scale,alpha))
+                    passes["Transmission",default:[]].append(Pixel(c.transmission*scale,alpha))
+                    passes["Shadow",default:[]].append(Pixel(RGB(repeating:c.shadow*scale),alpha))
+                    passes["Position",default:[]].append(Pixel(c.position,alpha))
+                    passes["ObjectID",default:[]].append(Pixel(Float(bitPattern:c.object),0,0,alpha))
+                    passes["MaterialID",default:[]].append(Pixel(Float(bitPattern:c.material),0,0,alpha))
+                }
+            }
+        }
+        return PathTraceTile(x:work.x,y:work.y,width:work.width,height:work.height,beauty:beauty,
+                             albedo:albedo,normal:normal,depth:depth,rgba8:rgba,passes:passes)
+    }
+}
+
+/// Portable renderer. No Metal device, command queue or acceleration structure is required.
+public struct CPUPathTracer: Sendable {
+    public init() {}
+
+    @discardableResult
+    public func renderTiles(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
+                            checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
+                            progress: (PathTraceTileMetrics) -> Void = { _ in },
+                            consume: (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics {
+        let start = ProcessInfo.processInfo.systemUptime
+        if isCancelled() { throw CancellationError() }
+        guard !packet.hasBlockingErrors else { throw PolyCoreError.invalidOperation("Invalid scene for CPU rendering.") }
+        try plan.validate(settings:settings)
+        try plan.transport.validate(packet:packet)
+        let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
+        var metrics = PathTraceTileMetrics()
+        metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
+        return try plan.render(packet:packet,settings:settings,engine:"cpu",initialMetrics:metrics,
+                               checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
+                               progress:progress,consume:consume) { work in
+            let padded = (work.width+2)*(work.height+2)*MemoryLayout<Contribution>.stride
+            let output = work.width*work.height*(settings.enableAOVExport ? 512 : 72)
+            guard padded+output <= plan.memoryLimitBytes else {
+                throw PolyCoreError.invalidOperation("CPU tile exceeds memory budget. Reduce tile size.")
+            }
+            return try integrator.tile(work,cancelled:isCancelled)
+        }
+    }
+}

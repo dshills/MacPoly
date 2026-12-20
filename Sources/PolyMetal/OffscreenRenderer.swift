@@ -307,6 +307,40 @@ public final class OffscreenRenderer: @unchecked Sendable {
             )
         }
 
+        // A configured view replaces the legacy tone map and display look.
+        // Explicitly copy private textures before reading float or half pixels.
+        if let color = packet.filmColor {
+            let half = finalLinearSource.pixelFormat == .rgba16Float
+            let rowBytes = (width * (half ? 8 : 16) + 255) & ~255
+            guard let buffer = device.makeBuffer(length:rowBytes*height,options:.storageModeShared),
+                  let copy = cmdBuf.makeBlitCommandEncoder() else {
+                throw PolyMetalError.commandExecutionFailed("Cannot allocate linear film readback.")
+            }
+            copy.copy(from:finalLinearSource,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(x:0,y:0,z:0),
+                      sourceSize:MTLSize(width:width,height:height,depth:1),to:buffer,destinationOffset:0,
+                      destinationBytesPerRow:rowBytes,destinationBytesPerImage:rowBytes*height)
+            copy.endEncoding()
+            cmdBuf.commit()
+            cmdBuf.waitUntilCompleted()
+            guard cmdBuf.status == .completed else {
+                throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Film readback failed.")
+            }
+            var rgba = [UInt8]()
+            rgba.reserveCapacity(width*height*4)
+            for y in 0..<height {
+                let row = buffer.contents().advanced(by:y*rowBytes)
+                let pixels: [SIMD4<Float>]
+                if half {
+                    let data = UnsafeBufferPointer(start:row.assumingMemoryBound(to:SIMD4<Float16>.self),count:width)
+                    pixels = data.map { SIMD4<Float>($0) }
+                } else {
+                    pixels = Array(UnsafeBufferPointer(start:row.assumingMemoryBound(to:SIMD4<Float>.self),count:width))
+                }
+                rgba += color.displayRGBA8(pixels,premultiplied:true)
+            }
+            return rgba
+        }
+
         // 2. Final linear -> exposure -> ACES tone map -> sRGB resolve (+ optional FXAA)
         if allowPost && pp.fxaaEnabled {
             let preFXAA = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.PreFXAA")

@@ -107,6 +107,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case inspect(InspectOptions)
     case export(ExportOptions)
     case render(RenderOptions)
+    case renderTiles(TileOptions)
     case benchmark(BenchmarkOptions)
     case mcp(MCPOptions)
 }
@@ -154,6 +155,9 @@ internal enum CLIArgumentParser {
         case "export":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "export") }
             return try .export(parseExport(Array(args.dropFirst())))
+        case "render-tiles":
+            if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "render-tiles") }
+            return try .renderTiles(TileOptions(Array(args.dropFirst())))
         case "render":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "render") }
             return try .render(parseRender(Array(args.dropFirst())))
@@ -1068,6 +1072,7 @@ internal enum CLIArgumentParser {
               --json                  Emit structured JSON envelope on stdout.
               -h, --help              Show this help message.
             """
+        case "render-tiles": return TileOptions.help
         case "render":
             return """
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
@@ -1143,6 +1148,7 @@ internal enum CLIArgumentParser {
               macpoly validate <package.macpoly> [--json]
               macpoly inspect <package.macpoly> [--clip <name|uuid>] [--frame <index>] [--json]
               macpoly export <package.macpoly> --format <glb|obj|usda|usdz> --output <path> [options]
+              macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly benchmark [--output <jsonPath>] [--seed <N>] [--quick] [--json]
               macpoly mcp [--file <package.macpoly>] [--live] [--socket <path>]

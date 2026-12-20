@@ -171,6 +171,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var collections: [CollectionID: CollectionNode]
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
+    public var filmColor: FilmColorConfiguration?
+    public var calibratedLighting: Bool
     public var propertyAnimation: PropertyAnimation?
     public var grooms: [ObjectID: GroomResource]
     public var objects: [ObjectID: SceneObject]
@@ -199,6 +201,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
         rootCollectionID: CollectionID,
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
+        filmColor: FilmColorConfiguration? = nil,
+        calibratedLighting: Bool = false,
         propertyAnimation: PropertyAnimation? = nil,
         grooms: [ObjectID: GroomResource] = [:],
         objects: [ObjectID: SceneObject] = [:],
@@ -225,6 +229,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.rootCollectionID = rootCollectionID
         self.collections = collections
         self.sceneLayout = sceneLayout
+        self.filmColor = filmColor
+        self.calibratedLighting = calibratedLighting
         self.propertyAnimation = propertyAnimation
         self.grooms = grooms
         self.objects = objects
@@ -637,6 +643,16 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedString(displayUnit.rawValue)
         feedString(rootCollectionID.uuidString)
 
+        if calibratedLighting { feedTag("calibrated-lighting.v1") }
+        if let filmColor {
+            feedTag("film-color.v1")
+            for (key, value) in filmColor.metadata.sorted(by: { $0.key < $1.key }) {
+                feedString(key)
+                feedString(value)
+            }
+            feedString(filmColor.cubeDigest)
+            feedString(String(filmColor.exposure))
+        }
         if let propertyAnimation {
             feedTag("property-animation.v1")
             feedString((try? propertyAnimation.encoded().base64EncodedString()) ?? "invalid")

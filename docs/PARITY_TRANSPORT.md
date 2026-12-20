@@ -1,0 +1,48 @@
+# Linear light transport and shutter sampling
+
+The default scene retains legacy lighting. **Calibrated lighting** interprets light color as a linear RGB multiplier. Directional intensity is normal-incidence irradiance in W/m². Local emitters use total power in watts. Distances and source dimensions are in meters.
+
+| Emitter | Geometric term before the receiving BRDF |
+|---|---|
+| Directional | Irradiance |
+| Isotropic point | Power / (4π r²) |
+| Spot | Power × smooth cone / (2π (1 − (cos inner + cos outer)/2) r²) |
+| One-sided rectangle | Power × emitter cosine / (π r²) for a uniform area sample |
+
+The calibrated raster shader integrates the rectangle with four Gaussian quadrature points. Legacy raster lights use a softened closest point. The path tracer samples the emitter for direct illumination. On plain isotropic, low-roughness calibrated surfaces without alpha masking, a separate visible-normal sample evaluates the narrow specular lobe against the finite rectangle. Glass uses surface tint per interface and the radiance correction for the index change. Calibrated shadows omit the legacy colored-glass shortcut. Focused refractive caustics are still missing. A finite light range applies a smooth attenuation window. In calibrated path tracing, zero ambient intensity disables environment lighting. Four diffuse proposals compete by HDR environment luminance at the first two bounces. The reciprocal selection probability keeps occluded and indirect paths in the estimate. Legacy highlight suppression and the legacy ambient floor are disabled for calibrated sampling.
+
+## Transport planes
+
+The tiled Metal path tracer retains raw linear beauty on pass export. Denoising is a separate display operation. The following two sums reconstruct the combined RGB before display processing.
+
+* Direct + Indirect + Emission + Volume
+* Diffuse + Glossy + Transmission + Emission + Volume
+
+The first sum separates visible primary lighting from later bounces. The second splits direct BRDF terms, then classifies later radiance by the sampled primary lobe. Camera-visible sky belongs to Emission. Volume contains the primary fog and slab contribution. Shadow reports the missing radiance from blocked direct samples. It is a diagnostic and is excluded from both sums. This is a surface model with analytic height fog, slab extinction and a fiber approximation. Heterogeneous participating media and full hair scattering still require dedicated transport.
+
+Position is in world meters. Single-hit ObjectID and MaterialID retain the first sample's unsigned bits through float-buffer transport. Background and absent material are zero. The film writer emits integer channels. Object IDs refer to the evaluated pick table, and material IDs follow the one-based sorted material UUIDs. These IDs are local to the frame.
+
+## Tiled rendering
+
+```sh
+macpoly render-tiles Shot.macpoly --output Shot.exr --passes --calibrated \
+  --width 3840 --height 2160 --spp 32 --shutter 0.5 --strata 8
+macpoly render-tiles Shot.macpoly --output Left.exr --panoramic --eye left \
+  --interocular-distance 0.064 --convergence-distance 10 --width 4096 --height 2048
+```
+
+Choose `--eye right` to render the other eye. The equirectangular frame looks forward at the center and backward at the seam. Each panoramic eye follows the azimuth tangent, with a convergence sphere at the chosen distance. Panoramic projection uses a pinhole. Use `--links links.json` to restrict direct light to named receivers. The file contains an array of entries like the following, using object UUIDs from the scene.
+
+```json
+[{"light":"00000000-0000-0000-0000-000000000001","receivers":["00000000-0000-0000-0000-000000000002"]}]
+```
+
+An omitted light reaches every receiver. An empty receiver list blocks that light everywhere. Generated placements use their host as receiver. Links are checked against the active scene lights and cannot be combined with the studio lighting override.
+
+## Temporal integration
+
+The shutter opens on the requested frame and closes after the selected fraction of the next interval. The scheduler samples actual subframe ticks, including camera transforms, skinning, shapes and other deformation. Each time interval consumes a disjoint portion of the global sample range. The linear result is weighted by sample count and only a complete tile is checkpointed. This favors bounded memory over reusing animation samples across tiles. Time-discrete simulation fields retain their existing nearest-frame policy.
+
+The middle stratum supplies the IDs and position used for motion. Vector XY is the pixel displacement to shutter close, ZW the displacement to shutter open. For deforming geometry the renderer projects the same barycentric material location using persistent vertex IDs. A vanished correspondence yields a zero vector. The vector approximation is for rectilinear camera projection. Very thin surfaces, changing topology and disocclusions cannot guarantee exact correspondence. Temporal rendering uses the configured display processor, or a straight sRGB preview if none is installed.
+
+The hardware tests cover unit irradiance at a rough dielectric, inverse-square falloff, four emitter kinds, stereo separation and convergence, panorama coverage, light exclusion, HDR values of 64, both pass identities, exact integer IDs, cancellation, and the combined displacement of camera, object and shape motion.

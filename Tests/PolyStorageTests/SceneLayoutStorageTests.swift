@@ -34,3 +34,26 @@ final class SceneLayoutStorageTests: XCTestCase {
         XCTAssertEqual(try PackageReader().read(at: file).snapshot.semanticHash(), restored.semanticHash())
     }
 }
+
+extension SceneLayoutStorageTests {
+    func testPhysicalLightingOptInAndUndo() throws {
+        let doc = DocumentSnapshot.makeDefault()
+        XCTAssertFalse(doc.calibratedLighting)
+        XCTAssertNil(doc.filmColor)
+        let history = TransactionHistory(initialSnapshot:doc)
+        XCTAssertTrue(history.commit(command:.setCalibratedLighting(true)).isCommitted)
+        XCTAssertTrue(history.lastChanges?.domains.contains(.shading) == true)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".macpoly")
+        defer { try? FileManager.default.removeItem(at:file) }
+        let current = history.currentSnapshot
+        let saved = try PackageWriter().write(snapshot:current,to:file)
+        XCTAssertEqual(saved.manifest.minimumReaderVersion,"1.8.0")
+        XCTAssertEqual(saved.manifest.requiredFeatures,["calibrated-lighting.v1"])
+        let reloaded = try PackageReader().read(at:file).snapshot
+        XCTAssertTrue(reloaded.calibratedLighting)
+        XCTAssertEqual(reloaded.semanticHash(),current.semanticHash())
+        _ = try history.undo().get()
+        XCTAssertFalse(history.currentSnapshot.calibratedLighting)
+        XCTAssertEqual(history.currentSnapshot.semanticHash(),doc.semanticHash())
+    }
+}

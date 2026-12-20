@@ -48,6 +48,8 @@ public struct RenderWorkspaceView: View {
                         .foregroundStyle(.orange)
                 }
 
+                FilmSettingsView(editor: editorState)
+
                 GroupBox("Render Engine & Sampling (REND-02 / V1.4)") {
                     VStack(alignment: .leading, spacing: 8) {
                         Picker("Render Engine", selection: $editorState.renderEngine) {

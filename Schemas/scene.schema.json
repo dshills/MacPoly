@@ -15,6 +15,18 @@
   ],
   "properties": {
     "sceneLayout": { "$ref": "#/$defs/sceneLayout" },
+    "calibratedLighting": { "type": "boolean", "default": false },
+    "filmColor": {
+      "type": "object",
+      "required": ["version", "workingSpace", "display", "view", "look", "roles", "configDigest", "dependencyDigests", "exposure", "dimension", "cube", "cubeDigest"],
+      "properties": {
+        "version": { "const": 1 }, "workingSpace": { "const": "Linear Rec.709" },
+        "dimension": { "enum": [17, 33, 65] }, "exposure": { "type": "number", "minimum": -32, "maximum": 32 },
+        "configDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "cubeDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "cube": { "type": "string", "contentEncoding": "base64" }
+      }
+    },
     "propertyAnimation": {
       "type": "object", "required": ["curves", "drivers", "custom"],
       "properties": {

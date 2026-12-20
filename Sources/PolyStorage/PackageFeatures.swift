@@ -6,6 +6,8 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case filmColor = "film-color.v1"
+    case calibratedLighting = "calibrated-lighting.v1"
     case layeredActions = "layered-actions.v1"
     case rigAuthoring = "rig-authoring.v1"
     case propertyAnimation = "property-animation.v1"
@@ -22,6 +24,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .filmColor, .calibratedLighting: return "1.8.0"
         case .layeredActions, .rigAuthoring, .propertyAnimation: return "1.7.0"
         case .grooms, .multires: return "1.6.0"
         case .materialPrograms, .surfaceLayers: return "1.5.0"
@@ -34,6 +37,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .filmColor: return "Use the pinned working space and display transform."
+        case .calibratedLighting: return "Use physical light units."
         case .layeredActions: return "Evaluate action strips, weighted channels and rational frame rates."
         case .rigAuthoring: return "Keep bone collections, constraints, corrective dependencies and pose libraries."
         case .propertyAnimation: return "Evaluate animated properties and their driver dependencies."
@@ -71,6 +76,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if let color = snapshot.filmColor {
+            try color.validate()
+            features.append(.filmColor)
+        }
+        if snapshot.calibratedLighting { features.append(.calibratedLighting) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if let animation = snapshot.propertyAnimation {

@@ -64,6 +64,9 @@ private func runCLI() -> CLIExitCode {
     case .export(let options):
         return ExportCommand.run(options)
 
+    case .renderTiles(let options):
+        return TileCommand.run(options)
+
     case .render(let options):
         return RenderCommand.run(options)
 

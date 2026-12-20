@@ -406,6 +406,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if xRay { frameFlags |= FrameUniforms.flagXRay }
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
+        if packet.calibratedLighting && !useStudioRig { frameFlags |= FrameUniforms.flagCalibrated }
 
         // Double-precision inverse of camera-relative viewProjMatrix for exact skybox ray reconstruction
         var shiftToWorld = matrix_identity_double4x4

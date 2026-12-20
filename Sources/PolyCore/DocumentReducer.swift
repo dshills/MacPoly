@@ -96,6 +96,8 @@ public enum DocumentCommand: Sendable {
     case createCollection(name: String, parentID: CollectionID? = nil, id: CollectionID = CollectionID())
     case moveObjectToCollection(objectIDs: [ObjectID], targetCollectionID: CollectionID)
     case setSceneLayout(SceneLayout?)
+    case setFilmColor(FilmColorConfiguration?)
+    case setCalibratedLighting(Bool)
     case setPropertyAnimation(PropertyAnimation?)
     case setGroom(objectID: ObjectID, groom: GroomResource?)
     case reparentCollection(collectionID: CollectionID, parentID: CollectionID)
@@ -215,6 +217,8 @@ public enum DocumentCommand: Sendable {
         case .moveObjectToCollection: return "Move to Collection"
         case .setCollectionFlags: return "Update Collection"
         case .setSceneLayout: return "Update Scenes and View Layers"
+        case .setFilmColor: return "Set Film Color"
+        case .setCalibratedLighting: return "Change Lighting Units"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
         case .setGroom: return "Edit Groom"
         case .reparentCollection: return "Move Collection"
@@ -347,64 +351,9 @@ public enum DocumentReducer {
             var affectedObjectIDs: [ObjectID] = []
             var createdObjectIDs: [ObjectID] = []
 
-            switch command {
-            case .addGeometry(let object, let source):
-                guard let data = object.kind.meshData, data.skinBinding == nil, data.shapeKeys.isEmpty,
-                      next.meshes[data.meshID] == nil else {
-                    throw PolyCoreError.invalidOperation("New authored geometry needs a unique mesh without skinning or shape keys.")
-                }
-                let mesh = try source.generateMesh(id: data.meshID)
-                let added = try apply(command: .addObject(object: object, mesh: mesh), to: snapshot, selection: selection).get()
-                next = added.snapshot
-                next.geometrySources[data.meshID] = source
-                nextSelection = added.selection
-                affectedObjectIDs = [object.id]
-                createdObjectIDs = [object.id]
-                diagnostics += source.diagnostics
-
-            case .reviseGeometry(let objectID, let source):
-                guard let id = next.objects[objectID]?.kind.meshData?.meshID, next.geometrySources[id] != nil else {
-                    throw PolyCoreError.invalidOperation("Select an object with editable geometry.")
-                }
-                let instances = next.objectsUsingMesh(id)
-                for instance in instances {
-                    try ensureUnlocked(instance, in: next)
-                    guard let data = next.objects[instance]?.kind.meshData,
-                          data.shapeKeys.isEmpty, data.skinBinding == nil else {
-                        throw PolyCoreError.invalidOperation("Convert a copy to mesh before editing vertex bindings.")
-                    }
-                }
-                let mesh = try source.generateMesh(id: id)
-                guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
-                next.meshes[id] = mesh
-                next.geometrySources[id] = source
-                nextSelection.clearComponentSelection()
-                affectedObjectIDs = instances
-                diagnostics += source.diagnostics
-
-            case .convertGeometry(let objectID, let duplicate):
-                guard let id = next.objects[objectID]?.kind.meshData?.meshID, next.geometrySources[id] != nil else {
-                    throw PolyCoreError.invalidOperation("Select an object with editable geometry.")
-                }
-                try ensureUnlocked(objectID, in: next)
-                var target = objectID
-                if duplicate || next.meshInstanceCount(meshID: id) > 1 {
-                    let command: DocumentCommand = duplicate
-                        ? .duplicateObjects(objectIDs: [objectID], linked: false)
-                        : .makeMeshUnique(objectID: objectID)
-                    let result = try apply(command: command, to: snapshot, selection: selection).get()
-                    next = result.snapshot
-                    createdObjectIDs = result.createdObjectIDs
-                    target = createdObjectIDs.first ?? objectID
-                }
-                guard let targetMesh = next.objects[target]?.kind.meshData?.meshID else {
-                    throw PolyCoreError.objectNotFound(target)
-                }
-                next.geometrySources.removeValue(forKey: targetMesh)
-                nextSelection.selectSingleObject(target)
-                affectedObjectIDs = [target]
-
-            case .addObject(let object, let mesh, let meshName):
+            // Compose edits in one transaction. Recursing into the entire reducer
+            // can exhaust the smaller worker-thread stack in Debug builds.
+            func addObject(_ object: SceneObject, _ mesh: MeshHandle?, _ meshName: String?) throws {
                 guard next.objects[object.id] == nil else {
                     throw PolyCoreError.duplicateIdentifier("Object \(object.id.uuidString)")
                 }
@@ -443,6 +392,164 @@ public enum DocumentReducer {
                 nextSelection.selectSingleObject(normalizedObj.id)
                 affectedObjectIDs = [normalizedObj.id]
                 createdObjectIDs = [normalizedObj.id]
+            }
+
+            func duplicateObjects(_ objectIDs: [ObjectID], _ linked: Bool, _ offset: SIMD3<Double>) throws {
+                guard !objectIDs.isEmpty else {
+                    throw PolyCoreError.invalidOperation("No objects selected to duplicate.")
+                }
+                guard offset.isFinite else {
+                    throw PolyCoreError.invalidTransform(.nonFiniteValues("offset"))
+                }
+                let uniqueOrdered = orderedUnique(objectIDs)
+                for oid in uniqueOrdered {
+                    guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
+                }
+
+                var oldToNewObject: [ObjectID: ObjectID] = [:]
+                for oid in uniqueOrdered {
+                    oldToNewObject[oid] = ObjectID()
+                }
+                var oldToNewMesh: [MeshID: MeshID] = [:]
+
+                for oid in uniqueOrdered {
+                    let src = snapshot.objects[oid]!
+                    let newOID = oldToNewObject[oid]!
+                    next.grooms[newOID] = snapshot.grooms[oid]
+                    var newKind = src.kind
+                    if case .mesh(var mData) = src.kind, !linked {
+                        if let existingNewMeshID = oldToNewMesh[mData.meshID] {
+                            mData.meshID = existingNewMeshID
+                        } else if let srcMesh = snapshot.meshes[mData.meshID] {
+                            let newMeshID = MeshID()
+                            let cloned = srcMesh.clone(withNewID: newMeshID)
+                            next.meshes[newMeshID] = cloned
+                            next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
+                            next.geometrySources[newMeshID] = snapshot.geometrySources[mData.meshID]
+                            next.meshNames[newMeshID] = (snapshot.meshNames[mData.meshID] ?? src.name) + " Copy"
+                            oldToNewMesh[mData.meshID] = newMeshID
+                            mData.meshID = newMeshID
+                        }
+                        newKind = .mesh(mData)
+                    }
+
+                    let mappedParent: ObjectID?
+                    if let p = src.parentID, let mapped = oldToNewObject[p] {
+                        mappedParent = mapped
+                    } else {
+                        mappedParent = src.parentID
+                    }
+
+                    var newTransform = src.transform
+                    if mappedParent == src.parentID || mappedParent == nil {
+                        newTransform.translation += offset
+                    }
+
+                    let constraints = src.constraints.map { original -> ObjectConstraint in
+                        var kind = original.kind
+                        if case .followCurve(let id, let speed, let phase, let align) = kind {
+                            kind = .followCurve(targetObjectID: oldToNewObject[id] ?? id, speed: speed,
+                                                phase: phase, alignToTangent: align)
+                        }
+                        return ObjectConstraint(name: original.name, enabled: original.enabled,
+                                                influence: original.influence, kind: kind)
+                    }
+                    let dupObj = SceneObject(
+                        id: newOID,
+                        name: makeUniqueObjectName(base: src.name, in: next),
+                        collectionID: src.collectionID,
+                        parentID: mappedParent,
+                        childOrder: next.objectOrder.count,
+                        transform: newTransform,
+                        viewportVisible: src.viewportVisible,
+                        renderVisible: src.renderVisible,
+                        locked: false,
+                        kind: newKind, constraints: constraints
+                    )
+                    next.objects[newOID] = dupObj
+                    next.objectOrder.append(newOID)
+                    next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
+                    createdObjectIDs.append(newOID)
+                }
+
+                nextSelection.selectedObjectIDs = createdObjectIDs
+                nextSelection.activeObjectID = createdObjectIDs.last
+                nextSelection.clearComponentSelection()
+                affectedObjectIDs = createdObjectIDs
+            }
+
+            func makeMeshUnique(_ objectID: ObjectID) throws {
+                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                guard case .mesh(var mData) = obj.kind else {
+                    throw PolyCoreError.invalidOperation("Make Unique requires a mesh object.")
+                }
+                guard let existingMesh = next.meshes[mData.meshID] else {
+                    throw PolyCoreError.meshNotFound(mData.meshID)
+                }
+                let newMeshID = MeshID()
+                let cloned = existingMesh.clone(withNewID: newMeshID)
+                next.meshes[newMeshID] = cloned
+                next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
+                next.geometrySources[newMeshID] = snapshot.geometrySources[mData.meshID]
+                next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
+                mData.meshID = newMeshID
+                obj.kind = .mesh(mData)
+                next.objects[objectID] = obj
+                affectedObjectIDs = [objectID]
+            }
+
+            switch command {
+            case .addGeometry(let object, let source):
+                guard let data = object.kind.meshData, data.skinBinding == nil, data.shapeKeys.isEmpty,
+                      next.meshes[data.meshID] == nil else {
+                    throw PolyCoreError.invalidOperation("New authored geometry needs a unique mesh without skinning or shape keys.")
+                }
+                let mesh = try source.generateMesh(id: data.meshID)
+                try addObject(object, mesh, nil)
+                next.geometrySources[data.meshID] = source
+                diagnostics += source.diagnostics
+
+            case .reviseGeometry(let objectID, let source):
+                guard let id = next.objects[objectID]?.kind.meshData?.meshID, next.geometrySources[id] != nil else {
+                    throw PolyCoreError.invalidOperation("Select an object with editable geometry.")
+                }
+                let instances = next.objectsUsingMesh(id)
+                for instance in instances {
+                    try ensureUnlocked(instance, in: next)
+                    guard let data = next.objects[instance]?.kind.meshData,
+                          data.shapeKeys.isEmpty, data.skinBinding == nil else {
+                        throw PolyCoreError.invalidOperation("Convert a copy to mesh before editing vertex bindings.")
+                    }
+                }
+                let mesh = try source.generateMesh(id: id)
+                guard mesh.validate().isValid else { throw PolyCoreError.invalidOperation("Invalid generated mesh.") }
+                next.meshes[id] = mesh
+                next.geometrySources[id] = source
+                nextSelection.clearComponentSelection()
+                affectedObjectIDs = instances
+                diagnostics += source.diagnostics
+
+            case .convertGeometry(let objectID, let duplicate):
+                guard let id = next.objects[objectID]?.kind.meshData?.meshID, next.geometrySources[id] != nil else {
+                    throw PolyCoreError.invalidOperation("Select an object with editable geometry.")
+                }
+                try ensureUnlocked(objectID, in: next)
+                var target = objectID
+                if duplicate || next.meshInstanceCount(meshID: id) > 1 {
+                    if duplicate { try duplicateObjects([objectID], false, .zero) }
+                    else { try makeMeshUnique(objectID) }
+                    target = createdObjectIDs.first ?? objectID
+                }
+                guard let targetMesh = next.objects[target]?.kind.meshData?.meshID else {
+                    throw PolyCoreError.objectNotFound(target)
+                }
+                next.geometrySources.removeValue(forKey: targetMesh)
+                nextSelection.selectSingleObject(target)
+                affectedObjectIDs = [target]
+
+            case .addObject(let object, let mesh, let meshName):
+                try addObject(object, mesh, meshName)
 
             case .addPrimitive(let name, let kind, let transform, let collectionID, let materialID, let objectID, let meshID):
                 let targetCollection = collectionID ?? next.sceneLayout?.activeScene?.placements.keys.sorted().first
@@ -557,87 +664,7 @@ public enum DocumentReducer {
                 affectedObjectIDs = Array(toDelete)
 
             case .duplicateObjects(let objectIDs, let linked, let offset):
-                guard !objectIDs.isEmpty else {
-                    throw PolyCoreError.invalidOperation("No objects selected to duplicate.")
-                }
-                guard offset.isFinite else {
-                    throw PolyCoreError.invalidTransform(.nonFiniteValues("offset"))
-                }
-                let uniqueOrdered = orderedUnique(objectIDs)
-                for oid in uniqueOrdered {
-                    guard next.objects[oid] != nil else { throw PolyCoreError.objectNotFound(oid) }
-                }
-
-                var oldToNewObject: [ObjectID: ObjectID] = [:]
-                for oid in uniqueOrdered {
-                    oldToNewObject[oid] = ObjectID()
-                }
-                var oldToNewMesh: [MeshID: MeshID] = [:]
-
-                for oid in uniqueOrdered {
-                    let src = snapshot.objects[oid]!
-                    let newOID = oldToNewObject[oid]!
-                    next.grooms[newOID] = snapshot.grooms[oid]
-                    var newKind = src.kind
-                    if case .mesh(var mData) = src.kind, !linked {
-                        if let existingNewMeshID = oldToNewMesh[mData.meshID] {
-                            mData.meshID = existingNewMeshID
-                        } else if let srcMesh = snapshot.meshes[mData.meshID] {
-                            let newMeshID = MeshID()
-                            let cloned = srcMesh.clone(withNewID: newMeshID)
-                            next.meshes[newMeshID] = cloned
-                            next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
-                            next.geometrySources[newMeshID] = snapshot.geometrySources[mData.meshID]
-                            next.meshNames[newMeshID] = (snapshot.meshNames[mData.meshID] ?? src.name) + " Copy"
-                            oldToNewMesh[mData.meshID] = newMeshID
-                            mData.meshID = newMeshID
-                        }
-                        newKind = .mesh(mData)
-                    }
-
-                    let mappedParent: ObjectID?
-                    if let p = src.parentID, let mapped = oldToNewObject[p] {
-                        mappedParent = mapped
-                    } else {
-                        mappedParent = src.parentID
-                    }
-
-                    var newTransform = src.transform
-                    if mappedParent == src.parentID || mappedParent == nil {
-                        newTransform.translation += offset
-                    }
-
-                    let constraints = src.constraints.map { original -> ObjectConstraint in
-                        var kind = original.kind
-                        if case .followCurve(let id, let speed, let phase, let align) = kind {
-                            kind = .followCurve(targetObjectID: oldToNewObject[id] ?? id, speed: speed,
-                                                phase: phase, alignToTangent: align)
-                        }
-                        return ObjectConstraint(name: original.name, enabled: original.enabled,
-                                                influence: original.influence, kind: kind)
-                    }
-                    let dupObj = SceneObject(
-                        id: newOID,
-                        name: makeUniqueObjectName(base: src.name, in: next),
-                        collectionID: src.collectionID,
-                        parentID: mappedParent,
-                        childOrder: next.objectOrder.count,
-                        transform: newTransform,
-                        viewportVisible: src.viewportVisible,
-                        renderVisible: src.renderVisible,
-                        locked: false,
-                        kind: newKind, constraints: constraints
-                    )
-                    next.objects[newOID] = dupObj
-                    next.objectOrder.append(newOID)
-                    next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
-                    createdObjectIDs.append(newOID)
-                }
-
-                nextSelection.selectedObjectIDs = createdObjectIDs
-                nextSelection.activeObjectID = createdObjectIDs.last
-                nextSelection.clearComponentSelection()
-                affectedObjectIDs = createdObjectIDs
+                try duplicateObjects(objectIDs, linked, offset)
 
             case .setTransform(let objectID, let transform):
                 guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
@@ -835,24 +862,7 @@ public enum DocumentReducer {
                 affectedObjectIDs.append(objectID)
 
             case .makeMeshUnique(let objectID):
-                guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
-                try ensureUnlocked(objectID, in: next)
-                guard case .mesh(var mData) = obj.kind else {
-                    throw PolyCoreError.invalidOperation("Make Unique requires a mesh object.")
-                }
-                guard let existingMesh = next.meshes[mData.meshID] else {
-                    throw PolyCoreError.meshNotFound(mData.meshID)
-                }
-                let newMeshID = MeshID()
-                let cloned = existingMesh.clone(withNewID: newMeshID)
-                next.meshes[newMeshID] = cloned
-                next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
-                next.geometrySources[newMeshID] = snapshot.geometrySources[mData.meshID]
-                next.meshNames[newMeshID] = (next.meshNames[mData.meshID] ?? obj.name) + " Unique"
-                mData.meshID = newMeshID
-                obj.kind = .mesh(mData)
-                next.objects[objectID] = obj
-                affectedObjectIDs = [objectID]
+                try makeMeshUnique(objectID)
 
             case .setVisibility(let objectIDs, let viewportVisible):
                 for oid in objectIDs {
@@ -897,6 +907,13 @@ public enum DocumentReducer {
                 let node = CollectionNode(id: id, name: trimmed, parentID: parent)
                 next.collections[id] = node
                 next.collections[parent]?.childCollectionIDs.append(id)
+
+            case .setFilmColor(let color):
+                try color?.validate()
+                next.filmColor = color
+
+            case .setCalibratedLighting(let enabled):
+                next.calibratedLighting = enabled
 
             case .setPropertyAnimation(let animation):
                 next.propertyAnimation = animation?.isEmpty == true ? nil : animation
@@ -1898,7 +1915,7 @@ public enum DocumentReducer {
                 }
             }
             switch command {
-            case .addObject(let object, _, _):
+            case .addObject(let object, _, _), .addGeometry(let object, _):
                 if !object.constraints.isEmpty { try next.validateCurveTargets() }
             case .addConstraint(_, let c), .updateConstraint(_, let c):
                 if case .followCurve = c.kind { try next.validateCurveTargets() }
@@ -1907,7 +1924,7 @@ public enum DocumentReducer {
             default: break
             }
             switch command {
-            case .setSceneLayout, .addObject, .moveObjectToCollection, .reparentCollection, .reparentObject, .deleteObjects:
+            case .setSceneLayout, .addObject, .addGeometry, .convertGeometry, .moveObjectToCollection, .reparentCollection, .reparentObject, .deleteObjects:
                 try next.sceneLayout?.validate(collections: next.collections, objects: next.objects)
             default: break
             }
@@ -2239,6 +2256,9 @@ public enum DocumentReducer {
             bytes += (try? after.geometrySources[id]?.encoded().count) ?? 0
         }
 
+        if before.filmColor != after.filmColor {
+            bytes += (before.filmColor?.cube.count ?? 0) + (after.filmColor?.cube.count ?? 0)
+        }
         if before.propertyAnimation != after.propertyAnimation {
             bytes += (try? before.propertyAnimation?.encoded().count) ?? 0
             bytes += (try? after.propertyAnimation?.encoded().count) ?? 0
