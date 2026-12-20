@@ -1,4 +1,5 @@
 import Foundation
+import PolyGeometry
 import simd
 
 /// A world-space transform sampled from a gesture. Numeric input is authoritative
@@ -81,6 +82,41 @@ public struct MeshEditTransform: Sendable {
     }
 }
 
+/// Selection-scoped flags. The commands share identities between the palette and menu.
+public enum MeshShadingAction: String, CaseIterable, Sendable {
+    case markSharp = "model.markSharp"
+    case clearSharp = "model.clearSharp"
+    case shadeSmooth = "model.shadeSmooth"
+    case shadeFlat = "model.shadeFlat"
+
+    public var title: String {
+        switch self {
+        case .markSharp: return "Mark Sharp"
+        case .clearSharp: return "Clear Sharp"
+        case .shadeSmooth: return "Shade Smooth"
+        case .shadeFlat: return "Shade Flat"
+        }
+    }
+
+    public var domain: ComponentDomain {
+        switch self {
+        case .markSharp, .clearSharp: return .edge
+        case .shadeSmooth, .shadeFlat: return .face
+        }
+    }
+
+    fileprivate func apply(to mesh: MeshHandle, ids: [UInt64]) throws -> MeshHandle {
+        switch self {
+        case .markSharp, .clearSharp:
+            let sharp = UInt32(PG_EDGE_SHARP.rawValue)
+            return try mesh.setEdgeFlags(edgeIDs: ids, setFlags: self == .markSharp ? sharp : 0,
+                                         clearFlags: self == .clearSharp ? sharp : 0).get().mesh
+        case .shadeSmooth, .shadeFlat:
+            return try mesh.setFaceAttributes(faceIDs: ids, smooth: self == .shadeSmooth).get().mesh
+        }
+    }
+}
+
 /// Each step resolves IDs against its preview base. Replaying a changed numeric
 /// value never feeds the last provisional mesh back through an edit.
 public enum MeshEditOperation: Sendable {
@@ -107,6 +143,7 @@ public enum MeshEditOperation: Sendable {
     case flipNormals
     case recalculateNormals
     case edgeFlags(set: UInt32, clear: UInt32)
+    case shading(MeshShadingAction)
     case triangulate
     case delete
 
@@ -126,6 +163,12 @@ public enum MeshEditOperation: Sendable {
             input = selection.domain; result = nil
         case .poke, .subdivide, .spin, .flipNormals: input = .face; result = .face
         case .edgeFlags: input = .edge; result = .edge
+        case .shading(let action):
+            guard selection.domain == action.domain else {
+                throw PolyCoreError.invalidOperation(action.domain == .edge ? "Select edges first." : "Select faces first.")
+            }
+            input = action.domain
+            result = nil
         case .extrude, .inset: input = .face; result = .face
         case .bevel, .fill, .bridge, .dissolve: input = .edge; result = .face
         case .connect: input = .vertex; result = .edge
@@ -235,6 +278,9 @@ public enum MeshEditOperation: Sendable {
                 default: throw PolyCoreError.invalidOperation("Unsupported vertex operation.")
                 }
                 outputs.append((data.meshID, edited))
+                continue
+            case .shading(let action):
+                outputs.append((data.meshID, try action.apply(to: mesh, ids: ids)))
                 continue
             case .edgeFlags(let set, let clear):
                 let edited = try mesh.setEdgeFlags(edgeIDs: ids, setFlags: set, clearFlags: clear).get()

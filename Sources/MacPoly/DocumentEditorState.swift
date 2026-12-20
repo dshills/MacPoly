@@ -3933,6 +3933,10 @@ public final class DocumentEditorState {
             reportTransientError(reason)
             return
         }
+        if let shading = MeshShadingAction(rawValue: id) {
+            applyMeshOperation(.shading(shading), label: shading.title)
+            return
+        }
         switch id {
         case "app.commandPalette": isCommandPalettePresented.toggle()
         case "view.splitRight", "view.splitBelow":

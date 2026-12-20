@@ -1,4 +1,5 @@
 import AppKit
+import PolyCore
 
 // MARK: - Native macOS Menu Bar Builder (UI-02 / PLAT-02)
 
@@ -276,6 +277,10 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Separate Selected Faces", action: #selector(StudioWindowController.meshSeparateFaces(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Join Selected Meshes", action: #selector(StudioWindowController.objectJoinAction(_:)), keyEquivalent: "")
         menu.addItem(.separator())
+        for action in MeshShadingAction.allCases {
+            let item = menu.addItem(withTitle: action.title, action: #selector(StudioWindowController.meshShading(_:)), keyEquivalent: "")
+            item.representedObject = action.rawValue
+        }
         menu.addItem(withTitle: "Flip Normals", action: #selector(StudioWindowController.meshFlipNormals(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Recalculate Normals Outward", action: #selector(StudioWindowController.meshRecalculateNormals(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Triangulate Mesh", action: #selector(StudioWindowController.meshTriangulate(_:)), keyEquivalent: "")

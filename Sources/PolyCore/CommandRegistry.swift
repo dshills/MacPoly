@@ -496,6 +496,20 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        for action in MeshShadingAction.allCases {
+            let edges = action.domain == .edge
+            reg.register(CommandDescriptor(id: action.rawValue, title: action.title, category: "Modeling",
+                tooltip: action.title + (edges ? " on selected edges." : " on selected faces."),
+                scope: .editMode)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard ctx.mode == .edit else { return .disabled(reason: "Enter Edit mode first.") }
+                guard ctx.domain == action.domain, ctx.selection.componentCount(in: action.domain) > 0 else {
+                    return .disabled(reason: edges ? "Select edges first." : "Select faces first.")
+                }
+                return .enabled
+            }
+        }
+
         let edits: [(String, String, ComponentDomain)] = [
             ("model.loopCut", "Loop Cut", .edge),
             ("model.knife", "Knife Between Edges", .edge),
