@@ -1,0 +1,60 @@
+# Calibrated reflections and the camera response
+
+The calibrated path changes in CPU v4 and Metal visibility v3. Select calibrated lighting in the document or tiled render plan. The uncalibrated path retains its original camera footprint, BRDF and checkpoint identity. Temporal renders use the new version of the selected calibrated engine too. Use the same executable to resume an existing job. Mixing old and new samples would combine different estimators.
+
+## Surface and light transport
+
+A metallic and dielectric mixture gives diffuse reflection only to the dielectric fraction. Applying the metallic Fresnel tint to that residual fraction was subtracting light twice. Direct diffuse now uses the dielectric Fresnel term at the light half-angle. CPU indirect diffuse keeps the existing view-angle approximation for its dielectric term. The [Cycles Principled implementation](https://github.com/blender/blender/blob/main/intern/cycles/kernel/svm/closure.h) provides a useful comparison for how these components are layered. MacPoly still uses a simpler model, including single-scattering GGX.
+
+A smooth normal can put a mirror reflection below its actual triangle. On opaque surfaces the tracer rotates such a normal toward the triangle just far enough for the ray to clear it. For view coordinates `(x,z)` in the normal plane and tilt θ from the face normal, the outgoing height is `z cos(2θ) + x sin(2θ)`. The minimum height is `min(0.9 z, 0.01)`, as in the [Cycles reflection validity check](https://github.com/blender/blender/blob/main/intern/cycles/kernel/closure/bsdf_util.h). Transmission keeps the prior interface orientation. Applying the opaque correction there degraded glass in a preliminary trial.
+
+For a uniform rectangle with power Φ, area A, incidence cosine c and distance r, radiance is Φ/(π A). The emitter sample has density r²/(A c) per steradian. The reflected visible-normal sample has density D G₁/(4 N·V). On narrow isotropic lobes, weight each estimate by its squared density divided by the sum of both squared densities. This handles tiny as well as broad light panels, without counting the reflection twice. The CPU delta mirror is sampled exactly. Metal retains its existing eligibility restrictions for layered materials, anisotropy and masked scenes. Calibrated area sampling, intersection and normalization now agree on the evaluator’s 0.1 mm minimum. The old 1 mm floor could change the radiance of smaller emitters. The Solstice light dimensions, powers, bounces, exposure and radiance limits were unchanged.
+
+## Camera sampling
+
+The calibrated camera now draws rays under a separable four-term Blackman–Harris response of width 1.5, the setting measured in the installed Blender 5.3 studio. The [Cycles film convention](https://github.com/blender/blender/blob/main/intern/cycles/scene/film.cpp) gives support extending 1.5 pixels either side of the center. CPU uses a tabulated inverse integral. Metal inverts the same CDF by bisection. Both consume the original two sample coordinates. Sampling stays tied to absolute film coordinates and sample index. A crop edge can see scene detail just outside the crop. Tile partitioning requires no additional stored halo for this operation.
+
+This changes primary rays and thus edge coverage, albedo, depth and other first-hit passes even with denoising disabled. There is no convolution of finished pixels. Denoising the display copy still uses its own neighborhood. EXR comparisons below use raw linear beauty without denoising.
+
+## Checks
+
+`CalibratedGlossTests` exercises the analytic camera moment, horizon geometry, complementary weights, three independent rectangle integrations, and stable crop and tile edges including denoised display bytes. The independent midpoint quadrature integrates over physical emitter coordinates with normal incidence and an orthographic camera. It separately tests the red diffuse and specular energies of a dielectric, a mixed surface and a conductor. A finite stochastic estimate of a rough mirror can exceed the emitter radiance in one pixel. The satin test checks mean energy, and the ideal delta test retains its per-pixel bound.
+
+Use the [converged studio workflow](PARITY_TRANSMISSION.md) to obtain the reference file. Point `cli` at a Release executable, `py` at Blender's bundled Python, and `studio` at the reference directory.
+
+```sh
+"$cli" render-tiles docs/milestones/P10-Solstice.macpoly --engine cpu \
+    --width 800 --height 560 --tile-size 128 --bounces 8 --sample-start 0 \
+    --spp 256 --no-denoise --output "$out/Gloss-v4.exr" --json > "$out/Gloss-v4.json"
+"$py" Scripts/Parity/studio_compare.py "$studio/reference-32768-mean.exr" "$out/Gloss-v4.exr"
+```
+
+## CPU development measurements
+
+The development harness used three CPU workers and the 800 × 560 Solstice document at 256 samples, eight bounces and linear beauty without denoising. The reference is the same opaque, equally weighted 65,536-sample Cycles mean used in [Convergence.json](milestones/Convergence.json). The harness traced absolute pixels with the candidate integrator and used the unchanged `studio_compare.py` regions. These are accuracy trials, unsuitable for a speed claim or a Metal result.
+
+| Measurement | CPU v3 | Candidate |
+| --- | ---: | ---: |
+| Whole-frame relative RGB RMS | 10.43% | 8.95% |
+| Cap | 23.65% | 12.84% |
+| Glass | 26.87% | 23.35% |
+| Shadow | 7.52% | 9.13% |
+| Display mean, levels | 5.17 | 4.19 |
+| Display SSIM | 0.9208 | 0.9333 |
+
+Alpha and silhouette disagreement remained zero. The shadow region regressed. Among pixels identified as porcelain by the earlier CPU albedo pass, relative RMS rose from 9.79% to 11.92%. This approximate first-hit grouping cannot distinguish the material from reflections and lighting. The global result remains above the 3% goal.
+
+We rejected a separate trial using the viewing angle for direct diffuse Fresnel. It improved cap error to 12.98% while darkening the travertine to 82.6% of reference energy and increasing global error to 14.08%. The half-angle calculation restored that material to 99.7%. In a separate fixed cap crop, changing only the camera response took error from 23.65% to 20.92%. The remaining improvement required the surface and sampling changes.
+
+## Release replay on both backends
+
+The [four-image report](milestones/Calibrated.json) verifies document identity and reference hashes before comparing each Release EXR. The images use the same 256 samples per pixel, eight bounces, 800 × 560 film, no denoising and the original region definitions.
+
+| Relative RGB RMS | CPU v3 | CPU v4 | Metal v2 | Metal v3 |
+| --- | ---: | ---: | ---: | ---: |
+| Full frame | 10.43% | 8.95% | 11.05% | 9.44% |
+| Cap | 23.65% | 12.84% | 24.29% | 7.86% |
+| Glass | 26.87% | 23.35% | 29.12% | 25.74% |
+| Shadow | 7.52% | 9.13% | 8.81% | 10.99% |
+
+Both full frames improved and both still miss the 3% target. The darker region regressed on both paths. Further work should isolate rough indirect transport, occlusion and transmission from camera coverage. All four alpha and silhouette checks agreed exactly. Neither timing nor cross-machine qualification follows from these images.

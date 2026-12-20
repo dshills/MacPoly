@@ -256,6 +256,22 @@ inline float2 stratifiedSubpixelJitter(uint2 gid, uint sampleIndex, uint seed) {
     return fract(shift + float2(n * a1, n * a2));
 }
 
+// Per-ray sampling of the integrated 1.5 width Blackman-Harris response,
+// using the absolute film pixel and existing low-discrepancy sequence.
+inline float2 ptCameraResponse(float2 u) {
+    float2 lo(-0.5f), hi(0.5f);
+    for (int i = 0; i < 14; ++i) {
+        float2 x = (lo + hi) * 0.5f;
+        float2 c;
+        float2 s = sincos(2.0f * kPTPi * x, c);
+        float2 wave = s * (0.48829f + 0.14128f*c + (0.01168f/3.0f)*(3.0f - 4.0f*s*s));
+        float2 cdf = 0.5f + x + wave/(0.35875f * 2.0f * kPTPi);
+        lo = select(lo, x, cdf < u);
+        hi = select(x, hi, cdf < u);
+    }
+    return 0.5f + 1.5f * (lo + hi);
+}
+
 // Uniformly samples a 7-blade cinema diaphragm iris (radius <= 1) for authentic cinema optical bokeh.
 inline float2 sampleCinemaAperture7Blade(float u1, float u2, float u3) {
     constexpr int kBlades = 7;
@@ -345,6 +361,30 @@ inline float ptSmithLambdaGGX(float NdotX, float alpha) {
     float cos2 = max(NdotX * NdotX, 1e-6f);
     float tan2 = max(1.0f - cos2, 0.0f) / cos2;
     return 0.5f * (sqrt(1.0f + a2 * tan2) - 1.0f);
+}
+
+// Reflection density for a GGX visible-normal draw in solid angle.
+inline float ptGlossPDF(float nh, float nv, float a) {
+    return ptDistributionGGX(saturate(nh), a, true) / (4.0f*nv*(1.0f+ptSmithLambdaGGX(nv,a)));
+}
+
+inline float ptPowerWeight(float pdf, float other) {
+    float ratio = other/pdf;
+    return 1.0f/(1.0f+ratio*ratio);
+}
+
+// At the horizon solve z*cos(2 theta) + x*sin(2 theta) = threshold
+// for the smallest tilt back toward the geometric normal.
+inline float3 ptAdjustedGlossNormal(float3 N, float3 V, float3 Ng) {
+    float z = dot(V,Ng);
+    float threshold = min(0.9f*z,0.01f);
+    if (dot(reflect(-V,N),Ng) >= threshold && dot(V,N) > 0.0f) return N;
+    float3 planar = N - Ng*dot(Ng,N);
+    if (dot(planar,planar) <= 1e-12f || z <= 0.0f) return Ng;
+    float3 tangent = normalize(planar);
+    float x = dot(V,tangent);
+    float theta = 0.5f * (atan2(x,z) + acos(saturate(threshold/sqrt(x*x+z*z))));
+    return Ng*cos(theta) + tangent*sin(theta);
 }
 
 inline float ptSmithG2GGX(float NdotV, float NdotL, float alpha) {
@@ -458,7 +498,9 @@ inline float3 evaluateDirectBRDF(
         F = mix(F, float3(glassF), transmissionFactor);
     }
 
-    float3 kD = (1.0f - F) * (1.0f - metallic) * (1.0f - transmissionFactor);
+    float3 diffuseF = calibrated && iridescenceFactor == 0.0f
+        ? float3(ptFresnelSchlickScalar(HdotV, f0Dielectric)) : F;
+    float3 kD = (1.0f - diffuseF) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 diffuse = (kD * baseColor) * kPTInvPi;
     float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
     float3 brdf = diffuse + specular;
@@ -2456,7 +2498,7 @@ inline float radiantIntensity(uint kind, float power, float2 profile) {
         float omega = 2.0f * M_PI_F * (1.0f - 0.5f * (profile.x + profile.y));
         return power / max(omega, 1e-6f);
     }
-    if (kind == 3u) return power / (M_PI_F * max(profile.x, 1e-3f) * max(profile.y, 1e-3f));
+    if (kind == 3u) return power / (M_PI_F * max(profile.x, 1e-4f) * max(profile.y, 1e-4f));
     return power;
 }
 
@@ -2708,6 +2750,7 @@ kernel void pathtrace_rows_kernel(
 
     // 1. Primary camera ray generation with stratified subpixel jitter + camera motion blur + thin-lens DoF
     float2 jitter = stratifiedSubpixelJitter(pixel, sequence, params.seed);
+    if (params.passInfo.w != 0u) jitter = ptCameraResponse(jitter);
     float2 uv = (float2(as_type<int2>(pixel)) + jitter) / float2(film);
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
 
@@ -2957,7 +3000,7 @@ kernel void pathtrace_rows_kernel(
         float3 Ng = frontFace ? geomN : -geomN;
         float3 N = (dot(smoothN, Ng) >= 0.0f) ? smoothN : -smoothN;
         float3 V = -rayDir;
-        if (dot(N, V) < 1e-4f) {
+        if (dot(N, V) < 1e-4f && (!calibrated || mat.coatTransParams.z > 0.0f)) {
             N = Ng;
         }
 
@@ -3039,6 +3082,8 @@ kernel void pathtrace_rows_kernel(
             emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
             N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
         }
+
+        if (calibrated && transmission == 0.0f) N = ptAdjustedGlossNormal(N,V,Ng);
 
         // Primary hit AOV recording
         if (bounce == 0u) {
@@ -3125,7 +3170,8 @@ kernel void pathtrace_rows_kernel(
                 }
 
                 // Sample narrow, isotropic specular lobes from visible normals.
-                // The emitter-area sample below then accounts for diffuse only.
+                // Combine with the uniform emitter sample by the power heuristic.
+                float areaPDF = 0.0f;
                 bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u && roughness < 0.32f &&
                     mat.maps.closure.x == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f &&
                     all(sheenColor == float3(0.0f));
@@ -3137,8 +3183,8 @@ kernel void pathtrace_rows_kernel(
                     L = ptSafeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 } else if (kind == 3u) {
                     // V1.8 Physical Rectangular Softbox Area Light (Monte Carlo emitter sampling -> soft penumbra shadows)
-                    float areaW = max(light.spotParams.x, 1e-3f);
-                    float areaH = max(light.spotParams.y, 1e-3f);
+                    float areaW = max(light.spotParams.x, calibrated ? 1e-4f : 1e-3f);
+                    float areaH = max(light.spotParams.y, calibrated ? 1e-4f : 1e-3f);
                     float rollRad = light.spotParams.w;
                     float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
                     float3 areaRight, areaUp;
@@ -3165,6 +3211,8 @@ kernel void pathtrace_rows_kernel(
                                     F = mix(F, float3(glassF), transmission);
                                 }
                                 float weight = ptGGXG2OverG1(nv,nl,a);
+                                float pdf = ptGlossPDF(dot(N,H), nv, a);
+                                weight *= ptPowerWeight(pdf, t*t/(areaW*areaH*incidence));
                                 if (light.directionAndRange.w > 0.0f) {
                                     float q = t / light.directionAndRange.w;
                                     float w = saturate(1.0f - q*q*q*q);
@@ -3197,6 +3245,7 @@ kernel void pathtrace_rows_kernel(
                     if (cosLight <= 1e-4f) {
                         continue;
                     }
+                    areaPDF = distSq/(cosLight*areaW*areaH);
                     // Solid-angle weighted radiance with physical area scaling
                     attenuation = (cosLight * areaW * areaH) / (calibrated ? distSq : max(distSq, 1e-3f));
                     float range = light.directionAndRange.w;
@@ -3346,7 +3395,13 @@ kernel void pathtrace_rows_kernel(
                         sheenColor, sheenRoughness,
                         iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, diffuseBRDF
                     );
-                    if (glossyRay) brdfNdotL = diffuseBRDF;
+                    if (glossyRay) {
+                        float3 H = ptSafeNormalize(V + L, N);
+                        float nv = max(dot(V,N),1e-4f);
+                        float pdf = ptGlossPDF(dot(N,H),nv,max(roughness*roughness,0.0025f));
+                        float weight = dot(L,Ng) > 0.0f ? ptPowerWeight(areaPDF,pdf) : 0.0f;
+                        brdfNdotL = diffuseBRDF + weight*(brdfNdotL - diffuseBRDF);
+                    }
                     float3 visibility = occluded ? float3(0) : shadowTransmittance;
                     float3 direct = throughput * brdfNdotL * lightColor * visibility * (intensity * attenuation);
                     radiance += direct;
@@ -3519,7 +3574,9 @@ kernel void pathtrace_rows_kernel(
                         }
                         float3 H = ptSafeNormalize(V + nextDir, N);
                         float VdotH = max(dot(V, H), 0.0f);
-                        float3 kD = (1.0f - ptFresnelSchlick(VdotH, F0)) * (1.0f - metallic);
+                        float3 diffuseF = calibrated && iridFactor == 0.0f
+                            ? float3(ptFresnelSchlickScalar(VdotH, f0Dielectric)) : ptFresnelSchlick(VdotH, F0);
+                        float3 kD = (1.0f - diffuseF) * (1.0f - metallic);
                         float3 diffColor = kD * baseColor;
 
                         float sheenMax = max(sheenColor.r, max(sheenColor.g, sheenColor.b));

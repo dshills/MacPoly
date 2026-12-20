@@ -1,0 +1,150 @@
+import XCTest
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+final class CalibratedGlossTests: XCTestCase {
+    func testCameraResponseAndGGXWeights() {
+        // Integrate the inverse samples and compare with the analytic second
+        // moment of the normalized four-term window on [-1.5, 1.5].
+        var moment = 0.0
+        let count = 32768
+        for i in 0..<count {
+            let u = (Float(i) + 0.5) / Float(count)
+            let x = CalibratedGloss.camera(u) - 0.5
+            XCTAssertLessThan(abs(x), 1.5)
+            XCTAssertEqual(x, 0.5 - CalibratedGloss.camera(1-u), accuracy: 0.000002)
+            moment += x*x / Double(count)
+        }
+        let coefficient = -0.48829 + 0.14128/4 - 0.01168/9
+        XCTAssertEqual(moment, 9*(1/12 + coefficient/(0.35875*2*Double.pi*Double.pi)), accuracy: 0.00025)
+        for a: Float in [1e-20,0.001,1,10,1e20] {
+            let sum = CalibratedGloss.power(a, against: 1) + CalibratedGloss.power(1, against: a)
+            XCTAssertEqual(sum, 1, accuracy: 0.000001)
+        }
+    }
+
+    func testMirrorHorizon() {
+        let g = SIMD3<Float>(0,0,1)
+        let n = simd_normalize(SIMD3<Float>(0.6,0,0.8))
+        let safe = CalibratedGloss.adjusted(n, view: g, surface: g)
+        XCTAssertEqual(n, safe)
+        for z: Float in [0.0001,0.01,0.4,0.75] {
+            let view = SIMD3<Float>(-sqrt(1-z*z),0,z)
+            XCTAssertLessThan(simd_dot(simd_reflect(-view,n),g), 0)
+            let corrected = CalibratedGloss.adjusted(n, view: view, surface: g)
+            XCTAssertEqual(simd_length(corrected), 1, accuracy: 0.00001)
+            XCTAssertGreaterThan(simd_dot(view,corrected), 0)
+            XCTAssertEqual(simd_dot(simd_reflect(-view,corrected),g), min(0.9*z,0.01), accuracy: 0.00001)
+        }
+    }
+
+    private func panel(metal: Double, rough: Double, offset: Double, width: Double = 0.7, height: Double = 0.45) throws -> RenderPacket {
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],
+            faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
+        let material = MaterialResource(baseColorFactor: [0.8,0.6,0.1,1],
+            metallicFactor: metal, roughnessFactor: rough, ior: 1.5)
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID
+        let panel = SceneObject(name: "Test panel", collectionID: root,
+            kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        let camera = SceneObject(name: "On-axis camera", collectionID: root,
+            transform: CameraMath.cameraWorldTransform(eye: [0,0,3],target: .zero),
+            kind: .camera(.init(projection: .orthographic(width: 0.01))))
+        let source = SceneObject(name: "Unit radiance", collectionID: root,
+            transform: Transform(translation: [offset,0,1.6]),
+            kind: .light(.init(kind: .area(width: width,height: height), intensity: width*height*Double.pi)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.materials[material.id] = material
+        scene.objects = [panel.id: panel,camera.id: camera,source.id: source]
+        scene.objectOrder = [panel.id,camera.id,source.id]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.renderSettings.activeCameraID = camera.id
+        scene.environment = EnvironmentSettings(backgroundColor: .zero, ambientIntensity: 0)
+        return SceneEvaluator(maxConcurrentBranches: 1).evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+    }
+
+    // Independent midpoint quadrature over a unit-radiance rectangle viewed
+    // on axis. At normal incidence HdotV² = (1+NdotL)/2, and G2 reduces to G1(L).
+    private func integral(metal: Double, rough: Double, offset: Double) -> SIMD2<Double> {
+        let n = 256
+        let aa = pow(rough,4)
+        var result = SIMD2<Double>.zero
+        for row in 0..<n {
+            let y = ((Double(row)+0.5)/Double(n) - 0.5)*0.45
+            for col in 0..<n {
+                let x = ((Double(col)+0.5)/Double(n) - 0.5)*0.7 + offset
+                let r2 = x*x + y*y + 1.6*1.6
+                let nl = 1.6 / sqrt(r2)
+                let h2 = (1+nl)*0.5
+                let schlick = pow(1-sqrt(h2),5)
+                let f = 0.04 + 0.96*schlick
+                let d = aa/(Double.pi*pow(1-h2 + h2*aa,2))
+                let g = 2*nl/(nl + sqrt(aa + nl*nl*(1-aa)))
+                let diffuse = 0.8*(1-metal)*(1-f)*nl/Double.pi
+                let specular = ((1-metal)*f + metal*(0.8+0.2*schlick))*d*g/4
+                result += SIMD2(diffuse,specular) * (nl/r2)
+            }
+        }
+        return result * (0.7*0.45/Double(n*n))
+    }
+
+    func testSubmillimeterAreaRadianceUsesAuthoredDimensions() throws {
+        // Each panel fully covers the center ray bundle. The emitted power
+        // scales with the area so the radiance and perfect mirror result agree.
+        let plan = PathTraceTilePlan(width: 257, height: 257, tileSize: 32, cropX: 128, cropY: 128,
+                                     cropWidth: 1, cropHeight: 1, calibrated: true)
+        let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 1, enableDenoiser: false)
+        for width in [0.0004, 0.004] {
+            let packet = try panel(metal: 1, rough: 0.02, offset: 0, width: width, height: 0.0008)
+            var color: SIMD4<Float>?
+            try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { color = $0.beauty.first }
+            XCTAssertEqual(try XCTUnwrap(color).x, 0.8, accuracy: 0.0001)
+        }
+    }
+
+    func testIndependentRectangleQuadrature() throws {
+        for (metal, rough, offset) in [(0.0,0.27,0.0), (0.55,0.26,0.1), (1.0,0.14,0.38)] {
+            let packet = try panel(metal: metal, rough: rough, offset: offset)
+            let settings = PathTracerSettings(samplesPerPixel: 2048, maxBounces: 1,
+                enableDenoiser: false, enableAOVExport: true)
+            let plan = PathTraceTilePlan(width: 65, height: 65, tileSize: 32,
+                cropX: 24, cropY: 32, cropWidth: 17, cropHeight: 1, calibrated: true)
+            var image: PathTraceTile?
+            try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { image = $0 }
+            let tile = try XCTUnwrap(image)
+            let expected = integral(metal: metal, rough: rough, offset: offset)
+            for (index, name) in ["Diffuse","Glossy"].enumerated() {
+                let pass = try XCTUnwrap(tile.passes[name])
+                let red = pass.reduce(0.0) { $0 + Double($1.x) } / Double(pass.count)
+                XCTAssertEqual(red, expected[index], accuracy: max(0.0002, 0.025*expected[index]), name)
+            }
+        }
+    }
+
+    func testCropAndTileEdgesAreStableWithCameraResponse() throws {
+        let packet = try panel(metal: 1, rough: 0.27, offset: 0.13)
+        for denoise in [true,false] {
+            let settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 1, enableDenoiser: denoise)
+            func strip(_ size: Int, _ start: Int, _ count: Int) throws -> ([SIMD4<Float>],[UInt8]) {
+                let plan = PathTraceTilePlan(width: 65, height: 65, tileSize: size,
+                    cropX: start, cropY: 30, cropWidth: count, cropHeight: 1, sampleStart: 321, calibrated: true)
+                var result = [SIMD4<Float>](), display = [UInt8]()
+                try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) {
+                    result += $0.beauty
+                    display += $0.rgba8
+                }
+                return (result,display)
+            }
+            let row = try strip(64,0,64)
+            let tiles = try strip(16,0,64)
+            let crop = try strip(16,14,34)
+            XCTAssertEqual(tiles.0, row.0)
+            XCTAssertEqual(tiles.1, row.1)
+            XCTAssertEqual(crop.0, Array(row.0[14..<48]))
+            XCTAssertEqual(crop.1, Array(row.1[56..<192]))
+        }
+    }
+}

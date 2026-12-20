@@ -70,3 +70,5 @@ do
 done
 "$py" Scripts/Parity/studio_noise.py "$blocks" "$studio" "$after/Gloss.exr"
 ```
+
+See the [calibrated reflection and camera follow-up](PARITY_GGX.md) for the subsequent estimator and checkpoint changes.

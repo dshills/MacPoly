@@ -512,7 +512,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-v2-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v3" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -1551,8 +1551,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             case .spot: kindCode = 2
             case .area(let width, let height):
                 kindCode = 3
-                innerOrWidth = Float(max(width, 1e-3))
-                outerOrHeight = Float(max(height, 1e-3))
+                innerOrWidth = Float(max(width, 1e-4))
+                outerOrHeight = Float(max(height, 1e-4))
                 let rightF = SIMD3<Float>(Float(light.worldRight.x), Float(light.worldRight.y), Float(light.worldRight.z))
                 rollRad = LightUniform.computeAreaRollRadians(direction: dirF, right: rightF)
             }

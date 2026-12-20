@@ -194,8 +194,12 @@ final class TransportPassTests: XCTestCase {
         }
         let satin = try window(nil, distance: -1, reverse: true, roughness: 0.14, mirror: true)
         let red = satin.beauty.map(\.x)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(red.max()), expected.x + 0.001)
-        XCTAssertGreaterThan(red.reduce(0,+) / Float(red.count), expected.x * 0.9)
+        // With two importance samples the estimates have finite variance:
+        // test total reflected energy. The delta mirror above is exact per ray.
+        XCTAssertTrue(red.allSatisfy { $0.isFinite && $0 >= 0 })
+        let mean = red.reduce(0,+) / Float(red.count)
+        XCTAssertLessThanOrEqual(mean, expected.x + 0.001)
+        XCTAssertGreaterThan(mean, expected.x * 0.9)
         for tile in [try window(nil, distance: -1, offset: 1, reverse: true, mirror: true),
                      try window(nil, distance: -1, linked: false, reverse: true, mirror: true),
                      try window(nil, distance: -1, range: 0.5, reverse: true, mirror: true)] {

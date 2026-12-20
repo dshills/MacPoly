@@ -7,6 +7,7 @@ import simd
 struct CPURayHit: Sendable {
     let distance: Float
     let normal: SIMD3<Float>
+    let geometric: SIMD3<Float>
     let uv: SIMD2<Float>
     let materialID: MaterialID?
     let pickID: UInt32
@@ -287,7 +288,8 @@ struct CPURayScene: Sendable {
                 let uv = w * SIMD2(a.uv.x, a.uv.y) + u * SIMD2(b.uv.x, b.uv.y) + v * SIMD2(c.uv.x, c.uv.y)
                 let slot = Int(mesh.slots[triangle])
                 best = d
-                result = CPURayHit(distance: d, normal: normal, uv: uv,
+                let geometric = simd_normalize(instance.inverse.transpose * simd_cross(ab, ac))
+                result = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
                     materialID: slot < instance.slots.count ? instance.slots[slot] : nil,
                     pickID: instance.pickID, tint: instance.tint)
             }
