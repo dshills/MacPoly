@@ -93,12 +93,12 @@ void parallelReplicaRanges(size_t tasks, size_t corners, Work&& work) {
 
 // Strict sufficient test for convex triangles and quads. Other cases take the
 // full reference validator, including n-gons, concavity and numerical ties.
-bool isRegularTriangleOrQuad(const PGMeshOpaque& mesh, const PGFaceRecord& face, double tol) {
-    const uint32_t n = face.cornerCount;
-    if (n != 3 && n != 4) return false;
+template <uint32_t n>
+bool isRegularFace(const PGMeshOpaque& mesh, uint32_t start, double tol) {
+    static_assert(n == 3 || n == 4);
     PGVec3d p[4];
     for (uint32_t j = 0; j < n; ++j) {
-        const auto ci = face.cornerStart + j;
+        const auto ci = start + j;
         const auto& c = mesh.corners[ci];
         if (c.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
             if (!isFinite(c.splitNormal) || lengthSq(toVec3d(c.splitNormal)) < 1e-12) return false;
@@ -135,6 +135,12 @@ bool isRegularTriangleOrQuad(const PGMeshOpaque& mesh, const PGFaceRecord& face,
             !(edge.cross(quad[(j + 3) & 3] - quad[j]) > margin)) return false;
     }
     return true;
+}
+
+bool isRegularTriangleOrQuad(const PGMeshOpaque& mesh, const PGFaceRecord& face, double tol) {
+    if (face.cornerCount == 4) return isRegularFace<4>(mesh, face.cornerStart, tol);
+    if (face.cornerCount == 3) return isRegularFace<3>(mesh, face.cornerStart, tol);
+    return false;
 }
 
 using ReplicaEndpoints = PGReplicaPlan::Endpoints;
