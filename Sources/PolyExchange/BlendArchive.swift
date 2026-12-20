@@ -207,9 +207,10 @@ struct BlendArchive {
             throw ExchangeError.invalidInput("Incomplete Blender schema or missing ENDB.")
         }
         layoutDigest = BlendLimits.hash(schema)
-        // Accept only the qualified upstream schema or the exact, locally
-        // generated writer schema. Never infer support from field names alone.
-        guard layoutDigest == Self.approvedLayout || schema == BlendSchema.profile.data else {
+        // Only the qualified upstream bytes and the exact compact profiles.
+        // Preserve the initial compact profile when adding optical fields.
+        guard layoutDigest == Self.approvedLayout || schema == BlendSchema.profile.data ||
+              schema == BlendSchema.firstProfile.data else {
             throw ExchangeError.unsupportedFeature("Unqualified Blender 5.3 SDNA layout \(layoutDigest).")
         }
         self.layouts = try BlendLayout.read(schema)

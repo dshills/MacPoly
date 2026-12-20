@@ -82,17 +82,27 @@ extension BlendRecord {
 }
 
 extension BlendArchive {
-    /// One native placement per distinct scene-membership set prevents a
-    /// shared object from being duplicated or evaluated twice in any scene.
-    func configureScenes(objects:[UInt64:ObjectID],document:inout DocumentSnapshot) throws -> BlendRecord? {
+    struct Scenes {
+        let blocks: [BlendBlock]
+        let activeIndex: Int
+        let active: BlendRecord
+    }
+
+    func sceneList() throws -> Scenes? {
         let scenes = blocks.filter { $0.code == "SC" }
         guard !scenes.isEmpty else { return nil }
         try BlendLimits.check(scenes.count <= 1024)
         let global = try blocks.first(where: { $0.code == "GLOB" }).map { try record($0) }
         let selected = try global?.pointer("curscene")
         let activeIndex = scenes.firstIndex { $0.address == selected } ?? 0
-        let active = try record(scenes[activeIndex])
-        if scenes.count == 1 { return active }
+        return try Scenes(blocks:scenes,activeIndex:activeIndex,active:record(scenes[activeIndex]))
+    }
+
+    /// One native placement per distinct scene-membership set prevents a
+    /// shared object from being duplicated or evaluated twice in any scene.
+    func configureScenes(_ list: Scenes,objects:[UInt64:ObjectID],document:inout DocumentSnapshot) throws {
+        let scenes = list.blocks, activeIndex = list.activeIndex
+        if scenes.count == 1 { return }
         var definitions = [SceneDefinition](), memberships = [ObjectID:[Int]](), visits = 0
         for (i,scene) in scenes.enumerated() {
             let r = try record(scene)
@@ -140,6 +150,5 @@ extension BlendArchive {
         layout.scenes = definitions
         try layout.validate(collections:document.collections,objects:document.objects)
         document.sceneLayout = layout
-        return active
     }
 }

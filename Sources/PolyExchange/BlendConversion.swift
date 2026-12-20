@@ -14,12 +14,18 @@ extension BlendProject {
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
         var actionUsers = [UInt64:[ObjectID]]()
         let a = archive
+        let scenes = try a.sceneList()
+        let optics = try BlendOptics(scene:scenes?.active)
+        var opticalAxes = Set<UInt64>()
         doc.textBlocks = try a.localTextBlocks()
         for b in a.blocks where ["OB","MA","SC"].contains(b.code) {
             let r = try a.record(b)
             let id = try r.nested("id")
             guard try id.pointer("lib") == 0 && id.pointer("override_library") == 0 else { continue }
-            if b.code == "OB" { objects[b.address] = ObjectID() }
+            if b.code == "OB" {
+                objects[b.address] = ObjectID()
+                if [10,11].contains(try r.short("type")) { opticalAxes.insert(b.address) }
+            }
             if b.code == "MA" {
                 let color = try SIMD4(r.float("r"),r.float("g"),r.float("b"),r.float("a"))
                 var mat = try MaterialResource(name:String(id.string("name").dropFirst(2)),
@@ -40,7 +46,10 @@ extension BlendProject {
             let label = String(try r.nested("id").string("name").dropFirst(2))
             try BlendLimits.check(parent == 0 || objects[parent] != nil,"Missing or linked parent of \(label).")
             var kind = ObjectKind.empty
-            if try r.short("type") == 1 {
+            let optical = opticalAxes.contains(b.address)
+            if optical {
+                kind = try optics.kind(object:r)
+            } else if try r.short("type") == 1 {
                 let ref = try r.pointer("data")
                 if meshes[ref] == nil {
                     let block = try a.target(ref,scope:-1)
@@ -56,7 +65,8 @@ extension BlendProject {
             }
             let flags = try r.int("restrictflag")
             let object = try SceneObject(id:id,name:label,collectionID:doc.rootCollectionID,
-                parentID:objects[parent],childOrder:doc.objectOrder.count,transform:r.transform(),
+                parentID:objects[parent],childOrder:doc.objectOrder.count,
+                transform:r.transform(optical:optical,opticalParent:opticalAxes.contains(parent)),
                 viewportVisible:flags & 1 == 0,renderVisible:flags & 4 == 0,kind:kind)
             doc.objectOrder.append(id)
             doc.objects[id] = object
@@ -76,8 +86,9 @@ extension BlendProject {
             }
         }
         doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
-        let scene = try archive.configureScenes(objects:objects,document:&doc)
-        if !actionUsers.isEmpty, let scene {
+        if let scenes { try archive.configureScenes(scenes,objects:objects,document:&doc) }
+        optics.apply(objects:objects,to:&doc)
+        if !actionUsers.isEmpty, let scene = scenes?.active {
             try archive.convertMotion(scene:scene,users:actionUsers,document:&doc)
         }
         return doc
@@ -85,7 +96,7 @@ extension BlendProject {
 }
 
 extension BlendRecord {
-    func transform() throws -> Transform {
+    func transform(optical: Bool = false, opticalParent: Bool = false) throws -> Transform {
         let loc = try vector("loc"), sizes = try vector("size")
         let rotation: Quatd
         switch try short("rotmode") {
@@ -108,7 +119,11 @@ extension BlendRecord {
         }
         // X,Y,Z in Blender become X,Z,-Y in MacPoly.
         let basis = simd_double4x4(columns:(SIMD4(1,0,0,0),SIMD4(0,0,-1,0),SIMD4(0,1,0,0),SIMD4(0,0,0,1)))
-        return try Transform.decompose(matrix:basis*matrix*basis.transpose)
+        // Convert each side independently. A camera or lamp keeps its local
+        // -Z axis. This also preserves children parented to an optical object.
+        if !opticalParent { matrix = basis*matrix }
+        if !optical { matrix = matrix*basis.transpose }
+        return try Transform.decompose(matrix:matrix)
     }
 
     func modifiers() throws -> [ModifierSpec] {
@@ -268,7 +283,10 @@ private extension BlendArchive {
                 guard keys.count == source.count else { continue }
                 for id in objectIDs {
                     guard document.objects[id]?.parentID == nil else { continue }
-                    let target = AnimatedPath(id.rawValue,names[axis])
+                    let kind = document.objects[id]?.kind
+                    let optical = kind?.cameraData != nil || kind?.lightData != nil
+                    let channels: [AnimatedChannel] = label == "scale" && optical ? [.scaleX,.scaleY,.scaleZ] : names
+                    let target = AnimatedPath(id.rawValue,channels[axis])
                     if !paths.insert(target).inserted { continue }
                     let track = TrackID()
                     curves.append(.init(id:track,clipID:clip.id,target:target,keys:keys,

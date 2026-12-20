@@ -11,9 +11,10 @@ struct BlendSchema: Sendable {
     }
     private let entries: [String:Structure]
     let data: Data
-    static let profile = BlendSchema()
+    static let profile = BlendSchema(optics: true)
+    static let firstProfile = BlendSchema(optics: false)
 
-    private init() {
+    private init(optics: Bool) {
         let definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
@@ -38,8 +39,8 @@ struct BlendSchema: Sendable {
             ("Mesh","ID:id int:totvert int:totedge int:totpoly int:totloop int:*poly_offset_indices AttributeStorage:attribute_storage int:attributes_active_index float:loc[3] float:size[3] char:texflag char:editflag ushort:flag float:remesh_voxel_size Material:**mat short:totcol char:*active_uv_map_attribute char:*default_uv_map_attribute"),
             ("Object","ID:id short:type ID:*data Object:*parent AnimData:*adt ListBase:constraints ListBase:modifiers float:loc[3] float:size[3] float:dloc[3] float:drot[3] float:dscale[3] float:quat[4] float:dquat[4] float:parentinv[4][4] float:constinv[4][4] short:flag short:rotmode char:dt char:duplicator_visibility_flag short:base_flag short:base_local_view_bits float:col[4] int:restrictflag int:totcol Material:**mat char:*matbits float:empty_drawsize char:empty_drawtype"),
             ("Material","ID:id float:r float:g float:b float:a float:roughness float:metallic bNodeTree:*nodetree"),
-            ("Camera","ID:id char:type float:clipsta float:clipend float:lens float:ortho_scale float:sensor_x float:sensor_y"),
-            ("Lamp","ID:id short:type int:mode float:r float:g float:b float:radius float:spotsize float:spotblend short:area_shape float:area_size float:area_sizey float:sun_angle float:energy_new"),
+            ("Camera","ID:id char:type float:clipsta float:clipend float:lens float:ortho_scale float:sensor_x float:sensor_y" + (optics ? " char:sensor_fit float:drawsize" : "")),
+            ("Lamp","ID:id short:type int:mode float:r float:g float:b float:radius float:spotsize float:spotblend short:area_shape float:area_size float:area_sizey float:sun_angle float:energy_new" + (optics ? " float:att_dist float:diff_fac float:spec_fac float:transmission_fac float:volume_fac float:area_spread" : "")),
             ("ModifierData","ModifierData:*next ModifierData:*prev int:type int:mode int:persistent_uid char:name[64]"),
             ("SubsurfModifierData","ModifierData:modifier short:subdivType short:levels short:renderLevels short:uv_smooth short:quality short:boundary_smooth short:flags")
         ]

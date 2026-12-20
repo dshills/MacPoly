@@ -142,7 +142,8 @@ final class BlendWriter {
             case .perspective(let mm): lens = mm
             }
             try block("CA","Camera",link,["id":try id("CA"+object.name),"type":.i(isOrtho),"clipsta":.f(camera.nearClip),
-                "clipend":.f(camera.farClip),"lens":.f(lens),"ortho_scale":.f(ortho),"sensor_x":.f(36),"sensor_y":.f(24)])
+                "clipend":.f(camera.farClip),"lens":.f(lens),"ortho_scale":.f(ortho),"sensor_x":.f(36),"sensor_y":.f(24),
+                "sensor_fit":.i(1),"drawsize":.f(1)])
         case .light(let light):
             var kind = 0, width = 1.0, height = 1.0, angle = Double.pi/4, blend = 0.0
             switch light.kind {
@@ -151,10 +152,14 @@ final class BlendWriter {
             case .spot(let inner,let outer): kind = 2; angle = outer*Double.pi/90; blend = (outer-inner)/max(outer,1e-6)
             case .area(let w,let h): kind = 4; width = w; height = h
             }
+            let mode = BlendOptics.normalizeMask | (light.castsShadows ? BlendOptics.shadowMask : 0) |
+                       (light.range == nil ? 0 : BlendOptics.rangeMask)
             let c = light.color
             try block("LA","Lamp",link,["id":try id("LA"+object.name),"type":.i(kind),"energy_new":.f(light.intensity),
                 "r":.f(c.x),"g":.f(c.y),"b":.f(c.z),"radius":.f(0.1),"spotsize":.f(angle),"spotblend":.f(blend),
-                "area_shape":.i(1),"area_size":.f(width),"area_sizey":.f(height),"sun_angle":.f(0.01)])
+                "area_shape":.i(1),"area_size":.f(width),"area_sizey":.f(height),"sun_angle":.f(0.01),
+                "mode":.i(mode),"att_dist":.f(light.range ?? 40),"area_spread":.f(.pi),
+                "diff_fac":.f(1),"spec_fac":.f(1),"transmission_fac":.f(1),"volume_fac":.f(1)])
         default: break
         }
     }

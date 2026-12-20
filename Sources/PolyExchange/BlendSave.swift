@@ -42,6 +42,17 @@ public enum BlendSave {
             check.materials.count == report.materials &&
             check.meshes.values.reduce(0,{ $0+$1.faceCount }) == report.polygons,
             "Blender copy failed native verification.")
+        var kinds = [String:ObjectKind]()
+        for object in check.objects.values { kinds[object.name] = object.kind }
+        for object in plan.objects {
+            let saved = kinds[object.name]
+            try BlendLimits.check((object.kind.cameraData == nil) == (saved?.cameraData == nil) &&
+                                  (object.kind.lightData == nil) == (saved?.lightData == nil),
+                                  "Optical object was not recovered in Blender verification.")
+        }
+        let active = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0]?.name }
+        try BlendLimits.check(active == check.renderSettings.activeCameraID.flatMap { check.objects[$0]?.name },
+                              "The active Blender camera changed during verification.")
         try ExchangeFiles(url).publish(bytes,overwrite:false)
         return report
     }
@@ -62,7 +73,7 @@ struct BlendSavePlan {
               polygons:polygons,materials:materials.count,errors:errors.sorted(),losses:losses.sorted(),notes:[
                 "New scene-only file. Blender uses its own workspace and may show a library file warning.",
                 "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
-                "Use the native package for exact archival. MacPoly migration reads back cameras and lights as empties."
+                "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera."
               ])
     }
 
@@ -130,12 +141,17 @@ struct BlendSavePlan {
             switch object.kind {
             case .empty: break
             case .camera(let camera):
-                losses.insert("Camera lens or orthographic width transfers. Sensor fit, framing and view locks can differ.")
+                losses.insert("Camera framing and clip planes transfer. Safe-frame display and view locks stay in MacPoly.")
                 let lens: Double = switch camera.projection {
                 case .orthographic(let width): width
                 case .perspective(let focalLengthMM): focalLengthMM
                 }
-                if !(0.0001...1e6).contains(lens) || !(0.000001...1e6).contains(camera.nearClip) ||
+                let minimum: Double = switch camera.projection {
+                case .perspective: 0.1
+                case .orthographic: 0.0001
+                }
+                if Double(Float(lens)) <= minimum || !lens.isFinite || lens > 1e6 ||
+                    Float(camera.nearClip) >= Float(camera.farClip) || !(0.000001...1e6).contains(camera.nearClip) ||
                     !camera.farClip.isFinite || camera.farClip <= camera.nearClip || camera.farClip > 1e10 {
                     errors.insert("Resolve unsupported camera clipping or projection.")
                 }
@@ -147,10 +163,13 @@ struct BlendSavePlan {
                         errors.insert("Check spot light cone angles.")
                     }
                 case .area(let width,let height):
-                    if !(0.000001...1e7).contains(width) || !(0.000001...1e7).contains(height) {
+                    if !(0.000101...1e7).contains(width) || !(0.000101...1e7).contains(height) {
                         errors.insert("Check area light dimensions.")
                     }
                 default: break
+                }
+                if let range = lamp.range, !Float(range).isFinite || Float(range) <= 0 {
+                    errors.insert("Use a finite positive light range.")
                 }
                 if !lamp.color.isFinite || lamp.color.min() < 0 || lamp.color.max() > 1 ||
                    !(0...1e12).contains(lamp.intensity) { errors.insert("Use finite lamp energy and linear colors in 0–1.") }

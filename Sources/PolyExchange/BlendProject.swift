@@ -92,7 +92,10 @@ public struct BlendProject {
                 case "bNodeTree": losses.insert("Only direct scalar value groups on Principled inputs are converted.")
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
                 case "Material": losses.insert("Only viewport factors or a direct Principled surface are converted.")
-                case "Camera","Light","Lamp": losses.insert("Optics and lighting data become empty transforms.")
+                case "Camera":
+                    losses.insert("Static perspective and ortho cameras use the active scene's framing. Shift, depth of field and lens animation remain in Blender. Linked cameras stay empty.")
+                case "Light","Lamp":
+                    losses.insert("Sun, point, spot and rectangular lamp energy maps numerically after exposure. Shader nodes, physical falloff and light animation remain in Blender. Linked lamps stay empty.")
                 case "Collection": losses.insert("Collection membership is flattened.")
                 case "Image": losses.insert("Images are not resolved.")
                 default: break
@@ -114,8 +117,8 @@ public struct BlendProject {
                     if try record.nested("constraints").pointer("first") != 0 {
                         losses.insert("Object constraints stay in the Blender copy.")
                     }
-                    if ![0,1,25].contains(try record.short("type")) {
-                        losses.insert("Non-mesh objects become empty transforms.")
+                    if ![0,1,10,11,25].contains(try record.short("type")) {
+                        losses.insert("Unsupported object kinds become empty transforms.")
                     }
                 }
             case "SubsurfModifierData":
