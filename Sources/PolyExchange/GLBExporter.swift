@@ -151,6 +151,10 @@ public enum GLBExporter {
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
 
+        // Resolve material programs into a temporary export snapshot. Leave
+        // editable graphs and source bindings untouched in the document.
+        var prepared = snapshot
+
         // 1. Evaluate scene at full quality (GEO-03: never use reduced viewport levels for export).
         // When exporting rest geometry + skins/morphs/animations (currentPoseFrame == nil), strip skinBinding/shapeKeys
         // and activeClipID from the evaluation snapshot so base POSITION attributes are exact undeformed bind-pose geometry.
@@ -308,6 +312,7 @@ public enum GLBExporter {
         var meshesWithUVPins: [String] = []
         var checkedMaterialIDs = Set<MaterialID>()
         var unsupportedMaterialEntities: [String] = []
+        var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
         var seenSkeletonIDs = Set<SkeletonID>()
@@ -535,7 +540,6 @@ public enum GLBExporter {
                     // Validate materials & embedded images referenced by this object
                     for slot in meshData.materialSlots {
                         guard let matID = slot else { continue }
-                        guard checkedMaterialIDs.insert(matID).inserted else { continue }
                         guard let mat = snapshot.materials[matID] else {
                             errors.append(DiagnosticItem(
                                 code: "GLB_MISSING_MATERIAL",
@@ -545,6 +549,37 @@ public enum GLBExporter {
                                 suggestedAction: "Reassign or clear the missing material slot."
                             ))
                             continue
+                        }
+
+                        for binding in mat.allTextureBindings {
+                            if let id = binding.uvLayerID, !evalMesh.meshHandle.uvLayers.contains(where: { $0.id == id }) {
+                                errors.append(DiagnosticItem(code: "GLB_MISSING_TEXCOORD", severity: .error,
+                                    message: "Material '\(mat.name)' references missing UV map \(id) on '\(obj.name)'.",
+                                    targetEntity: oid.uuidString, suggestedAction: "Select an available UV map on the material."))
+                            }
+                        }
+                        guard checkedMaterialIDs.insert(matID).inserted else { continue }
+                        if mat.allTextureBindings.contains(where: { $0.udimTiles != nil }) {
+                            errors.append(DiagnosticItem(code: "GLB_UDIM_UNSUPPORTED", severity: .error,
+                                message: "Material '\(mat.name)' uses UDIM tiles. Core glTF has no UDIM binding.",
+                                targetEntity: matID.uuidString, suggestedAction: "Bake or atlas the tiles on a separate export copy."))
+                        }
+                        if mat.shaderGraph?.formatVersion == 2 {
+                            do {
+                                let ir = try MaterialIR.compile(material: mat)
+                                let projected = ir.resolvedMaterial(from: mat)
+                                prepared.materials[matID] = projected
+                                if !ir.approximations.isEmpty || projected.anisotropy != 0 || projected.volumeDensity != 0
+                                    || projected.hairRoughness != 0 || projected.subsurfaceFactor != 0 {
+                                    projectedMaterials.append(mat.name)
+                                }
+                                warnings.append(DiagnosticItem(code: "GLB_MATERIAL_PROJECTION", severity: .warning,
+                                    message: "Material '\(mat.name)' is projected to glTF PBR. Its editable shader graph remains in the native document.",
+                                    targetEntity: matID.uuidString))
+                            } catch {
+                                errors.append(DiagnosticItem(code: "GLB_INVALID_MATERIAL_GRAPH", severity: .error,
+                                    message: error.localizedDescription, targetEntity: matID.uuidString))
+                            }
                         }
 
                         // Check unsupported material factor states (out of [0, 1] range or non-finite)
@@ -628,6 +663,11 @@ public enum GLBExporter {
             )
         }
 
+        if !projectedMaterials.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "glTF PBR approximates unbaked spatial inputs and unsupported shader closures. Bake maps for spatial variation.",
+                affectedEntities: projectedMaterials))
+        }
         if !unsupportedMaterialEntities.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .materials,
@@ -864,7 +904,7 @@ public enum GLBExporter {
         )
 
         return ExportPlan(
-            snapshot: snapshot,
+            snapshot: prepared,
             options: options,
             packet: packet,
             orderedNodeIDs: orderedExportIDs,
@@ -1900,7 +1940,12 @@ public enum GLBExporter {
         var textureIndexByKey: [TextureKey: Int] = [:]
 
         var materialsJSON: [[String: Any]] = []
-        var materialIndexByID: [MaterialID: Int] = [:]
+        struct MaterialKey: Hashable {
+            let id: MaterialID?
+            let maps: [UInt32]
+            let tint: SIMD4<Float>
+        }
+        var materialIndexByID: [MaterialKey: Int] = [:]
         var materialNameAllocator = UniqueNameAllocator()
         var extensionsUsed = Set<String>()
 
@@ -1956,10 +2001,14 @@ public enum GLBExporter {
             return texIdx
         }
 
-        func ensureMaterial(_ matID: MaterialID?) -> Int? {
+        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32]) -> Int? {
             guard let matID, let mat = plan.snapshot.materials[matID] else { return nil }
-            if let existing = materialIndexByID[matID] {
-                return existing
+            let key = MaterialKey(id: matID, maps: maps, tint: .one)
+            if let existing = materialIndexByID[key] { return existing }
+            func info(_ index: Int, _ binding: TextureBinding?) -> [String: Any] {
+                var result: [String: Any] = ["index": index]
+                if let id = binding?.uvLayerID, let set = maps.firstIndex(of: id) { result["texCoord"] = set }
+                return result
             }
 
             let matName = materialNameAllocator.allocate(mat.name, fallback: "Material")
@@ -1974,10 +2023,10 @@ public enum GLBExporter {
                 "roughnessFactor": clamp01(mat.roughnessFactor)
             ]
             if let bcTex = ensureTexture(mat.baseColorTexture) {
-                pbr["baseColorTexture"] = ["index": bcTex]
+                pbr["baseColorTexture"] = info(bcTex, mat.baseColorTexture)
             }
             if let mrTex = ensureTexture(mat.metallicRoughnessTexture) {
-                pbr["metallicRoughnessTexture"] = ["index": mrTex]
+                pbr["metallicRoughnessTexture"] = info(mrTex, mat.metallicRoughnessTexture)
             }
 
             var matObj: [String: Any] = [
@@ -1986,7 +2035,7 @@ public enum GLBExporter {
             ]
 
             if let nTex = ensureTexture(mat.normalTexture) {
-                var normalInfo: [String: Any] = ["index": nTex]
+                var normalInfo: [String: Any] = info(nTex, mat.normalTexture)
                 if mat.normalScale.isFinite && abs(mat.normalScale - 1.0) > 1e-9 {
                     normalInfo["scale"] = mat.normalScale
                 }
@@ -1994,7 +2043,7 @@ public enum GLBExporter {
             }
 
             if let occTex = ensureTexture(mat.occlusionTexture) {
-                var occInfo: [String: Any] = ["index": occTex]
+                var occInfo: [String: Any] = info(occTex, mat.occlusionTexture)
                 let clampedStrength = clamp01(mat.occlusionStrength)
                 if abs(clampedStrength - 1.0) > 1e-9 {
                     occInfo["strength"] = clampedStrength
@@ -2008,7 +2057,7 @@ public enum GLBExporter {
                 clamp01(mat.emissiveFactor.z)
             )
             if let emTex = ensureTexture(mat.emissiveTexture) {
-                matObj["emissiveTexture"] = ["index": emTex]
+                matObj["emissiveTexture"] = info(emTex, mat.emissiveTexture)
                 matObj["emissiveFactor"] = [em.x, em.y, em.z]
             } else if em.x > 0 || em.y > 0 || em.z > 0 {
                 matObj["emissiveFactor"] = [em.x, em.y, em.z]
@@ -2021,6 +2070,8 @@ public enum GLBExporter {
             switch mat.alphaMode {
             case .opaque:
                 matObj["alphaMode"] = "OPAQUE"
+            case .blend:
+                matObj["alphaMode"] = "BLEND"
             case .mask(let cutoff):
                 matObj["alphaMode"] = "MASK"
                 matObj["alphaCutoff"] = clamp01(cutoff)
@@ -2058,7 +2109,7 @@ public enum GLBExporter {
 
             let matIdx = materialsJSON.count
             materialsJSON.append(matObj)
-            materialIndexByID[matID] = matIdx
+            materialIndexByID[key] = matIdx
             return matIdx
         }
 
@@ -2114,7 +2165,8 @@ public enum GLBExporter {
             // Mesh attachment
             if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
-                let resolvedSlotMaterials: [Int?] = nodePlan.materialSlots.map { ensureMaterial($0) }
+                let maps = mapOrder(evalMesh.meshHandle)
+                let resolvedSlotMaterials: [Int?] = nodePlan.materialSlots.map { ensureMaterial($0, maps: maps) }
                 let hasSkinOrMorph = (nodePlan.skinBinding != nil) || !nodePlan.shapeKeys.isEmpty
                 let shareKey = MeshShareKey(
                     contentKey: contentKey,
@@ -2129,8 +2181,9 @@ public enum GLBExporter {
                 if let existing = meshIndexByShareKey[shareKey] {
                     gltfMeshIdx = existing
                 } else {
-                    let primitives = buildPrimitives(
-                        displayMesh: evalMesh.displayMesh,
+                    let primitives = try buildPrimitives(
+                        mesh: evalMesh.meshHandle, displayMesh: evalMesh.displayMesh,
+                        normalMaps: nodePlan.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } },
                         resolvedMaterials: resolvedSlotMaterials,
                         skinBinding: nodePlan.skinBinding,
                         jointCount: jointCount,
@@ -2211,11 +2264,11 @@ public enum GLBExporter {
 
         // A glTF mesh owns its primitive materials. Keep one set of vertex/index
         // accessors per prototype and vary only the lightweight mesh declarations.
-        var tintMaterials: [PlacementExport.Tint: Int] = [:]
-        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>) -> Int? {
-            let key = PlacementExport.Tint(material: id, color: color)
+        var tintMaterials: [MaterialKey: Int] = [:]
+        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32]) -> Int? {
+            let key = MaterialKey(id: id, maps: maps, tint: color)
             if let cached = tintMaterials[key] { return cached }
-            let original = ensureMaterial(id)
+            let original = ensureMaterial(id, maps: maps)
             if color == .one { return original }
             var mat = original.map { materialsJSON[$0] } ?? [:]
             var pbr = mat["pbrMetallicRoughness"] as? [String: Any] ?? [
@@ -2238,12 +2291,15 @@ public enum GLBExporter {
                   plan.nodes[host.objectID]?.isAncestorOnlyEmpty == false,
                   let mesh = plan.packet.meshes[host.contentKey] else { continue }
             let slots = PlacementExport.slots(mesh)
-            if prototypes[host.contentKey] == nil {
-                prototypes[host.contentKey] = buildPrimitives(
-                    displayMesh: mesh.displayMesh, resolvedMaterials: [], skinBinding: nil,
+            let maps = mapOrder(mesh.meshHandle)
+            let normalMaps = host.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } }
+            let layout = host.contentKey + String(describing: normalMaps)
+            if prototypes[layout] == nil {
+                prototypes[layout] = try buildPrimitives(
+                    mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
                     jointCount: 0, shapeKeys: [], builder: &builder)
             }
-            guard let primitives = prototypes[host.contentKey], primitives.count == slots.count else {
+            guard let primitives = prototypes[layout], primitives.count == slots.count else {
                 throw ExchangeError.invalidInput("Cannot attach all prototype materials on '\(host.name)'.")
             }
             var children = nodesJSON[parent]["children"] as? [Int] ?? []
@@ -2256,7 +2312,7 @@ public enum GLBExporter {
                     var parts = primitives
                     for i in slots.indices {
                         let material = PlacementExport.material(host, slot: slots[i])
-                        if let index = tintedMaterial(material, color: p.color) {
+                        if let index = tintedMaterial(material, color: p.color, maps: maps) {
                             parts[i]["material"] = index
                         }
                     }
@@ -2481,14 +2537,29 @@ public enum GLBExporter {
         return glb
     }
 
+    private static func mapOrder(_ mesh: MeshHandle) -> [UInt32] {
+        let first = mesh.renderUVLayerID
+        return [first] + mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
+    }
+
     private static func buildPrimitives(
-        displayMesh: DisplayMeshHandle,
+        mesh: MeshHandle, displayMesh: DisplayMeshHandle,
+        normalMaps: [UInt32?],
         resolvedMaterials: [Int?],
         skinBinding: MeshSkinBinding?,
         jointCount: Int,
         shapeKeys: [ShapeKey],
         builder: inout BufferBuilder
-    ) -> [[String: Any]] {
+    ) throws -> [[String: Any]] {
+        let maps = mapOrder(mesh)
+        let extraUVs = maps.dropFirst().compactMap { mesh.uvCoordinates(layerID: $0) }
+        let colors = mesh.colorLayers.sorted { a, b in
+            a.render != b.render ? a.render : a.id < b.id
+        }.compactMap { mesh.cornerColors(layerID: $0.id) }
+        guard extraUVs.count == maps.count - 1, colors.count == mesh.colorLayers.count,
+              displayMesh.vertexCount == mesh.cornerCount else {
+            throw ExchangeError.invalidInput("The evaluated mesh has incomplete UV or color layers.")
+        }
         let vertices = displayMesh.vertices
         let indices = displayMesh.indices
         let submeshes = displayMesh.submeshes
@@ -2524,6 +2595,11 @@ public enum GLBExporter {
             var primNormals: [SIMD3<Float>] = []
             var primTangents: [SIMD4<Float>] = []
             var primUVs: [SIMD2<Float>] = []
+            var sourceIndices: [Int] = []
+            var tangentDisplay: DisplayMeshHandle?
+            if normalMaps.indices.contains(spec.materialSlot), let id = normalMaps[spec.materialSlot], id != maps.first {
+                tangentDisplay = try mesh.settingRenderUVLayer(id).triangulateDisplay().get().displayMesh
+            }
             var primJoints: [SIMD4<UInt16>] = []
             var primWeights: [SIMD4<Float>] = []
             var primTargetDeltas: [[SIMD3<Float>]] = emitMorphs
@@ -2548,8 +2624,9 @@ public enum GLBExporter {
                         SIMD3<Float>(v.normal.x, v.normal.y, v.normal.z),
                         fallback: SIMD3<Float>(0, 1, 0)
                     )
+                    let t = tangentDisplay?.vertices[Int(srcIdx)].tangent ?? v.tangent
                     let tan = sanitizeTangent(
-                        SIMD4<Float>(v.tangent.x, v.tangent.y, v.tangent.z, v.tangent.w),
+                        SIMD4<Float>(t.x, t.y, t.z, t.w),
                         normal: norm
                     )
                     let uv = SIMD2<Float>(
@@ -2562,6 +2639,7 @@ public enum GLBExporter {
                     primNormals.append(norm)
                     primTangents.append(tan)
                     primUVs.append(uv)
+                    if !extraUVs.isEmpty || !colors.isEmpty { sourceIndices.append(Int(srcIdx)) }
 
                     if emitSkin, let sb = skinBinding {
                         let (jIdx, jW) = sanitizeSkinInfluence(
@@ -2599,6 +2677,13 @@ public enum GLBExporter {
                 "TANGENT": tanAcc,
                 "TEXCOORD_0": uvAcc
             ]
+            for (index, layer) in extraUVs.enumerated() {
+                attributes["TEXCOORD_\(index+1)"] = builder.appendVec2Accessor(sourceIndices.map { layer[$0] }, target: 34962)
+            }
+            for (index, layer) in colors.enumerated() {
+                let values = sourceIndices.map { simd_clamp(layer[$0], .zero, .one) }
+                attributes["COLOR_\(index)"] = builder.appendVec4Accessor(values, target: 34962)
+            }
             if emitSkin {
                 attributes["JOINTS_0"] = builder.appendVec4UInt16Accessor(primJoints, target: 34962)
                 attributes["WEIGHTS_0"] = builder.appendVec4Accessor(primWeights, target: 34962)

@@ -228,6 +228,7 @@ public enum GLBImporter {
                 targetNames: targetNames,
                 reader: reader,
                 materialIDsByIndex: materialIDsByIndex,
+                materialsByID: materialsByID,
                 allowSkinsAndMorphs: options.allowSkinsAndMorphs,
                 allowPartialPreview: options.allowPartialPreview,
                 isPartialPreview: &isPartialPreview,
@@ -1236,13 +1237,14 @@ public enum GLBImporter {
             guard let texIdx = intValue(dict["index"]), texIdx >= 0, texIdx < textures.count else {
                 throw ExchangeError.invalidInput("Material '\(matName)' \(slotName) references out-of-bounds texture index.")
             }
-            if let texCoord = intValue(dict["texCoord"]), texCoord != 0 {
-                warnings.append(DiagnosticItem(
-                    code: "GLB_UNSUPPORTED_TEXCOORD",
-                    severity: .warning,
-                    message: "Material '\(matName)' \(slotName) uses TEXCOORD_\(texCoord); MacPoly 1.0 supports one UV set (TEXCOORD_0).",
-                    targetEntity: matName
-                ))
+            let transform = (dict["extensions"] as? [String: Any])?["KHR_texture_transform"] as? [String: Any]
+            let raw = transform?["texCoord"] ?? dict["texCoord"]
+            var layerID: UInt32?
+            if let raw {
+                guard let set = intValue(raw), (0..<8).contains(set) else {
+                    throw ExchangeError.unsupportedFeature("Material '\(matName)' uses an unsupported texture coordinate set.")
+                }
+                layerID = UInt32(set)
             }
             if let exts = dict["extensions"] as? [String: Any], exts["KHR_texture_transform"] != nil {
                 warnings.append(DiagnosticItem(
@@ -1260,7 +1262,8 @@ public enum GLBImporter {
                 wrapS: samp.wrapS,
                 wrapT: samp.wrapT,
                 minFilter: samp.minFilter,
-                magFilter: samp.magFilter
+                magFilter: samp.magFilter,
+                uvLayerID: layerID
             )
         }
 
@@ -1314,13 +1317,7 @@ public enum GLBImporter {
                 let cutoff = doubleValue(mObj["alphaCutoff"]) ?? 0.5
                 alphaMode = .mask(cutoff: cutoff)
             case "BLEND":
-                warnings.append(DiagnosticItem(
-                    code: "GLB_UNSUPPORTED_ALPHA_BLEND",
-                    severity: .warning,
-                    message: "Material '\(matName)' uses alphaMode BLEND; mapped to MASK (cutoff 0.5) in MacPoly 1.0.",
-                    targetEntity: matName
-                ))
-                alphaMode = .mask(cutoff: 0.5)
+                alphaMode = .blend
             default:
                 throw ExchangeError.invalidInput("Material '\(matName)' has invalid alphaMode '\(alphaModeStr)'.")
             }
@@ -1446,6 +1443,7 @@ public enum GLBImporter {
         targetNames: [String],
         reader: AccessorReader,
         materialIDsByIndex: [MaterialID],
+        materialsByID: [MaterialID: MaterialResource],
         allowSkinsAndMorphs: Bool,
         allowPartialPreview: Bool,
         isPartialPreview: inout Bool,
@@ -1456,6 +1454,8 @@ public enum GLBImporter {
         var faceCornerCounts: [UInt32] = []
         var faceVertexIndices: [UInt32] = []
         var cornerUVs: [SIMD2<Float>] = []
+        var extraUVs: [[SIMD2<Float>]] = []
+        var colorMaps: [[SIMD4<Float>]] = []
         var cornerNormals: [SIMD3<Float>] = []
         var faceMaterialSlots: [UInt32] = []
         var slotMaterials: [MaterialID?] = []
@@ -1548,6 +1548,18 @@ public enum GLBImporter {
                 normals = nil
             }
 
+            func accessorSets(_ prefix: String) throws -> [Int] {
+                let count = attributes.keys.filter { $0.hasPrefix(prefix) }.count
+                guard count <= 8 else { throw ExchangeError.unsupportedFeature("At most eight \(prefix) sets per mesh.") }
+                return try (0..<count).map { i in
+                    guard let index = intValue(attributes[prefix + String(i)]) else {
+                        throw ExchangeError.invalidInput("Expected contiguous \(prefix) sets starting at 0.")
+                    }
+                    return index
+                }
+            }
+            let uvSets = try accessorSets("TEXCOORD_")
+            let colorSets = try accessorSets("COLOR_")
             let uvs: [SIMD2<Double>]?
             if let uvAccIdx = intValue(attributes["TEXCOORD_0"]) {
                 let u = try reader.readVec2(accessorIndex: uvAccIdx)
@@ -1647,6 +1659,49 @@ public enum GLBImporter {
                 matID = materialIDsByIndex[matIdx]
             } else {
                 matID = nil
+            }
+
+            if let matID, let material = materialsByID[matID] {
+                for binding in material.allTextureBindings where Int(binding.uvLayerID ?? 0) >= uvSets.count {
+                    throw ExchangeError.invalidInput("Primitive \(primIdx) does not supply TEXCOORD_\(binding.uvLayerID ?? 0) for its material.")
+                }
+            }
+            // Resolve each indexed stream directly into face-corner order. A
+            // primitive without an optional stream contributes neutral values.
+            let prior = faceVertexIndices.count
+            let extraCount = max(extraUVs.count, uvSets.count - 1)
+            let colorCount = max(colorMaps.count, colorSets.count)
+            guard (prior + indices.count) * (9 * extraCount + 16 * colorCount) <= 256 << 20 else {
+                throw ExchangeError.invalidInput("Mesh UV and color layers exceed 256 MiB.")
+            }
+            while extraUVs.count < extraCount { extraUVs.append(Array(repeating: .zero, count: prior)) }
+            while colorMaps.count < colorCount { colorMaps.append(Array(repeating: .one, count: prior)) }
+            for i in extraUVs.indices {
+                guard i+1 < uvSets.count else {
+                    extraUVs[i].append(contentsOf: repeatElement(.zero, count: indices.count))
+                    continue
+                }
+                let acc = uvSets[i+1]
+                guard try reader.accessor(at: acc).count == vertCount else {
+                    throw ExchangeError.invalidInput("Additional UV set does not match POSITION count.")
+                }
+                let data = try reader.readVec2(accessorIndex: acc)
+                for idx in indices { extraUVs[i].append(SIMD2<Float>(data[Int(idx)])) }
+            }
+            for i in colorMaps.indices {
+                guard i < colorSets.count else {
+                    colorMaps[i].append(contentsOf: repeatElement(.one, count: indices.count))
+                    continue
+                }
+                let acc = try reader.accessor(at: colorSets[i])
+                guard acc.count == vertCount else { throw ExchangeError.invalidInput("COLOR_\(i) does not match POSITION count.") }
+                if acc.elementType == .vec3 {
+                    let data = try reader.readVec3(accessorIndex: colorSets[i])
+                    for idx in indices { colorMaps[i].append(SIMD4(SIMD3<Float>(data[Int(idx)]), 1)) }
+                } else {
+                    let data = try reader.readVec4(accessorIndex: colorSets[i])
+                    for idx in indices { colorMaps[i].append(SIMD4<Float>(data[Int(idx)])) }
+                }
             }
 
             let slotIdx: UInt32
@@ -1791,9 +1846,16 @@ public enum GLBImporter {
                 }
             }
 
+            var layered = built.mesh
+            for (i, uv) in extraUVs.enumerated() {
+                layered = try layered.addingUVLayer(name: "TEXCOORD_\(i+1)", coordinates: uv)
+            }
+            for (i, rgba) in colorMaps.enumerated() {
+                layered = try layered.addingColorLayer(name: "COLOR_\(i)", colors: rgba)
+            }
             return ImportedMeshInfo(
                 meshID: meshID,
-                handle: built.mesh,
+                handle: layered,
                 materialSlots: slotMaterials.isEmpty ? [nil] : slotMaterials,
                 vertexSkinInfluences: vertexSkinInfluences,
                 shapeKeys: shapeKeys

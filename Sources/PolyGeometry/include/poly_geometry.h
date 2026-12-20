@@ -322,6 +322,29 @@ const PGEdgeRecord* pg_mesh_edges(PGMeshRef mesh);
 const PGFaceRecord* pg_mesh_faces(PGMeshRef mesh);
 const PGCornerRecord* pg_mesh_corners(PGMeshRef mesh);
 
+// A map's ID is mesh-local and stable across rename/reorder. The active UV
+// map lives in PGCornerRecord, including its unmapped and pinned flags.
+// All returned buffers are borrowed from the immutable source mesh.
+typedef enum PGLayerAction {
+    PG_LAYER_ADD = 0, PG_LAYER_REPLACE, PG_LAYER_RENAME, PG_LAYER_MOVE,
+    PG_LAYER_EDIT, PG_LAYER_RENDER, PG_LAYER_DELETE
+} PGLayerAction;
+typedef struct PGLayerInfo {
+    uint32_t id;
+    const char* name;
+    bool active;
+    bool render;
+} PGLayerInfo;
+bool pg_mesh_has_custom_layers(PGMeshRef mesh);
+size_t pg_mesh_layer_count(PGMeshRef mesh, bool color);
+bool pg_mesh_layer_info(PGMeshRef mesh, bool color, size_t index, PGLayerInfo* out);
+const PGVec2f* pg_mesh_inactive_uv_layer(PGMeshRef mesh, uint32_t id);
+const PGVec4f* pg_mesh_color_layer(PGMeshRef mesh, uint32_t id);
+PGStatus pg_mesh_edit_layer(PGMeshRef mesh, bool color, PGLayerAction action, uint32_t layerID,
+                            size_t destination, const char* name, const PGVec2f* uv, const PGVec4f* rgba,
+                            size_t count, PGMeshRef* outMesh);
+
+
 bool pg_mesh_find_vertex(PGMeshRef mesh, uint64_t vertexID, PGVertexRecord* outRec);
 bool pg_mesh_find_edge(PGMeshRef mesh, uint64_t edgeID, PGEdgeRecord* outRec);
 bool pg_mesh_find_face(PGMeshRef mesh, uint64_t faceID, PGFaceRecord* outRec);
@@ -951,6 +974,35 @@ PGStatus pg_bake_high_to_low(
     double cageDistance,
     uint32_t aoSampleCount,
     uint32_t marginPixels,
+    PGByteBuffer* outRGBA8,
+    PGDiagnosticList* outDiagnostics
+);
+
+// Tile 1001 is the origin. A custom cage must share low mesh corner topology
+// and vertex IDs, with positions in the same object space.
+typedef struct PGBakeCoverage {
+    uint32_t coveredPixels;
+    uint32_t missedPixels;
+    uint32_t fallbackPixels;
+    uint32_t overlappingPixels;
+    uint32_t marginPixels;
+    uint32_t degenerateTriangles;
+} PGBakeCoverage;
+
+PGStatus pg_bake_udim(
+    PGMeshRef lowPolyMesh,
+    PGMeshRef highPolyMesh,
+    PGMat4d highToLowTransform,
+    PGBakeMapType mapType,
+    uint32_t width,
+    uint32_t height,
+    double cageDistance,
+    uint32_t aoSampleCount,
+    uint32_t marginPixels,
+    uint32_t tile,
+    PGMeshRef cage,
+    bool closestFallback,
+    PGBakeCoverage* coverage,
     PGByteBuffer* outRGBA8,
     PGDiagnosticList* outDiagnostics
 );

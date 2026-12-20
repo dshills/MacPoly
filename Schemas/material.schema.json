@@ -89,11 +89,12 @@
       "default": false
     },
     "alphaMode": {
-      "description": "Surface alpha coverage mode. Version 1.0 supports 'opaque' and 'mask' (SURF-02).",
+      "description": "Surface alpha coverage mode. Reader 1.5 adds continuous straight alpha.",
       "type": "string",
       "enum": [
         "opaque",
-        "mask"
+        "mask",
+        "blend"
       ],
       "default": "opaque"
     },
@@ -103,6 +104,23 @@
       "minimum": 0,
       "maximum": 1,
       "default": 0.5
+    },
+    "anisotropy": { "type": "number", "minimum": 0, "maximum": 1 },
+    "hairRoughness": { "type": "number", "minimum": 0, "maximum": 1 },
+    "volumeDensity": { "type": "number", "minimum": 0, "maximum": 1000 },
+    "shaderGraph": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string" },
+        "formatVersion": { "const": 2 },
+        "program": { "$ref": "#/$defs/materialProgram" }
+      },
+      "oneOf": [
+        { "required": ["nodes", "links"], "not": { "anyOf": [{"required": ["program"]}, {"required": ["formatVersion"]}] } },
+        { "required": ["formatVersion", "program"], "not": { "anyOf": [{"required": ["nodes"]}, {"required": ["links"]}] } }
+      ]
     },
     "textures": {
       "description": "Optional embedded texture bindings referencing images/<sha256>.<png|jpg>.",
@@ -175,6 +193,53 @@
       },
       "additionalProperties": true
     },
+    "materialNodes": {
+      "type": "array", "maxItems": 256,
+      "items": {
+        "type": "object", "required": ["id", "op", "inputs"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "op": { "enum": [
+            "constant", "input", "group", "uv", "position", "normal", "mapping", "x", "y", "imageColor",
+            "imageData", "noise", "checker", "add", "subtract", "multiply", "divide", "ramp", "alpha",
+            "normalMap", "bump", "principled", "glass", "emission", "world", "layer", "anisotropic",
+            "subsurface", "volume", "hair", "surfaceNormal", "displacement"
+          ] },
+          "inputs": { "type": "object", "maxProperties": 16, "additionalProperties": { "type": "string" } },
+          "key": { "type": "string" },
+          "value": { "type": "object" },
+          "texture": { "type": "object", "required": ["imageID", "wrapS", "wrapT", "minFilter", "magFilter"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "materialProgram": {
+      "type": "object", "required": ["nodes", "groups", "output", "baked"],
+      "properties": {
+        "nodes": { "$ref": "#/$defs/materialNodes" },
+        "output": { "type": "string" },
+        "baked": { "type": "boolean" },
+        "groups": {
+          "type": "array", "maxItems": 32,
+          "items": {
+            "type": "object", "required": ["id", "name", "nodes", "output", "sockets"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+              "name": { "type": "string" },
+              "nodes": { "$ref": "#/$defs/materialNodes" },
+              "output": { "type": "string" },
+              "sockets": {
+                "type": "array", "maxItems": 16, "items": {
+                  "type": "object", "required": ["id", "name", "value"]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "textureBinding": {
       "type": "object",
       "description": "Reference to a content-addressed embedded image and its sampling configuration.",
@@ -198,6 +263,12 @@
           "description": "Decoding color space ('srgb' for baseColor/emissive, 'linear' for metallicRoughness/normal/occlusion).",
           "type": "string",
           "enum": ["srgb", "linear"]
+        },
+        "uvLayerID": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "udimTiles": {
+          "type": "object", "maxProperties": 1000,
+          "propertyNames": { "pattern": "^(?!1000$)(?:1[0-9]{3}|2000)$" },
+          "additionalProperties": { "$ref": "#/$defs/uuid" }
         },
         "texCoord": {
           "description": "UV set index. Version 1.0 supports one UV set (0).",

@@ -1061,7 +1061,10 @@ PGStatus pg_uv_pack_islands(
         }
 
         // Build base free rectangles in [margin, 1 - margin]^2 after subtracting pinned island obstacles (+ gutter!)
-        double borderMargin = gutter * 0.5;
+        // Reserve a full pixel margin at tile edges and between charts.
+        // Float32 roundoff at the upper bound must not erode that margin.
+        if (gutter > 0) gutter += 2.0 * std::numeric_limits<float>::epsilon();
+        double borderMargin = gutter;
         std::vector<Rect2D> baseFree = {{borderMargin, borderMargin, 1.0 - borderMargin, 1.0 - borderMargin}};
         for (size_t pi : pinnedIdx) {
             const auto& isl = islands[pi];
@@ -1094,7 +1097,7 @@ PGStatus pg_uv_pack_islands(
             minNonZeroDim = std::min({minNonZeroDim, rawW[i], rawH[i]});
         }
 
-        struct Placement { double x0, y0; };
+        struct Placement { double x0, y0; bool rotate; };
 
         auto tryPackAtScale = [&](double s, std::vector<Placement>& outPlaces) -> bool {
             outPlaces.resize(unpinnedIdx.size());
@@ -1108,14 +1111,18 @@ PGStatus pg_uv_pack_islands(
                 size_t bestRect = freeRects.size();
                 double bestShortSide = 1e30;
                 double bestY = 1e30;
+                bool rotate = false;
                 for (size_t r = 0; r < freeRects.size(); ++r) {
-                    if (freeRects[r].w() + 1e-12 >= w && freeRects[r].h() + 1e-12 >= h) {
-                        double shortSide = std::min(freeRects[r].w() - w, freeRects[r].h() - h);
+                    for (int turn = 0; turn <= 1; ++turn) {
+                        const double rw = turn ? h : w, rh = turn ? w : h;
+                        if (freeRects[r].w() + 1e-12 < rw || freeRects[r].h() + 1e-12 < rh) continue;
+                        const double shortSide = std::min(freeRects[r].w() - rw, freeRects[r].h() - rh);
                         if (shortSide < bestShortSide - 1e-12 ||
                             (std::abs(shortSide - bestShortSide) <= 1e-12 && freeRects[r].y0 < bestY)) {
                             bestShortSide = shortSide;
                             bestY = freeRects[r].y0;
                             bestRect = r;
+                            rotate = turn != 0;
                         }
                     }
                 }
@@ -1123,7 +1130,8 @@ PGStatus pg_uv_pack_islands(
 
                 double px = freeRects[bestRect].x0;
                 double py = freeRects[bestRect].y0;
-                outPlaces[i] = {px, py};
+                if (rotate) std::swap(w, h);
+                outPlaces[i] = {px, py, rotate};
 
                 // Subtract placed island + full gutter so next island maintains >= gutter separation!
                 Rect2D obs{px - gutter, py - gutter, px + w + gutter, py + h + gutter};
@@ -1168,8 +1176,10 @@ PGStatus pg_uv_pack_islands(
             const auto& pl = bestPlaces[i];
             for (uint32_t ci : isl.cornerIndices) {
                 auto& uv = copy->corners[ci].uv;
-                double nu = pl.x0 + (static_cast<double>(uv.x) - isl.minU) * bestScale;
-                double nv = pl.y0 + (static_cast<double>(uv.y) - isl.minV) * bestScale;
+                const double u = static_cast<double>(uv.x) - isl.minU;
+                const double v = static_cast<double>(uv.y) - isl.minV;
+                double nu = pl.x0 + (pl.rotate ? rawH[i] - v : u) * bestScale;
+                double nv = pl.y0 + (pl.rotate ? u : v) * bestScale;
                 uv = {static_cast<float>(nu), static_cast<float>(nv)};
             }
         }

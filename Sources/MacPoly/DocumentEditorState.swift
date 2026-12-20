@@ -217,13 +217,18 @@ public final class DocumentEditorState {
     // V1.9 Weight Heatmap overlay state
     public var showWeightHeatmap: Bool = false
     public var weightHeatmapJointIndex: Int = 0
-    private var activePaintCanvas: TexturePaintCanvas?
+    public var paintChannels: PaintChannels = .rgb
+    public var usePaintClone = false
+    public var paintCloneOffset = SIMD2<Float>(0.1, 0)
+    private var mapBake: Task<TileBakeBatch, any Error>?
+    private var bakeSerial: UInt64 = 0
+    private var activePaintStroke: TilePaintStroke?
+    private var paintRequest: HistoryRequest?
     private var activePaintObjectID: ObjectID?
-    private var activePaintImageID: ImageID?
-    private var activePaintImageName: String = "Painted BaseColor.png"
+    private var newPaintImageID: ImageID?
     private var activePaintMesh: MeshHandle?
     private var lastPaintUV: SIMD2<Float>?
-    private var paintDidModifyCanvas: Bool = false
+    private var paintTilePreview: [ImageID: PolyCore.ImageResource] = [:]
     private var paintPreviewImageOverride: (objectID: ObjectID, image: PolyCore.ImageResource)?
     private var lastPaintPreviewRefreshTime: CFAbsoluteTime = 0.0
 
@@ -497,6 +502,8 @@ public final class DocumentEditorState {
         playbackTask?.cancel()
         playbackTask = nil
         isPlaying = false
+        cancelMapBake()
+        clearPaintStroke()
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -515,6 +522,7 @@ public final class DocumentEditorState {
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
+        for (id, tile) in paintTilePreview { evalSnapshot.images[id] = tile }
         if let paintOverride = paintPreviewImageOverride {
             evalSnapshot.images[paintOverride.image.id] = paintOverride.image
             if var obj = evalSnapshot.objects[paintOverride.objectID],
@@ -2992,7 +3000,8 @@ public final class DocumentEditorState {
         mapType: BakeMapType,
         resolution: Int = 1024,
         cageDistance: Double = 0.15,
-        aoSamples: Int = 32
+        aoSamples: Int = 32,
+        cageID: ObjectID? = nil, margin: Int = 4, tiles: [Int] = [1001]
     ) {
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
@@ -3010,46 +3019,67 @@ public final class DocumentEditorState {
         }
 
         let highToLow = snapshot.worldMatrix(objectID: lowID).inverse * snapshot.worldMatrix(objectID: highPolyObjectID)
-        switch lowMesh.bakeMapPNG(
-            from: highMesh,
-            highToLow: highToLow,
-            mapType: mapType,
-            width: resolution,
-            height: resolution,
-            cageDistance: cageDistance,
-            aoSamples: aoSamples,
-            marginPixels: 8
-        ) {
-        case .success(let pngData):
-            let slot: TextureMapSlot
-            switch mapType {
-            case .tangentNormal: slot = .normal
-            case .ambientOcclusion: slot = .occlusion
-            case .curvature, .height: slot = .baseColor
-            }
-            let image = PolyCore.ImageResource(
-                name: "\(lowObj.name)_\(mapType.displayName.replacingOccurrences(of: " ", with: "")).png",
-                format: .png,
-                width: resolution,
-                height: resolution,
-                encodedBytes: pngData
-            )
-            if commit(.applyMaterialTexture(
-                objectID: lowID,
-                slotIndex: 0,
-                channel: slot,
-                image: image,
-                label: "Bake \(mapType.displayName) Map"
-            )) {
-                if shadingMode == .solid || shadingMode == .wireframe {
-                    shadingMode = .materialPreview
-                    reevaluateScene()
+        let token = history.request
+        let cage: MeshHandle?
+        do {
+            if let cageID {
+                guard let data = snapshot.objects[cageID]?.kind.meshData, let mesh = snapshot.meshes[data.meshID] else {
+                    throw PolyCoreError.invalidOperation("The selected cage is missing.")
                 }
-                statusBannerMessage = "Baked \(resolution)×\(resolution) \(mapType.displayName) map and assigned to material."
-            }
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
+                let transform = snapshot.worldMatrix(objectID: lowID).inverse * snapshot.worldMatrix(objectID: cageID)
+                cage = try mesh.applyTransform(transform).get().mesh
+            } else { cage = nil }
+        } catch { reportTransientError(error.localizedDescription); return }
+        cancelMapBake()
+        let job = Task.detached(priority: .userInitiated) {
+            try TileBakeBatch(target: lowMesh, source: highMesh, highToLow: highToLow, name: lowObj.name,
+                              map: mapType, resolution: resolution, cage: cage, cageDistance: cageDistance,
+                              aoSamples: aoSamples, margin: margin, tiles: tiles)
         }
+        mapBake = job
+        bakeSerial &+= 1
+        let serial = bakeSerial
+        statusBannerMessage = "Baking \(tiles.count) tile(s) on the active UV map…"
+        Task { [weak self] in
+            let result = await job.result
+            guard let self, self.bakeSerial == serial else { return }
+            self.mapBake = nil
+            guard self.history.accepts(token), !self.hasActivePreview, self.activePaintStroke == nil else {
+                self.reportTransientError("Document changed during baking. Map assignment cancelled.")
+                return
+            }
+            do {
+                let batch = try result.get()
+                let summary = "\(batch.covered) pixels, \(batch.misses) misses, \(batch.overlaps) overlaps, \(batch.degenerateTriangles) collapsed UV triangles"
+                guard batch.misses == 0, batch.overlaps == 0, batch.degenerateTriangles == 0 else {
+                    self.reportTransientError("Map unassigned. \(summary). Check UVs and cage distance.")
+                    return
+                }
+                let slot: TextureMapSlot
+                switch mapType {
+                case .tangentNormal: slot = .normal
+                case .ambientOcclusion: slot = .occlusion
+                case .curvature, .height: slot = .baseColor
+                }
+                if self.commit(.applyMaterialTexture(objectID: lowID, channel: slot, image: batch.base,
+                                                     uvLayerID: lowMesh.activeUVLayerID, additionalTiles: batch.additionalTiles,
+                                                     label: "Bake \(mapType.displayName) Map")) {
+                    if self.shadingMode == .solid || self.shadingMode == .wireframe {
+                        self.shadingMode = .materialPreview
+                        self.reevaluateScene()
+                    }
+                    self.statusBannerMessage = "Baked \(tiles.count) × \(resolution)². \(summary)."
+                }
+            } catch { self.reportTransientError(error.localizedDescription) }
+        }
+    }
+
+    public var isBakingMap: Bool { mapBake != nil }
+    public func cancelMapBake() {
+        bakeSerial &+= 1
+        mapBake?.cancel()
+        mapBake = nil
+        statusBannerMessage = nil
     }
 
     // MARK: - V1.3 3D Texture Paint Stroke Lifecycle
@@ -3065,173 +3095,134 @@ public final class DocumentEditorState {
         }
     }
 
+    public func makePaintTiles() {
+        guard let id = selection.activeObjectID, let data = snapshot.objects[id]?.kind.meshData,
+              let mesh = snapshot.meshes[data.meshID], !hasActivePreview else { return }
+        do {
+            let canvas = TexturePaintCanvas(width: 2048, height: 2048)
+            let base = try canvas.makeImageResource(name: "Paint.1001.png").get()
+            var others: [Int: PolyCore.ImageResource] = [:]
+            for tile in [1002,1011,1012] {
+                others[tile] = PolyCore.ImageResource(name: "Paint.\(tile).png", format: .png,
+                    width: 2048, height: 2048, encodedBytes: base.encodedBytes)
+            }
+            if commit(.applyMaterialTexture(objectID: id, channel: .baseColor, image: base,
+                                            uvLayerID: mesh.activeUVLayerID, additionalTiles: others,
+                                            label: "Create Four Paint Tiles")) {
+                setTexturePaintMode(true)
+            }
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+
     @discardableResult
     public func beginTexturePaintStroke(
-        rayOriginWorld: SIMD3<Double>,
-        rayDirectionWorld: SIMD3<Double>
+        rayOriginWorld: SIMD3<Double>, rayDirectionWorld: SIMD3<Double>, pressure: Float = 1
     ) -> Bool {
-        guard isTexturePaintModeEnabled,
-              isMetalAvailable,
-              !hasActivePreview,
-              let activeID = selection.activeObjectID,
-              let obj = snapshot.objects[activeID],
-              case .mesh(let mData) = obj.kind,
-              let mesh = snapshot.meshes[mData.meshID] else {
-            return false
-        }
-
-        // Resolve or initialize the RGBA8 texture canvas from slot 0 baseColor image
-        var canvas: TexturePaintCanvas
-        let targetImageID: ImageID
-        let targetImageName: String
-
-        if let matID = mData.materialSlots.first ?? nil,
-           let mat = snapshot.materials[matID],
-           let binding = mat.baseColorTexture,
-           let existingImage = snapshot.images[binding.imageID],
-           let decoded = try? TexturePaintCanvas(decoding: existingImage) {
-            canvas = decoded
-            targetImageID = existingImage.id
-            targetImageName = existingImage.name
-        } else {
-            var baseFill = SIMD4<Float>(0.78, 0.78, 0.78, 1.0)
-            if let matID = mData.materialSlots.first ?? nil,
-               let mat = snapshot.materials[matID] {
-                baseFill = SIMD4<Float>(
-                    Float(min(1.0, max(0.0, pow(mat.baseColorFactor.x, 1.0 / 2.2)))),
-                    Float(min(1.0, max(0.0, pow(mat.baseColorFactor.y, 1.0 / 2.2)))),
-                    Float(min(1.0, max(0.0, pow(mat.baseColorFactor.z, 1.0 / 2.2)))),
-                    1.0
-                )
+        guard isTexturePaintModeEnabled, isMetalAvailable, !hasActivePreview, activePaintStroke == nil,
+              let id = selection.activeObjectID, let obj = snapshot.objects[id], let data = obj.kind.meshData,
+              let mesh = snapshot.meshes[data.meshID], !snapshot.effectiveLocked(objectID: id) else { return false }
+        do {
+            let material = (data.materialSlots.first ?? nil).flatMap { snapshot.materials[$0] }
+            var images = snapshot.images
+            let binding: TextureBinding
+            if let existing = material?.baseColorTexture {
+                binding = existing
+            } else {
+                let f = material?.baseColorFactor ?? SIMD4<Double>(0.57,0.57,0.57,1)
+                let fill = SIMD4(ColorService.linearToSRGB(Float(f.x)), ColorService.linearToSRGB(Float(f.y)),
+                                 ColorService.linearToSRGB(Float(f.z)), Float(f.w))
+                let canvas = TexturePaintCanvas(fillColor: fill)
+                let blank = try canvas.makeImageResource(name: "\(obj.name)_BaseColor.png").get()
+                images[blank.id] = blank
+                binding = TextureBinding(imageID: blank.id, uvLayerID: mesh.activeUVLayerID)
+                newPaintImageID = blank.id
             }
-            canvas = TexturePaintCanvas(width: 1024, height: 1024, fillColor: baseFill)
-            targetImageID = ImageID()
-            targetImageName = "\(obj.name)_BaseColor.png"
-        }
-
-        guard let invWorld = currentPacket?.worldMatrices[activeID]?.inverse else { return false }
-        let localOrigin = invWorld.transformPoint(rayOriginWorld)
-        guard let localDir = invWorld.transformDirection(rayDirectionWorld).normalized() else {
-            return false
-        }
-
-        guard let hit = canvas.paintRay(
-            mesh: mesh,
-            localOrigin: localOrigin,
-            localDirection: localDir,
-            settings: paintBrushSettings,
-            previousUV: nil
-        ) else {
-            return false
-        }
-
-        activePaintCanvas = canvas
-        activePaintObjectID = activeID
-        activePaintImageID = targetImageID
-        activePaintImageName = targetImageName
-        activePaintMesh = mesh
-        lastPaintUV = hit.uv
-        paintDidModifyCanvas = true
-        lastPaintPreviewRefreshTime = 0.0
-        refreshTexturePaintPreview(force: true)
-        return true
+            activePaintMesh = try mesh.activatingUVLayer(binding.uvLayerID ?? mesh.renderUVLayerID)
+            activePaintStroke = try TilePaintStroke(binding: binding, images: images)
+            activePaintObjectID = id
+            paintRequest = history.request
+            lastPaintPreviewRefreshTime = 0
+            continueTexturePaintStroke(rayOriginWorld: rayOriginWorld, rayDirectionWorld: rayDirectionWorld, pressure: pressure)
+            if lastPaintUV != nil { return true }
+        } catch { reportTransientError(error.localizedDescription) }
+        cancelTexturePaintStroke()
+        return false
     }
 
     public func continueTexturePaintStroke(
-        rayOriginWorld: SIMD3<Double>,
-        rayDirectionWorld: SIMD3<Double>
+        rayOriginWorld: SIMD3<Double>, rayDirectionWorld: SIMD3<Double>, pressure: Float = 1
     ) {
-        guard var canvas = activePaintCanvas,
-              let oid = activePaintObjectID,
-              let mesh = activePaintMesh else { return }
-
-        guard let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
-        let localOrigin = invWorld.transformPoint(rayOriginWorld)
-        guard let localDir = invWorld.transformDirection(rayDirectionWorld).normalized() else { return }
-
-        if let hit = canvas.paintRay(
-            mesh: mesh,
-            localOrigin: localOrigin,
-            localDirection: localDir,
-            settings: paintBrushSettings,
-            previousUV: lastPaintUV
-        ) {
-            activePaintCanvas = canvas
-            lastPaintUV = hit.uv
-            paintDidModifyCanvas = true
-            refreshTexturePaintPreview(force: false)
-        } else {
+        guard let stroke = activePaintStroke, let oid = activePaintObjectID, let mesh = activePaintMesh,
+              let inverse = currentPacket?.worldMatrices[oid]?.inverse,
+              let direction = inverse.transformDirection(rayDirectionWorld).normalized(),
+              let hit = TexturePaintCanvas.raycastUV(mesh: mesh, localOrigin: inverse.transformPoint(rayOriginWorld),
+                                                      localDirection: direction) else {
             lastPaintUV = nil
+            return
+        }
+        do {
+            // Avoid a connecting line between discontinuous UV islands.
+            let from = lastPaintUV.flatMap { simd_distance($0, hit.uv) < 0.25 ? $0 : nil }
+            try stroke.paint(from: from, to: hit.uv, brush: paintBrushSettings, channels: paintChannels,
+                             pressure: pressure, cloneOffset: usePaintClone ? paintCloneOffset : nil)
+            lastPaintUV = hit.uv
+            let now = CFAbsoluteTimeGetCurrent()
+            guard now - lastPaintPreviewRefreshTime >= 0.05 else { return }
+            lastPaintPreviewRefreshTime = now
+            paintTilePreview = try stroke.preview()
+            if let id = newPaintImageID, let image = paintTilePreview[id] {
+                paintPreviewImageOverride = (oid, image)
+            }
+            reevaluateScene()
+        } catch {
+            cancelTexturePaintStroke()
+            reportTransientError(error.localizedDescription)
         }
     }
 
     public func endTexturePaintStroke() {
-        guard var canvas = activePaintCanvas,
-              let oid = activePaintObjectID,
-              let imageID = activePaintImageID,
-              let mesh = activePaintMesh else {
+        guard let stroke = activePaintStroke, let oid = activePaintObjectID, let token = paintRequest,
+              history.accepts(token), let mesh = activePaintMesh else {
             cancelTexturePaintStroke()
             return
         }
-        let imageName = activePaintImageName
-        let didModify = paintDidModifyCanvas
+        let newID = newPaintImageID
+        clearPaintStroke()
+        do {
+            try stroke.bleed(mesh: mesh)
+            var committed = false
+            if let newID, let image = try stroke.preview()[newID] {
+                committed = commit(.applyMaterialTexture(objectID: oid, channel: .baseColor, image: image,
+                                                         uvLayerID: mesh.activeUVLayerID, label: "Paint Texture"))
+            } else {
+                let edits = try stroke.patches()
+                if !edits.isEmpty { committed = commit(.paintTiles(objectID: oid, patches: edits)) }
+            }
+            if !committed { reevaluateScene() }
+            if !stroke.missingTiles.isEmpty {
+                statusBannerMessage = "Skipped missing tiles \(stroke.missingTiles.sorted())."
+            }
+        } catch {
+            reevaluateScene()
+            reportTransientError(error.localizedDescription)
+        }
+    }
 
-        activePaintCanvas = nil
+    private func clearPaintStroke() {
+        activePaintStroke = nil
         activePaintObjectID = nil
-        activePaintImageID = nil
+        newPaintImageID = nil
         activePaintMesh = nil
         lastPaintUV = nil
-        paintDidModifyCanvas = false
+        paintRequest = nil
         paintPreviewImageOverride = nil
-
-        guard didModify else {
-            reevaluateScene()
-            return
-        }
-
-        canvas.applyUVSeamBleed(for: mesh, marginPixels: 2)
-        switch canvas.makeImageResource(id: imageID, name: imageName, isSRGB: true) {
-        case .success(let imgResource):
-            _ = commit(.applyMaterialTexture(
-                objectID: oid,
-                slotIndex: 0,
-                channel: .baseColor,
-                image: imgResource,
-                label: "Paint Texture"
-            ))
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
-            reevaluateScene()
-        }
+        paintTilePreview.removeAll()
     }
 
     public func cancelTexturePaintStroke() {
-        let hadPreview = (paintPreviewImageOverride != nil)
-        activePaintCanvas = nil
-        activePaintObjectID = nil
-        activePaintImageID = nil
-        activePaintMesh = nil
-        lastPaintUV = nil
-        paintDidModifyCanvas = false
-        paintPreviewImageOverride = nil
-        if hadPreview {
-            reevaluateScene()
-        }
-    }
-
-    private func refreshTexturePaintPreview(force: Bool) {
-        guard let canvas = activePaintCanvas,
-              let oid = activePaintObjectID,
-              let imageID = activePaintImageID else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        if !force && (now - lastPaintPreviewRefreshTime) < 0.033 {
-            return
-        }
-        lastPaintPreviewRefreshTime = now
-        if case .success(let previewImg) = canvas.makeImageResource(id: imageID, name: activePaintImageName, isSRGB: true) {
-            paintPreviewImageOverride = (oid, previewImg)
-            reevaluateScene()
-        }
+        let hadPreview = !paintTilePreview.isEmpty
+        clearPaintStroke()
+        if hadPreview { reevaluateScene() }
     }
 
     // MARK: - V1.5 Character Rigging, Skinning, IK & Shape Keys
@@ -3645,6 +3636,39 @@ public final class DocumentEditorState {
         }
 
         let clampedRes = max(32, min(2048, resolution))
+        if graph.program != nil {
+            let images = snapshot.images.filter { material.referencedImageIDs.contains($0.key) }
+            statusBannerMessage = "Baking \(material.name)…"
+            Task { [weak self] in
+                do {
+                    let baked = try await Task.detached(priority: .userInitiated) {
+                        try ShaderGraphCompiler.bakeMaterial(material, images: images, width: clampedRes, height: clampedRes)
+                    }.value
+                    guard let self else { return }
+                    guard !self.hasActivePreview, self.snapshot.materials[material.id] == material,
+                          images.allSatisfy({ self.snapshot.images[$0.key] == $0.value }) else {
+                        self.reportTransientError("Material or input images changed during baking. Bake again.")
+                        return
+                    }
+                    let base = PolyCore.ImageResource(name: "\(material.name)_BaseColor.png", format: .png,
+                        width: clampedRes, height: clampedRes, encodedBytes: baked.baseColorPNG)
+                    let orm = PolyCore.ImageResource(name: "\(material.name)_ORM.png", format: .png,
+                        width: clampedRes, height: clampedRes, encodedBytes: baked.metallicRoughnessPNG)
+                    var updated = material
+                    updated.shaderGraph?.program?.baked = true
+                    updated.baseColorTexture = TextureBinding(imageID: base.id)
+                    updated.metallicRoughnessTexture = TextureBinding(imageID: orm.id)
+                    updated.baseColorFactor = .one
+                    updated.metallicFactor = 1
+                    updated.roughnessFactor = 1
+                    if self.commit(.batch(commands: [.addImage(image: base), .addImage(image: orm),
+                                                    .updateMaterial(material: updated)], label: "Bake surface maps")) {
+                        self.statusBannerMessage = "Connected \(clampedRes)×\(clampedRes) surface maps to \(material.name)."
+                    }
+                } catch { self?.reportTransientError(error.localizedDescription) }
+            }
+            return
+        }
         switch ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: clampedRes, height: clampedRes) {
         case .failure(let err):
             reportTransientError(err.localizedDescription)

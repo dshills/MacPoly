@@ -6,7 +6,8 @@ using namespace pg;
 namespace {
 
 constexpr uint8_t kMagic[4] = {'M', 'P', 'M', 'S'};
-constexpr uint32_t kSchemaVersion = 1;
+constexpr uint32_t kSchemaVersion = 2;
+constexpr uint32_t kSecLayers = 5;
 constexpr size_t kHeaderSize = 40;
 constexpr size_t kDirEntrySize = 32;
 
@@ -82,6 +83,95 @@ struct DirEntry {
     uint64_t byteSize;
 };
 
+// A v2 file adds one dense little-endian byte section. The active map
+// remains inside the v1 corner records, avoiding duplicate UV storage.
+size_t layerByteCount(const PGMeshLayers& layers, size_t corners) {
+    size_t n = 32;
+    for (const auto* list : {&layers.uv, &layers.color}) {
+        for (const auto& map : list->maps) {
+            n += 8 + map.name.size();
+            if (map.data) n += corners * (list == &layers.uv ? 9 : 16);
+        }
+    }
+    return n;
+}
+
+void encodeLayers(uint8_t* p, const PGMeshLayers& layers, size_t corners) {
+    auto u32 = [&](uint32_t x) { writeU32(p, x); p += 4; };
+    auto f32 = [&](float x) { writeF32(p, x); p += 4; };
+    for (const auto* list : {&layers.uv, &layers.color}) {
+        u32(static_cast<uint32_t>(list->maps.size()));
+        u32(list->next); u32(list->active); u32(list->render);
+        for (const auto& map : list->maps) {
+            u32(map.id); u32(static_cast<uint32_t>(map.name.size()));
+            std::memcpy(p, map.name.data(), map.name.size());
+            p += map.name.size();
+            if (!map.data) continue;
+            if (list == &layers.uv) {
+                for (size_t i = 0; i < corners; ++i) {
+                    f32(map.data->uv[i].x); f32(map.data->uv[i].y);
+                    *p++ = map.data->flags[i];
+                }
+            } else {
+                for (const auto& c : map.data->color) {
+                    f32(c.x); f32(c.y); f32(c.z); f32(c.w);
+                }
+            }
+        }
+    }
+}
+
+bool decodeLayers(const uint8_t* p, size_t size, PGMeshOpaque& mesh) {
+    if (size > kPGMapBytes + 4096) return false;
+    const uint8_t* end = p + size;
+    auto left = [&] { return static_cast<size_t>(end - p); };
+    auto u32 = [&] { auto v = readU32(p); p += 4; return v; };
+    auto f32 = [&] { auto v = readF32(p); p += 4; return v; };
+    auto layers = std::make_shared<PGMeshLayers>();
+    const size_t n = mesh.corners.size();
+    for (auto* list : {&layers->uv, &layers->color}) {
+        if (left() < 16) return false;
+        const bool color = list == &layers->color;
+        const uint32_t count = u32();
+        if (count > kPGMaxLayerCount || (!color && count == 0)) return false;
+        list->maps.clear();
+        list->maps.resize(count);
+        if (!layers->withinBudget(n)) return false;
+        list->next = u32(); list->active = u32(); list->render = u32();
+        for (auto& map : list->maps) {
+            if (left() < 8) return false;
+            map.id = u32();
+            const uint32_t length = u32();
+            if (!length || length > 127 || length > left()) return false;
+            map.name.assign(reinterpret_cast<const char*>(p), length);
+            p += length;
+            if (!color && map.id == list->active) continue;
+            if (n > left() / (color ? 16 : 9)) return false;
+            auto values = std::make_shared<PGMapSample>();
+            if (color) {
+                values->color.resize(n);
+                for (auto& c : values->color) {
+                    c = {f32(),f32(),f32(),f32()};
+                    if (!std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z) || !std::isfinite(c.w))
+                        return false;
+                }
+            } else {
+                values->uv.resize(n);
+                values->flags.resize(n);
+                for (size_t i = 0; i < n; ++i) {
+                    values->uv[i] = {f32(),f32()};
+                    values->flags[i] = *p++;
+                    if (!isFinite(values->uv[i]) || (values->flags[i] & ~kPGMapFlags)) return false;
+                }
+            }
+            map.data = std::move(values);
+        }
+    }
+    if (p != end || !layers->valid(n)) return false;
+    mesh.layers = std::move(layers);
+    return true;
+}
+
 } // namespace
 
 PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagnosticList* outDiagnostics) {
@@ -95,14 +185,18 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
         uint64_t fBytes = static_cast<uint64_t>(mesh->faces.size()) * kStrideFace;
         uint64_t cBytes = static_cast<uint64_t>(mesh->corners.size()) * kStrideCorner;
 
-        constexpr uint32_t sectionCount = 4;
+        if (mesh->layers && !mesh->layers->valid(mesh->corners.size())) return PG_ERR_TOPOLOGY_INVARIANT;
+        const size_t layerBytes = mesh->layers ? layerByteCount(*mesh->layers, mesh->corners.size()) : 0;
+        const uint32_t sectionCount = mesh->layers ? 5 : 4;
         size_t dirEnd = kHeaderSize + sectionCount * kDirEntrySize;
 
         size_t offV = align8(dirEnd);
         size_t offE = align8(offV + static_cast<size_t>(vBytes));
         size_t offF = align8(offE + static_cast<size_t>(eBytes));
         size_t offC = align8(offF + static_cast<size_t>(fBytes));
-        size_t totalSize = align8(offC + static_cast<size_t>(cBytes));
+        size_t offLayers = align8(offC + static_cast<size_t>(cBytes));
+        if (offLayers > SIZE_MAX - layerBytes - 7) return PG_ERR_OVERFLOW;
+        size_t totalSize = align8(offLayers + layerBytes);
 
         uint8_t* buf = static_cast<uint8_t*>(std::calloc(totalSize, 1));
         if (!buf) {
@@ -114,17 +208,18 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
 
         // Write header
         std::memcpy(buf + 0, kMagic, 4);
-        writeU32(buf + 4, kSchemaVersion);
+        writeU32(buf + 4, mesh->layers ? kSchemaVersion : 1);
         std::memcpy(buf + 8, mesh->uuid, 16);
         writeU64(buf + 24, mesh->nextID);
         writeU32(buf + 32, sectionCount);
         writeU32(buf + 36, mesh->readOnlyPreview ? 1u : 0u);
 
-        DirEntry entries[4] = {
+        DirEntry entries[5] = {
             {kSecVertices, kStrideVertex, offV, mesh->vertices.size(), vBytes},
             {kSecEdges,    kStrideEdge,   offE, mesh->edges.size(),    eBytes},
             {kSecFaces,    kStrideFace,   offF, mesh->faces.size(),    fBytes},
-            {kSecCorners,  kStrideCorner, offC, mesh->corners.size(),  cBytes}
+            {kSecCorners,  kStrideCorner, offC, mesh->corners.size(),  cBytes},
+            {kSecLayers, 1, offLayers, layerBytes, layerBytes}
         };
 
         for (uint32_t i = 0; i < sectionCount; ++i) {
@@ -183,6 +278,7 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
             writeU32(p + 44, c.flags);
         }
 
+        if (mesh->layers) encodeLayers(buf + offLayers, *mesh->layers, mesh->corners.size());
         outBuffer->data = buf;
         outBuffer->size = totalSize;
         return PG_OK;
@@ -219,7 +315,7 @@ PGStatus pg_mesh_decode_mpmesh(
         }
 
         uint32_t version = readU32(data + 4);
-        if (version != kSchemaVersion) {
+        if (version != 1 && version != kSchemaVersion) {
             db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_VERTEX, 0, version, kSchemaVersion, "Unsupported mpmesh schema version");
             db.flush(outDiagnostics);
             return PG_ERR_MALFORMED_BINARY;
@@ -272,6 +368,7 @@ PGStatus pg_mesh_decode_mpmesh(
                 case kSecEdges:    expectedStride = kStrideEdge;   break;
                 case kSecFaces:    expectedStride = kStrideFace;   break;
                 case kSecCorners:  expectedStride = kStrideCorner; break;
+                case kSecLayers:   expectedStride = 1; break;
                 default:
                     db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_VERTEX, e.type, "Unknown mpmesh section type");
                     db.flush(outDiagnostics);
@@ -335,14 +432,16 @@ PGStatus pg_mesh_decode_mpmesh(
 
         // Require all 4 core sections
         if (!seenTypes.count(kSecVertices) || !seenTypes.count(kSecEdges) ||
-            !seenTypes.count(kSecFaces) || !seenTypes.count(kSecCorners)) {
+            !seenTypes.count(kSecFaces) || !seenTypes.count(kSecCorners) ||
+            bool(seenTypes.count(kSecLayers)) != (version == 2)) {
             db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_VERTEX, 0, "Missing required section in mpmesh binary");
             db.flush(outDiagnostics);
             return PG_ERR_MALFORMED_BINARY;
         }
 
         // Safe to allocate now!
-        auto* candidate = new PGMeshOpaque();
+        auto owned = std::make_unique<PGMeshOpaque>();
+        auto* candidate = owned.get();
         std::memcpy(candidate->uuid, uuid, 16);
         candidate->nextID = std::max<uint64_t>(1, nextID);
 
@@ -397,10 +496,17 @@ PGStatus pg_mesh_decode_mpmesh(
             }
         }
 
+        for (const auto& section : sections) {
+            if (section.type == kSecLayers && !decodeLayers(data + section.offset, section.byteSize, *candidate)) {
+                db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_CORNER, 0, "Invalid mesh attributes or layer size");
+                db.flush(outDiagnostics);
+                return PG_ERR_MALFORMED_BINARY;
+            }
+        }
         candidate->rebuildTopology();
         PGStatus st = pg_mesh_validate(candidate, outDiagnostics);
         if (st == PG_OK) {
-            *outMesh = candidate;
+            *outMesh = owned.release();
             return PG_OK;
         }
 
@@ -411,12 +517,11 @@ PGStatus pg_mesh_decode_mpmesh(
             }
             if (allFinite) {
                 candidate->readOnlyPreview = true;
-                *outMesh = candidate;
+                *outMesh = owned.release();
                 return PG_ERR_NON_MANIFOLD;
             }
         }
 
-        pg_mesh_release(candidate);
         *outMesh = nullptr;
         return st;
     } catch (const std::exception& e) {

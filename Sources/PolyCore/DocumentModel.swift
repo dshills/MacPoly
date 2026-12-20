@@ -612,6 +612,14 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedString(b.wrapT.rawValue)
                 feedString(b.minFilter.rawValue)
                 feedString(b.magFilter.rawValue)
+                if let id = b.uvLayerID { feedTag("uvLayer"); feedString(String(id)) }
+                if let tiles = b.udimTiles {
+                    feedTag("udim"); feedString(String(tiles.count))
+                    for tile in tiles.keys.sorted() {
+                        feedString(String(tile))
+                        feedString(tiles[tile]!.uuidString)
+                    }
+                }
             } else {
                 feedBool(false)
             }
@@ -824,12 +832,25 @@ public struct DocumentSnapshot: Sendable, Equatable {
             switch mat.alphaMode {
             case .opaque: feedTag("opaque")
             case .mask(let c): feedTag("mask"); feedDouble(c)
+            case .blend: feedTag("blend")
             }
             feedTexture(mat.baseColorTexture)
             feedTexture(mat.metallicRoughnessTexture)
             feedTexture(mat.normalTexture)
             feedTexture(mat.occlusionTexture)
             feedTexture(mat.emissiveTexture)
+            if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
+                feedTag("closure")
+                feedDouble(mat.anisotropy)
+                feedDouble(mat.volumeDensity)
+                feedDouble(mat.hairRoughness)
+            }
+            if let graph = mat.shaderGraph {
+                feedTag("shader")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let data = try? encoder.encode(graph) { hasher.update(data: data) }
+            }
         }
 
         // Images sorted by ID

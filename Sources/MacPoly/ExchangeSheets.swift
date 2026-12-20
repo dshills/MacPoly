@@ -12,6 +12,7 @@ public struct ExchangeSheetContainerView: View {
     @Environment(\.dismiss) private var dismiss
 
     // GLB & USDZ Export state
+    @State private var useAtlas = false
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var currentPoseFrame: Int = 0
@@ -84,6 +85,15 @@ public struct ExchangeSheetContainerView: View {
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
             }
 
+            if editorState.committedSnapshot.materials.values.contains(where: {
+                $0.allTextureBindings.contains(where: { $0.udimTiles != nil })
+            }) {
+                Toggle("Combine 2 × 2 UDIMs in an export copy", isOn: $useAtlas)
+                    .onChange(of: useAtlas) { _, _ in runPreflight() }
+                    .accessibilityIdentifier("macpoly.exchange.atlas")
+                Text("Combines 1001, 1002, 1011 and 1012. Each tile may be up to 2048². The native file keeps its tiles.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if currentPose {
                 Stepper("Frozen Pose Frame: \(currentPoseFrame)", value: $currentPoseFrame, in: 0...max(10_000, editorState.activeClip?.endFrame ?? 0, editorState.currentFrame))
                     .accessibilityIdentifier("macpoly.exchange.poseFrame")
@@ -326,7 +336,15 @@ public struct ExchangeSheetContainerView: View {
     private func runPreflight() {
         errorMessage = nil
         approvedLosses.removeAll()
-        let snapshot = editorState.committedSnapshot
+        let snapshot: DocumentSnapshot
+        do {
+            let original = editorState.committedSnapshot
+            snapshot = try useAtlas ? original.atlasingUDIM2x2() : original
+        } catch {
+            preflightReport = ExchangeConversionReport(isBlocked: true)
+            errorMessage = error.localizedDescription
+            return
+        }
         switch kind {
         case .exportGLB(let currentPose):
             preflightReport = preflightGLBExport(snapshot: snapshot, options: glbOptions(currentPose: currentPose))
@@ -355,6 +373,7 @@ public struct ExchangeSheetContainerView: View {
         guard panel.runModal() == .OK, let destURL = panel.url else { return }
 
         do {
+            let snapshot = try useAtlas ? snapshot.atlasingUDIM2x2() : snapshot
             switch kind {
             case .exportGLB:
                 _ = try exportGLB(snapshot: snapshot, to: destURL, options: glbOptions(currentPose: currentPose))

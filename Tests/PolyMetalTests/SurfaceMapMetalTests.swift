@@ -1,0 +1,155 @@
+import XCTest
+import Metal
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+final class SurfaceMapMetalTests: XCTestCase {
+    private func quad(offset: Float = 0) throws -> MeshHandle {
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [SIMD3(-1, -1, 0), SIMD3(1, -1, 0), SIMD3(1, 1, 0), SIMD3(-1, 1, 0)],
+            faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+            cornerUVs: [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)]).get().mesh
+        return try mesh.addingUVLayer(name: "Tiles", coordinates: [
+            SIMD2(offset, 2), SIMD2(offset+2, 2), SIMD2(offset+2, 0), SIMD2(offset, 0)])
+    }
+
+    private func image(_ r: UInt8, _ g: UInt8, _ b: UInt8, size: Int = 8) throws -> PolyCore.ImageResource {
+        let pixels = Array(repeating: SIMD4(r,g,b,255), count: size * size).withUnsafeBytes { Array($0) }
+        let png = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: pixels, width: size, height: size, transparentBackground: true)
+        return PolyCore.ImageResource(name: "Patch", format: .png, width: size, height: size, encodedBytes: png)
+    }
+
+    private func packet(_ mesh: MeshHandle, _ material: MaterialResource, _ images: [PolyCore.ImageResource], reflected: Bool = false) -> RenderPacket {
+        let root = CollectionID()
+        let host = SceneObject(name: "Quad", collectionID: root, transform: Transform(scale: SIMD3(reflected ? -1 : 1, 1, 1)), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        let camera = SceneObject(name: "Camera", collectionID: root,
+            transform: CameraMath.cameraWorldTransform(eye: SIMD3(0, 0, 3), target: .zero),
+            kind: .camera(CameraData(projection: .orthographic(width: 2))))
+        let scene = DocumentSnapshot(rootCollectionID: root,
+            collections: [root: CollectionNode(id: root, name: "Scene", objectIDs: [host.id, camera.id])],
+            objects: [host.id: host, camera.id: camera], objectOrder: [host.id, camera.id],
+            meshes: [mesh.meshID: mesh], materials: [material.id: material],
+            images: Dictionary(uniqueKeysWithValues: images.map { ($0.id, $0) }))
+        return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
+    }
+
+    private func tiled(offset: Float = 0, missing: Bool = false, emission: Bool = false, size: Int = 8) throws -> RenderPacket {
+        let mesh = try quad(offset: offset)
+        let tiles = try [image(255,0,0, size: size), image(0,255,0, size: size), image(0,0,255, size: size), image(255,255,0, size: size)]
+        let layer = try XCTUnwrap(mesh.uvLayers.first(where: { $0.name == "Tiles" })).id
+        var table = [1002: tiles[1].id, 1011: tiles[2].id, 1012: tiles[3].id]
+        if missing { table.removeValue(forKey: 1012) }
+        let map = TextureBinding(imageID: tiles[0].id, uvLayerID: layer, udimTiles: table)
+        let primary = TextureBinding(imageID: tiles[0].id, udimTiles: table)
+        let material = MaterialResource(
+            baseColorFactor: emission ? SIMD4(0, 0, 0, 1) : .one, metallicFactor: 1, roughnessFactor: 1,
+            emissiveFactor: emission ? .one : .zero, baseColorTexture: map, metallicRoughnessTexture: map,
+            occlusionTexture: primary, emissiveTexture: emission ? map : nil)
+        return packet(mesh, material, tiles)
+    }
+
+    func testSurfaceCoverageAndColorService() throws {
+        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 96)
+        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 224)
+        for byte in 0...255 {
+            XCTAssertEqual(ColorService.linearToSRGB8(ColorService.sRGBToLinear(Float(byte) / 255)), UInt8(byte))
+        }
+        XCTAssertEqual(ColorService.sRGBToLinear(0.5), 0.214041, accuracy: 0.000001)
+        XCTAssertEqual(SurfacePreflight.tileNumber(SIMD2(9.999, 99.999)), 2000)
+        XCTAssertNil(SurfacePreflight.tileNumber(SIMD2(10, 0)))
+        XCTAssertNil(SurfacePreflight.tileNumber(SIMD2(-1, 1)))
+        XCTAssertNil(SurfacePreflight.tileNumber(SIMD2(.nan, 1)))
+        XCTAssertFalse(try tiled().diagnostics.contains { $0.code.hasPrefix("MATERIAL_") })
+        XCTAssertTrue(try tiled(missing: true).diagnostics.contains {
+            $0.code == "MATERIAL_UDIM_MISSING" && $0.message.contains("1012")
+        })
+        XCTAssertTrue(try tiled(offset: 10).diagnostics.contains { $0.code == "MATERIAL_UDIM_OUTSIDE" })
+        let patch = try image(255,255,255)
+        let mat = MaterialResource(baseColorTexture: .init(imageID: patch.id, uvLayerID: 77))
+        XCTAssertTrue(try packet(quad(), mat, [patch]).diagnostics.contains { $0.code == "MATERIAL_UV_MISSING" })
+    }
+
+    func testRasterTilesAndIndependentUVLayers() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let scene = try tiled(size: 2048)
+        let values = try renderer.renderDiagnosticLinear(packet: scene, width: 64, height: 64, mode: .unlitBaseColor)
+        XCTAssertEqual(values[16*64+16], SIMD4(1,0,0,1))
+        XCTAssertEqual(values[16*64+48], SIMD4(0,1,0,1))
+        XCTAssertEqual(values[48*64+16], SIMD4(0,0,1,1))
+        XCTAssertEqual(values[48*64+48], SIMD4(1,1,0,1))
+        let data = try renderer.renderDiagnosticLinear(packet: scene, width: 64, height: 64, mode: .unlitLinearData)
+        // AO uses the primary layer (red throughout). Roughness and metal
+        // use the second set and must vary independently across all tiles.
+        XCTAssertEqual(data[16*64+48], SIMD4(1,1,0,1))
+        XCTAssertEqual(data[48*64+16], SIMD4(1,0,1,1))
+        let missing = try renderer.renderDiagnosticLinear(packet: tiled(missing: true), width: 64, height: 64, mode: .unlitBaseColor)
+        XCTAssertEqual(missing[48*64+48], SIMD4(1,0,1,1))
+        XCTAssertTrue(renderer.cache.surfaceDiagnostics.contains { $0.contains("1012") })
+        let outside = try renderer.renderDiagnosticLinear(packet: tiled(offset: 10), width: 64, height: 64, mode: .unlitBaseColor)
+        XCTAssertEqual(outside[16*64+16], SIMD4(1,0,1,1), "U = 10 must never wrap to tile 1011")
+    }
+
+    func testSecondaryNormalMapHandednessOnReflectedObject() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let mesh = try quad()
+        let secondary = try XCTUnwrap(mesh.uvLayers.first(where: { $0.name == "Tiles" })).id
+        let flipped = try mesh.replacingUVLayer(secondary, coordinates: [SIMD2(1,1), SIMD2(0,1), SIMD2(0,0), SIMD2(1,0)])
+        let normal = try image(215,128,215)
+        let material = MaterialResource(normalTexture: .init(imageID: normal.id, uvLayerID: secondary))
+        for reflected in [false, true] {
+            let scene = packet(flipped, material, [normal], reflected: reflected)
+            let normals = try renderer.renderDiagnosticLinear(packet: scene, width: 64, height: 64, mode: .worldNormals)
+            let encoded = normals[32 * 64 + 32]
+            XCTAssertEqual(encoded.x * 2 - 1, reflected ? 0.707 : -0.707, accuracy: 0.015)
+            XCTAssertEqual(encoded.z * 2 - 1, 0.707, accuracy: 0.015)
+        }
+    }
+
+    func testPathTracerUsesPerBindingEmissiveTiles() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device)
+        let frame = try tracer.renderFrame(packet: tiled(emission: true), width: 64, height: 64,
+            settings: .init(samplesPerPixel: 4, maxBounces: 1, enableDenoiser: false), transparentBackground: true)
+        let colors = [[true,false,false], [false,true,false], [false,false,true], [true,true,false]]
+        for (i, color) in colors.enumerated() {
+            let p = ((16 + 32 * (i / 2)) * 64 + 16 + 32 * (i % 2)) * 4
+            for channel in 0..<3 {
+                XCTAssertEqual(frame.rgba8SRGBBytes[p + channel] > 128, color[channel], "Tile \(i) channel \(channel)")
+            }
+        }
+    }
+
+    func testTypedClosuresAndContinuousAlpha() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let mesh = try quad()
+        var alpha = MaterialResource(alphaMode: .blend, shaderGraph: MaterialPreset.continuous.graph())
+        let output = try renderer.renderFrame(packet: packet(mesh, alpha, []),
+            settings: .init(width: 64, height: 64, samplesPerPixel: 1, transparentBackground: true))
+        // Uniform preview of a spatial graph samples its center (U=0.5).
+        let center = (32 * 64 + 32) * 4 + 3
+        XCTAssertEqual(Int(output.rgba8SRGBBytes[center]), 128, accuracy: 1)
+        let baked = try ShaderGraphCompiler.bakeMaterial(alpha, images: [:], width: 64, height: 8)
+        let base = PolyCore.ImageResource(name: "Alpha", format: .png, width: 64, height: 8, encodedBytes: baked.baseColorPNG)
+        let data = PolyCore.ImageResource(name: "Roughness", format: .png, width: 64, height: 8, encodedBytes: baked.metallicRoughnessPNG)
+        alpha.baseColorTexture = .init(imageID: base.id)
+        alpha.metallicRoughnessTexture = .init(imageID: data.id)
+        alpha.shaderGraph?.program?.baked = true
+        let ramp = try renderer.renderFrame(packet: packet(mesh, alpha, [base, data]),
+            settings: .init(width: 64, height: 64, samplesPerPixel: 1, transparentBackground: true))
+        for x in 0..<64 {
+            let actual = Int(ramp.rgba8SRGBBytes[(32 * 64 + x) * 4 + 3])
+            XCTAssertEqual(actual, 4 * x + 2, accuracy: 1)
+        }
+        for (index, preset) in [MaterialPreset.anisotropy, .volume, .hair].enumerated() {
+            let mat = MaterialResource(shaderGraph: preset.graph())
+            let maps = try XCTUnwrap(renderer.cache.maps(packet(mesh, mat, [])))
+            let layout = try XCTUnwrap(maps.layouts.values.first)
+            XCTAssertEqual(layout.closure[index], 0.64, accuracy: 0.0001)
+        }
+    }
+}

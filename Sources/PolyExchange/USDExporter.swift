@@ -48,6 +48,7 @@ public enum USDExporter {
         let includedIDs: Set<ObjectID>
         let payloadIDs: Set<ObjectID>
         let motion: [ObjectID: [MotionSample]]
+        let materials: [MaterialID: MaterialResource]
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
@@ -170,6 +171,45 @@ public enum USDExporter {
             ))
         }
 
+        // Resolve graphs only on the export copy. Preview Surface supports a
+        // single UV domain here, with optional connected coverage and packed ORM.
+        var materials = snapshot.materials
+        var checked = Set<MaterialID>()
+        for host in packet.instances + packet.instanceBatches.map(\.prototype) where payloadIDs.contains(host.objectID) {
+            for id in host.materialSlots.compactMap({ $0 }) {
+                guard var mat = materials[id] else { continue }
+                if checked.insert(id).inserted {
+                    var conversion: [String] = []
+                    if mat.shaderGraph?.formatVersion == 2 {
+                        do {
+                            let ir = try MaterialIR.compile(material: mat)
+                            mat = ir.resolvedMaterial(from: mat)
+                            materials[id] = mat
+                            conversion = ir.approximations
+                        } catch {
+                            errors.append(.init(code: "exchange.usd.graph", severity: .error,
+                                                message: error.localizedDescription, targetEntity: id.uuidString))
+                        }
+                    }
+                    if mat.anisotropy > 0 || mat.subsurfaceFactor > 0 || mat.transmissionFactor > 0 ||
+                        mat.volumeDensity > 0 || mat.hairRoughness > 0 {
+                        conversion.append("Preview Surface approximates directional, scattering or transmissive lobes.")
+                    }
+                    if !conversion.isEmpty {
+                        losses.append(.init(code: .materials, message: conversion.joined(separator: " "), affectedEntities: [mat.name]))
+                    }
+                }
+                let renderLayer = packet.meshes[host.contentKey]?.meshHandle.renderUVLayerID
+                let bindings = [mat.baseColorTexture, mat.normalTexture, mat.metallicRoughnessTexture,
+                                mat.emissiveTexture, mat.occlusionTexture].compactMap { $0 }
+                if bindings.contains(where: { $0.udimTiles != nil || ($0.uvLayerID != nil && $0.uvLayerID != renderLayer) }) {
+                    errors.append(.init(code: "exchange.usd.map", severity: .error,
+                        message: "Material '\(mat.name)' needs more than the single render UV map supported by this USD profile.",
+                        targetEntity: id.uuidString, suggestedAction: "Bake or atlas the maps on a separate export copy."))
+                }
+            }
+        }
+
         // Check for corrupt/missing referenced images
         for imgID in snapshot.referencedImages() {
             if let img = snapshot.images[imgID], img.isMissingOrCorrupt {
@@ -198,7 +238,7 @@ public enum USDExporter {
             warnings: warnings, errors: errors)
         let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clipID, tick: packet.evaluatedTick)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion))
+                                  payloadIDs: payloadIDs, motion: motion, materials: materials))
     }
 
     public static func exportUSDA(
@@ -214,6 +254,8 @@ public enum USDExporter {
             throw ExchangeError.unapprovedLosses(unapproved, report)
         }
 
+        var snapshot = snapshot
+        snapshot.materials = plan.materials
         let restPacket = plan.packet
         let includedObjectIDs = plan.includedIDs
 
@@ -294,6 +336,7 @@ public enum USDExporter {
                 let tintName = uniqueUSDIdentifier("Tint_\(tinted.count)", used: &usedMatNames, fallback: "Tint")
                 var material = base ?? MaterialResource(baseColorFactor: .one)
                 material.baseColorFactor *= SIMD4<Double>(p.color)
+                if p.color.w < 1 && material.alphaMode.isOpaque { material.alphaMode = .blend }
                 tintNames[tint] = tintName
                 tinted.append((tintName, material))
             }
@@ -442,19 +485,40 @@ public enum USDExporter {
             hasBaseColorTex = true
         }
 
-        if hasBaseColorTex {
+        var packedPath: String?
+        if let texture = mat.metallicRoughnessTexture, let image = images[texture.imageID],
+           !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty {
+            let path = "textures/\(image.sha256).\(image.format.fileExtension)"
+            texturesOut[path] = image.encodedBytes
+            packedPath = path
+        }
+        if hasBaseColorTex || packedPath != nil {
             lines.append("            def Shader \"STReader\"")
             lines.append("            {")
             lines.append("                uniform token info:id = \"UsdPrimvarReader_float2\"")
             lines.append("                token inputs:varname = \"st\"")
             lines.append("                float2 outputs:result")
             lines.append("            }")
+        }
+        if let path = packedPath {
+            lines.append("            def Shader \"PackedTexture\"")
+            lines.append("            {")
+            lines.append("                uniform token info:id = \"UsdUVTexture\"")
+            lines.append("                asset inputs:file = @\(path)@")
+            lines.append("                float2 inputs:st.connect = <\(basePath)/STReader.outputs:result>")
+            lines.append("                token inputs:sourceColorSpace = \"raw\"")
+            lines.append("                float4 inputs:scale = (1, \(fmt(mat.roughnessFactor)), \(fmt(mat.metallicFactor)), 1)")
+            lines.append("                float outputs:g")
+            lines.append("                float outputs:b")
+            lines.append("            }")
+        }
+        if hasBaseColorTex {
             lines.append("            def Shader \"DiffuseTexture\"")
             lines.append("            {")
             lines.append("                uniform token info:id = \"UsdUVTexture\"")
             lines.append("                asset inputs:file = @\(baseColorTexPath)@")
             let factor = mat.baseColorFactor
-            lines.append("                float4 inputs:scale = (\(fmt(factor.x)), \(fmt(factor.y)), \(fmt(factor.z)), \(fmt(factor.w)))")
+            lines.append("                float4 inputs:scale = (\(fmt(factor.x)), \(fmt(factor.y)), \(fmt(factor.z)), \(fmt(factor.w * (1 - mat.transmissionFactor))))")
             lines.append("                float2 inputs:st.connect = <\(basePath)/STReader.outputs:result>")
             lines.append("                token inputs:sourceColorSpace = \"sRGB\"")
             lines.append("                token inputs:wrapS = \"repeat\"")
@@ -472,8 +536,13 @@ public enum USDExporter {
         } else {
             lines.append("                color3f inputs:diffuseColor = (\(fmt(mat.baseColorFactor.x)), \(fmt(mat.baseColorFactor.y)), \(fmt(mat.baseColorFactor.z)))")
         }
-        lines.append("                float inputs:metallic = \(fmt(mat.metallicFactor))")
-        lines.append("                float inputs:roughness = \(fmt(mat.roughnessFactor))")
+        if packedPath != nil {
+            lines.append("                float inputs:metallic.connect = <\(basePath)/PackedTexture.outputs:b>")
+            lines.append("                float inputs:roughness.connect = <\(basePath)/PackedTexture.outputs:g>")
+        } else {
+            lines.append("                float inputs:metallic = \(fmt(mat.metallicFactor))")
+            lines.append("                float inputs:roughness = \(fmt(mat.roughnessFactor))")
+        }
         if mat.clearcoatFactor > 1e-6 {
             lines.append("                float inputs:clearcoat = \(fmt(mat.clearcoatFactor))")
             lines.append("                float inputs:clearcoatRoughness = \(fmt(mat.clearcoatRoughness))")
@@ -482,7 +551,11 @@ public enum USDExporter {
             lines.append("                color3f inputs:emissiveColor = (\(fmt(mat.emissiveFactor.x)), \(fmt(mat.emissiveFactor.y)), \(fmt(mat.emissiveFactor.z)))")
         }
         let opacity = max(0.0, min(1.0, mat.baseColorFactor.w * (1.0 - mat.transmissionFactor)))
-        lines.append("                float inputs:opacity = \(fmt(opacity))")
+        if hasBaseColorTex && !mat.alphaMode.isOpaque {
+            lines.append("                float inputs:opacity.connect = <\(basePath)/DiffuseTexture.outputs:a>")
+        } else {
+            lines.append("                float inputs:opacity = \(fmt(opacity))")
+        }
         if case .mask(let cutoff) = mat.alphaMode {
             lines.append("                float inputs:opacityThreshold = \(fmt(cutoff))")
         }

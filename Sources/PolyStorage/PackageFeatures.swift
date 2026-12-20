@@ -6,6 +6,8 @@ import PolyGeometry
 /// Registered package features are independent of the application marketing version.
 /// An operation that introduces a required feature must keep a fallback and opt in here.
 public enum PackageFeature: String, CaseIterable, Sendable {
+    case materialPrograms = "material-programs.v2"
+    case surfaceLayers = "surface-layers.v1"
     case geometryFields = "geometry-fields.v2"
     case sceneLayout = "scene-layout.v1"
     case surfaceModifiers = "surface-modifiers.v1"
@@ -15,6 +17,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
+        case .materialPrograms, .surfaceLayers: return "1.5.0"
         case .geometryFields: return "1.4.0"
         case .geometrySources, .surfaceModifiers, .sceneLayout: return "1.3.0"
         case .extendedModifiers: return "1.2.0"
@@ -24,6 +27,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
+        case .surfaceLayers: return "Preserve corner layers, texture map identities and UDIM tile assignments."
         case .geometryFields: return "Evaluate typed geometry fields and shared instance graphs."
         case .sceneLayout: return "Preserve scene membership, collection instances and layer visibility."
         case .surfaceModifiers: return "Evaluate surface-dependent modifiers."
@@ -54,6 +59,24 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        var layers = snapshot.meshes.values.contains(where: \.hasCustomLayers)
+        var typedMaterials = false
+        for material in snapshot.materials.values {
+            try material.validateSurface()
+            if material.shaderGraph?.formatVersion == 2 || material.alphaMode == .blend ||
+                material.anisotropy != 0 || material.volumeDensity != 0 || material.hairRoughness != 0 {
+                typedMaterials = true
+            }
+            if material.allTextureBindings.contains(where: { $0.uvLayerID != nil || $0.udimTiles != nil }) {
+                layers = true
+            }
+            for id in material.referencedImageIDs where snapshot.images[id] == nil {
+                throw StorageError.schemaValidationFailed(member: "materials/\(material.id.uuidString).json",
+                    detail: "Missing bound image \(id.uuidString).")
+            }
+        }
+        if layers { features.append(.surfaceLayers) }
+        if typedMaterials { features.append(.materialPrograms) }
         var typedGraph = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {

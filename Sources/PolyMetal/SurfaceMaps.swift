@@ -1,0 +1,167 @@
+import Foundation
+import Metal
+import simd
+import PolyCore
+import PolyEvaluation
+
+/// Shared shader ABI for raster, picking, shadow and path tracing. Each map
+/// stores the per-vertex UV offset, the first tile index, the tile count and
+/// the single-image slice. A sentinel offset uses the native render UV.
+struct SurfaceMapUniforms: Sendable {
+    static let empty = SIMD4<UInt32>(.max, 0, 0, .max)
+    var base = empty
+    var normal = empty
+    var combined = empty
+    var emission = empty
+    var occlusion = empty
+    var closure = SIMD4<Float>.zero
+}
+
+enum MapRole: Int, CaseIterable {
+    case base, normal, combined, emission, occlusion
+
+    var srgb: Bool { self == .base || self == .emission }
+
+    func binding(_ material: MaterialResource) -> TextureBinding? {
+        switch self {
+        case .base: material.baseColorTexture
+        case .normal: material.normalTexture
+        case .combined: material.metallicRoughnessTexture
+        case .emission: material.emissiveTexture
+        case .occlusion: material.occlusionTexture
+        }
+    }
+}
+
+struct SurfaceKey: Hashable {
+    let hash: String
+    let material: MaterialID
+}
+
+private struct CoordinateKey: Hashable {
+    let hash: String
+    let layer: UInt32
+}
+
+/// Each mesh/layer is uploaded once even when multiple materials choose the
+/// same UV set. All placements use the prototype's corner data.
+final class SurfaceMaps: @unchecked Sendable {
+    let packetIdentity: UUID
+    let materials: [MaterialID: MaterialResource]
+    let layouts: [SurfaceKey: SurfaceMapUniforms]
+    let coordinates: (any MTLBuffer)?
+    let tileTable: (any MTLBuffer)?
+    let textures: [any MTLTexture]
+    let warnings: [String]
+    let hasBlend: Bool
+
+    init(packet: RenderPacket, cache: GPUResourceCache) throws {
+        packetIdentity = packet.packetIdentity
+        var resolved = packet.materials
+        var warnings = Set(packet.diagnostics.filter { $0.code.hasPrefix("MATERIAL_") }.map(\.message))
+        var used: [SurfaceKey: EvaluatedRenderMesh] = [:]
+        func include(_ instance: RenderInstance) {
+            guard let mesh = packet.meshes[instance.contentKey] else { return }
+            for case let id? in instance.materialSlots {
+                used[SurfaceKey(hash: mesh.evaluatedMeshHash, material: id)] = mesh
+            }
+        }
+        for host in packet.instances { include(host) }
+        for batch in packet.instanceBatches { include(batch.prototype) }
+        var images = Array(repeating: [ImageResource](), count: MapRole.allCases.count)
+        var slices = Array(repeating: [String: UInt32](), count: MapRole.allCases.count)
+        var records: [MaterialID: SurfaceMapUniforms] = [:]
+        var tiles: [SIMD2<UInt32>] = []
+        var blend = false
+        for id in Set(used.keys.map(\.material)).sorted() {
+            guard var mat = resolved[id] else { continue }
+            if mat.shaderGraph?.formatVersion == 2 {
+                let ir = try MaterialIR.compile(material: mat)
+                mat = ir.resolvedMaterial(from: mat)
+                resolved[id] = mat
+                for message in ir.approximations { warnings.insert("\(mat.name): \(message)") }
+            }
+            if case .blend = mat.alphaMode { blend = true }
+            func map(_ role: MapRole) throws -> SIMD4<UInt32> {
+                guard let binding = role.binding(mat) else { return SurfaceMapUniforms.empty }
+                func slice(_ imageID: ImageID, tile: Int) throws -> UInt32 {
+                    guard let image = packet.images[imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+                        warnings.insert("\(mat.name) is missing image data for tile \(tile).")
+                        return .max
+                    }
+                    let index = role.rawValue
+                    if let previous = slices[index][image.sha256] { return previous }
+                    guard images[index].count < 2048 else {
+                        throw PolyMetalError.unsupportedFeature("A texture role exceeds the 2048-slice Metal array limit.")
+                    }
+                    let next = UInt32(images[index].count)
+                    images[index].append(image)
+                    slices[index][image.sha256] = next
+                    return next
+                }
+                if var table = binding.udimTiles {
+                    table[1001] = binding.imageID
+                    let offset = UInt32(tiles.count)
+                    for number in table.keys.sorted() {
+                        guard (1001...2000).contains(number), let image = table[number] else {
+                            throw PolyMetalError.unsupportedFeature("UDIM \(number) lies outside the 10 × 100 tile grid.")
+                        }
+                        tiles.append(SIMD2(UInt32(number), try slice(image, tile: number)))
+                    }
+                    return SIMD4(.max, offset, UInt32(table.count), .max)
+                }
+                return SIMD4(.max, 0, 0, try slice(binding.imageID, tile: 1001))
+            }
+            var layout = SurfaceMapUniforms()
+            layout.base = try map(.base)
+            layout.normal = try map(.normal)
+            layout.combined = try map(.combined)
+            layout.emission = try map(.emission)
+            layout.occlusion = try map(.occlusion)
+            layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
+            records[id] = layout
+        }
+
+        var packed: [SIMD2<Float>] = []
+        var offsets = [CoordinateKey: UInt32]()
+        var layouts: [SurfaceKey: SurfaceMapUniforms] = [:]
+        for (key, mesh) in used {
+            guard let mat = resolved[key.material], var layout = records[key.material] else { continue }
+            func offset(_ binding: TextureBinding?) throws -> UInt32 {
+                guard let layer = binding?.uvLayerID, layer != mesh.meshHandle.renderUVLayerID else { return .max }
+                let stream = CoordinateKey(hash: key.hash, layer: layer)
+                if let index = offsets[stream] { return index }
+                guard let values = mesh.meshHandle.uvCoordinates(layerID: layer),
+                      values.count == mesh.displayMesh.vertexCount else {
+                    warnings.insert("\(mat.name) references missing UV layer \(layer).")
+                    return UInt32.max - 1
+                }
+                guard values.count <= Int(UInt32.max) - 2 - packed.count,
+                      packed.count + values.count <= cache.device.maxBufferLength / MemoryLayout<SIMD2<Float>>.stride else {
+                    throw PolyMetalError.unsupportedFeature("UV layers exceed the device buffer limit.")
+                }
+                let start = UInt32(packed.count)
+                offsets[stream] = start
+                packed.append(contentsOf: values)
+                return start
+            }
+            layout.base.x = try offset(mat.baseColorTexture)
+            layout.normal.x = try offset(mat.normalTexture)
+            layout.combined.x = try offset(mat.metallicRoughnessTexture)
+            layout.emission.x = try offset(mat.emissiveTexture)
+            layout.occlusion.x = try offset(mat.occlusionTexture)
+            layouts[key] = layout
+        }
+        self.layouts = layouts
+        self.materials = resolved
+        self.warnings = warnings.sorted()
+        hasBlend = blend
+        coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
+        tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")
+        textures = try MapRole.allCases.map { role in
+            try cache.mapArray(images[role.rawValue], srgb: role.srgb)
+        }
+    }
+
+    func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }
+}

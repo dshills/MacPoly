@@ -326,6 +326,30 @@ PGStatus pg_bake_high_to_low(
     PGByteBuffer* outRGBA8,
     PGDiagnosticList* outDiagnostics
 ) {
+    return pg_bake_udim(lowPolyMesh, highPolyMesh, highToLowTransform, mapType, width, height,
+                        cageDistance, aoSampleCount, marginPixels, 1001, nullptr, true, nullptr,
+                        outRGBA8, outDiagnostics);
+}
+
+PGStatus pg_bake_udim(
+    PGMeshRef lowPolyMesh,
+    PGMeshRef highPolyMesh,
+    PGMat4d highToLowTransform,
+    PGBakeMapType mapType,
+    uint32_t width,
+    uint32_t height,
+    double cageDistance,
+    uint32_t aoSampleCount,
+    uint32_t marginPixels,
+    uint32_t tile,
+    PGMeshRef cage,
+    bool closestFallback,
+    PGBakeCoverage* coverage,
+    PGByteBuffer* outRGBA8,
+    PGDiagnosticList* outDiagnostics
+) {
+    PGBakeCoverage stats{};
+    if (coverage) *coverage = stats;
     if (outRGBA8) {
         outRGBA8->data = nullptr;
         outRGBA8->size = 0;
@@ -337,7 +361,7 @@ PGStatus pg_bake_high_to_low(
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
-    if (width == 0 || height == 0 || width > 8192 || height > 8192) {
+    if (tile < 1001 || tile > 2000 || width == 0 || height == 0 || width > 8192 || height > 8192) {
         DiagBuilder db;
         db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Invalid bake texture dimensions");
         db.flush(outDiagnostics);
@@ -367,6 +391,30 @@ PGStatus pg_bake_high_to_low(
             ~DisplayGuard() { pg_display_mesh_release(ptr); }
         } dmGuard{lowDM};
 
+        const double offsetU = (tile - 1001) % 10;
+        const double offsetV = (tile - 1001) / 10;
+        std::vector<PGVec3d> cagePoints;
+        if (cage) {
+            auto rejectCage = [&] {
+                DiagBuilder db;
+                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Cage topology must match target face order and vertex IDs");
+                db.flush(outDiagnostics);
+                return PG_ERR_INVALID_ARGUMENT;
+            };
+            if (cage->faces.size() != lowPolyMesh->faces.size() ||
+                cage->vertices.size() != lowPolyMesh->vertices.size() ||
+                cage->corners.size() != lowPolyMesh->corners.size()) return rejectCage();
+            for (size_t i = 0; i < cage->faces.size(); ++i)
+                if (cage->faces[i].cornerCount != lowPolyMesh->faces[i].cornerCount ||
+                    cage->faces[i].cornerStart != lowPolyMesh->faces[i].cornerStart) return rejectCage();
+            for (size_t i = 0; i < cage->corners.size(); ++i) {
+                const auto id = cage->corners[i].vertexID;
+                const auto vi = cage->vertIndex.find(id);
+                if (id != lowPolyMesh->corners[i].vertexID || vi == cage->vertIndex.end()) return rejectCage();
+                cagePoints.push_back(cage->vertices[vi->second].position);
+            }
+        }
+
         // 2. Transform high-poly mesh into low-poly local space, compute smooth normals & vertex curvature
         const size_t hVertCount = highPolyMesh->vertices.size();
         std::vector<PGVec3d> highPos(hVertCount);
@@ -379,7 +427,7 @@ PGStatus pg_bake_high_to_low(
         std::vector<PGVec3d> highNormals(hVertCount, {0.0, 1.0, 0.0});
         for (size_t i = 0; i < hVertCount; ++i) {
             PGVec3d tn = applyMat3RowMajor(normMat, highRawNormals[i]);
-            if (flipWinding) tn = neg(tn);
+            // Inverse transpose already preserves the outward normal under reflection.
             PGVec3d nn = normalize(tn);
             if (lengthSq(nn) > 0.5) highNormals[i] = nn;
         }
@@ -443,7 +491,7 @@ PGStatus pg_bake_high_to_low(
                 if (lengthSq(tn) < 0.5) continue;
                 HighTri ht{};
                 ht.v[0] = i0; ht.v[1] = i1; ht.v[2] = i2;
-                ht.faceNormal = tn;
+                ht.faceNormal = flipWinding ? neg(tn) : tn;
                 ht.bounds.expand(p0); ht.bounds.expand(p1); ht.bounds.expand(p2);
                 ht.centroid = mul(add(add(p0, p1), p2), 1.0 / 3.0);
                 highTris.push_back(ht);
@@ -505,8 +553,12 @@ PGStatus pg_bake_high_to_low(
             Vec2d uv1{static_cast<double>(dv1.uv.x), static_cast<double>(dv1.uv.y)};
             Vec2d uv2{static_cast<double>(dv2.uv.x), static_cast<double>(dv2.uv.y)};
 
+            for (auto* uv : {&uv0, &uv1, &uv2}) {
+                uv->x -= offsetU;
+                uv->y -= offsetV;
+            }
             double area2 = edgeFn(uv0, uv1, uv2);
-            if (std::abs(area2) <= 1e-12) continue;
+            if (!std::isfinite(area2) || std::abs(area2) <= 1e-12) { ++stats.degenerateTriangles; continue; }
             double invArea = 1.0 / area2;
 
             double minU = std::min({uv0.x, uv1.x, uv2.x});
@@ -514,6 +566,9 @@ PGStatus pg_bake_high_to_low(
             double minV = std::min({uv0.y, uv1.y, uv2.y});
             double maxV = std::max({uv0.y, uv1.y, uv2.y});
 
+            if (minU > 1 || maxU < 0 || minV > 1 || maxV < 0) continue;
+            minU = std::max(0., minU); maxU = std::min(1., maxU);
+            minV = std::max(0., minV); maxV = std::min(1., maxV);
             int x0 = std::max(0, static_cast<int>(std::floor(minU * width)) - 1);
             int x1 = std::min(static_cast<int>(width) - 1, static_cast<int>(std::ceil(maxU * width)) + 1);
             int y0 = std::max(0, static_cast<int>(std::floor(minV * height)) - 1);
@@ -536,7 +591,16 @@ PGStatus pg_bake_high_to_low(
                     double w0 = edgeFn(uv1, uv2, q) * invArea;
                     double w1 = edgeFn(uv2, uv0, q) * invArea;
                     double w2 = edgeFn(uv0, uv1, q) * invArea;
-                    if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+                    if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
+                    const size_t idx = static_cast<size_t>(py) * width + static_cast<size_t>(px);
+                    const bool interior = std::min({w0,w1,w2}) > 1e-9;
+                    // Shared edge samples are owned once. Count only overlapping interiors.
+                    if (covered[idx]) {
+                        if (interior && covered[idx] == 2) { ++stats.overlappingPixels; covered[idx] = 3; }
+                        continue;
+                    }
+                    ++stats.coveredPixels;
+                    covered[idx] = interior ? 2 : 1;
 
                     // Clamp slightly outside edge samples back onto triangle
                     w0 = std::max(0.0, w0);
@@ -561,14 +625,27 @@ PGStatus pg_bake_high_to_low(
                     double parity = (w0 * par0 + w1 * par1 + w2 * par2) >= 0.0 ? 1.0 : -1.0;
                     PGVec3d B = mul(cross(N, T), parity);
 
-                    // Query high-poly surface along cage ray, with closest-point fallback
-                    BakeHit hit = bvh.raycastCage(P, N, cageDistance);
-                    if (!hit.hit) {
-                        hit = bvh.closestPoint(P, cageDistance * 2.0);
+                    PGVec3d projection = N;
+                    double reach = cageDistance;
+                    if (cage) {
+                        PGVec3d C = add(add(mul(cagePoints.at(dIndices[ti]), w0),
+                                           mul(cagePoints.at(dIndices[ti + 1]), w1)),
+                                       mul(cagePoints.at(dIndices[ti + 2]), w2));
+                        const PGVec3d direction = sub(C, P);
+                        reach = std::sqrt(lengthSq(direction));
+                        projection = normalize(direction);
                     }
-
-                    size_t idx = static_cast<size_t>(py) * width + static_cast<size_t>(px);
-                    covered[idx] = 1;
+                    BakeHit hit{};
+                    if (reach > 1e-7 && dot(projection, N) > 0)
+                        hit = bvh.raycastCage(P, projection, reach);
+                    if (!hit.hit && closestFallback) {
+                        hit = bvh.closestPoint(P, cageDistance * 2.0);
+                        if (hit.hit) ++stats.fallbackPixels;
+                    }
+                    if (!hit.hit) {
+                        ++stats.missedPixels;
+                        continue;
+                    }
 
                     uint8_t r = bgR, g = bgG, b = bgB;
 
@@ -712,6 +789,7 @@ PGStatus pg_bake_high_to_low(
 
                 for (size_t fi = 0; fi < frontier.size(); ++fi) {
                     uint32_t idx = frontier[fi];
+                    ++stats.marginPixels;
                     covered[idx] = 1;
                     pixels[idx * 4 + 0] = layerColors[fi][0];
                     pixels[idx * 4 + 1] = layerColors[fi][1];
@@ -746,6 +824,7 @@ PGStatus pg_bake_high_to_low(
         std::memcpy(outBuf, pixels.data(), pixels.size());
         outRGBA8->data = outBuf;
         outRGBA8->size = pixels.size();
+        if (coverage) *coverage = stats;
         return PG_OK;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);

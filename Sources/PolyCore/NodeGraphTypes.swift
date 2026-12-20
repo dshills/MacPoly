@@ -338,21 +338,29 @@ public struct ShaderNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var nodes: [ShaderNode]
     public var links: [NodeLink]
+    /// V1 uses the original untyped graph. V2 has one typed source of truth.
+    public var program: MaterialProgram?
+    public var formatVersion: Int { program == nil ? 1 : 2 }
 
     public init(
         id: NodeGraphID = NodeGraphID(),
         name: String = "Shader Nodes",
         nodes: [ShaderNode] = [],
-        links: [NodeLink] = []
+        links: [NodeLink] = [],
+        program: MaterialProgram? = nil
     ) {
         self.id = id
         self.name = name
         self.nodes = nodes
         self.links = links
+        self.program = program
     }
 
     public func topologicalOrder() -> Result<[NodeID], NodeGraphCycleError> {
-        NodeGraphTopology.topologicalOrder(
+        guard nodes.count <= 4096, links.count <= 16384, Set(nodes.map(\.id)).count == nodes.count else {
+            return .failure(NodeGraphCycleError(cycleNodeIDs: [], cyclePorts: [], message: "Duplicate or excessive shader nodes."))
+        }
+        return NodeGraphTopology.topologicalOrder(
             nodeIDs: nodes.map(\.id),
             nodeNames: Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0.name) }),
             links: links

@@ -897,7 +897,7 @@ PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
     try {
         // Share immutable derived topology (vertIndex/edgeIndex/cornerVert/cornerTwin/adjacency)
         // with zero hash-map allocations — ~40x faster on 50k+ triangle interactive edits & sculpting!
-        auto* c = new PGMeshOpaque(mesh->sharedTopo);
+        auto c = std::make_unique<PGMeshOpaque>(mesh->sharedTopo);
         std::memcpy(c->uuid, mesh->uuid, 16);
         c->nextID = mesh->nextID;
         c->readOnlyPreview = mesh->readOnlyPreview;
@@ -905,9 +905,10 @@ PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
         c->edges = mesh->edges;
         c->faces = mesh->faces;
         c->corners = mesh->corners;
+        c->layers = mesh->layers;
         c->cachedBounds = mesh->cachedBounds;
         c->tolerance = mesh->tolerance;
-        return c;
+        return c.release();
     } catch (...) {
         return nullptr;
     }
@@ -1082,6 +1083,12 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             if (firstError == PG_OK) firstError = code;
             db.add(code, domain, elemID, val, lim, msg);
         };
+
+        if (mesh->layers && !mesh->layers->valid(mesh->corners.size())) {
+            db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_CORNER, 0, "Invalid or incomplete mesh layer data");
+            db.flush(outDiagnostics);
+            return PG_ERR_TOPOLOGY_INVARIANT;
+        }
 
         // 1. Check vertices: finite positions/mask, unique non-zero IDs
         std::unordered_set<uint64_t> allIDs;
@@ -1548,6 +1555,17 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
         if (mesh->faces[i - 1].id > mesh->faces[i].id) { fSorted = false; break; }
     }
     sha.updateU64(fCount);
+    if (mesh->layers) {
+        for (const auto* list : {&mesh->layers->uv, &mesh->layers->color}) {
+            sha.updateU32(list->next); sha.updateU32(list->active); sha.updateU32(list->render);
+            sha.updateU32(static_cast<uint32_t>(list->maps.size()));
+            for (const auto& layer : list->maps) {
+                sha.updateU32(layer.id);
+                sha.updateU32(static_cast<uint32_t>(layer.name.size()));
+                sha.update(layer.name.data(), layer.name.size());
+            }
+        }
+    }
     auto hashFace = [&](const PGFaceRecord& f) {
         sha.updateU64(f.id);
         sha.updateU32(f.cornerCount);
@@ -1565,6 +1583,21 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
                 sha.updateF32(c.splitNormal.y);
                 sha.updateF32(c.splitNormal.z);
                 sha.updateU32(c.flags);
+                if (mesh->layers) {
+                    const size_t i = f.cornerStart + k;
+                    for (const auto& layer : mesh->layers->uv.maps) if (layer.data) {
+                        if (i >= layer.data->uv.size()) continue;
+                        const auto& uv = layer.data->uv[i];
+                        sha.updateF32(uv.x); sha.updateF32(uv.y);
+                        sha.updateU32(layer.data->flags[i]);
+                    }
+                    for (const auto& layer : mesh->layers->color.maps) {
+                        if (i >= layer.data->color.size()) continue;
+                        const auto& rgba = layer.data->color[i];
+                        sha.updateF32(rgba.x); sha.updateF32(rgba.y);
+                        sha.updateF32(rgba.z); sha.updateF32(rgba.w);
+                    }
+                }
             }
         }
     };
@@ -1694,6 +1727,8 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
     PGTraceSpan trace("Mesh.display");
     if (!mesh) return nullptr;
     try {
+        if (mesh->layers && !mesh->layers->valid(mesh->corners.size())) return nullptr;
+        const PGVec2f* renderUV = mesh->layers ? mesh->layers->renderUV() : nullptr;
         auto* dm = new PGDisplayMeshOpaque();
         if (mesh->faces.empty()) return dm;
 
@@ -1958,9 +1993,9 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                 const PGVec3d& p0 = vertsData[v0].position;
                 const PGVec3d& p1 = vertsData[v1].position;
                 const PGVec3d& p2 = vertsData[v2].position;
-                const PGVec2f& w0 = mesh->corners[c0].uv;
-                const PGVec2f& w1 = mesh->corners[c1].uv;
-                const PGVec2f& w2 = mesh->corners[c2].uv;
+                const PGVec2f& w0 = renderUV ? renderUV[c0] : mesh->corners[c0].uv;
+                const PGVec2f& w1 = renderUV ? renderUV[c1] : mesh->corners[c1].uv;
+                const PGVec2f& w2 = renderUV ? renderUV[c2] : mesh->corners[c2].uv;
 
                 PGVec3d e1 = sub(p1, p0);
                 PGVec3d e2 = sub(p2, p0);
@@ -2025,7 +2060,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                     static_cast<float>(orthoT.z),
                     parity
                 };
-                dv.uv = c.uv;
+                dv.uv = renderUV ? renderUV[ci] : c.uv;
                 dv.vertexID = c.vertexID;
                 dv.faceID = (fi != kInvalidIdx) ? facesData[fi].id : 0;
                 dv.materialSlot = (fi != kInvalidIdx) ? facesData[fi].materialSlot : 0;
@@ -2166,6 +2201,7 @@ PGStatus pg_mesh_commit_triangulate(
 
         uint64_t nextID = mesh->nextID;
         std::vector<FaceSpec> newFaces;
+        std::vector<uint32_t> source;
         newFaces.reserve(mesh->faces.size() * 2);
 
         std::vector<PGVec3d> fPts;
@@ -2184,6 +2220,7 @@ PGStatus pg_mesh_commit_triangulate(
                     fs.splitNormals.push_back(c.splitNormal);
                     fs.cornerFlags.push_back(c.flags);
                     fs.cornerIDs.push_back(c.id);
+                    if (mesh->layers) source.push_back(f.cornerStart + k);
                 }
                 newFaces.push_back(std::move(fs));
                 continue;
@@ -2210,6 +2247,7 @@ PGStatus pg_mesh_commit_triangulate(
                     fs.splitNormals.push_back(c.splitNormal);
                     fs.cornerFlags.push_back(c.flags);
                     fs.cornerIDs.push_back(nextID++);
+                    if (mesh->layers) source.push_back(f.cornerStart + lt[j]);
                 }
                 remap.faceRemaps.push_back({f.id, fs.id});
                 remap.createdFaces.push_back(fs.id);
@@ -2218,7 +2256,10 @@ PGStatus pg_mesh_commit_triangulate(
         }
 
         auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, mesh->vertices, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> owned(candidate);
+        if (mesh->layers && !mesh->layers->withinBudget(source.size())) return PG_ERR_LIMIT_EXCEEDED;
+        transferMapLayers(*mesh, *candidate, source);
+        PGStatus st = validateAndPublish(owned.release(), outMesh, outDiagnostics);
         if (st == PG_OK) {
             remap.flush(outRemap);
         }

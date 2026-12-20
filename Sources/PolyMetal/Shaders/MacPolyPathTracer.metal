@@ -43,7 +43,50 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
     return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
 }
 
-// Packed PBR 2.0 material (112 bytes, 16-byte aligned)
+// Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
+// UDIM coordinates are validated per axis before calculating a tile number.
+struct SurfaceMapUniforms {
+    uint4 base, normal, combined, emission, occlusion;
+    float4 closure;
+};
+
+inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
+    return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
+}
+
+inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, float2 uv,
+                               uint4 binding, device const uint2* tiles) {
+    uint slice = binding.w;
+    if (binding.z != 0u) {
+        if (!(uv.x >= 0 && uv.x < 10 && uv.y >= 0 && uv.y < 100)) return float4(1, 0, 1, 1);
+        uint tile = 1001u + uint(uv.x) + uint(uv.y) * 10u;
+        uint a = binding.y, b = binding.y + binding.z;
+        while (a < b) {
+            uint m = (a + b) / 2u;
+            uint2 entry = tiles[m];
+            if (entry.x < tile) a = m + 1u;
+            else if (entry.x > tile) b = m;
+            else { slice = entry.y; break; }
+        }
+        float2 border = 0.5f / float2(image.get_width(), image.get_height());
+        uv = clamp(fract(uv), border, 1.0f - border);
+    }
+    if (binding.x == 0xfffffffeu || slice == 0xffffffffu) return float4(1, 0, 1, 1);
+    return image.sample(state, uv, slice, level(0.0f));
+}
+
+inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent,
+                                 float3 halfVector, float roughness, float anisotropy) {
+    float stretch = sqrt(max(0.1f, 1.0f - 0.9f * saturate(anisotropy)));
+    float ax = max(0.0025f, roughness * roughness / stretch);
+    float ay = max(0.0025f, roughness * roughness * stretch);
+    float3 projected = float3(dot(tangent, halfVector) / ax, dot(bitangent, halfVector) / ay,
+                              dot(normal, halfVector));
+    float squared = max(dot(projected, projected), 1e-6f);
+    return 1.0f / (M_PI_F * ax * ay * squared * squared);
+}
+
+constant uint kPTBlend = 1u << 2;
 struct PTMaterial {
     float4 baseColor;                // rgb = linear base color, a = alpha
     float4 emissiveAndCutoff;        // rgb = linear emissive, w = alphaCutoff
@@ -59,6 +102,7 @@ struct PTMaterial {
     float  dispersion;               // V3.1 spectral optical dispersion strength [0..1]
     float  iridescenceFactor;        // V3.4 physical thin-film iridescence strength [0..1]
     float  iridescenceThicknessNM;   // V3.4 thin-film thickness in nanometers [100..1200]
+    SurfaceMapUniforms maps;
 };
 
 // Matches LightUniform in ShaderTypes.swift (64 bytes)
@@ -359,7 +403,9 @@ inline float3 evaluateDirectBRDF(
     float3 sheenColor,
     float sheenRoughness,
     float iridescenceFactor,
-    float iridescenceThicknessNM
+    float iridescenceThicknessNM,
+    float3 tangent,
+    float anisotropy
 ) {
     float NdotV = max(dot(N, V), 1e-4f);
     float NdotL = max(dot(N, L), 0.0f);
@@ -380,7 +426,9 @@ inline float3 evaluateDirectBRDF(
         F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridescenceFactor);
     }
 
-    float D = ptDistributionGGX(NdotH, alpha);
+    float D = anisotropy > 0.0f
+        ? surfaceDistribution(N, tangent, cross(N, tangent), H, roughness, anisotropy)
+        : ptDistributionGGX(NdotH, alpha);
     float G = ptSmithG2GGX(NdotV, NdotL, alpha);
     float3 F = ptFresnelSchlick(HdotV, F0);
 
@@ -499,6 +547,8 @@ inline float3 ptLinearToSRGB(float3 c) {
 }
 
 inline float2 ptInterpolateHitUV(
+    uint4 binding,
+    device const float2* coordinates,
     PTSubmeshMeta sm,
     uint primitiveID,
     float2 bary,
@@ -518,9 +568,9 @@ inline float2 ptInterpolateHitUV(
     float w1 = bary.x;
     float w2 = bary.y;
 
-    float2 uv0 = float2(v0.positionAndU.w, v0.normalAndV.w);
-    float2 uv1 = float2(v1.positionAndU.w, v1.normalAndV.w);
-    float2 uv2 = float2(v2.positionAndU.w, v2.normalAndV.w);
+    float2 uv0 = mapUV(binding, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
+    float2 uv1 = mapUV(binding, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
+    float2 uv2 = mapUV(binding, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
     return uv0 * w0 + uv1 * w1 + uv2 * w2;
 }
 
@@ -2371,6 +2421,9 @@ static inline float3 ptApplyProceduralSurfaceBump(
 kernel void pathtrace_rows_kernel(
     uint2 localPixel [[thread_position_in_grid]],
     constant uint& firstRow [[buffer(8)]],
+    device const float2* coordinates [[buffer(9)]],
+    device const uint2* tiles [[buffer(10)]],
+    texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
     constant PTFrameUniforms& params [[buffer(0)]],
     instance_acceleration_structure tlas [[buffer(1)]],
     device const PTVertex* vertices [[buffer(2)]],
@@ -2498,13 +2551,14 @@ kernel void pathtrace_rows_kernel(
                 mat = materials[sm.materialIndex];
                 mat.baseColor *= ptInstanceColor(inst);
 
-                if ((mat.materialFlags & kPTMatFlagAlphaMask) != 0u) {
-                    float2 mUV = ptInterpolateHitUV(sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
+                if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                    float2 mUV = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
                     float texAlpha = (mat.baseColorTexIndex >= 0)
-                        ? baseColorArray.sample(texSampler, mUV, uint(mat.baseColorTexIndex), level(0.0f)).a
+                        ? sampleSurfaceMap(baseColorArray, texSampler, mUV, mat.maps.base, tiles).a
                         : 1.0f;
                     float hitAlpha = saturate(mat.baseColor.a * texAlpha);
-                    if (hitAlpha < mat.emissiveAndCutoff.w) {
+                    if ((mat.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha
+                                                                 : hitAlpha < mat.emissiveAndCutoff.w) {
                         r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
                         continue;
                     }
@@ -2562,10 +2616,6 @@ kernel void pathtrace_rows_kernel(
 
         float3 localPos = v0.positionAndU.xyz * w0 + v1.positionAndU.xyz * w1 + v2.positionAndU.xyz * w2;
         float3 localN   = v0.normalAndV.xyz   * w0 + v1.normalAndV.xyz   * w1 + v2.normalAndV.xyz   * w2;
-        float2 hitUV    = float2(v0.positionAndU.w, v0.normalAndV.w) * w0
-                        + float2(v1.positionAndU.w, v1.normalAndV.w) * w1
-                        + float2(v2.positionAndU.w, v2.normalAndV.w) * w2;
-
         float3 worldP = (inst.modelMatrix * float4(localPos, 1.0f)).xyz;
 
         // Geometric normal in world/camera-relative space
@@ -2594,9 +2644,9 @@ kernel void pathtrace_rows_kernel(
 
         // V1.8 Analytical triangle UV tangent frame + tangent-space normal map perturbation
         if (mat.normalTexIndex >= 0) {
-            float2 uv0 = float2(v0.positionAndU.w, v0.normalAndV.w);
-            float2 uv1 = float2(v1.positionAndU.w, v1.normalAndV.w);
-            float2 uv2 = float2(v2.positionAndU.w, v2.normalAndV.w);
+            float2 uv0 = mapUV(mat.maps.normal, i0, float2(v0.positionAndU.w, v0.normalAndV.w), coordinates);
+            float2 uv1 = mapUV(mat.maps.normal, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
+            float2 uv2 = mapUV(mat.maps.normal, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
             float3 dp1 = p1w - p0w;
             float3 dp2 = p2w - p0w;
             float2 duv1 = uv1 - uv0;
@@ -2613,7 +2663,8 @@ kernel void pathtrace_rows_kernel(
             } else {
                 ptMakeOrthoBasis(N, triT, triB);
             }
-            float3 nSample = normalArray.sample(texSampler, hitUV, uint(mat.normalTexIndex), level(0.0f)).xyz;
+            float3 nSample = sampleSurfaceMap(normalArray, texSampler,
+                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
             float3 nTS = float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f);
             nTS = ptSafeNormalize(nTS, float3(0.0f, 0.0f, 1.0f));
@@ -2624,17 +2675,25 @@ kernel void pathtrace_rows_kernel(
         }
 
         float4 texSample = (mat.baseColorTexIndex >= 0)
-            ? baseColorArray.sample(texSampler, hitUV, uint(mat.baseColorTexIndex), level(0.0f))
+            ? sampleSurfaceMap(baseColorArray, texSampler,
+                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
+        if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
+            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
+            float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
+            baseColor *= mix(1.0f, ao, saturate(mat.pbrParams.z));
+        }
         float3 emissiveTex = (mat.emissiveTexIndex >= 0)
-            ? emissiveArray.sample(texSampler, hitUV, uint(mat.emissiveTexIndex), level(0.0f)).rgb
+            ? sampleSurfaceMap(emissiveArray, texSampler,
+                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
         if (mat.metallicRoughnessTexIndex >= 0) {
-            float4 mrSample = metallicRoughnessArray.sample(texSampler, hitUV, uint(mat.metallicRoughnessTexIndex), level(0.0f));
+            float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
+                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
         }
@@ -2687,6 +2746,22 @@ kernel void pathtrace_rows_kernel(
             }
         }
 
+        float3 T, B;
+        ptMakeOrthoBasis(N, T, B);
+        if (mat.maps.closure.x > 0 || mat.maps.closure.z > 0) {
+            float3 direction = p1w - p0w;
+            T = ptSafeNormalize(direction - N * dot(N, direction), T);
+            B = cross(N, T);
+        }
+        if (mat.maps.closure.y > 0) {
+            float transmittance = exp(-mat.maps.closure.y / max(0.05f, abs(dot(N, V))));
+            radiance += throughput * baseColor * (1.0f - transmittance);
+            throughput *= transmittance;
+        }
+        if (mat.maps.closure.z > 0) {
+            float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
+            radiance += throughput * baseColor * fiber * 0.25f;
+        }
         // Emissive contribution
         if (any(emissive > float3(0.0f))) {
             radiance += throughput * emissive;
@@ -2810,12 +2885,17 @@ kernel void pathtrace_rows_kernel(
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
                             PTMaterial sMat = materials[sSm.materialIndex];
                             sMat.baseColor *= ptInstanceColor(sInst);
-                            if ((sMat.materialFlags & kPTMatFlagAlphaMask) != 0u) {
-                                float2 sUV = ptInterpolateHitUV(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                            if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
+                                float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)
-                                    ? baseColorArray.sample(texSampler, sUV, uint(sMat.baseColorTexIndex), level(0.0f)).a
+                                    ? sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).a
                                     : 1.0f;
                                 float sAlpha = saturate(sMat.baseColor.a * texAlpha);
+                                if ((sMat.materialFlags & kPTBlend) != 0u) {
+                                    shadowTransmittance *= 1.0f - sAlpha;
+                                    sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
+                                    continue;
+                                }
                                 if (sAlpha < sMat.emissiveAndCutoff.w) {
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
@@ -2827,8 +2907,8 @@ kernel void pathtrace_rows_kernel(
                                 float3 sCol = sMat.baseColor.rgb;
                                 float sRough = clamp(sMat.pbrParams.y, 0.02f, 1.0f);
                                 if (sMat.baseColorTexIndex >= 0) {
-                                    float2 sUV = ptInterpolateHitUV(sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
-                                    sCol *= baseColorArray.sample(texSampler, sUV, uint(sMat.baseColorTexIndex), level(0.0f)).rgb;
+                                    float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
+                                    sCol *= sampleSurfaceMap(baseColorArray, texSampler, sUV, sMat.maps.base, tiles).rgb;
                                 }
                                 uint sPat = (sMat.materialFlags >> 8u) & 0xFFu;
                                 if (sPat != 0u) {
@@ -2874,7 +2954,7 @@ kernel void pathtrace_rows_kernel(
                         clearcoat, clearcoatRoughness,
                         transmission, ior,
                         sheenColor, sheenRoughness,
-                        iridFactor, iridThicknessNM
+                        iridFactor, iridThicknessNM, T, mat.maps.closure.x
                     );
                     radiance += throughput * brdfNdotL * lightColor * shadowTransmittance * (intensity * attenuation);
                 }
@@ -2882,8 +2962,6 @@ kernel void pathtrace_rows_kernel(
         }
 
         // BSDF Importance Sampling for next path vertex
-        float3 T, B;
-        ptMakeOrthoBasis(N, T, B);
         float3 Ve = float3(dot(V, T), dot(V, B), max(dot(V, N), 1e-4f));
 
         float NdotV = max(dot(N, V), 1e-4f);

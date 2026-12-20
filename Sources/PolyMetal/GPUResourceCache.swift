@@ -177,7 +177,10 @@ public final class GPUResourceCache: @unchecked Sendable {
         let generation: UInt64
     }
 
+    private let emptyMapArray: any MTLTexture
+
     private struct State: @unchecked Sendable {
+        var surfaceMaps: SurfaceMaps?
         var placements: [PlacementKey: PlacementPage] = [:]
         var placementBytes = 0
         var maxTextureCacheBytes: Int
@@ -434,6 +437,13 @@ public final class GPUResourceCache: @unchecked Sendable {
     ) throws {
         self.device = device
         self.resourceBroker = resourceBroker
+        let empty = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 1, height: 1, mipmapped: false)
+        empty.textureType = .type2DArray
+        empty.usage = .shaderRead
+        guard let dummy = device.makeTexture(descriptor: empty) else {
+            throw PolyMetalError.commandExecutionFailed("Could not create a texture array fallback.")
+        }
+        self.emptyMapArray = dummy
         self.whiteSRGBTexture = try Self.makeSolidTexture(device: device, rgba: (255, 255, 255, 255), pixelFormat: .rgba8Unorm_srgb, label: "MacPoly.White.sRGB")
         self.whiteLinearTexture = try Self.makeSolidTexture(device: device, rgba: (255, 255, 255, 255), pixelFormat: .rgba8Unorm, label: "MacPoly.White.Linear")
         self.flatNormalTexture = try Self.makeSolidTexture(device: device, rgba: (128, 128, 255, 255), pixelFormat: .rgba8Unorm, label: "MacPoly.FlatNormal")
@@ -553,6 +563,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             s.placementBytes = 0
             s.references.removeAll()
             s.residentMeshBytes = 0
+            s.surfaceMaps = nil
             s.textureCache.removeAll()
             s.hdriCache.removeAll()
         }
@@ -993,160 +1004,97 @@ public final class GPUResourceCache: @unchecked Sendable {
         return created
     }
 
-    // MARK: - Image Decoding (Exact sRGB vs Linear Data & Straight Alpha Preservation)
-
-    /// Decodes PNG/JPEG bytes into top-left origin straight-alpha 8-bit RGBA.
-    /// - When `isSRGB == true`: converts/preserves sRGB encoded bytes so Metal `.rgba8Unorm_srgb`
-    ///   decodes them to linear light accurately.
-    /// - When `isSRGB == false`: suppresses gamma conversion so raw linear data values
-    ///   (normal maps, AO/roughness/metallic maps) survive bit-exact!
-    internal static func decodeRGBA8(data: Data, isSRGB: Bool) -> (width: Int, height: Int, bytes: [UInt8])? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            return nil
-        }
-
-        let width = cgImage.width
-        let height = cgImage.height
-        guard width > 0, height > 0, width <= 8192, height <= 8192 else {
-            return nil
-        }
-
-        // Fast exact path for 8-bit straight RGBA / RGB images when decoding linear data:
-        // preserves exact raw bytes without CoreGraphics alpha premultiplication rounding or gamma conversion!
-        if !isSRGB, let direct = extractDirect8BitRGBA(cgImage: cgImage, width: width, height: height) {
-            return (width, height, direct)
-        }
-        if isSRGB,
-           let csName = cgImage.colorSpace?.name,
-           csName == CGColorSpace.sRGB,
-           let direct = extractDirect8BitRGBA(cgImage: cgImage, width: width, height: height) {
-            return (width, height, direct)
-        }
-
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let bytesPerRow = width * 4
-
-        let targetColorSpace: CGColorSpace
-        let drawImage: CGImage
-
-        if isSRGB {
-            targetColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-            drawImage = cgImage
-        } else {
-            // For linear data maps, match source and destination color spaces to DeviceRGB
-            // so CoreGraphics performs zero gamma transformation.
-            let devRGB = CGColorSpaceCreateDeviceRGB()
-            targetColorSpace = devRGB
-            if cgImage.colorSpace?.model == .rgb, let untagged = cgImage.copy(colorSpace: devRGB) {
-                drawImage = untagged
-            } else {
-                drawImage = cgImage
-            }
-        }
-
-        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
-        let ok: Bool = pixels.withUnsafeMutableBytes { rawBuf in
-            guard let ptr = rawBuf.baseAddress,
-                  let ctx = CGContext(
-                      data: ptr,
-                      width: width,
-                      height: height,
-                      bitsPerComponent: 8,
-                      bytesPerRow: bytesPerRow,
-                      space: targetColorSpace,
-                      bitmapInfo: bitmapInfo.rawValue
-                  ) else {
-                return false
-            }
-            ctx.interpolationQuality = .none
-            ctx.draw(drawImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
-        }
-        guard ok else { return nil }
-
-        // Unpremultiply alpha so alpha-mask textures retain exact straight RGB & alpha values.
-        for i in stride(from: 0, to: pixels.count, by: 4) {
-            let a = pixels[i + 3]
-            if a > 0 && a < 255 {
-                let scale = 255.0 / Double(a)
-                pixels[i] = UInt8(min(255, Int((Double(pixels[i]) * scale).rounded())))
-                pixels[i + 1] = UInt8(min(255, Int((Double(pixels[i + 1]) * scale).rounded())))
-                pixels[i + 2] = UInt8(min(255, Int((Double(pixels[i + 2]) * scale).rounded())))
-            }
-        }
-
-        return (width, height, pixels)
+    public var surfaceDiagnostics: [String] {
+        lock.withLock { $0.surfaceMaps?.warnings ?? [] }
     }
 
-    private static func extractDirect8BitRGBA(cgImage: CGImage, width: Int, height: Int) -> [UInt8]? {
-        guard cgImage.bitsPerComponent == 8,
-              let provider = cgImage.dataProvider,
-              let cfData = provider.data else {
+    func maps(_ packet: RenderPacket) -> SurfaceMaps? {
+        if let hit = lock.withLock({ $0.surfaceMaps }), hit.packetIdentity == packet.packetIdentity { return hit }
+        let epoch = lock.withLock { $0.epoch }
+        do {
+            let maps = try SurfaceMaps(packet: packet, cache: self)
+            lock.withLock { state in
+                if state.epoch == epoch { state.surfaceMaps = maps }
+            }
+            return maps
+        } catch {
+            recordFailure(error.localizedDescription)
             return nil
         }
-        let bpp = cgImage.bitsPerPixel
-        let srcBytesPerRow = cgImage.bytesPerRow
-        let alphaInfo = cgImage.alphaInfo
-        let byteOrder = cgImage.bitmapInfo.intersection(.byteOrderMask)
-        let is32Little = (byteOrder == .byteOrder32Little)
-        let length = CFDataGetLength(cfData)
-        guard let srcPtr = CFDataGetBytePtr(cfData), length >= height * srcBytesPerRow else {
+    }
+
+    func makeMapBuffer<T>(_ values: [T], label: String) throws -> (any MTLBuffer)? {
+        guard !values.isEmpty else { return nil }
+        let length = values.count * MemoryLayout<T>.stride
+        let bytes = device.heapBufferSizeAndAlign(length: length, options: .storageModeShared).size
+        guard let lease = reserve(max(bytes, length)),
+              let buffer = values.withUnsafeBytes({ raw in
+                  device.makeBuffer(bytes: raw.baseAddress!, length: length, options: .storageModeShared)
+              }) else {
+            throw PolyMetalError.commandExecutionFailed("Could not allocate \(label).")
+        }
+        retainLease(lease, on: buffer)
+        buffer.label = label
+        return buffer
+    }
+
+    /// Arrays are keyed by ordered decoded-image identities, independent of
+    /// view, material factors, placement count, selection or UV layer.
+    func mapArray(_ images: [ImageResource], srgb: Bool) throws -> any MTLTexture {
+        if images.isEmpty { return emptyMapArray }
+        let width = images.map(\.width).max() ?? 0
+        let height = images.map(\.height).max() ?? 0
+        guard (1...8192).contains(width), (1...8192).contains(height) else {
+            throw PolyMetalError.unsupportedFeature("Texture array dimensions must be within 1...8192.")
+        }
+        let key = TextureCacheKey(sha256: "tiles:" + images.map(\.sha256).joined(separator: ","), isSRGB: srgb)
+        if let found = lock.withLock({ state -> TextureEntry? in
+            if var value = state.textureCache[key] {
+                state.accessClock &+= 1
+                value.lastAccess = state.accessClock
+                state.textureCache[key] = value
+                state.textureHits += 1
+                return value
+            }
+            state.textureMisses += 1
             return nil
+        }) { return found.texture }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: srgb ? .rgba8Unorm_srgb : .rgba8Unorm,
+                                                           width: width, height: height, mipmapped: false)
+        desc.textureType = .type2DArray
+        desc.arrayLength = images.count
+        desc.usage = .shaderRead
+        desc.storageMode = .shared
+        guard let array = makeResidentTexture(desc) else {
+            throw PolyMetalError.commandExecutionFailed("Not enough GPU memory for \(images.count) texture slices.")
         }
-
-        if bpp == 32 && !is32Little && (alphaInfo == .last || alphaInfo == .noneSkipLast) {
-            var out = [UInt8](repeating: 255, count: width * height * 4)
-            for y in 0..<height {
-                let srcRow = srcPtr.advanced(by: y * srcBytesPerRow)
-                let dstBase = y * width * 4
-                for x in 0..<width {
-                    let s = x * 4
-                    let d = dstBase + s
-                    out[d] = srcRow[s]
-                    out[d + 1] = srcRow[s + 1]
-                    out[d + 2] = srcRow[s + 2]
-                    out[d + 3] = (alphaInfo == .noneSkipLast) ? 255 : srcRow[s + 3]
+        array.label = srgb ? "MacPoly.SurfaceColor" : "MacPoly.SurfaceData"
+        for (slice, image) in images.enumerated() {
+            try autoreleasepool {
+                guard let decoded = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: srgb,
+                                                             width: width, height: height) else {
+                    throw PolyMetalError.commandExecutionFailed("Cannot decode texture \(image.name).")
+                }
+                decoded.bytes.withUnsafeBytes { pixels in
+                    array.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: slice,
+                                  withBytes: pixels.baseAddress!, bytesPerRow: width * 4, bytesPerImage: width * height * 4)
                 }
             }
-            return out
         }
-
-        if bpp == 24 && alphaInfo == .none {
-            var out = [UInt8](repeating: 255, count: width * height * 4)
-            for y in 0..<height {
-                let srcRow = srcPtr.advanced(by: y * srcBytesPerRow)
-                let dstBase = y * width * 4
-                for x in 0..<width {
-                    let s = x * 3
-                    let d = dstBase + x * 4
-                    out[d] = srcRow[s]
-                    out[d + 1] = srcRow[s + 1]
-                    out[d + 2] = srcRow[s + 2]
-                    out[d + 3] = 255
-                }
-            }
-            return out
+        let box = TextureBox(texture: array)
+        let bytes = width * height * 4 * images.count
+        lock.withLock { state in
+            state.accessClock &+= 1
+            state.textureUploadBytes &+= UInt64(bytes)
+            state.textureCache[key] = TextureEntry(texture: box.texture, byteSize: bytes, lastAccess: state.accessClock)
+            Self.evictTexturesLRU(state: &state, protectedKeys: [key])
         }
+        return array
+    }
 
-        if bpp == 8 && cgImage.colorSpace?.model == .monochrome {
-            var out = [UInt8](repeating: 255, count: width * height * 4)
-            for y in 0..<height {
-                let srcRow = srcPtr.advanced(by: y * srcBytesPerRow)
-                let dstBase = y * width * 4
-                for x in 0..<width {
-                    let g = srcRow[x]
-                    let d = dstBase + x * 4
-                    out[d] = g
-                    out[d + 1] = g
-                    out[d + 2] = g
-                    out[d + 3] = 255
-                }
-            }
-            return out
-        }
-
-        return nil
+    internal static func decodeRGBA8(data: Data, isSRGB: Bool) -> (width: Int, height: Int, bytes: [UInt8])? {
+        guard let decoded = ColorService.decodeRGBA8(data: data, isSRGB: isSRGB) else { return nil }
+        return (decoded.width, decoded.height, decoded.bytes)
     }
 
     // MARK: - LRU Eviction

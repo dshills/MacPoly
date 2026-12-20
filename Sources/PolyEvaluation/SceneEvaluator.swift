@@ -222,6 +222,7 @@ public final class SceneEvaluator: Sendable {
     public let resourceBroker: ResourceBroker
     public let priority: ResourcePriority
     private let scheduler: MeshBranchScheduler
+    private let surfaceDiagnostics = SurfaceDiagnosticCache()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 4, resourceBroker: ResourceBroker = .shared,
@@ -246,6 +247,7 @@ public final class SceneEvaluator: Sendable {
 
     /// Clears all derived stack and display mesh caches.
     public func clearCaches() {
+        surfaceDiagnostics.clear()
         state.withLock { s in
             s.epoch &+= 1
             s.transforms = nil
@@ -798,6 +800,11 @@ public final class SceneEvaluator: Sendable {
         stats.reusedModifierStages = reusedModifierStages
         stats.allocatedMeshBytes = allocatedMeshBytes
         stats.allocatedDisplayBytes = allocatedDisplayBytes
+
+        let surfaceNotes = surfaceDiagnostics.diagnostics(meshes: packetMeshes, instances: instances,
+            batches: instanceBatches, snapshot: snapshot, reference: reference)
+        diagnostics.append(contentsOf: surfaceNotes)
+        if surfaceNotes.contains(where: { $0.severity == .error }) { hasBlockingErrors = true }
 
         return RenderPacket(
             documentID: snapshot.documentID,

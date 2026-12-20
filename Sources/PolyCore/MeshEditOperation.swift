@@ -393,6 +393,9 @@ private extension DocumentSnapshot {
               !mesh.isReadOnlyPreview, !effectiveLocked(objectID: id), effectiveViewportVisible(objectID: id) else {
             throw PolyCoreError.invalidOperation("Choose editable, visible meshes.")
         }
+        guard !mesh.hasCustomLayers else {
+            throw PolyCoreError.invalidOperation("Join and Separate cannot yet transfer custom UV or color layers.")
+        }
         guard geometrySources[data.meshID] == nil, data.geometryGraph == nil else {
             throw PolyCoreError.invalidOperation("Convert an editable copy to mesh before separating or joining it.")
         }

@@ -69,6 +69,10 @@ public struct InspectorView: View {
     @State private var bakeHighPolyID: ObjectID? = nil
     @State private var bakeMapType: BakeMapType = .tangentNormal
     @State private var bakeResolution: Int = 1024
+    @State private var bakeCage: ObjectID?
+    @State private var bakeMargin = 4
+    @State private var bakeUDIM = false
+    @State private var bakeReach = 0.15
 
     // V1.5 Rigging & Shape Keys Card state
     @State private var isRiggingExpanded: Bool = false
@@ -1681,18 +1685,35 @@ public struct InspectorView: View {
                         .pickerStyle(.segmented)
                         .controlSize(.small)
 
+                        Picker("Cage", selection: $bakeCage) {
+                            Text("Normal offset").tag(ObjectID?.none)
+                            ForEach(otherMeshes, id: \.id) { m in
+                                Text(m.name).tag(ObjectID?.some(m.id))
+                            }
+                        }
+                        .controlSize(.small)
+                        if bakeCage == nil {
+                            TextField("Distance", value: $bakeReach, format: .number)
+                                .textFieldStyle(.roundedBorder).controlSize(.small)
+                        }
+                        Stepper("Margin  \(bakeMargin) px", value: $bakeMargin, in: 0...64)
+                        Toggle("Bake 2 × 2 UDIM on active UVs", isOn: $bakeUDIM)
+                        if editorState.isBakingMap {
+                            Button("Cancel Bake") { editorState.cancelMapBake() }
+                        }
                         Button("Bake & Assign to Material") {
                             if let highID = effectiveHighPoly {
                                 editorState.bakeHighToLowAndAssign(
                                     highPolyObjectID: highID,
                                     mapType: bakeMapType,
-                                    resolution: bakeResolution
+                                    resolution: bakeResolution, cageDistance: bakeReach, cageID: bakeCage,
+                                    margin: bakeMargin, tiles: bakeUDIM ? [1001,1002,1011,1012] : [1001]
                                 )
                             }
                         }
                         .controlSize(.small)
                         .buttonStyle(.borderedProminent)
-                        .disabled(effectiveHighPoly == nil)
+                        .disabled(effectiveHighPoly == nil || editorState.isBakingMap)
                         .accessibilityIdentifier("macpoly.inspector.bakeAndAssign")
                     }
 

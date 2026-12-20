@@ -335,7 +335,7 @@ public final class ViewportMTKView: MTKView {
         // V1.3 3D Texture Paint stroke initiation
         if editorState.isTexturePaintModeEnabled {
             if let ray = worldRayForViewportPoint(pt),
-               editorState.beginTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction) {
+               editorState.beginTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction, pressure: event.subtype == .tabletPoint ? event.pressure : 1) {
                 dragMode = .texturePaint
             } else {
                 dragMode = .none
@@ -419,7 +419,7 @@ public final class ViewportMTKView: MTKView {
 
         case .texturePaint:
             if let ray = worldRayForViewportPoint(pt) {
-                editorState.continueTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction)
+                editorState.continueTexturePaintStroke(rayOriginWorld: ray.origin, rayDirectionWorld: ray.direction, pressure: event.subtype == .tabletPoint ? event.pressure : 1)
             }
 
         case .none:

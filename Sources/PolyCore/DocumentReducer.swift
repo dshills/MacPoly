@@ -110,11 +110,14 @@ public enum DocumentCommand: Sendable {
     case assignMaterial(objectID: ObjectID, slotIndex: Int, materialID: MaterialID?)
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
+    case paintTiles(objectID: ObjectID, patches: [TilePaintPatch])
     case applyMaterialTexture(
         objectID: ObjectID,
         slotIndex: Int = 0,
         channel: TextureMapSlot,
         image: ImageResource,
+        uvLayerID: UInt32? = nil,
+        additionalTiles: [Int: ImageResource]? = nil,
         label: String = "Update Material Texture"
     )
     case removeUnusedResources
@@ -219,7 +222,8 @@ public enum DocumentCommand: Sendable {
         case .assignMaterial: return "Assign Material"
         case .addImage: return "Add Image"
         case .relinkImage: return "Relink Image"
-        case .applyMaterialTexture(_, _, _, _, let label): return label
+        case .paintTiles: return "Paint Texture"
+        case .applyMaterialTexture(_, _, _, _, _, _, let label): return label
         case .removeUnusedResources: return "Remove Unused Resources"
         case .setImageLinks: return "Edit Image Links"
         case .addModifier(_, let mod, _): return "Add \(mod.name) Modifier"
@@ -970,23 +974,7 @@ public enum DocumentReducer {
                 guard next.materials[newID] == nil else {
                     throw PolyCoreError.duplicateIdentifier("Material \(newID.uuidString)")
                 }
-                let copy = MaterialResource(
-                    id: newID,
-                    name: newName ?? "\(src.name) Copy",
-                    baseColorFactor: src.baseColorFactor,
-                    metallicFactor: src.metallicFactor,
-                    roughnessFactor: src.roughnessFactor,
-                    normalScale: src.normalScale,
-                    occlusionStrength: src.occlusionStrength,
-                    emissiveFactor: src.emissiveFactor,
-                    doubleSided: src.doubleSided,
-                    alphaMode: src.alphaMode,
-                    baseColorTexture: src.baseColorTexture,
-                    metallicRoughnessTexture: src.metallicRoughnessTexture,
-                    normalTexture: src.normalTexture,
-                    occlusionTexture: src.occlusionTexture,
-                    emissiveTexture: src.emissiveTexture
-                )
+                let copy = src.copy(id: newID, name: newName ?? "\(src.name) Copy")
                 next.materials[newID] = copy
 
             case .deleteMaterial(let materialID):
@@ -1010,6 +998,9 @@ public enum DocumentReducer {
                 }
                 if let matID = materialID, next.materials[matID] == nil {
                     throw PolyCoreError.materialNotFound(matID)
+                }
+                if let matID = materialID, let mat = next.materials[matID] {
+                    try next.meshes[mData.meshID]?.requireLayerReferences(mat)
                 }
                 while mData.materialSlots.count <= slotIndex {
                     mData.materialSlots.append(nil)
@@ -1043,7 +1034,23 @@ public enum DocumentReducer {
                 next.images[imageID] = updated
                 next.repairIssues.removeAll { $0.targetEntity == imageID.uuidString }
 
-            case .applyMaterialTexture(let objectID, let slotIndex, let channel, let image, _):
+            case .paintTiles(let objectID, let patches):
+                try ensureUnlocked(objectID, in: next)
+                guard let obj = next.objects[objectID], case .mesh(let data) = obj.kind,
+                      let material = data.materialSlots.first ?? nil,
+                      let binding = next.materials[material]?.baseColorTexture,
+                      !patches.isEmpty, Set(patches.map(\.id)).count == patches.count else {
+                    throw PolyCoreError.invalidOperation("No editable paint target or empty stroke.")
+                }
+                var valid = Set((binding.udimTiles ?? [:]).values)
+                valid.insert(binding.imageID)
+                for patch in patches {
+                    guard valid.contains(patch.id) else { throw PolyCoreError.invalidOperation("Paint binding changed.") }
+                    next.images[patch.id] = try patch.applying(to: next.images[patch.id], forward: true)
+                }
+                affectedObjectIDs = [objectID]
+
+            case .applyMaterialTexture(let objectID, let slotIndex, let channel, let image, let uvLayerID, let tiles, _):
                 guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
                 guard case .mesh(var mData) = obj.kind else {
@@ -1060,7 +1067,23 @@ public enum DocumentReducer {
                     mData.materialSlots.append(nil)
                 }
 
-                let binding = TextureBinding(imageID: image.id)
+                if let layer = uvLayerID, next.meshes[mData.meshID]?.uvLayers.contains(where: { $0.id == layer }) != true {
+                    throw PolyCoreError.invalidOperation("The requested UV layer is unavailable.")
+                }
+                if let tiles {
+                    guard Set(tiles.values.map(\.id) + [image.id]).count == tiles.count + 1 else {
+                        throw PolyCoreError.invalidOperation("Use separate image resources for each tile.")
+                    }
+                    for (tile, extra) in tiles {
+                        guard (1002...2000).contains(tile), extra.width == image.width, extra.height == image.height,
+                              !extra.isMissingOrCorrupt, !extra.encodedBytes.isEmpty else {
+                            throw PolyCoreError.invalidOperation("Check UDIM index, resolution and image data.")
+                        }
+                        next.images[extra.id] = extra
+                        next.repairIssues.removeAll { $0.targetEntity == extra.id.uuidString }
+                    }
+                }
+                let binding = TextureBinding(imageID: image.id, uvLayerID: uvLayerID, udimTiles: tiles?.mapValues(\.id))
                 var material: MaterialResource
                 var hadExistingBaseColorTexture = false
                 if let existingMatID = mData.materialSlots[slotIndex], let existingMat = next.materials[existingMatID] {
@@ -1212,6 +1235,9 @@ public enum DocumentReducer {
                 guard !evaluatedMesh.isReadOnlyPreview else {
                     throw PolyCoreError.invalidOperation("Evaluated mesh is read-only and cannot be applied.")
                 }
+                if let source = next.meshes[mData.meshID] {
+                    try evaluatedMesh.requireLayerTransfer(from: source)
+                }
                 let validation = evaluatedMesh.validate()
                 guard validation.isValid else {
                     throw PolyCoreError.geometryFailure(
@@ -1236,9 +1262,13 @@ public enum DocumentReducer {
             case .replaceMesh(let meshID, let newMesh, _, let updatedSelection):
                 guard next.meshes[meshID] != nil else { throw PolyCoreError.meshNotFound(meshID) }
                 try requireMeshConversion(meshID, in: next)
+                if let source = next.meshes[meshID] { try newMesh.requireLayerTransfer(from: source) }
                 let users = next.objectsUsingMesh(meshID)
                 for oid in users {
                     try ensureUnlocked(oid, in: next)
+                    for id in next.objects[oid]?.kind.meshData?.materialSlots ?? [] {
+                        if let id, let mat = next.materials[id] { try newMesh.requireLayerReferences(mat) }
+                    }
                 }
                 guard !newMesh.isReadOnlyPreview else {
                     throw PolyCoreError.invalidOperation("Cannot commit a read-only preview mesh.")
@@ -1767,6 +1797,7 @@ public enum DocumentReducer {
                     throw PolyCoreError.invalidOperation(cyc.message)
                 }
                 mat.shaderGraph = graph
+                try validateMaterial(mat, in: next)
                 next.materials[materialID] = mat
 
             case .batch(let commands, _):
@@ -1819,7 +1850,12 @@ public enum DocumentReducer {
                 }))
             }
             next.revision = nextRevision ?? (snapshot.revision + 1)
-            let deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
+            let deltaBytes: Int
+            if case .paintTiles(_, let patches) = command {
+                deltaBytes = patches.reduce(0) { $0 + $1.estimatedBytes }
+            } else {
+                deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
+            }
             let label = command.undoLabel
             let inverse = InversePatch(
                 label: label,
@@ -1868,6 +1904,7 @@ public enum DocumentReducer {
     }
 
     private static func validateMaterial(_ mat: MaterialResource, in snapshot: DocumentSnapshot) throws {
+        try mat.validateSurface()
         guard mat.baseColorFactor.isFinite,
               mat.metallicFactor.isFinite, (0.0...1.0).contains(mat.metallicFactor),
               mat.roughnessFactor.isFinite, (0.0...1.0).contains(mat.roughnessFactor),
@@ -1880,6 +1917,13 @@ public enum DocumentReducer {
         if case .mask(let cutoff) = mat.alphaMode {
             guard cutoff.isFinite, (0.0...1.0).contains(cutoff) else {
                 throw PolyCoreError.invalidOperation("Alpha mask cutoff must be in [0, 1].")
+            }
+        }
+        if mat.allTextureBindings.contains(where: { $0.uvLayerID != nil }) {
+            for obj in snapshot.objects.values {
+                if let mesh = obj.kind.meshData, mesh.materialSlots.contains(mat.id) {
+                    try snapshot.meshes[mesh.meshID]?.requireLayerReferences(mat)
+                }
             }
         }
         for imgID in mat.referencedImageIDs where snapshot.images[imgID] == nil {

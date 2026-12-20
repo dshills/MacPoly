@@ -6,10 +6,15 @@ import PolyCore
 import PolyEvaluation
 import PolyMetal
 import PolyStorage
+import PolyGeometry
 
 // MARK: - 2D Interactive UV Canvas (SURF-01)
 
 public struct UVCanvasView: View {
+    @State private var tile = 1001
+    private var tileU: Int { (tile - 1001) % 10 }
+    private var tileV: Int { (tile - 1001) / 10 }
+
     @Bindable var editorState: DocumentEditorState
 
     public init(editorState: DocumentEditorState) {
@@ -18,6 +23,21 @@ public struct UVCanvasView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    MeshLayerControls(editor: editorState, tile: $tile)
+                    Divider().frame(height: 16)
+                    Picker("Texture", selection: $editorState.uvOptions.packTextureSize) {
+                        ForEach([256, 512, 1024, 2048, 4096, 8192], id: \.self) { n in
+                            Text("\(String(n))²").tag(UInt32(n))
+                        }
+                    }.frame(width: 120)
+                    Stepper("Margin \(editorState.uvOptions.packPaddingPixels) px",
+                            value: $editorState.uvOptions.packPaddingPixels, in: 0...64)
+                }.controlSize(.small).padding(.horizontal, 8).padding(.vertical, 5)
+            }
+            Divider()
+
             // UV Toolbar
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -42,7 +62,7 @@ public struct UVCanvasView: View {
                         .controlSize(.small)
                     Button("Unpin") { editorState.setUVPins(pinned: false) }
                         .controlSize(.small)
-                    Button("Pack 2048² (4px)") { editorState.packUVIslands() }
+                    Button("Pack Islands") { editorState.packUVIslands() }
                         .controlSize(.small)
                         .accessibilityIdentifier("macpoly.uv.packButton")
                     Button("Equalize Density") { editorState.equalizeUVTexelDensity() }
@@ -132,8 +152,8 @@ public struct UVCanvasView: View {
                                 for i in 0..<count {
                                     let uv = corners[start + i].uv
                                     let pt = CGPoint(
-                                        x: tileRect.minX + CGFloat(uv.x) * side,
-                                        y: tileRect.minY + CGFloat(uv.y) * side
+                                        x: tileRect.minX + CGFloat(uv.x - Float(tileU)) * side,
+                                        y: tileRect.minY + CGFloat(uv.y - Float(tileV)) * side
                                     )
                                     if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
                                 }
@@ -158,6 +178,14 @@ public struct UVCanvasView: View {
                                 let strokeColor: Color = isSelected ? .yellow : (isFlipped ? .red : .white.opacity(0.85))
                                 let strokeWidth: CGFloat = isSelected ? 2.0 : 1.0
                                 context.stroke(path, with: .color(strokeColor), lineWidth: strokeWidth)
+                                for i in start..<(start+count) where corners[i].flags & PG_CORNER_UV_PINNED.rawValue != 0 {
+                                    let uv = corners[i].uv
+                                    let x = tileRect.minX + CGFloat(uv.x - Float(tileU)) * side
+                                    let y = tileRect.minY + CGFloat(uv.y - Float(tileV)) * side
+                                    let pin = Path(ellipseIn: CGRect(x: x-3, y: y-3, width: 6, height: 6))
+                                    context.fill(pin, with: .color(.pink))
+                                    context.stroke(pin, with: .color(.white), lineWidth: 1)
+                                }
                             }
                         }
 
@@ -179,14 +207,14 @@ public struct UVCanvasView: View {
                     )
 
                     // Axis Labels (SURF-01: explicit (0,0) top-left, U→1, V↓1)
-                    Text("(0,0)")
+                    Text("(\(tileU),\(tileV))")
                         .font(.caption2.monospacedDigit())
                         .position(x: origin.x - 10, y: origin.y - 12)
-                    Text("U → 1")
+                    Text("U → \(tileU+1)")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.red)
                         .position(x: origin.x + side * 0.5, y: origin.y - 12)
-                    Text("V ↓ 1")
+                    Text("V ↓ \(tileV+1)")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.green)
                         .position(x: origin.x - 16, y: origin.y + side * 0.5)
@@ -222,8 +250,8 @@ public struct UVCanvasView: View {
 
     private func selectUVFace(at location: CGPoint, tileOrigin: CGPoint, tileSide: CGFloat) {
         guard let mesh = editorState.activeMeshHandle, tileSide > 1 else { return }
-        let u = Float((location.x - tileOrigin.x) / tileSide)
-        let v = Float((location.y - tileOrigin.y) / tileSide)
+        let u = Float((location.x - tileOrigin.x) / tileSide) + Float(tileU)
+        let v = Float((location.y - tileOrigin.y) / tileSide) + Float(tileV)
         let corners = mesh.corners
         for face in mesh.faces {
             let start = Int(face.cornerStart)
@@ -239,14 +267,24 @@ public struct UVCanvasView: View {
                 faceCornerIDs.append(c.id)
             }
             if u >= minU && u <= maxU && v >= minV && v <= maxV {
+                var path = Path()
+                for i in 0..<count {
+                    let uv = corners[start+i].uv
+                    let point = CGPoint(x: CGFloat(uv.x), y: CGFloat(uv.y))
+                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+                path.closeSubpath()
+                guard path.contains(CGPoint(x: CGFloat(u), y: CGFloat(v))) else { continue }
                 let additive = NSEvent.modifierFlags.contains(.shift)
                 editorState.updateSelection { sel in
                     sel.domain = .face
                     if additive {
                         if sel.selectedFaceIDs.contains(face.id) {
                             sel.selectedFaceIDs.remove(face.id)
+                            sel.selectedCornerIDs.subtract(faceCornerIDs)
                         } else {
                             sel.selectedFaceIDs.insert(face.id)
+                            sel.selectedCornerIDs.formUnion(faceCornerIDs)
                         }
                     } else {
                         sel.selectedFaceIDs = [face.id]
@@ -502,16 +540,18 @@ public struct MaterialEditorPanelView: View {
             ))
             .font(.caption)
 
-            // Alpha Mode (Opaque / Mask + Cutoff)
-            let isMask = !mat.alphaMode.isOpaque
-            Toggle("Alpha Mask Coverage", isOn: Binding(
-                get: { isMask },
-                set: { m in
+            Picker("Alpha", selection: Binding(
+                get: { mat.alphaMode.isOpaque ? 0 : (mat.alphaMode == .blend ? 2 : 1) },
+                set: { mode in
                     var copy = mat
-                    copy.alphaMode = m ? .mask(cutoff: 0.5) : .opaque
+                    copy.alphaMode = mode == 0 ? .opaque : (mode == 2 ? .blend : .mask(cutoff: 0.5))
                     _ = editorState.commit(.updateMaterial(material: copy))
                 }
-            ))
+            )) {
+                Text("Opaque").tag(0)
+                Text("Cutout").tag(1)
+                Text("Blend").tag(2)
+            }
             .font(.caption)
 
             if case .mask(let cutoff) = mat.alphaMode {
@@ -528,6 +568,10 @@ public struct MaterialEditorPanelView: View {
             }
             textureSlotPicker("ORM Map (R:Occ G:Rough B:Metal)", binding: mat.metallicRoughnessTexture, images: images) { newBinding in
                 var copy = mat; copy.metallicRoughnessTexture = newBinding
+                _ = editorState.commit(.updateMaterial(material: copy))
+            }
+            textureSlotPicker("Occlusion Map (Linear)", binding: mat.occlusionTexture, images: images) { newBinding in
+                var copy = mat; copy.occlusionTexture = newBinding
                 _ = editorState.commit(.updateMaterial(material: copy))
             }
             textureSlotPicker("Normal Map (Linear)", binding: mat.normalTexture, images: images) { newBinding in
@@ -637,6 +681,7 @@ public struct MaterialEditorPanelView: View {
         }
     }
 
+    @ViewBuilder
     private func textureSlotPicker(
         _ title: String,
         binding: TextureBinding?,
@@ -651,7 +696,10 @@ public struct MaterialEditorPanelView: View {
                 set: { id in
                     MainActor.assumeIsolated {
                         if let id {
-                            onChange(TextureBinding(imageID: id))
+                            var replacement = binding ?? TextureBinding(imageID: id)
+                            replacement.imageID = id
+                            if replacement.udimTiles?[1001] != nil { replacement.udimTiles?[1001] = id }
+                            onChange(replacement)
                         } else {
                             onChange(nil)
                         }
@@ -667,6 +715,19 @@ public struct MaterialEditorPanelView: View {
             .labelsHidden()
             .controlSize(.mini)
             .frame(maxWidth: 130)
+        }
+        if let binding, let mesh = editorState.activeMeshHandle {
+            Picker("Coordinates", selection: Binding<UInt32?>(
+                get: { binding.uvLayerID },
+                set: { id in
+                    var changed = binding
+                    changed.uvLayerID = id
+                    onChange(changed)
+                }
+            )) {
+                Text("Render Map").tag(UInt32?.none)
+                ForEach(mesh.uvLayers) { layer in Text(layer.name).tag(Optional(layer.id)) }
+            }.controlSize(.mini)
         }
     }
 
@@ -705,6 +766,7 @@ public struct MaterialEditorPanelView: View {
                     .accessibilityIdentifier("macpoly.materials.paintOn3DMeshToggle")
                 }
 
+                TilePaintControls(editor: editorState)
                 if editorState.isTexturePaintModeEnabled {
                     Text("Drag directly on the active 3D mesh in the viewport to paint onto its Base Color texture. Option-drag to orbit.")
                         .font(.caption2)
@@ -2491,5 +2553,40 @@ public struct AdvancedPBRMaterialSectionView: View {
             pow(Double(max(0.0, ns.greenComponent)), 2.2),
             pow(Double(max(0.0, ns.blueComponent)), 2.2)
         )
+    }
+}
+
+private struct TilePaintControls: View {
+    @Bindable var editor: DocumentEditorState
+
+    private func channel(_ title: String, _ flag: PaintChannels) -> some View {
+        Toggle(title, isOn: Binding(get: { editor.paintChannels.contains(flag) }, set: { enabled in
+            if enabled { editor.paintChannels.insert(flag) }
+            else { editor.paintChannels.remove(flag) }
+        }))
+        .toggleStyle(.button)
+        .controlSize(.small)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button("New 2 × 2 UDIM") { editor.makePaintTiles() }
+                .help("Assign four blank 2048² tiles to the active edit UV layer in slot 1. Undo restores the previous texture.")
+            HStack {
+                channel("R", .red)
+                channel("G", .green)
+                channel("B", .blue)
+                channel("A", .alpha)
+                Toggle("Clone", isOn: $editor.usePaintClone)
+            }
+            if editor.usePaintClone {
+                HStack {
+                    TextField("ΔU", value: $editor.paintCloneOffset.x, format: .number)
+                    TextField("ΔV", value: $editor.paintCloneOffset.y, format: .number)
+                }.textFieldStyle(.roundedBorder)
+            }
+        }
+        .controlSize(.small)
+        .font(.caption)
     }
 }

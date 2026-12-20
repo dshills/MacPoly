@@ -38,6 +38,7 @@ fileprivate enum HistoryDelta: Sendable {
     case sparse(oldObjects: [ObjectID: SceneObject], newObjects: [ObjectID: SceneObject],
                 oldMeshes: [MeshID: MeshHandle], newMeshes: [MeshID: MeshHandle])
     case complete(DocumentSnapshot, DocumentSnapshot)
+    case paint([TilePaintPatch])
 
     init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
         let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
@@ -56,9 +57,13 @@ fileprivate enum HistoryDelta: Sendable {
                        newMeshes: after.meshes.filter { changes.meshes[$0.key] != nil })
     }
 
-    func applying(to current: DocumentSnapshot, forward: Bool, revision: UInt64) -> DocumentSnapshot {
+    func applying(to current: DocumentSnapshot, forward: Bool, revision: UInt64) throws -> DocumentSnapshot {
         var result = current
         switch self {
+        case .paint(let patches):
+            for patch in patches {
+                result.images[patch.id] = try patch.applying(to: result.images[patch.id], forward: forward)
+            }
         case .complete(let old, let new): result = forward ? new : old
         case .sparse(let oldObjects, let newObjects, let oldMeshes, let newMeshes):
             for (id, value) in (forward ? newObjects : oldObjects) { result.objects[id] = value }
@@ -211,7 +216,10 @@ public final class TransactionHistory: @unchecked Sendable {
         case .failure(let error):
             return .failed(error)
         case .success(let outcome):
-            return finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection, policy: policy)
+            var patches: [TilePaintPatch]?
+            if case .paintTiles(_, let edits) = command { patches = edits }
+            return finalizeCommit(outcome: outcome, baseSnapshot: currentSnapshot, baseSelection: currentSelection,
+                                  policy: policy, paint: patches)
         }
     }
 
@@ -318,12 +326,17 @@ public final class TransactionHistory: @unchecked Sendable {
         if previewSession != nil {
             return .failure(.invalidPreviewState("Apply or cancel the active preview before undoing."))
         }
-        guard let entry = undoStack.popLast() else {
+        guard let entry = undoStack.last else {
             return .failure(.invalidOperation("Nothing to undo."))
         }
-        redoStack.append(entry)
         let prior = currentSnapshot
-        currentSnapshot = entry.delta.applying(to: prior, forward: false, revision: entry.changes.fromRevision)
+        do {
+            currentSnapshot = try entry.delta.applying(to: prior, forward: false, revision: entry.changes.fromRevision)
+        } catch {
+            return .failure(.invalidOperation(error.localizedDescription))
+        }
+        undoStack.removeLast()
+        redoStack.append(entry)
         publish(DocumentChangeSet(from: prior, to: currentSnapshot, bytes: entry.estimatedBytes))
         currentSelection = entry.beforeSelection
         return .success(entry.label)
@@ -334,11 +347,17 @@ public final class TransactionHistory: @unchecked Sendable {
         if previewSession != nil {
             return .failure(.invalidPreviewState("Apply or cancel the active preview before redoing."))
         }
-        guard let entry = redoStack.popLast() else {
+        guard let entry = redoStack.last else {
             return .failure(.invalidOperation("Nothing to redo."))
         }
+        let prior = currentSnapshot
+        do {
+            currentSnapshot = try entry.delta.applying(to: prior, forward: true, revision: entry.changes.toRevision)
+        } catch {
+            return .failure(.invalidOperation(error.localizedDescription))
+        }
+        redoStack.removeLast()
         undoStack.append(entry)
-        currentSnapshot = entry.delta.applying(to: currentSnapshot, forward: true, revision: entry.changes.toRevision)
         publish(entry.changes)
         currentSelection = entry.afterSelection
         return .success(entry.label)
@@ -350,7 +369,8 @@ public final class TransactionHistory: @unchecked Sendable {
         outcome: TransactionOutcome,
         baseSnapshot: DocumentSnapshot,
         baseSelection: SelectionState,
-        policy: OversizedEditPolicy
+        policy: OversizedEditPolicy,
+        paint: [TilePaintPatch]? = nil
     ) -> HistoryCommitResult {
         let entryBytes = max(outcome.estimatedDeltaBytes, 1)
 
@@ -378,7 +398,7 @@ public final class TransactionHistory: @unchecked Sendable {
         let entry = HistoryEntry(
             label: outcome.label,
             changes: outcome.changes,
-            delta: HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
+            delta: paint.map(HistoryDelta.paint) ?? HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
             beforeSelection: baseSelection,
             afterSelection: outcome.selection,
             estimatedBytes: entryBytes

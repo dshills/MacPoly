@@ -254,7 +254,13 @@ public struct NodeGraphEditorView: View {
             }
 
             ZStack(alignment: .bottomLeading) {
-                interactiveCanvasSurface
+                if editorState.nodeEditorMode == .shader, let material = activeMaterial,
+                   let program = material.shaderGraph?.program {
+                    MaterialProgramEditor(editor: editorState, material: material, program: program)
+                        .id(material.id)
+                } else {
+                    interactiveCanvasSurface
+                }
 
                 // Subtle bottom-left status / wiring hint pill
                 if let wire = pendingWire {
@@ -532,6 +538,21 @@ public struct NodeGraphEditorView: View {
         .controlSize(.small)
         .accessibilityIdentifier("macpoly.nodeEditor.materialPicker")
 
+        Menu("Surface") {
+            ForEach(MaterialPreset.allCases, id: \.self) { preset in
+                Button(preset.rawValue.capitalized) {
+                    guard var material = activeMaterial else { return }
+                    material.shaderGraph = preset.graph()
+                    material.alphaMode = preset.alphaMode
+                    pendingWire = nil
+                    attemptedCycleError = nil
+                    _ = editorState.commit(.updateMaterial(material: material))
+                }
+            }
+        }
+        .disabled(activeMaterial == nil)
+        .accessibilityIdentifier("macpoly.nodeEditor.surface")
+
         // Shader Presets
         Group {
             shaderPresetButton("Marble", key: "marble")
@@ -560,7 +581,7 @@ public struct NodeGraphEditorView: View {
         }
         .menuStyle(.borderedButton)
         .controlSize(.small)
-        .disabled(activeMaterial == nil)
+        .disabled(activeMaterial == nil || activeShaderGraph?.program != nil)
         .accessibilityIdentifier("macpoly.nodeEditor.addShaderNode")
 
         Button("Clear") {
@@ -593,7 +614,7 @@ public struct NodeGraphEditorView: View {
         }
         .controlSize(.small)
         .buttonStyle(.bordered)
-        .disabled(activeShaderGraph == nil)
+        .disabled(activeShaderGraph == nil || activeShaderGraph?.program != nil)
         .accessibilityIdentifier("macpoly.nodeEditor.viewMSLButton")
         .popover(isPresented: $showingMSLPopover, arrowEdge: .top) {
             compiledMSLPopoverContent

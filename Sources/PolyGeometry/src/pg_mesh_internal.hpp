@@ -299,6 +299,49 @@ struct PGOverwriteAllocator : std::allocator<T> {
 
 using PGCornerBuffer = std::vector<PGCornerRecord, PGOverwriteAllocator<PGCornerRecord>>;
 
+// Active map data stays in PGCornerRecord. The other corner streams are
+// immutable and shared across topology-preserving edits and history entries.
+constexpr uint32_t kPGMapFlags = PG_CORNER_UV_PINNED | PG_CORNER_UNMAPPED_UV;
+constexpr size_t kPGMaxLayerCount = 8;
+constexpr size_t kPGMapBytes = 256ULL << 20;
+struct PGMapSample {
+    std::vector<PGVec2f> uv;
+    std::vector<uint8_t> flags;
+    std::vector<PGVec4f> color;
+};
+struct PGMeshLayer {
+    uint32_t id;
+    std::string name;
+    std::shared_ptr<const PGMapSample> data;
+};
+struct PGMapList {
+    uint32_t next = 0, active = 0, render = 0;
+    std::vector<PGMeshLayer> maps;
+    PGMeshLayer* find(uint32_t id) {
+        for (auto& m : maps) if (m.id == id) return &m;
+        return nullptr;
+    }
+    const PGMeshLayer* find(uint32_t id) const {
+        for (const auto& m : maps) if (m.id == id) return &m;
+        return nullptr;
+    }
+};
+struct PGMeshLayers {
+    PGMapList uv{1, 0, 0, {{0, "UVMap", nullptr}}};
+    PGMapList color;
+    bool withinBudget(size_t corners) const {
+        if (uv.maps.empty() || uv.maps.size() > kPGMaxLayerCount || color.maps.size() > kPGMaxLayerCount) return false;
+        const size_t stride = (uv.maps.size() - 1) * 9 + color.maps.size() * 16;
+        return !stride || corners <= kPGMapBytes / stride;
+    }
+    bool valid(size_t corners) const;
+    const PGVec2f* renderUV() const {
+        if (uv.active == uv.render) return nullptr;
+        const PGMeshLayer* map = uv.find(uv.render);
+        return map && map->data ? map->data->uv.data() : nullptr;
+    }
+};
+
 struct PGMeshOpaque {
     std::atomic<uint32_t> refCount{1};
     uint8_t uuid[16]{};
@@ -311,6 +354,7 @@ struct PGMeshOpaque {
     std::vector<PGEdgeRecord> edges;
     std::vector<PGFaceRecord> faces;
     PGCornerBuffer corners;
+    std::shared_ptr<const PGMeshLayers> layers;
 
     // Shared immutable derived topology (zero-allocation clone for vertex/UV/flag edits!)
     std::shared_ptr<PGMeshDerivedTopology> sharedTopo;
@@ -556,6 +600,8 @@ private:
     std::vector<TriRef> tris_;
     std::vector<Node> nodes_;
 };
+
+void transferMapLayers(const PGMeshOpaque& src, PGMeshOpaque& dst, std::span<const uint32_t> source, bool subdivision = false);
 
 // Helper to build a mesh cleanly from vertices + face definitions while preserving or allocating IDs
 struct FaceSpec {

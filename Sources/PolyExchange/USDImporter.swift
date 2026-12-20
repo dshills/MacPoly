@@ -256,7 +256,11 @@ public enum USDImporter {
                         if let ior = child.properties["inputs:ior"].flatMap(parseFirstDouble) { mat.ior = ior }
                         if let em = child.properties["inputs:emissiveColor"].flatMap(parseTuple3) { mat.emissiveFactor = em }
                         if let op = child.properties["inputs:opacity"].flatMap(parseFirstDouble) { mat.baseColorFactor.w = op }
-                        if let th = child.properties["inputs:opacityThreshold"].flatMap(parseFirstDouble) { mat.alphaMode = .mask(cutoff: th) }
+                        if let th = child.properties["inputs:opacityThreshold"].flatMap(parseFirstDouble) {
+                            mat.alphaMode = .mask(cutoff: th)
+                        } else if child.properties["inputs:opacity.connect"] != nil || mat.baseColorFactor.w < 1 {
+                            mat.alphaMode = .blend
+                        }
                     }
                 }
                 snapshot.materials[mat.id] = mat

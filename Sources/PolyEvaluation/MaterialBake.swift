@@ -1,0 +1,84 @@
+import Foundation
+import simd
+import PolyCore
+
+public extension ShaderGraphCompiler {
+    /// Bake in the graph's UV plane. Unlike projection from a mesh, this has no
+    /// cage or second coordinate set. Reject an ambiguous binding before work.
+    static func bakeMaterial(_ material: MaterialResource, images: [ImageID: ImageResource],
+                             width: Int = 256, height: Int = 256) throws -> BakedShaderTextures {
+        let ir = try MaterialIR.compile(material: material)
+        guard (1...4096).contains(width), (1...4096).contains(height),
+              width * height * ir.instructions.count <= 128_000_000 else {
+            throw PolyCoreError.invalidOperation("Reduce shader complexity or map resolution before baking.")
+        }
+        var maps: [ImageID: MaterialMap] = [:]
+        var bytes = 0
+        for binding in material.shaderGraph?.program?.textures ?? [] {
+            guard binding.uvLayerID == nil, binding.udimTiles?.isEmpty != false else {
+                throw PolyCoreError.invalidOperation("A UV-plane bake needs one render map and one tile. Use mesh baking for additional maps.")
+            }
+            if maps[binding.imageID] != nil { continue }
+            guard let image = images[binding.imageID], !image.isMissingOrCorrupt,
+                  image.format != .hdr, (1...8192).contains(image.width), (1...8192).contains(image.height),
+                  image.width * image.height * 4 <= 268_435_456 - bytes,
+                  let rgba = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: false),
+                  rgba.width == image.width, rgba.height == image.height else {
+                throw PolyCoreError.invalidOperation("Relink the shader images and keep the decoded inputs below 256 MiB.")
+            }
+            bytes += rgba.bytes.count
+            maps[binding.imageID] = MaterialMap(width: rgba.width, height: rgba.height, pixels: rgba.bytes)
+        }
+        var base = [UInt8](repeating: 0, count: width * height * 4)
+        var packed = [UInt8](repeating: 255, count: base.count)
+        var registers: [MaterialIR.Register] = []
+        for y in 0..<height {
+            try Task.checkCancellation()
+            for x in 0..<width {
+                let uv = SIMD2((Double(x) + 0.5) / Double(width), (Double(y) + 0.5) / Double(height))
+                let c = ir.evaluate(uv: uv, position: SIMD3(uv.x * 2 - 1, uv.y * 2 - 1, 0), normal: SIMD3(0, 0, 1),
+                    sample: { binding, uv in maps[binding.imageID]?.sample(uv, binding) ?? .one }, registers: &registers)
+                let i = 4 * (x + y * width)
+                for j in 0..<3 { base[i + j] = ColorService.linearToSRGB8(Float(c.baseColor[j])) }
+                base[i + 3] = ColorService.linearToUInt8(Float(c.opacity))
+                packed[i + 1] = ColorService.linearToUInt8(Float(c.roughness))
+                packed[i + 2] = ColorService.linearToUInt8(Float(c.metallic))
+            }
+        }
+        let color = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(base), width: width,
+            height: height, isSRGB: true, preserveAlpha: true).get()
+        let orm = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(packed), width: width,
+            height: height, isSRGB: false, preserveAlpha: false).get()
+        return BakedShaderTextures(baseColorPNG: color, metallicRoughnessPNG: orm, compiledMSL: "",
+                                   defaultMetallic: 1, defaultRoughness: 1)
+    }
+}
+
+private struct MaterialMap {
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+
+    func sample(_ uv: SIMD2<Double>, _ binding: TextureBinding) -> SIMD4<Double> {
+        func index(_ n: Int, _ size: Int, _ wrap: SamplerWrap) -> Int {
+            switch wrap {
+            case .clampToEdge: return min(size - 1, max(0, n))
+            case .repeat: return (n % size + size) % size
+            case .mirroredRepeat:
+                let t = (n % (2 * size) + 2 * size) % (2 * size)
+                return t < size ? t : 2 * size - t - 1
+            }
+        }
+        func pixel(_ x: Int, _ y: Int) -> SIMD4<Double> {
+            let i = (index(x, width, binding.wrapS) + index(y, height, binding.wrapT) * width) * 4
+            return SIMD4(Double(pixels[i]), Double(pixels[i + 1]), Double(pixels[i + 2]), Double(pixels[i + 3])) / 255
+        }
+        let x = uv.x * Double(width) - 0.5, y = uv.y * Double(height) - 0.5
+        if binding.magFilter == .nearest { return pixel(Int(floor(x + 0.5)), Int(floor(y + 0.5))) }
+        let u = Int(floor(x)), v = Int(floor(y))
+        let fx = x - floor(x), fy = y - floor(y)
+        let a = pixel(u, v) * (1 - fx) + pixel(u + 1, v) * fx
+        let b = pixel(u, v + 1) * (1 - fx) + pixel(u + 1, v + 1) * fx
+        return a * (1 - fy) + b * fy
+    }
+}

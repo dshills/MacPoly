@@ -54,6 +54,51 @@ struct InstanceUniforms {
     uint pad0;
 };
 
+// Shared SurfaceMapUniforms layout. Ordinary bindings use their sampler wrap.
+// UDIM coordinates are validated per axis before calculating a tile number.
+struct SurfaceMapUniforms {
+    uint4 base, normal, combined, emission, occlusion;
+    float4 closure;
+};
+
+inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
+    return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
+}
+
+inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, float2 uv,
+                               uint4 binding, device const uint2* tiles) {
+    uint slice = binding.w;
+    if (binding.z != 0u) {
+        if (!(uv.x >= 0 && uv.x < 10 && uv.y >= 0 && uv.y < 100)) return float4(1, 0, 1, 1);
+        uint tile = 1001u + uint(uv.x) + uint(uv.y) * 10u;
+        uint a = binding.y, b = binding.y + binding.z;
+        while (a < b) {
+            uint m = (a + b) / 2u;
+            uint2 entry = tiles[m];
+            if (entry.x < tile) a = m + 1u;
+            else if (entry.x > tile) b = m;
+            else { slice = entry.y; break; }
+        }
+        float2 border = 0.5f / float2(image.get_width(), image.get_height());
+        uv = clamp(fract(uv), border, 1.0f - border);
+    }
+    if (binding.x == 0xfffffffeu || slice == 0xffffffffu) return float4(1, 0, 1, 1);
+    return image.sample(state, uv, slice, level(0.0f));
+}
+
+inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent,
+                                 float3 halfVector, float roughness, float anisotropy) {
+    float stretch = sqrt(max(0.1f, 1.0f - 0.9f * saturate(anisotropy)));
+    float ax = max(0.0025f, roughness * roughness / stretch);
+    float ay = max(0.0025f, roughness * roughness * stretch);
+    float3 projected = float3(dot(tangent, halfVector) / ax, dot(bitangent, halfVector) / ay,
+                              dot(normal, halfVector));
+    float squared = max(dot(projected, projected), 1e-6f);
+    return 1.0f / (M_PI_F * ax * ay * squared * squared);
+}
+
+constant uint kMatBlend = 1u << 16;
+
 struct MaterialUniforms {
     float4 baseColorFactor;
     float4 emissiveFactor;              // rgb = emissive, w = alphaCutoff
@@ -488,7 +533,9 @@ vertex ShadowVaryings shadow_vertex(
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
     constant InstanceUniforms* instances [[buffer(2)]],
-    device const Placement* placements [[buffer(5)]]
+    device const Placement* placements [[buffer(5)]],
+    device const float2* coordinates [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]]
 ) {
     InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
@@ -496,22 +543,24 @@ vertex ShadowVaryings shadow_vertex(
     ShadowVaryings out;
     out.opacity = placementColor(inst).a;
     out.position = frame.lightViewProjMatrix * worldPos;
-    out.uv = float2(v.uv);
+    out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     return out;
 }
 
 fragment void shadow_fragment(
     ShadowVaryings in [[stage_in]],
     constant MaterialUniforms& mat [[buffer(3)]],
-    texture2d<float> baseColorTex [[texture(0)]],
+    device const uint2* tiles [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]],
+    texture2d_array<float> baseColorTex [[texture(0)]],
     sampler baseColorSampler [[sampler(0)]]
 ) {
-    if ((mat.flags & kMatFlagAlphaMask) != 0u) {
+    if ((mat.flags & (kMatFlagAlphaMask | kMatBlend)) != 0u) {
         float alpha = mat.baseColorFactor.a * in.opacity;
         if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
-            alpha *= baseColorTex.sample(baseColorSampler, in.uv).a;
+            alpha *= sampleSurfaceMap(baseColorTex, baseColorSampler, in.uv, maps.base, tiles).a;
         }
-        if (alpha < mat.emissiveFactor.w) {
+        if (alpha < ((mat.flags & kMatBlend) != 0u ? 0.001f : mat.emissiveFactor.w)) {
             discard_fragment();
         }
     }
@@ -2470,6 +2519,7 @@ fragment float4 skybox_fragment(
 // ============================================================================
 
 struct MeshVaryings {
+    float2 normalUV, combinedUV, emissionUV, occlusionUV;
     float4 position [[position]];
     float3 worldPos;
     float3 localPos;
@@ -2489,7 +2539,9 @@ vertex MeshVaryings mesh_vertex_instanced(
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
     constant InstanceUniforms* instances [[buffer(2)]],
-    device const Placement* placements [[buffer(5)]]
+    device const Placement* placements [[buffer(5)]],
+    device const float2* coordinates [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]]
 ) {
     InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
@@ -2518,7 +2570,11 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
-    out.uv = float2(v.uv);
+    out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
+    out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
+    out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
+    out.occlusionUV = mapUV(maps.occlusion, vid, float2(v.uv), coordinates);
+    out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     out.mask = v.mask;
     out.vertexIDLo = v.vertexIDLo;
     out.faceIDLo = v.faceIDLo;
@@ -2532,12 +2588,14 @@ fragment float4 pbr_fragment_instanced(
     constant InstanceUniforms* instances [[buffer(2)]],
     device const Placement* placements [[buffer(5)]],
     constant MaterialUniforms& mat [[buffer(3)]],
+    device const uint2* tiles [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]],
     constant LightUniform* lights [[buffer(4)]],
-    texture2d<float> baseColorTex [[texture(0)]],
-    texture2d<float> metallicRoughnessTex [[texture(1)]],
-    texture2d<float> normalTex [[texture(2)]],
-    texture2d<float> occlusionTex [[texture(3)]],
-    texture2d<float> emissiveTex [[texture(4)]],
+    texture2d_array<float> baseColorTex [[texture(0)]],
+    texture2d_array<float> metallicRoughnessTex [[texture(1)]],
+    texture2d_array<float> normalTex [[texture(2)]],
+    texture2d_array<float> occlusionTex [[texture(3)]],
+    texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
     sampler baseColorSampler [[sampler(0)]],
@@ -2554,7 +2612,7 @@ fragment float4 pbr_fragment_instanced(
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
     } else if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
-        float4 texSample = baseColorTex.sample(baseColorSampler, in.uv);
+        float4 texSample = sampleSurfaceMap(baseColorTex, baseColorSampler, in.uv, maps.base, tiles);
         baseColor *= texSample;
     }
 
@@ -2564,14 +2622,16 @@ fragment float4 pbr_fragment_instanced(
         }
     }
 
+    const float opacity = (mat.flags & kMatBlend) != 0u ? saturate(baseColor.a) : 1.0f;
+
     // 2. Sample packed linear PBR channels (R = occlusion, G = roughness, B = metallic)
     float4 mrSample = float4(1.0f, 1.0f, 1.0f, 1.0f);
     if ((mat.flags & kMatFlagMetallicRoughnessTex) != 0u) {
-        mrSample = metallicRoughnessTex.sample(metallicRoughnessSampler, in.uv);
+        mrSample = sampleSurfaceMap(metallicRoughnessTex, metallicRoughnessSampler, in.combinedUV, maps.combined, tiles);
     }
     float occlusionRaw = 1.0f;
     if ((mat.flags & kMatFlagOcclusionTex) != 0u) {
-        occlusionRaw = occlusionTex.sample(occlusionSampler, in.uv).r;
+        occlusionRaw = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).r;
     } else if ((mat.flags & kMatFlagMetallicRoughnessTex) != 0u) {
         occlusionRaw = mrSample.r;
     }
@@ -2593,9 +2653,20 @@ fragment float4 pbr_fragment_instanced(
                              (abs(geomN.y) < 0.99f) ? normalize(cross(float3(0.0f, 1.0f, 0.0f), geomN))
                                                     : normalize(cross(float3(1.0f, 0.0f, 0.0f), geomN)));
     float3 B = cross(geomN, T) * in.tangentParity;
+    if (maps.normal.x < 0xfffffffeu) {
+        float3 px = dfdx(in.worldPos), py = dfdy(in.worldPos);
+        float2 ux = dfdx(in.normalUV), uy = dfdy(in.normalUV);
+        float det = ux.x * uy.y - ux.y * uy.x;
+        if (abs(det) > 1e-14f) {
+            float3 rawT = (px * uy.y - py * ux.y) / det;
+            float3 rawB = (py * ux.x - px * uy.x) / det;
+            T = safeNormalize(rawT - geomN * dot(rawT, geomN), T);
+            B = cross(geomN, T) * (dot(cross(geomN, T), rawB) < 0.0f ? -1.0f : 1.0f);
+        }
+    }
     float3 N = geomN;
     if ((mat.flags & kMatFlagNormalTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
-        float3 nTS = normalTex.sample(normalSampler, in.uv).xyz * 2.0f - 1.0f;
+        float3 nTS = sampleSurfaceMap(normalTex, normalSampler, in.normalUV, maps.normal, tiles).xyz * 2.0f - 1.0f;
         nTS.xy *= mat.pbrParams.z;
         N = safeNormalize(T * nTS.x + B * nTS.y + geomN * nTS.z, geomN);
     }
@@ -2639,7 +2710,7 @@ fragment float4 pbr_fragment_instanced(
         if (inst.selectionTint.a > 0.001f) {
             solidColor = mix(solidColor, inst.selectionTint.rgb, inst.selectionTint.a);
         }
-        float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.45f : 1.0f;
+        float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.45f : opacity;
         return float4(solidColor * alphaOut, alphaOut);
     }
 
@@ -2767,7 +2838,9 @@ fragment float4 pbr_fragment_instanced(
             float NdotH = max(dot(N, H), 0.0f);
             float HdotV = max(dot(H, V), 0.0f);
 
-            float D = distributionGGX(NdotH, clampedRoughness);
+            float D = maps.closure.x > 0.0f
+                ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
+                : distributionGGX(NdotH, clampedRoughness);
             float G = geometrySmith(NdotV, NdotL, clampedRoughness);
             float3 F = fresnelSchlick(HdotV, F0);
 
@@ -2874,9 +2947,19 @@ fragment float4 pbr_fragment_instanced(
     // 8. Emissive
     float3 emissive = mat.emissiveFactor.rgb + procEmissive;
     if ((mat.flags & kMatFlagEmissiveTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
-        emissive *= emissiveTex.sample(emissiveSampler, in.uv).rgb;
+        emissive *= sampleSurfaceMap(emissiveTex, emissiveSampler, in.emissionUV, maps.emission, tiles).rgb;
     }
     Lo += emissive;
+
+    // Homogeneous single-slab attenuation, with a grazing-angle fiber lobe.
+    if (maps.closure.y > 0) {
+        float transmittance = exp(-maps.closure.y / max(0.05f, abs(dot(N, V))));
+        Lo = mix(baseColor.rgb * ambientIntensity, Lo, transmittance);
+    }
+    if (maps.closure.z > 0) {
+        float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, maps.closure.z));
+        Lo += baseColor.rgb * fiber * 0.25f;
+    }
 
     // 8b. V2.9 Physically-Based Analytical Exponential Height Fog
     if (frame.fogColorAndDensity.w > 1e-6f) {
@@ -2891,7 +2974,7 @@ fragment float4 pbr_fragment_instanced(
         Lo = mix(Lo, inst.selectionTint.rgb, inst.selectionTint.a);
     }
 
-    float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.50f : 1.0f;
+    float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.50f : opacity;
     return float4(Lo * alphaOut, alphaOut);
 }
 
@@ -3003,7 +3086,9 @@ vertex PickVaryings pick_vertex_instanced(
     device const PGDisplayVertexMSL* vertices [[buffer(0)]],
     constant FrameUniforms& frame [[buffer(1)]],
     constant InstanceUniforms* instances [[buffer(2)]],
-    device const Placement* placements [[buffer(5)]]
+    device const Placement* placements [[buffer(5)]],
+    device const float2* coordinates [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]]
 ) {
     InstanceUniforms inst = instanceAt(instances, placements, iid);
     PGDisplayVertexMSL v = vertices[vid];
@@ -3011,7 +3096,7 @@ vertex PickVaryings pick_vertex_instanced(
     PickVaryings out;
     out.opacity = placementColor(inst).a;
     out.position = frame.viewProjMatrix * worldPos4;
-    out.uv = float2(v.uv);
+    out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     if (inst.pickMode == 1u) {
         out.outID = v.faceIDLo;
     } else if (inst.pickMode == 2u) {
@@ -3025,15 +3110,17 @@ vertex PickVaryings pick_vertex_instanced(
 fragment uint pick_fragment(
     PickVaryings in [[stage_in]],
     constant MaterialUniforms& mat [[buffer(3)]],
-    texture2d<float> baseColorTex [[texture(0)]],
+    device const uint2* tiles [[buffer(6)]],
+    constant SurfaceMapUniforms& maps [[buffer(7)]],
+    texture2d_array<float> baseColorTex [[texture(0)]],
     sampler baseColorSampler [[sampler(0)]]
 ) {
-    if ((mat.flags & kMatFlagAlphaMask) != 0u) {
+    if ((mat.flags & (kMatFlagAlphaMask | kMatBlend)) != 0u) {
         float alpha = mat.baseColorFactor.a * in.opacity;
         if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
-            alpha *= baseColorTex.sample(baseColorSampler, in.uv).a;
+            alpha *= sampleSurfaceMap(baseColorTex, baseColorSampler, in.uv, maps.base, tiles).a;
         }
-        if (alpha < mat.emissiveFactor.w) {
+        if (alpha < ((mat.flags & kMatBlend) != 0u ? 0.001f : mat.emissiveFactor.w)) {
             discard_fragment();
         }
     }

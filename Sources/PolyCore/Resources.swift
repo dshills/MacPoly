@@ -238,6 +238,7 @@ public struct ModifierSpec: Sendable, Hashable, Codable, Identifiable {
 public enum AlphaMode: Sendable, Hashable, Codable {
     case opaque
     case mask(cutoff: Double)
+    case blend
 
     public var isOpaque: Bool {
         if case .opaque = self { return true }
@@ -246,7 +247,7 @@ public enum AlphaMode: Sendable, Hashable, Codable {
 
     public var alphaCutoff: Double {
         switch self {
-        case .opaque: return 0.5
+        case .opaque, .blend: return 0.5
         case .mask(let cutoff): return cutoff
         }
     }
@@ -265,6 +266,10 @@ public enum SamplerFilter: String, CaseIterable, Codable, Sendable, Hashable {
 
 public struct TextureBinding: Sendable, Hashable, Codable {
     public var imageID: ImageID
+    /// Stable map identity in the bound mesh. Nil follows its render map.
+    public var uvLayerID: UInt32?
+    /// UDIM number to resource ID. The base image represents tile 1001.
+    public var udimTiles: [Int: ImageID]?
     public var wrapS: SamplerWrap
     public var wrapT: SamplerWrap
     public var minFilter: SamplerFilter
@@ -275,9 +280,13 @@ public struct TextureBinding: Sendable, Hashable, Codable {
         wrapS: SamplerWrap = .repeat,
         wrapT: SamplerWrap = .repeat,
         minFilter: SamplerFilter = .linear,
-        magFilter: SamplerFilter = .linear
+        magFilter: SamplerFilter = .linear,
+        uvLayerID: UInt32? = nil,
+        udimTiles: [Int: ImageID]? = nil
     ) {
         self.imageID = imageID
+        self.uvLayerID = uvLayerID
+        self.udimTiles = udimTiles
         self.wrapS = wrapS
         self.wrapT = wrapT
         self.minFilter = minFilter
@@ -507,7 +516,15 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
 }
 
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
-    public let id: MaterialID
+    public private(set) var id: MaterialID
+
+    func copy(id: MaterialID, name: String) -> Self {
+        var clone = self
+        clone.id = id
+        clone.name = name
+        return clone
+    }
+
     public var name: String
     /// Linear RGBA base color factor (default neutral gray 0.5, 0.5, 0.5, 1.0 per SURF-02).
     public var baseColorFactor: SIMD4<Double>
@@ -546,6 +563,9 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var subsurfaceFactor: Double
     /// V4.1 Linear RGB subsurface scatter tint color (default warm beeswax/jade scatter).
     public var subsurfaceColor: SIMD3<Double>
+    public var anisotropy: Double
+    public var volumeDensity: Double
+    public var hairRoughness: Double
     /// Optional procedural shader node graph (V1.6 / Track C).
     public var shaderGraph: ShaderNodeGraph?
 
@@ -578,6 +598,9 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         patternScale: Double = 2.5,
         subsurfaceFactor: Double = 0.0,
         subsurfaceColor: SIMD3<Double> = SIMD3<Double>(1.0, 0.42, 0.22),
+        anisotropy: Double = 0,
+        volumeDensity: Double = 0,
+        hairRoughness: Double = 0,
         shaderGraph: ShaderNodeGraph? = nil
     ) {
         self.id = id
@@ -608,6 +631,9 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         self.patternScale = max(0.05, min(100.0, patternScale))
         self.subsurfaceFactor = min(max(subsurfaceFactor, 0.0), 1.0)
         self.subsurfaceColor = subsurfaceColor
+        self.anisotropy = anisotropy
+        self.volumeDensity = volumeDensity
+        self.hairRoughness = hairRoughness
         self.shaderGraph = shaderGraph
     }
 
@@ -624,7 +650,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
-        case subsurfaceFactor, subsurfaceColor, shaderGraph
+        case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness
     }
 
     public init(from decoder: any Decoder) throws {
@@ -657,16 +683,23 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         patternScale = try c.decodeIfPresent(Double.self, forKey: .patternScale) ?? 2.5
         subsurfaceFactor = try c.decodeIfPresent(Double.self, forKey: .subsurfaceFactor) ?? 0.0
         subsurfaceColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .subsurfaceColor) ?? SIMD3<Double>(1.0, 0.42, 0.22)
+        anisotropy = try c.decodeIfPresent(Double.self, forKey: .anisotropy) ?? 0
+        volumeDensity = try c.decodeIfPresent(Double.self, forKey: .volumeDensity) ?? 0
+        hairRoughness = try c.decodeIfPresent(Double.self, forKey: .hairRoughness) ?? 0
         shaderGraph = try c.decodeIfPresent(ShaderNodeGraph.self, forKey: .shaderGraph)
+    }
+
+    public var allTextureBindings: [TextureBinding] {
+        [baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture]
+            .compactMap { $0 } + (shaderGraph?.program?.textures ?? [])
     }
 
     public var referencedImageIDs: Set<ImageID> {
         var ids = Set<ImageID>()
-        if let t = baseColorTexture { ids.insert(t.imageID) }
-        if let t = metallicRoughnessTexture { ids.insert(t.imageID) }
-        if let t = normalTexture { ids.insert(t.imageID) }
-        if let t = occlusionTexture { ids.insert(t.imageID) }
-        if let t = emissiveTexture { ids.insert(t.imageID) }
+        for t in allTextureBindings {
+            ids.insert(t.imageID)
+            if let tiles = t.udimTiles { ids.formUnion(tiles.values) }
+        }
         return ids
     }
 }

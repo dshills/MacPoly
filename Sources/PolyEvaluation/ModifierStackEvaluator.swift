@@ -435,6 +435,16 @@ public struct ModifierStackEvaluator: Sendable {
 
             switch stageResult {
             case .success(let stageMesh, let stageDiagnosticsOutput):
+                if currentMesh.hasCustomLayers && !stageMesh.hasCustomLayers {
+                    let diag = makeErrorDiagnostic(modifier: modifier, error: .invalidOperation(
+                        "This modifier cannot preserve named UV or color layers."))
+                    firstFailingModifierID = modifier.id
+                    failingEnabledStageIndex = enabledStageIdx
+                    stageDiagnostics[modifier.id] = diag
+                    allDiagnostics.append(diag)
+                    isValid = false
+                    break
+                }
                 currentMesh = stageMesh
                 if !stageDiagnosticsOutput.isEmpty {
                     allDiagnostics.append(contentsOf: stageDiagnosticsOutput)

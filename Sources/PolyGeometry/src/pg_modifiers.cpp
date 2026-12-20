@@ -262,6 +262,8 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         }
     }
 
+    if (src.layers && !src.layers->withinBudget(nc * count))
+        return fail(PG_ERR_LIMIT_EXCEEDED, "Replicated corner layers exceed their memory budget");
     const auto& plan = prior ? *prior : *fresh;
     const auto& endpoints = plan.endpoints;
     const auto& cornerEdge = plan.cornerEdge;
@@ -336,6 +338,16 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         PGTraceSpan trace("Replicate.topology");
         if (prior) dst.refreshBounds();
         else dst.rebuildReplicatedTopology(src, count, reversed);
+    }
+    if (src.layers) {
+        std::vector<uint32_t> indices(nc * count);
+        for (size_t copy = 0; copy < count; ++copy) {
+            for (const auto& face : src.faces) {
+                for (uint32_t k = 0; k < face.cornerCount; ++k)
+                    indices[copy*nc + face.cornerStart + k] = face.cornerStart + (reversed[copy] ? face.cornerCount-1-k : k);
+            }
+        }
+        transferMapLayers(src, dst, indices);
     }
     const auto status = validateReplicasAndPublish(std::move(candidate), endpoints, count, outMesh, diagnostics);
     if (status == PG_OK && fresh && fresh->admit())
@@ -1244,6 +1256,7 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
             emit(3, prevID, halfEdge + prevHalf, subdivisionMidpoint(loop, src.corners[prev]));
         });
     }
+    transferMapLayers(src, *out, {}, true);
     if (!reuse) {
         indexSubdivision(src, *out, *stencil);
         cache.store(src, stencil);
@@ -1295,7 +1308,9 @@ PGStatus pg_modifier_subdivide_with_corners(
         }
         std::unique_ptr<PGMeshOpaque> current;
         for (uint32_t level = 0; level < levels; ++level) {
-            current = catmullClarkOnce(current ? *current : *mesh, preserveBoundaries, pinBoundaryCorners);
+            const auto& input = current ? *current : *mesh;
+            if (input.layers && !input.layers->withinBudget(input.corners.size() * 4)) return PG_ERR_LIMIT_EXCEEDED;
+            current = catmullClarkOnce(input, preserveBoundaries, pinBoundaryCorners);
             if (!current->validated.load()) {
                 PGTraceSpan trace("Subdivide.validate.full");
                 const auto status = pg_mesh_validate(current.get(), outDiagnostics);

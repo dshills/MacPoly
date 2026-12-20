@@ -566,7 +566,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness"
     ]
 
     public static func encodeMaterial(
@@ -586,7 +586,7 @@ public enum PackageCodec {
             "occlusionStrength": .double(material.occlusionStrength),
             "emissiveFactor": .vec3(material.emissiveFactor),
             "doubleSided": .bool(material.doubleSided),
-            "alphaMode": .string(material.alphaMode.isOpaque ? "opaque" : "mask"),
+            "alphaMode": .string(material.alphaMode.isOpaque ? "opaque" : (material.alphaMode == .blend ? "blend" : "mask")),
             "alphaCutoff": .double(material.alphaMode.alphaCutoff)
         ]
 
@@ -599,7 +599,7 @@ public enum PackageCodec {
                     detail: "Texture binding '\(key)' references missing image \(binding.imageID.uuidString)."
                 )
             }
-            texturesObj[key] = .object([
+            var fields: [String: CanonicalJSONValue] = [
                 "imageSHA256": .string(img.sha256),
                 "imageExtension": .string(img.format.fileExtension),
                 "imageID": .string(binding.imageID.uuidString),
@@ -611,7 +611,14 @@ public enum PackageCodec {
                     "minFilter": .string(binding.minFilter.rawValue),
                     "magFilter": .string(binding.magFilter.rawValue)
                 ])
-            ])
+            ]
+            if let id = binding.uvLayerID { fields["uvLayerID"] = .int64(Int64(id)) }
+            if let tiles = binding.udimTiles {
+                fields["udimTiles"] = .object(Dictionary(uniqueKeysWithValues: tiles.map {
+                    (String($0.key), CanonicalJSONValue.string($0.value.uuidString))
+                }))
+            }
+            texturesObj[key] = .object(fields)
         }
 
         try addTexture("baseColor", material.baseColorTexture, colorSpace: "srgb")
@@ -658,8 +665,11 @@ public enum PackageCodec {
             obj["subsurfaceFactor"] = .double(material.subsurfaceFactor)
             obj["subsurfaceColor"] = .vec3(material.subsurfaceColor)
         }
+        if material.anisotropy != 0 { obj["anisotropy"] = .double(material.anisotropy) }
+        if material.volumeDensity != 0 { obj["volumeDensity"] = .double(material.volumeDensity) }
+        if material.hairRoughness != 0 { obj["hairRoughness"] = .double(material.hairRoughness) }
         if let shaderGraph = material.shaderGraph {
-            obj["shaderGraph"] = encodeShaderNodeGraph(shaderGraph)
+            obj["shaderGraph"] = try encodeShaderNodeGraph(shaderGraph, limits: limits)
         }
 
         try mergeUnknownKeys(prefix: "material:\(material.id.uuidString):", from: unknownOptionalJSON, into: &obj, limits: limits)
@@ -724,10 +734,13 @@ public enum PackageCodec {
             alphaMode = .opaque
         case "mask":
             alphaMode = .mask(cutoff: alphaCutoff)
+        case "blend":
+            alphaMode = .blend
         default:
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported alphaMode '\(alphaModeStr)'.")
         }
 
+        var exactMaterial = true
         func decodeBinding(_ slot: String) throws -> TextureBinding? {
             guard let texturesDict = dict["textures"]?.objectValue,
                   let slotVal = texturesDict[slot],
@@ -781,12 +794,38 @@ public enum PackageCodec {
                 }
             }
 
+            let known = ["imageSHA256", "imageExtension", "imageID", "colorSpace", "texCoord", "uvLayerID", "udimTiles", "sampler"]
+            if !Set(bObj.keys).isSubset(of: known) || (bObj["texCoord"]?.intValue ?? 0) != 0 {
+                exactMaterial = false
+            }
+            var uvLayerID: UInt32?
+            if let value = bObj["uvLayerID"] {
+                guard let raw = value.uint64Value, let id = UInt32(exactly: raw) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UV layer on \(slot).")
+                }
+                uvLayerID = id
+            }
+            var tiles: [Int: ImageID]?
+            if let value = bObj["udimTiles"] {
+                guard let entries = value.objectValue, entries.count <= 1000 else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UDIM directory.")
+                }
+                var table: [Int: ImageID] = [:]
+                for (key, entry) in entries {
+                    guard let number = Int(key), (1001...2000).contains(number), String(number) == key,
+                          let uuid = entry.stringValue, let image = ImageID(uuidString: uuid) else {
+                        throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UDIM tile \(key).")
+                    }
+                    table[number] = image
+                }
+                tiles = table
+            }
             return TextureBinding(
                 imageID: resolvedImageID,
                 wrapS: wrapS,
                 wrapT: wrapT,
                 minFilter: minFilter,
-                magFilter: magFilter
+                magFilter: magFilter, uvLayerID: uvLayerID, udimTiles: tiles
             )
         }
 
@@ -923,7 +962,15 @@ public enum PackageCodec {
 
         let shaderGraph: ShaderNodeGraph?
         if let sgVal = dict["shaderGraph"], !sgVal.isNull {
-            shaderGraph = try decodeShaderNodeGraph(sgVal, member: member)
+            let graph = try decodeShaderNodeGraph(sgVal, member: member, limits: limits)
+            shaderGraph = graph
+            if graph.formatVersion == 2 {
+                let encoded = try encodeShaderNodeGraph(graph, limits: limits)
+                if try CanonicalJSONEncoder.encode(encoded, memberName: member, limits: limits) !=
+                    CanonicalJSONEncoder.encode(sgVal, memberName: member, limits: limits) {
+                    exactMaterial = false
+                }
+            }
         } else {
             shaderGraph = nil
         }
@@ -936,6 +983,13 @@ public enum PackageCodec {
             limits: limits
         )
 
+        func factor(_ key: String) throws -> Double {
+            guard let value = dict[key] else { return 0 }
+            guard let f = value.doubleValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid \(key).")
+            }
+            return f
+        }
         let material = MaterialResource(
             id: id,
             name: name,
@@ -965,9 +1019,11 @@ public enum PackageCodec {
             patternScale: patternScale,
             subsurfaceFactor: subsurfaceFactor,
             subsurfaceColor: subsurfaceColor,
-            shaderGraph: shaderGraph
+            anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
+            hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
-        return (material, lossless)
+        try material.validateSurface()
+        return (material, lossless && exactMaterial)
     }
 
     // MARK: - Animation Clip Codec (`clips/<uuid>.json`)
@@ -3128,7 +3184,15 @@ public enum PackageCodec {
         return graph
     }
 
-    private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph) -> CanonicalJSONValue {
+    private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph, limits: StorageLimits) throws -> CanonicalJSONValue {
+        if let program = graph.program {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            let fields = try CanonicalJSONParser.parseObject(data: encoder.encode(program),
+                                                            memberName: "shaderGraph", limits: limits)
+            return .object(["formatVersion": .int64(2), "id": .string(graph.id.uuidString),
+                            "name": .string(graph.name), "program": .object(fields)])
+        }
         let nodeValues: [CanonicalJSONValue] = graph.nodes.map { node in
             var paramsObj: [String: CanonicalJSONValue] = [:]
             paramsObj.reserveCapacity(node.parameters.count)
@@ -3153,7 +3217,18 @@ public enum PackageCodec {
         ])
     }
 
-    private static func decodeShaderNodeGraph(_ value: CanonicalJSONValue, member: String) throws -> ShaderNodeGraph {
+    private static func decodeShaderNodeGraph(_ value: CanonicalJSONValue, member: String,
+                                              limits: StorageLimits) throws -> ShaderNodeGraph {
+        if let obj = value.objectValue, obj["formatVersion"] != nil || obj["program"] != nil {
+            guard obj["formatVersion"]?.intValue == 2, let raw = obj["program"],
+                  let idString = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idString),
+                  let name = obj["name"]?.stringValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported typed shader graph.")
+            }
+            let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)
+            let program = try JSONDecoder().decode(MaterialProgram.self, from: bytes)
+            return ShaderNodeGraph(id: id, name: name, program: program)
+        }
         guard let obj = value.objectValue,
               let idStr = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idStr),
               let nodesArr = obj["nodes"]?.arrayValue,

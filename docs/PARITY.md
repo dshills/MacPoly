@@ -275,3 +275,29 @@ These are single Release samples on the M4 Pro during a build. The peak includes
 All 321 unit, Metal and integration tests and 40 Python checks passed. The Blender and OpenUSD fixture independently checked eight placements at three frames.
 
 **Qualification remains open.** Q13 and Q14 need the remaining node families, broader domain and group editing, persistent simulation caches, matched Blender timings, displayed updates and a second hardware tier. The simulation interface currently supports bounded field state. Realization records source IDs and colors by face range. Automatic material conversion of those colors and million-placement exports remain open. See the exchange checks for format limits.
+
+## P07 · Surface authoring
+
+[Daybreak project](milestones/P07-Daybreak.macpoly) · [Render](milestones/P07-Daybreak.png) · [Material measurements](PARITY_MATERIALS.md)
+
+Daybreak is an editable 143-object radio. Select **Daybreak • speaker cloth** to inspect the two UV maps. The active **Cloth** layer drives the color and tangent normal maps. The hidden weave is the high-resolution source. The first UV map remains available for other bindings. The four visible birds are brush strokes. One crosses the boundary between tiles 1001 and 1002.
+
+### Reproduce on a Mac with Blender
+
+Build Release and use fresh output directories. The final argument to the first script is the resolution of each tile.
+
+```sh
+bash Scripts/Parity/tiles.sh .build/daybreak Release 2048
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --python-exit-code 1 --python Scripts/Parity/tile_consumer.py -- .build/daybreak
+bash Scripts/Parity/materials.sh .build/surfaces Release
+```
+
+- **Q15 painting.** A stroke uses the slot's UV map, channel selection, optional clone offset and pressure. Touched tiles page out to lossless PNG. One undo restores the original encoded bytes. The birds used 389,392 bytes of history. Imported files whose encoding cannot be reproduced retain an original copy. The editor paints the first material's base color.
+- **Q15 baking.** The four 2048² normal tiles covered 16,711,744 pixels after the four-pixel border. Zero missed rays and zero overlapping interiors. The inspector supports a matching cage, reports rejected bakes and keeps edits made while a job runs. Tests cover ordered corners, reflected tangent direction, missing tiles, pins, packing, layer reorder, corrupt data and retained legacy meshes. The native package records new required features at reader 1.5.0.
+- **Delivery.** An explicit 2 × 2 atlas export copy preserved the editable tile images and map identities. Blender 5.3.0 imported the GLB with both UV sets. All 200 RGBA samples from the two 4096² atlases, including tile edges, matched the native files exactly. The native Metal path tracer rendered the 1600 × 1000 image at 256 samples and six bounces in 6.44 seconds on the M4 Pro.
+- **Q16 materials.** Seven editable programs survived packaging. The Release GLB and USDA checks through Blender and OpenUSD measured maximum absolute errors of 0.001849 RGB, 0.001900 alpha, 0.001471 roughness and zero metallic across 224 samples.
+
+**Qualification remains open.** These are texture and geometry checks. They do not measure agreement with a Cycles light transport reference. The interactive projection uses a center sample for spatially varying graph inputs until baking. Volume, hair and subsurface use approximations. Raster transparency sorts objects by bounds center and leaves placements within a batch in draw order. Shadows use cutoffs. Atlas export supports four equal-sized tiles up to 2048² each. Additional work includes wider UDIM delivery, arbitrary stencil and mask UI, trim alignment, interactive unwrap, broader closure matching, live tablet testing and cross-device performance.
+
+All 343 native tests and 40 Python checks passed, along with recovery, exchange and CLI gates. The render and Release comparison used the build before the final channel-specific paint gutter change. The Debug suite includes the gutter and a masked-channel regression.

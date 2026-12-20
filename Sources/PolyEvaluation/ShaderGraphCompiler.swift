@@ -33,6 +33,9 @@ public enum ShaderGraphCompiler {
     /// Compiles a `ShaderNodeGraph` DAG into standalone Metal Shading Language source
     /// exposing `evaluate_procedural_surface(float2 uv, float3 objPos, float3 N, float3 V)`.
     public static func compileToMSL(graph: ShaderNodeGraph) -> Result<String, PolyCoreError> {
+        guard graph.program == nil else {
+            return .failure(.invalidOperation("Typed materials use the validated closure interpreter. Use a material bake for exchange."))
+        }
         let order: [NodeID]
         switch graph.topologicalOrder() {
         case .success(let ordered):
@@ -339,6 +342,12 @@ public enum ShaderGraphCompiler {
             return .failure(.invalidOperation("Procedural shader bake dimensions must be in 1...4096 (got \(width)x\(height))."))
         }
 
+        if graph.program != nil {
+            do {
+                return .success(try bakeMaterial(MaterialResource(shaderGraph: graph), images: [:], width: width, height: height))
+            } catch let error as PolyCoreError { return .failure(error) }
+            catch { return .failure(.invalidOperation(error.localizedDescription)) }
+        }
         let compiledMSL: String
         switch compileToMSL(graph: graph) {
         case .success(let msl):
@@ -500,15 +509,15 @@ public enum ShaderGraphCompiler {
                 }
 
                 let byteIdx = (y * width + x) * 4
-                baseColorBytes[byteIdx + 0] = linearToSRGB8(outBaseColor.x)
-                baseColorBytes[byteIdx + 1] = linearToSRGB8(outBaseColor.y)
-                baseColorBytes[byteIdx + 2] = linearToSRGB8(outBaseColor.z)
-                baseColorBytes[byteIdx + 3] = linearToUInt8(outBaseColor.w)
+                baseColorBytes[byteIdx + 0] = ColorService.linearToSRGB8(outBaseColor.x)
+                baseColorBytes[byteIdx + 1] = ColorService.linearToSRGB8(outBaseColor.y)
+                baseColorBytes[byteIdx + 2] = ColorService.linearToSRGB8(outBaseColor.z)
+                baseColorBytes[byteIdx + 3] = ColorService.linearToUInt8(outBaseColor.w)
 
                 // glTF metallicRoughness packing: R = 255 (AO), G = linear roughness, B = linear metallic, A = 255
                 mrBytes[byteIdx + 0] = 255
-                mrBytes[byteIdx + 1] = linearToUInt8(outRoughness)
-                mrBytes[byteIdx + 2] = linearToUInt8(outMetallic)
+                mrBytes[byteIdx + 1] = ColorService.linearToUInt8(outRoughness)
+                mrBytes[byteIdx + 2] = ColorService.linearToUInt8(outMetallic)
                 mrBytes[byteIdx + 3] = 255
             }
         }
@@ -986,26 +995,6 @@ public enum ShaderGraphCompiler {
         let cy = Int(floorf(p.y * scale + 1e-4))
         let cz = Int(floorf(p.z * scale + 1e-4))
         return ((cx + cy + cz) & 1) != 0 ? 1.0 : 0.0
-    }
-
-    // MARK: - Color Encoding Helpers
-
-    @inline(__always)
-    private static func linearToUInt8(_ v: Float) -> UInt8 {
-        let clamped = max(0.0, min(1.0, v.isFinite ? v : 0.0))
-        return UInt8(clamped * 255.0 + 0.5)
-    }
-
-    @inline(__always)
-    private static func linearToSRGB8(_ linear: Float) -> UInt8 {
-        let c = max(0.0, min(1.0, linear.isFinite ? linear : 0.0))
-        let srgb: Float
-        if c <= 0.0031308 {
-            srgb = 12.92 * c
-        } else {
-            srgb = 1.055 * powf(c, 1.0 / 2.4) - 0.055
-        }
-        return UInt8(max(0.0, min(1.0, srgb)) * 255.0 + 0.5)
     }
 
     // MARK: - MSL Preamble & Formatting
