@@ -7,6 +7,7 @@ from unittest.mock import patch
 try:
     import studio_batches as ref
     import studio_report
+    import studio_noise
 except ModuleNotFoundError as error:
     if error.name not in {"numpy", "OpenEXR", "PyOpenColorIO"}:
         raise
@@ -14,6 +15,22 @@ except ModuleNotFoundError as error:
 
 
 class BatchTests(unittest.TestCase):
+    def test_noise_is_relative_to_reference_and_isolated_by_region(self):
+        ref_rgb = ref.np.ones((1, 2, 3))
+        batches = ref.np.ones((8, 1, 2, 3))
+        batches[:4, :, 0] += 0.5
+        batches[4:, :, 0] -= 0.5
+        batches[:, :, 1] = 9
+        mask = ref.np.array([[True, False]])
+        data = studio_noise.breakdown(ref_rgb, batches, mask)
+        self.assertEqual(data["relativeRMSE"], {"256": .5, "512": .5, "1024": .5, "2048": 0})
+        self.assertEqual(data["halves"], 1)
+        self.assertEqual(data["errorEnergy"], 0)
+        with self.assertRaisesRegex(ValueError, "eight matched"):
+            studio_noise.breakdown(ref_rgb, batches[:-1], mask)
+        with self.assertRaisesRegex(ValueError, "Empty diagnostic"):
+            studio_noise.breakdown(ref_rgb, batches, mask & ~mask)
+
     def test_seed_sets_do_not_intersect(self):
         ids = [seed for pair in ref.seeds(256) for seed in pair]
         self.assertEqual(len(set(ids)), 512)

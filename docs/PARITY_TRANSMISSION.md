@@ -50,3 +50,23 @@ To recompute the means, verify the batch receipts, then check the linear EXRs an
 CPU v3 uses GGX visible normals to sample the reflection of a rectangular emitter on a smooth calibrated surface. Only the diffuse component still uses uniform emitter-area sampling there. The glossy path uses the ratio of the correlated masking and shadowing term to the view masking term. The same visible-normal distribution now drives calibrated indirect reflections. CPU and CPU temporal checkpoints use new identities. Keep the original build to resume an older job.
 
 The normal-incidence conductor test verifies a uniform 4-unit rectangle times RGB reflectance, separately checks glossy and direct passes, and rejects contributions outside the emitter, its range or its receiver list. The [updated record](milestones/Convergence.json) adds `Gloss.exr` to the four earlier comparisons. At 256 samples, linear RMS fell from 24.92% to 10.43%. Glass fell from 49.27% to 26.87%, the cap from 42.63% to 23.65%, and the shadow region from 16.18% to 7.52%. Mean display error fell from 6.10 to 5.17 levels. Display SSIM rose from 0.9025 to 0.9208. This still misses the global 3% target. These runs were not isolated timing trials.
+
+## How much does more sampling help?
+
+The [Metal sampling sweep](milestones/Sampling.json) compares cumulative linear RGB means with the same converged Cycles image. Eight non-overlapping 256-sample blocks reduced relative RMSE from **11.05%** at 256 samples to **10.22%** at 512, **9.72%** at 1,024 and **9.54%** at 2,048. The two 1,024-sample halves differ by 4.25% of the reference norm. This leaves a substantial discrepancy even after increasing the sample count eightfold.
+
+Using the CPU v3 albedo pass as an approximate first-hit label, Baltic glass accounts for 37.7% of squared RGB error at 2,048 samples, brushed brass 28.4% and porcelain 16.8%. Mixed and unmatched pixels remain separate. Reflections and refractions cross materials, so the first object a ray meets need not be the source of its error.
+
+Use the exact reference directory and CPU pass file recorded in [Convergence.json](milestones/Convergence.json). The following saves each unfiltered block with its CLI receipt. The diagnostic checks reference, scene and pass hashes, verifies the requested sample intervals and records the hash of each new image.
+
+```sh
+mkdir "$blocks"
+for start in 0 256 512 768 1024 1280 1536 1792
+do
+  stem="$blocks/metal-$start"
+  "$cli" render-tiles docs/milestones/P10-Solstice.macpoly --engine metal \
+    --width 800 --height 560 --tile-size 128 --bounces 8 --sample-start "$start" \
+    --spp 256 --no-denoise --output "$stem.exr" --json > "$stem.json"
+done
+"$py" Scripts/Parity/studio_noise.py "$blocks" "$studio" "$after/Gloss.exr"
+```
