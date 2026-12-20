@@ -1,0 +1,239 @@
+import simd
+import Foundation
+import PolyCore
+
+public struct BlendSaveReport: Codable, Sendable {
+    public let format: String
+    public let objects: Int
+    public let meshes: Int
+    public let polygons: Int
+    public let materials: Int
+    public let errors: [String]
+    public let losses: [String]
+    public let notes: [String]
+    public var isBlocked: Bool { !errors.isEmpty }
+}
+
+public enum BlendSave {
+    public static func preflight(snapshot: DocumentSnapshot) -> BlendSaveReport {
+        BlendSavePlan(snapshot).report
+    }
+
+    /// The source is immutable. No starter file, Blender process, Python,
+    /// third-party assets or project scripts participate in serialization.
+    @discardableResult
+    public static func write(snapshot: DocumentSnapshot, to url: URL,
+                             acceptLosses: Bool = false) throws -> BlendSaveReport {
+        guard url.isFileURL && url.pathExtension.lowercased() == "blend" else {
+            throw ExchangeError.invalidInput("Choose a new local .blend file.")
+        }
+        let plan = BlendSavePlan(snapshot)
+        let report = plan.report
+        guard !report.isBlocked else { throw ExchangeError.unsupportedFeature(report.errors.joined(separator:" ")) }
+        if !acceptLosses && !report.losses.isEmpty {
+            throw ExchangeError.unsupportedFeature(report.losses.joined(separator:" "))
+        }
+        let bytes = try BlendWriter(plan:plan).encode()
+        // Reparse and rebuild the editable meshes. This catches bad offsets,
+        // connectivity and geometry that collapses at Blender float precision.
+        let project = try BlendProject(source:url,data:bytes)
+        let check = try project.convert(acceptLosses:true)
+        try BlendLimits.check(check.objects.count == report.objects && check.meshes.count == report.meshes &&
+            check.materials.count == report.materials &&
+            check.meshes.values.reduce(0,{ $0+$1.faceCount }) == report.polygons,
+            "Blender copy failed native verification.")
+        try ExchangeFiles(url).publish(bytes,overwrite:false)
+        return report
+    }
+}
+
+struct BlendSavePlan {
+    let doc: DocumentSnapshot
+    var objects = [SceneObject]()
+    var meshes = [(mesh:MeshHandle, name:String, slots:[MaterialID?])]()
+    var materials = [MaterialResource]()
+    var addresses = [ObjectID:Int]()
+    var meshAddresses = [MeshID:Int]()
+    var materialAddresses = [MaterialID:Int]()
+    var polygons = 0
+    private var errors = Set<String>(), losses = Set<String>()
+    var report: BlendSaveReport {
+        .init(format:"MacPoly static scene · Blender 5.3",objects:objects.count,meshes:meshes.count,
+              polygons:polygons,materials:materials.count,errors:errors.sorted(),losses:losses.sorted(),notes:[
+                "New scene-only file. Blender uses its own workspace and may show a library file warning.",
+                "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
+                "Use the native package for exact archival. MacPoly migration reads back cameras and lights as empties."
+              ])
+    }
+
+    init(_ doc: DocumentSnapshot) {
+        self.doc = doc
+        guard !doc.isReadOnly, doc.repairIssues.isEmpty, doc.unknownOptionalJSON.isEmpty else {
+            errors.insert("Resolve repair issues and unsupported document data before saving.")
+            return
+        }
+        guard (1...4096).contains(doc.objects.count), doc.materials.count <= 1024,
+              doc.objectOrder.count == doc.objects.count && Set(doc.objectOrder) == Set(doc.objects.keys) else {
+            errors.insert("Use 1–4,096 ordered objects and up to 1,024 materials.")
+            return
+        }
+        if !doc.clips.isEmpty || doc.propertyAnimation != nil || !doc.skeletons.isEmpty {
+            errors.insert("Separate animation and rigs from this static-scene export.")
+        }
+        if !doc.libraryLinks.isEmpty || doc.sceneLayout != nil {
+            errors.insert("Use a single local scene without library links, instances or view layers.")
+        }
+        if !doc.sculpts.isEmpty || !doc.grooms.isEmpty || !doc.geometrySources.isEmpty {
+            errors.insert("Convert generated surfaces, sculpts and grooms to explicit meshes before saving.")
+        }
+        if doc.sequenceTimeline != nil || doc.tracking != nil || doc.drawing != nil || doc.compositeGraph != nil ||
+            !doc.shaderAOVs.isEmpty || doc.filmColor != nil || doc.calibratedLighting {
+            losses.insert("Sequence, tracking, drawing, compositor, named passes and film configuration stay in MacPoly.")
+        }
+        losses.insert("Blender supplies workspace, environment and render defaults. Only frame dimensions transfer.")
+        if !doc.textBlocks.isEmpty { losses.insert("Text blocks and scripts stay in MacPoly.") }
+        if !doc.images.isEmpty { losses.insert("Images and texture bindings stay in MacPoly.") }
+        if doc.collections.count != 1 { losses.insert("Collections flatten into one scene collection.") }
+        if !validName(doc.name) { errors.insert("Choose a scene name of 1–255 UTF-8 bytes.") }
+        if let camera = doc.renderSettings.activeCameraID, doc.objects[camera]?.kind.cameraData == nil {
+            errors.insert("Select an existing active camera.")
+        }
+        if !(4...65536).contains(doc.renderSettings.width) || !(4...65536).contains(doc.renderSettings.height) {
+            errors.insert("Choose render dimensions from 4 to 65,536 pixels.")
+        }
+        var used = Set<String>(), meshNames = Set<String>()
+        var slotsByMesh = [MeshID:[MaterialID?]](), corners = 0, instances = 0
+        for id in doc.objectOrder {
+            guard let object = doc.objects[id], object.id == id else { errors.insert("Invalid object identity."); continue }
+            addresses[id] = 100_000+objects.count*64
+            objects.append(object)
+            if !validName(object.name) || !used.insert(object.name).inserted {
+                errors.insert("Use distinct object names of 1–255 UTF-8 bytes.")
+            }
+            let t = object.transform
+            if (try? t.normalized()) == nil || abs(t.translation).max() > 1e7 || abs(t.scale).max() > 1e7 {
+                errors.insert("Resolve invalid or extreme object transforms.")
+            }
+            var parent = object.parentID, seen = Set<ObjectID>([object.id])
+            while let key = parent {
+                guard let item = doc.objects[key], seen.insert(key).inserted, seen.count < 256,
+                      item.kind.cameraData == nil && item.kind.lightData == nil else {
+                    errors.insert("Use a valid hierarchy below depth 256 with cameras and lamps as leaves.")
+                    break
+                }
+                parent = item.parentID
+            }
+            if !object.constraints.isEmpty { errors.insert("Bake or remove object constraints before saving.") }
+            guard let collection = doc.collections[object.collectionID], collection.viewportVisible,
+                  collection.renderVisible else { errors.insert("Make all owning collections visible before saving."); continue }
+            if object.locked || collection.locked { losses.insert("Editor locks are omitted.") }
+            switch object.kind {
+            case .empty: break
+            case .camera(let camera):
+                losses.insert("Camera lens or orthographic width transfers. Sensor fit, framing and view locks can differ.")
+                let lens: Double = switch camera.projection {
+                case .orthographic(let width): width
+                case .perspective(let focalLengthMM): focalLengthMM
+                }
+                if !(0.0001...1e6).contains(lens) || !(0.000001...1e6).contains(camera.nearClip) ||
+                    !camera.farClip.isFinite || camera.farClip <= camera.nearClip || camera.farClip > 1e10 {
+                    errors.insert("Resolve unsupported camera clipping or projection.")
+                }
+            case .light(let lamp):
+                losses.insert("Blender lamp energy uses the source intensity number. Photometry, attenuation, spot falloff and shadows can differ.")
+                switch lamp.kind {
+                case .spot(let inner,let outer):
+                    if !(0...89.99).contains(inner) || !(0.01...90).contains(outer) || inner > outer {
+                        errors.insert("Check spot light cone angles.")
+                    }
+                case .area(let width,let height):
+                    if !(0.000001...1e7).contains(width) || !(0.000001...1e7).contains(height) {
+                        errors.insert("Check area light dimensions.")
+                    }
+                default: break
+                }
+                if !lamp.color.isFinite || lamp.color.min() < 0 || lamp.color.max() > 1 ||
+                   !(0...1e12).contains(lamp.intensity) { errors.insert("Use finite lamp energy and linear colors in 0–1.") }
+            case .mesh(let data):
+                guard let mesh = doc.meshes[data.meshID], mesh.meshID == data.meshID, !mesh.isReadOnlyPreview,
+                      data.skinBinding == nil, data.shapeKeys.isEmpty, data.geometryGraph == nil else {
+                    errors.insert("Resolve missing geometry and apply or remove skinning, shape keys and graph instances.")
+                    continue
+                }
+                var projected = mesh.cornerCount
+                if !data.modifiers.isEmpty {
+                    guard data.modifiers.count == 1, let mod = data.modifiers.first,
+                          case .subdivide(let levels,let viewport,let preserve,_) = mod.kind,
+                          (0...6).contains(levels), (0...levels).contains(viewport ?? levels), preserve, mod.enabled,
+                          validName(mod.name,limit:63) else {
+                        errors.insert("Apply modifiers first or keep one enabled Catmull–Clark subdivision with preserved boundaries and levels 0–6.")
+                        continue
+                    }
+                    projected *= 1 << (levels*2)
+                    losses.insert("Catmull–Clark stays live. UV, boundary and limit-surface evaluation can differ.")
+                }
+                instances += projected
+                if let existing = slotsByMesh[data.meshID] {
+                    if existing != data.materialSlots { errors.insert("Shared meshes require identical material slots.") }
+                    continue
+                }
+                let name = doc.meshNames[mesh.meshID] ?? object.name
+                guard validName(name),meshNames.insert(name).inserted else {
+                    errors.insert("Use distinct mesh names of 1–255 UTF-8 bytes.")
+                    continue
+                }
+                corners += mesh.cornerCount
+                guard corners <= 1_000_000, (3...500_000).contains(mesh.vertexCount),
+                      (1...500_000).contains(mesh.faceCount), mesh.edgeCount <= mesh.cornerCount,
+                      mesh.vertexCount <= mesh.cornerCount, mesh.validate().isValid else {
+                    errors.insert("Use valid polygon meshes within one million total corners and 500,000 vertices per mesh.")
+                    return
+                }
+                guard data.materialSlots.count <= 256, data.materialSlots.compactMap({$0}).allSatisfy({doc.materials[$0] != nil}),
+                      mesh.faces.allSatisfy({ $0.cornerCount <= 4096 && $0.materialSlot < max(1,data.materialSlots.count) }) else {
+                    errors.insert("Check face sizes, material references and slot counts.")
+                    continue
+                }
+                if !mesh.vertices.allSatisfy({ abs($0.position.x) <= 1e7 && abs($0.position.y) <= 1e7 && abs($0.position.z) <= 1e7 }) {
+                    errors.insert("Keep mesh coordinates within ten million meters.")
+                }
+                let uv = mesh.uvLayers
+                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge"])
+                if uv.count > 8 || Set(uv.map(\.name)).count != uv.count || uv.contains(where:{
+                    !validName($0.name,limit:63) || $0.name.hasPrefix(".") || reserved.contains($0.name)
+                }) {
+                    errors.insert("Use up to eight uniquely named UV sets. Avoid internal attribute names.")
+                }
+                if !mesh.colorLayers.isEmpty || mesh.vertices.contains(where:{$0.mask != 0}) ||
+                    mesh.corners.contains(where:{$0.flags != 0}) || mesh.edges.contains(where:{$0.flags != 0}) {
+                    losses.insert("Pins, unmapped flags, split normals, edge flags, color layers and sculpt masks stay in MacPoly.")
+                }
+                polygons += mesh.faceCount
+                slotsByMesh[data.meshID] = data.materialSlots
+                meshAddresses[mesh.meshID] = 500_000+meshes.count*64
+                meshes.append((mesh,name,data.materialSlots))
+            }
+        }
+        if instances > 16_000_000 { errors.insert("Reduce instancing or subdivision below 16 million evaluated corners.") }
+        if slotsByMesh.count != doc.meshes.count { errors.insert("Remove unreferenced meshes before saving.") }
+        if !doc.materials.isEmpty {
+            losses.insert("Materials retain viewport RGBA, roughness, metallic and face slots. Shader graphs, emission and rendered appearance stay in MacPoly.")
+        }
+        used.removeAll()
+        for id in doc.materials.keys.sorted() {
+            guard let material = doc.materials[id], material.id == id, validName(material.name),
+                  used.insert(material.name).inserted, material.baseColorFactor.isFinite,
+                  material.baseColorFactor.min() >= 0, material.baseColorFactor.max() <= 1,
+                  (0...1).contains(material.roughnessFactor), (0...1).contains(material.metallicFactor) else {
+                errors.insert("Check material names and viewport factors in the 0–1 range.")
+                continue
+            }
+            materialAddresses[id] = 900_000+materials.count*64
+            materials.append(material)
+        }
+    }
+
+    private func validName(_ name: String, limit: Int = 255) -> Bool {
+        (1...limit).contains(name.utf8.count) && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    }
+}

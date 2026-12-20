@@ -51,7 +51,7 @@ public struct BlendProject {
         try self.init(source:url,data:ExchangeFiles.read(url,limit:BlendLimits.packed))
     }
 
-    private init(source: URL, data: Data) throws {
+    init(source: URL, data: Data) throws {
         self.source = source
         let a = try BlendArchive(data)
         archive = a

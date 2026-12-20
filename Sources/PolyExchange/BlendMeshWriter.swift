@@ -1,0 +1,90 @@
+import Foundation
+import PolyCore
+
+extension BlendWriter {
+    func mesh(_ mesh: MeshHandle, name: String, slots: [MaterialID?]) throws {
+        guard let address = plan.meshAddresses[mesh.meshID] else { throw ExchangeError.invalidInput("Missing mesh address.") }
+        let vertices = mesh.vertices, edges = mesh.edges, faces = mesh.faces, corners = mesh.corners
+        defer { withExtendedLifetime(mesh) {} }
+        var indices = [UInt64:Int](), edgeIndices = [UInt64:Int]()
+        var positions = Data(), pairs = Data(), vertexByCorner = Data(), edgeByCorner = Data()
+        var offsets = Data(), slotIndex = Data(), flat = Data()
+        for (i,vertex) in vertices.enumerated() {
+            indices[vertex.id] = i
+            let v = vertex.position
+            try positions.blendFloat(v.x)
+            try positions.blendFloat(-v.z)
+            try positions.blendFloat(v.y)
+        }
+        for (i,edge) in edges.enumerated() {
+            guard let v0 = indices[edge.v0], let v1 = indices[edge.v1] else { throw ExchangeError.invalidInput("Invalid mesh edge.") }
+            edgeIndices[edge.id] = i
+            pairs.blendInt(v0)
+            pairs.blendInt(v1)
+        }
+        for face in faces {
+            offsets.blendInt(Int(face.cornerStart))
+            slotIndex.blendInt(Int(face.materialSlot))
+            flat.append(face.flags & 1 == 0 ? 1 : 0)
+            for j in 0..<Int(face.cornerCount) {
+                let corner = corners[Int(face.cornerStart)+j]
+                let next = corners[Int(face.cornerStart)+(j+1)%Int(face.cornerCount)]
+                guard let v = indices[corner.vertexID], let e = edgeIndices[corner.edgeID],
+                      (edges[e].v0 == corner.vertexID && edges[e].v1 == next.vertexID) ||
+                      (edges[e].v1 == corner.vertexID && edges[e].v0 == next.vertexID) else {
+                    throw ExchangeError.invalidInput("Inconsistent vertex or edge loop in \(name).")
+                }
+                vertexByCorner.blendInt(v)
+                edgeByCorner.blendInt(e)
+            }
+        }
+        offsets.blendInt(corners.count)
+        var attributes = Data(), payload = Data(), count = 0
+        func append(_ label: String, kind: Int, domain: Int, count elements: Int, _ data: Data) throws {
+            let a = 1000+64*count
+            attributes.append(try schema.record("Attribute",["name":.i(a),"data_type":.i(kind),
+                "domain":.i(domain),"data":.i(a+16)]))
+            payload.append(try schema.block("DATA","raw_data",a,Data((label+"\0").utf8)))
+            payload.append(try schema.block("DATA","raw_data",a+32,data))
+            let storage = try schema.record("AttributeArray",["data":.i(a+32),"sharing_info":.i(a+48),"size":.i(elements)])
+            payload.append(try schema.block("DATA","AttributeArray",a+16,storage))
+            count += 1
+        }
+        try append("position",kind:7,domain:0,count:vertices.count,positions)
+        try append(".edge_verts",kind:4,domain:1,count:edges.count,pairs)
+        try append(".corner_vert",kind:3,domain:3,count:corners.count,vertexByCorner)
+        try append(".corner_edge",kind:3,domain:3,count:corners.count,edgeByCorner)
+        try append("sharp_face",kind:0,domain:2,count:faces.count,flat)
+        if !slots.isEmpty { try append("material_index",kind:3,domain:2,count:faces.count,slotIndex) }
+        let uvLayers = mesh.uvLayers
+        for layer in uvLayers {
+            guard let coordinates = mesh.uvCoordinates(layerID:layer.id), coordinates.count == corners.count else {
+                throw ExchangeError.invalidInput("Missing corner UVs in \(name).")
+            }
+            var data = Data()
+            for uv in coordinates {
+                try data.blendFloat(Double(uv.x))
+                try data.blendFloat(1-Double(uv.y))
+            }
+            try append(layer.name,kind:6,domain:3,count:corners.count,data)
+        }
+        let storage = try schema.record("AttributeStorage",["dna_attributes":.i(64),"dna_attributes_num":.i(count)])
+        let active = uvLayers.first(where: \.active)?.name ?? uvLayers.first?.name
+        let render = uvLayers.first(where: \.render)?.name ?? active
+        try block("ME","Mesh",address,["id":try id("ME"+name),"totvert":.i(vertices.count),"totedge":.i(edges.count),
+            "totpoly":.i(faces.count),"totloop":.i(corners.count),"poly_offset_indices":.i(80),"attribute_storage":.raw(storage),
+            "attributes_active_index":.i(-1),"size":.floats([1,1,1]),"texflag":.i(3),"editflag":.i(1),"flag":.i(65),
+            "remesh_voxel_size":.f(0.1),"mat":.i(slots.isEmpty ? 0 : 96),"totcol":.i(slots.count),
+            "active_uv_map_attribute":.i(active == nil ? 0 : 112),"default_uv_map_attribute":.i(render == nil ? 0 : 128)])
+        bytes.append(try schema.block("DATA","Attribute",64,attributes,count:count))
+        bytes.append(payload)
+        try raw(offsets,80)
+        if let active { try raw(Data((active+"\0").utf8),112) }
+        if let render { try raw(Data((render+"\0").utf8),128) }
+        if !slots.isEmpty {
+            var links = Data()
+            for id in slots { links.blendInt(id.flatMap { plan.materialAddresses[$0] } ?? 0,8) }
+            try raw(links,96)
+        }
+    }
+}

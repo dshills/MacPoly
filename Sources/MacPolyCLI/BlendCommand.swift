@@ -7,6 +7,8 @@ import PolyStorage
 enum BlendCommand {
     static func run(_ arguments: [String]) -> CLIExitCode {
         let usage = """
+        macpoly blend preflight source.macpoly
+        macpoly blend save source.macpoly new.blend [--accept-losses]
         macpoly blend inspect source.blend
         macpoly blend convert source.blend copy.macpoly [--accept-losses] [--library-root directory]
         macpoly blend edit source.blend changes.json copy.blend [--relative-remap project-root]
@@ -15,6 +17,24 @@ enum BlendCommand {
         guard arguments.count >= 2 else { CLIIO.writeStderr(usage+"\n"); return .usage }
         let source = URL(fileURLWithPath:arguments[1])
         do {
+            if arguments[0] == "preflight" || arguments[0] == "save" {
+                let write = arguments[0] == "save"
+                let accept = arguments.count == 4 && arguments[3] == "--accept-losses"
+                guard (write && (arguments.count == 3 || accept)) || (!write && arguments.count == 2) else {
+                    CLIIO.writeStderr(usage+"\n")
+                    return .usage
+                }
+                let snapshot = try PackageReader().read(at:source).snapshot
+                let report = BlendSave.preflight(snapshot:snapshot)
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
+                CLIIO.writeStdout(String(decoding:try encoder.encode(report),as:UTF8.self)+"\n")
+                if report.isBlocked { return .unsupportedOrUnapprovedLoss }
+                if write {
+                    _ = try BlendSave.write(snapshot:snapshot,to:URL(fileURLWithPath:arguments[2]),acceptLosses:accept)
+                }
+                return .ok
+            }
             let project = try BlendProject(from:source)
             let inventory: BlendInventory
             switch arguments[0] {

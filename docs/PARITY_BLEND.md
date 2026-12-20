@@ -4,7 +4,39 @@ This profile covers the 64-bit little-endian Blender 5.3 block layout 01 observe
 
 Choose **Inspect Blender Project** to examine the first 1,000 resources and any known conversion losses. The original stays read-only. Save a separate native document or edit one of the first 2,000 supported controls in a sibling or explicitly remapped Blender copy. The CLI reports the complete inventory within the file budget and accepts multiple changes at once. Relative links remain in the Blender copy, as do scripts and other unsupported content. Use an isolated Blender session with auto-execution disabled when inspecting an untrusted copy.
 
-## Command line
+## Save a new Blender scene
+
+Choose **File → Save Blender Scene Copy** for the open native document. Review the exact blockers or losses before selecting a new filename. This path writes an editable static scene directly. It leaves the MacPoly package untouched.
+
+```sh
+macpoly blend preflight Study.macpoly
+macpoly blend save Study.macpoly Study.blend --accept-losses
+macpoly blend inspect Study.blend
+```
+
+Preflight and save report the same JSON inventory of object, mesh, polygon and material counts, errors, losses and notes. Errors block publication even with `--accept-losses`. Scene settings always differ, so save needs explicit loss acceptance. MacPoly parses the generated stream, rebuilds its meshes and checks correspondence before exclusive publication. Existing destinations are never replaced.
+
+| Authored data | What the new file contains |
+| --- | --- |
+| Objects | One local scene and collection, empties, parenting, shared meshes with identical slots, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
+| Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, up to eight UV sets including active and render links, face slot indices. A single enabled boundary-preserving Catmull–Clark modifier per mesh object can remain live with separate viewport and render levels from 0 to 6. Surface rules may differ. |
+| Appearance | Named viewport materials with RGBA, metallic and roughness. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
+| Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, edge flags, sculpt masks, pinned or unmapped flags, color layers, shader graphs, textures, emission, drawing, tracking, compositing and editing timelines. |
+| Blockers | Animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
+
+The profile limits a scene to 4,096 objects, 1,024 materials, 256 slots per mesh, 500,000 vertices per mesh, 1,000,000 total cage corners and 16 million estimated corners after instancing and subdivision. Object, mesh and material names must be unique within each category and fit 255 UTF-8 bytes. Blender's editable scene retains more data than the current MacPoly import route. In particular the importer maps cameras and lights to empties. Keep the native package for exact archival.
+
+### File format and independent evidence
+
+The Swift writer generates a compact SDNA table from its own field declarations and assigns deterministic file-local handles. It ships no Blender startup file, workspace, Blender source code, project template, Python runtime or third-party assets. The native reader accepts this exact schema alongside the previously qualified full schema and rejects unknown layouts. The verification scripts run Blender separately. Blender 5.3.1 warns **Library file, loading empty scene** for the file without workspace UI. In the tested background reopen with UI loading enabled the active scene and its objects were present and editable. Interactive workspace behavior and other Blender versions remain unqualified.
+
+```sh
+python3 Scripts/Parity/blend_save.py --output .build/parity/blend-save.json
+```
+
+The Q32 fixture creates a native document with no source Blender project. With executable search disabled, two CLI saves produced identical 15,400-byte files. The probe checks refusal without approval, an unapplied mirror modifier and an existing destination. Only then does it start Blender 5.3.1 build `6dba84d904e6`. Blender found five objects, one six-quad cage shared by two objects, an active UV set, a named material, a camera and a sun. Mesh validation made no repairs. The largest measured vector error across parent placement, transformed point, camera location and camera direction was below 1.4 × 10⁻⁷. Blender translated the shared mesh in Edit Mode, edited a UV, material roughness and the live subdivision level, saved and reopened. Evaluated vertex count changed from 26 to 98. MacPoly inspected and converted both the compact output and Blender's subsequent full-schema save.
+
+## Inspect, convert or edit an existing file
 
 ```sh
 macpoly blend inspect Stage.blend > stage-inventory.json
@@ -30,7 +62,7 @@ For copy edits, use the exact `sourceSHA256` and control paths returned by inspe
 }
 ```
 
-Copy edits use Blender's axes and units. The scalar inventory covers object and pose-channel locations and scales, viewport and render subdivision levels, scene end frames, action curve key values and Shader Value node outputs. Moving a curve key vertically moves both handles by the same amount. Every write requires an unchanged source digest, a fresh destination, finite values in range and distinct typed data ranges. Reopening verifies resource identities and all control values before exclusive publication. An existing destination or stale plan fails. Copy output is uncompressed. It preserves unrelated decoded bytes in place. It cannot add or remove blocks, replace topology or serialize an arbitrary new Blender project.
+Copy edits use Blender's axes and units. The scalar inventory covers object and pose-channel locations and scales, viewport and render subdivision levels, scene end frames, action curve key values and Shader Value node outputs. Moving a curve key vertically moves both handles by the same amount. Every write requires an unchanged source digest, a fresh destination, finite values in range and distinct typed data ranges. Reopening verifies resource identities and all control values before exclusive publication. An existing destination or stale plan fails. Copy output is uncompressed. It preserves unrelated decoded bytes in place. This fixed-field edit path cannot add or remove blocks or replace topology. Use the separate scene writer to author a new file.
 
 ## Copy to another folder
 

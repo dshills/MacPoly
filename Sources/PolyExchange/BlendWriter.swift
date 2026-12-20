@@ -1,0 +1,161 @@
+import Foundation
+import PolyCore
+
+/// Compact 64-bit block stream. Addresses are deterministic file-local
+/// handles. DATA handles are scoped to one ID just as in BlendArchive.
+final class BlendWriter {
+    typealias Value = BlendSchema.Value
+    let plan: BlendSavePlan
+    let schema = BlendSchema.profile
+    var bytes = Data(BlendArchive.header.utf8)
+    init(plan: BlendSavePlan) { self.plan = plan }
+
+    func block(_ code:String, _ type:String, _ address:Int, _ values:[String:Value]) throws {
+        bytes.append(try schema.block(code,type,address,schema.record(type,values)))
+    }
+
+    func raw(_ data:Data, _ address:Int) throws {
+        bytes.append(try schema.block("DATA","raw_data",address,data))
+    }
+
+    func id(_ name:String, flag:Int = 0) throws -> Value {
+        try .raw(schema.record("ID",["name":.str(name),"us":.i(1),"flag":.i(flag)]))
+    }
+
+    func list(_ first:Int, _ last:Int? = nil) throws -> Value {
+        try .raw(schema.record("ListBase",["first":.i(first),"last":.i(last ?? first)]))
+    }
+
+    func encode() throws -> Data {
+        try scene()
+        for object in plan.objects { try emit(object) }
+        for item in plan.meshes {
+            try Task.checkCancellation()
+            try mesh(item.mesh, name:item.name, slots:item.slots)
+        }
+        for mat in plan.materials {
+            guard let address = plan.materialAddresses[mat.id] else { throw ExchangeError.invalidInput("Missing Blender material.") }
+            let c = mat.baseColorFactor
+            try block("MA","Material",address,["id":try id("MA"+mat.name),"r":.f(c.x),"g":.f(c.y),
+                "b":.f(c.z),"a":.f(c.w),"roughness":.f(mat.roughnessFactor),"metallic":.f(mat.metallicFactor)])
+        }
+        bytes.append(try schema.block("DNA1","raw_data",1_000_000,schema.data))
+        bytes.append(try schema.block("ENDB","raw_data",0,Data(),count:0))
+        try BlendLimits.check(bytes.count <= BlendLimits.packed)
+        return bytes
+    }
+
+    private func scene() throws {
+        let doc = plan.doc
+        var title = Data()
+        title.blendInt(1)
+        title.blendInt(250)
+        title.append(contentsOf:doc.name.utf8)
+        title.append(Data(count:264-title.count))
+        bytes.append(try schema.block("REND","raw_data",16,title))
+        try block("GLOB","FileGlobal",16,[
+            "subvstr":.raw(Data("  31".utf8)),"subversion":.i(31),"minversion":.i(503),
+            "curscene":.i(1000),"cur_view_layer":.i(1020),"colorspace_scene_linear_name":.str("Linear Rec.709")
+        ])
+        let render = try schema.record("RenderData",[
+            "cfra":.i(1),"sfra":.i(1),"efra":.i(250),"images":.i(100),"framapto":.i(100),"framelen":.f(1),
+            "frame_step":.i(1),"size":.i(100),"frs_sec":.i(24),"xsch":.i(doc.renderSettings.width),
+            "ysch":.i(doc.renderSettings.height),"xasp":.f(1),"yasp":.f(1),"frs_sec_base":.f(1),
+            "gauss":.f(1),"engine":.str("BLENDER_EEVEE"),"pic":.str("//"),"views":try list(1090),
+            "bake":.raw(try schema.record("BakeData",["filepath":.str("//")])),
+            "im_format":.raw(try schema.record("ImageFormatData",["imtype":.i(17),"depth":.i(8),
+                "planes":.i(32),"quality":.i(90),"compress":.i(15)]))
+        ])
+        let camera = doc.renderSettings.activeCameraID.flatMap { plan.addresses[$0] } ?? 0
+        try block("SC","Scene",1000,["id":try id("SC"+doc.name),"toolsettings":.i(1010),"r":.raw(render),
+            "unit":.raw(try schema.record("UnitSettings",["scale_length":.f(1),"system":.i(1),"length_unit":.i(3)])),
+            "view_layers":try list(1020),"master_collection":.i(1050),"camera":.i(camera),
+            "simulation_frame_start":.i(1),"simulation_frame_end":.i(250)])
+        try block("DATA","ToolSettings",1010,["selectmode":.i(1),"uv_selectmode":.i(1),"proportional_size":.f(1)])
+        try block("DATA","SceneRenderView",1090,["name":.str("left"),"suffix":.str("_L")])
+        let count = plan.objects.count
+        try block("DATA","ViewLayer",1020,["name":.str("Main"),"flag":.i(5),
+            "object_bases":try list(2000,2000+count-1),"layer_collections":try list(1040),
+            "active_collection":.i(1040),"layflag":.i(32767),"passflag":.i(1),"pass_alpha_threshold":.f(0.5)])
+        try block("DATA","LayerCollection",1040,["collection":.i(1050),"local_collections_bits":.i(-1)])
+        try block("DATA","Collection",1050,["id":try id("GRScene",flag:1024),"owner_id":.i(1000),
+            "gobject":try list(10000,10000+count-1),"flag":.i(32),"color_tag":.i(-1)])
+        for (i,object) in plan.objects.enumerated() {
+            guard let link = plan.addresses[object.id] else { throw ExchangeError.invalidInput("Missing scene object.") }
+            try block("DATA","Base",2000+i,["next":.i(i+1 < count ? 2001+i : 0),"prev":.i(i > 0 ? 1999+i : 0),
+                "object":.i(link),"flag":.i(214),"flag_from_collection":.i(214),
+                "local_view_bits":.i(-1),"local_collections_bits":.i(-1)])
+            try block("DATA","CollectionObject",10000+i,["next":.i(i+1 < count ? 10001+i : 0),
+                "prev":.i(i > 0 ? 9999+i : 0),"ob":.i(link),"sort_index":.i(-1),"parented_sort_index":.i(-1)])
+        }
+    }
+
+    private func emit(_ object: SceneObject) throws {
+        guard let address = plan.addresses[object.id] else { throw ExchangeError.invalidInput("Missing Blender object.") }
+        let t = try object.transform.normalized()
+        let p = t.translation, s = t.scale, q = t.rotation
+        let type: Int, link: Int, orientation: Quatd, scale: [Double]
+        switch object.kind {
+        case .camera,.light:
+            type = object.kind.cameraData == nil ? 10 : 11
+            link = address+16
+            // Blender and MacPoly cameras and lights both point down local -Z.
+            orientation = Quatd(axis:[1,0,0],angleRadians:.pi/2)*q
+            scale = [s.x,s.y,s.z]
+        default:
+            type = object.kind.meshData == nil ? 0 : 1
+            link = object.kind.meshData.flatMap { plan.meshAddresses[$0.meshID] } ?? 0
+            orientation = Quatd(x:q.x,y:-q.z,z:q.y,w:q.w)
+            scale = [s.x,s.z,s.y]
+        }
+        let mesh = object.kind.meshData
+        let slots = mesh?.materialSlots.count ?? 0
+        let modifier = mesh?.modifiers.first
+        let identity = (0..<16).map { $0%5 == 0 ? 1.0 : 0.0 }
+        let flags = (object.viewportVisible ? 0 : 1) | (object.renderVisible ? 0 : 4)
+        let parent = object.parentID.flatMap { plan.addresses[$0] } ?? 0
+        try block("OB","Object",address,[
+            "id":try id("OB"+object.name),"type":.i(type),"data":.i(link),"parent":.i(parent),
+            "loc":.floats([p.x,-p.z,p.y]),"size":.floats(scale),"dscale":.floats([1,1,1]),
+            "quat":.floats([orientation.w,orientation.x,orientation.y,orientation.z]),"dquat":.floats([1,0,0,0]),
+            "parentinv":.floats(identity),"constinv":.floats(identity),"flag":.i(2048),"dt":.i(5),
+            "duplicator_visibility_flag":.i(3),"base_flag":.i(214),"base_local_view_bits":.i(-1),
+            "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(modifier == nil ? 0 : 64),
+            "empty_drawsize":.f(1),"empty_drawtype":.i(2),"totcol":.i(slots),
+            "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)])
+        if slots > 0 {
+            try raw(Data(count:slots*8),80)
+            try raw(Data(count:slots),96)
+        }
+        if let modifier, case .subdivide(let levels,let viewport,_,let pin) = modifier.kind {
+            let base = try schema.record("ModifierData",["type":.i(1),"mode":.i(3),
+                "persistent_uid":.i(1),"name":.str(modifier.name)])
+            try block("DATA","SubsurfModifierData",64,["modifier":.raw(base),"levels":.i(viewport ?? levels),
+                "renderLevels":.i(levels),"boundary_smooth":.i(pin ? 1 : 0),"quality":.i(3),
+                "flags":.i(0x54),"uv_smooth":.i(4)])
+        }
+        switch object.kind {
+        case .camera(let camera):
+            var isOrtho = 0, lens = 36.0, ortho = 6.0
+            switch camera.projection {
+            case .orthographic(let width): isOrtho = 1; ortho = width
+            case .perspective(let mm): lens = mm
+            }
+            try block("CA","Camera",link,["id":try id("CA"+object.name),"type":.i(isOrtho),"clipsta":.f(camera.nearClip),
+                "clipend":.f(camera.farClip),"lens":.f(lens),"ortho_scale":.f(ortho),"sensor_x":.f(36),"sensor_y":.f(24)])
+        case .light(let light):
+            var kind = 0, width = 1.0, height = 1.0, angle = Double.pi/4, blend = 0.0
+            switch light.kind {
+            case .point: break
+            case .directional: kind = 1
+            case .spot(let inner,let outer): kind = 2; angle = outer*Double.pi/90; blend = (outer-inner)/max(outer,1e-6)
+            case .area(let w,let h): kind = 4; width = w; height = h
+            }
+            let c = light.color
+            try block("LA","Lamp",link,["id":try id("LA"+object.name),"type":.i(kind),"energy_new":.f(light.intensity),
+                "r":.f(c.x),"g":.f(c.y),"b":.f(c.z),"radius":.f(0.1),"spotsize":.f(angle),"spotblend":.f(blend),
+                "area_shape":.i(1),"area_size":.f(width),"area_sizey":.f(height),"sun_angle":.f(0.01)])
+        default: break
+        }
+    }
+}

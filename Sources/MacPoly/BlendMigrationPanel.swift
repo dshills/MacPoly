@@ -4,6 +4,37 @@ import PolyStorage
 import UniformTypeIdentifiers
 
 extension StudioWindowController {
+    @objc public func saveBlenderSceneCopy(_ sender: Any?) {
+        let doc = macPolyDocument.editorState.snapshot
+        let report = BlendSave.preflight(snapshot:doc)
+        let notice = NSAlert()
+        notice.messageText = report.isBlocked ? "Cannot save this Blender scene" : "Review Blender scene copy"
+        notice.informativeText = "\(report.objects) objects · \(report.meshes) meshes · \(report.polygons) polygons"
+        let scroll = NSScrollView(frame:NSRect(x:0,y:0,width:490,height:250))
+        scroll.hasVerticalScroller = true
+        let view = NSTextView(frame:scroll.bounds)
+        view.isEditable = false
+        view.isVerticallyResizable = true
+        view.textContainer?.widthTracksTextView = true
+        view.textContainer?.containerSize = .init(width:scroll.bounds.width,height:CGFloat.greatestFiniteMagnitude)
+        let messages = report.isBlocked ? report.errors : report.notes + report.losses
+        view.string = messages.joined(separator:"\n\n")
+        scroll.documentView = view
+        notice.accessoryView = scroll
+        notice.addButton(withTitle:report.isBlocked ? "OK" : "Accept Losses and Save…")
+        if !report.isBlocked { notice.addButton(withTitle:"Cancel") }
+        guard notice.runModal() == .alertFirstButtonReturn, !report.isBlocked else { return }
+        let panel = NSSavePanel()
+        panel.title = "Save Blender Scene Copy"
+        panel.allowedContentTypes = [UTType(filenameExtension:"blend") ?? .data]
+        panel.nameFieldStringValue = doc.name + ".blend"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        do {
+            try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true)
+            macPolyDocument.editorState.statusBannerMessage = "Saved \(destination.lastPathComponent)"
+        } catch { NSApp.presentError(error) }
+    }
+
     @objc public func migrateBlendAction(_ sender: Any?) {
         let panel = NSOpenPanel()
         panel.title = "Inspect Blender Project"
