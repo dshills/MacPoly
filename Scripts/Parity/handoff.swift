@@ -104,10 +104,10 @@ import PolyStorage
             let shots = [
                 DeliveryShot(name:"Camera",start:first,end:last,clip:clip.id,image:.exr,passes:true),
                 DeliveryShot(name:"Clean",start:first,end:last,graph:"Clean.json",output:"Preview",
-                             inputs:["Render":"Camera"],movie:.mp4H264,transfer:.rec709)
+                             inputs:["Render":"Camera"],movie:.mp4H264,transfer:.rec709,useFilmColor:true)
             ]
             let plan = DeliveryPlan(package:project.lastPathComponent,generation:generation,
-                                    width:w,height:h,shots:shots,rate:try .init(24),samples:16)
+                                    width:w,height:h,shots:shots,rate:try .init(24),samples:128)
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys,.prettyPrinted]
             try encoder.encode(plan).write(to:out.appendingPathComponent(file+".json"))

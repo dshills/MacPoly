@@ -14,7 +14,10 @@ struct DeliveryCompositing {
     private let processor: CompositeProcessor
     private let tracer: MetalPathTracer?
 
-    init(files: DeliveryFiles) throws {
+    private let filmColor: FilmColorConfiguration?
+
+    init(files: DeliveryFiles, filmColor: FilmColorConfiguration? = nil) throws {
+        self.filmColor = filmColor
         self.files = files
         let plan = files.plan
         var graphs = [String: CompositeGraph]()
@@ -28,6 +31,9 @@ struct DeliveryCompositing {
             return url
         }
         for shot in plan.shots {
+            if shot.useFilmColor == true && filmColor == nil {
+                throw DeliveryError("The source package needs an embedded film display transform for \(shot.name).")
+            }
             if let path = shot.simulation {
                 let source = try DeliveryFiles.decode(SimulationDelivery.self, at: include(path), limit: 4 << 20)
                 try source.register(shot: shot, rate: plan.rate, include: include)
@@ -110,7 +116,7 @@ struct DeliveryCompositing {
         let outputs = try processor.render(graph: graph, frame: frame, inputs: inputs,
                                                        cancelled: { cancellation.isCancelled })
         guard let output = outputs[name] else { throw DeliveryError("Missing composite result '\(name)'.") }
-        try CompositeIO.write(output, to: target)
+        try CompositeIO.write(output, to: target, color: shot.useFilmColor == true ? filmColor : nil)
     }
 
     func overlay(_ drawing: DrawingProject, packet: RenderPacket, at frame: Int, image: URL,

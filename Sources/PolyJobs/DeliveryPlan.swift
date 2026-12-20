@@ -25,6 +25,8 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
     public var image: DeliveryImage?
     public var simulation: String?
     public var passes: Bool?
+    /// Apply the source package display transform once after compositing a PNG.
+    public var useFilmColor: Bool?
     public var includeDrawing: Bool?
     public var graph: String?
     public var output: String?
@@ -42,7 +44,7 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
                 image: DeliveryImage = .png, passes: Bool = false, graph: String? = nil,
                 output: String? = nil, inputs: [String: String]? = nil, files: [String: String]? = nil,
                 movie: MovieOutputFormat? = nil, transfer: MovieTransfer? = nil, audio: String? = nil, timecodeStart: Int? = nil,
-                includeDrawing: Bool = false) {
+                includeDrawing: Bool = false, useFilmColor: Bool = false) {
         self.name = name
         self.start = start
         self.end = end
@@ -53,6 +55,7 @@ public struct DeliveryShot: Sendable, Codable, Equatable {
         self.cuts = cuts
         self.image = image
         self.passes = passes
+        self.useFilmColor = useFilmColor ? true : nil
         self.includeDrawing = includeDrawing ? true : nil
         self.graph = graph
         self.output = output
@@ -82,7 +85,7 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
     public init(package: String, generation: String, width: Int, height: Int,
                 shots: [DeliveryShot], rate: RationalRate, transparent: Bool = false,
                 samples: Int = 1, filename: String = "{shot}-{frame}") {
-        version = 1
+        version = shots.contains { $0.useFilmColor == true } ? 2 : 1
         self.package = package
         self.generation = generation
         self.width = width
@@ -107,10 +110,10 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
     }
 
     public func validate() throws {
-        guard version == 1, Self.safeName(generation), (16...4096).contains(width),
+        guard (1...2).contains(version), Self.safeName(generation), (16...4096).contains(width),
               (16...4096).contains(height), (1...120).contains(rate.value), (1...4096).contains(samples ?? 1),
               (1...1024).contains(shots.count), Set(shots.map { $0.name.lowercased() }).count == shots.count else {
-            throw DeliveryError("Use delivery version 1, unique shot names, a valid generation, 16…4096 dimensions and 1…120 fps.")
+            throw DeliveryError("Use delivery version 1 or 2, unique shot names, a valid generation, 16…4096 dimensions and 1…120 fps.")
         }
         var names = Set<String>()
         var count = 0
@@ -154,6 +157,9 @@ public struct DeliveryPlan: Sendable, Codable, Equatable {
                 }
             } else if shot.audio != nil || shot.timecodeStart != nil || shot.transfer != nil {
                 throw DeliveryError("Audio and timecode require a movie in '\(shot.name)'.")
+            }
+            if shot.useFilmColor == true, version < 2 || shot.graph == nil || shot.image == .exr {
+                throw DeliveryError("Use delivery version 2 and PNG graph output for the film display transform.")
             }
             if shot.includeDrawing == true && shot.graph != nil {
                 throw DeliveryError("Enable drawing on a source shot, or bind an .mpdraw file to the graph.")

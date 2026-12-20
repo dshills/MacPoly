@@ -71,7 +71,7 @@ public enum DeliveryRunner {
             guard !snapshot.isReadOnly && snapshot.repairIssues.isEmpty else {
                 throw DeliveryError("Repair missing or unsupported source data before delivery.")
             }
-            let composite = try DeliveryCompositing(files: files)
+            let composite = try DeliveryCompositing(files: files, filmColor: snapshot.filmColor)
             let schedule = composite.schedule
             let shots = Dictionary(uniqueKeysWithValues: plan.shots.map { ($0.name, $0) })
             let documentHash = snapshot.semanticHash()
