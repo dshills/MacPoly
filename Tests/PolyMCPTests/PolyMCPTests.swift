@@ -4156,4 +4156,54 @@ final class PolyMCPTests: XCTestCase {
 
         XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 272, "Expected 272+ native MCP tools in MacPoly V9.3!")
     }
+
+    func testV94BlenderParity14SculptBrushesRadialSymmetryAndGlobalMeshFilters274Tools() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        _ = try await callTool(server: server, name: "scene_new", arguments: ["name": .string("V94SculptParity")])
+
+        XCTAssertEqual(SculptBrushKind.allCases.count, 14, "Expected 14 Pro Sculpt Brushes in MacPoly V9.4!")
+
+        _ = try await callTool(server: server, name: "object_add_primitive", arguments: [
+            "kind": .string("uvSphere"),
+            "name": .string("SculptClayOrb"),
+            "radius": .double(1.0),
+            "segments": .int(24),
+            "rings": .int(16)
+        ])
+
+        // Test all 5 brand-new C++20 Pro Brushes + 8-fold Radial Symmetry!
+        let newBrushes: [(String, [[Double]])] = [
+            ("snakeHook", [[1.0, 0.0, 0.0], [1.35, 0.25, 0.0]]),
+            ("twist", [[0.0, 1.0, 0.0], [0.05, 1.0, 0.05]]),
+            ("elasticGrab", [[0.0, 0.0, 1.0], [0.0, 0.2, 1.3]]),
+            ("scrape", [[0.0, -1.0, 0.0], [0.15, -1.0, 0.15]]),
+            ("clothFold", [[-1.0, 0.2, 0.0], [-1.0, -0.2, 0.2]])
+        ]
+        for (brushName, pts) in newBrushes {
+            let res = try await callTool(server: server, name: "sculpt_radial_mandala", arguments: [
+                "object": .string("SculptClayOrb"),
+                "brush": .string(brushName),
+                "points": .array(pts.map { .array($0.map { .double($0) }) }),
+                "radialCount": .int(6),
+                "radialAxis": .string("y"),
+                "radius": .double(0.45),
+                "strength": .double(0.6)
+            ])
+            XCTAssertFalse(res.isError, "Sculpt brush '\(brushName)' failed: \(res.parsedText ?? .null)")
+        }
+
+        // Test all 5 Global Sculpt Mesh Filters!
+        for filter in ["surfaceNoise", "sharpen", "inflate", "relax", "smooth"] {
+            let fRes = try await callTool(server: server, name: "mesh_sculpt_filter", arguments: [
+                "object": .string("SculptClayOrb"),
+                "filter": .string(filter),
+                "strength": .double(0.15),
+                "iterations": .int(2)
+            ])
+            XCTAssertFalse(fRes.isError, "Sculpt filter '\(filter)' failed: \(fRes.parsedText ?? .null)")
+        }
+
+        XCTAssertGreaterThanOrEqual(MCPToolRegistry.allSchemas.count, 274, "Expected 274+ native MCP tools in MacPoly V9.4!")
+    }
 }

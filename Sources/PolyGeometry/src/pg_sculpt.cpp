@@ -279,7 +279,7 @@ void applyDabInternal(
     PGVec3d planeNormal = brushN;
     PGVec3d mirrorPlaneOrigin = mirrorPos;
     PGVec3d mirrorPlaneNormal = mirrorN;
-    if (brush == PG_BRUSH_FLATTEN || brush == PG_BRUSH_CLAY_STRIPS) {
+    if (brush == PG_BRUSH_FLATTEN || brush == PG_BRUSH_CLAY_STRIPS || brush == PG_BRUSH_SCRAPE) {
         PGVec3d sumP{0, 0, 0}, sumN{0, 0, 0};
         double sumW = 0.0;
         PGVec3d mSumP{0, 0, 0}, mSumN{0, 0, 0};
@@ -397,6 +397,61 @@ void applyDabInternal(
             double signedDist = dot(sub(v.position, pOrig), pNorm);
             double alpha = std::clamp(strength * effPress * 0.60 * w * mFactor, 0.0, 0.85);
             v.position = add(v.position, mul(pNorm, -signedDist * alpha));
+        } else if (brush == PG_BRUSH_SNAKE_HOOK) {
+            // Pulls and extends organic tendrils/horns dynamically along stroke delta with tapered tip lift
+            PGVec3d delta = sub(worldPos, prevWorldPos);
+            PGVec3d d = mir ? PGVec3d{-delta.x, delta.y, delta.z} : delta;
+            if (onSym) d.x = 0.0;
+            double gain = std::clamp(strength * effPress * 0.95, 0.0, 1.5) * w * mFactor;
+            PGVec3d lift = mul(cNorm, dispScale * 0.35 * w * w * mFactor);
+            if (onSym) lift.x = 0.0;
+            v.position = add(v.position, add(mul(d, gain), lift));
+        } else if (brush == PG_BRUSH_TWIST) {
+            // Rodrigues rotation around local brush surface normal for vortex/spiral sculpting
+            PGVec3d rel = sub(v.position, cPos);
+            PGVec3d axis = cNorm;
+            if (onSym) { axis = PGVec3d{1.0, 0.0, 0.0}; }
+            double theta = strength * effPress * 0.55 * w * mFactor * sign * (mir ? -1.0 : 1.0);
+            double ct = std::cos(theta);
+            double st = std::sin(theta);
+            PGVec3d kCrossR = cross(axis, rel);
+            double kDotR = dot(axis, rel);
+            PGVec3d rotated = add(add(mul(rel, ct), mul(kCrossR, st)), mul(axis, kDotR * (1.0 - ct)));
+            v.position = add(cPos, rotated);
+        } else if (brush == PG_BRUSH_ELASTIC_GRAB) {
+            // Wide smooth elastic volume-preserving pull (Kelvinlet-inspired Gaussian decay)
+            PGVec3d delta = sub(worldPos, prevWorldPos);
+            PGVec3d d = mir ? PGVec3d{-delta.x, delta.y, delta.z} : delta;
+            double dNorm = dist(v.position, cPos) / std::max(radius, 1e-6);
+            double elasticW = std::exp(-2.2 * dNorm * dNorm);
+            double gain = std::clamp(strength * effPress * 0.85, 0.0, 1.5) * elasticW * mFactor;
+            if (onSym) d.x = 0.0;
+            v.position = add(v.position, mul(d, gain));
+        } else if (brush == PG_BRUSH_SCRAPE) {
+            // Hard-surface chisel: shaves peaks strictly above tangent plane (leaves valleys untouched)
+            const PGVec3d& pOrig = mir ? mirrorPlaneOrigin : planeOrigin;
+            PGVec3d pNorm = mir ? mirrorPlaneNormal : planeNormal;
+            if (onSym) {
+                pNorm.x = 0.0;
+                pNorm = normalize(pNorm);
+            }
+            double signedDist = dot(sub(v.position, pOrig), pNorm);
+            bool shouldScrape = (sign >= 0.0) ? (signedDist > 0.0) : (signedDist < 0.0);
+            if (shouldScrape) {
+                double alpha = std::clamp(strength * effPress * 0.72 * w * mFactor, 0.0, 0.90);
+                v.position = add(v.position, mul(pNorm, -signedDist * alpha));
+            }
+        } else if (brush == PG_BRUSH_CLOTH_FOLD) {
+            // Drapery/cloth wrinkle folds orthogonal to stroke direction
+            PGVec3d delta = sub(worldPos, prevWorldPos);
+            PGVec3d dir = lengthSq(delta) > 1e-12 ? normalize(delta) : PGVec3d{1.0, 0.0, 0.0};
+            PGVec3d foldAxis = normalize(cross(cNorm, dir));
+            if (lengthSq(foldAxis) < 0.25) foldAxis = PGVec3d{0.0, 0.0, 1.0};
+            double phase = dot(sub(v.position, cPos), foldAxis) * (7.8539816 / std::max(radius, 1e-4));
+            double wave = std::sin(phase);
+            PGVec3d nDir = cNorm;
+            if (onSym) { nDir.x = 0.0; nDir = normalize(nDir); }
+            v.position = add(v.position, mul(nDir, dispScale * 1.1 * wave * w * mFactor));
         }
         if (onSym) v.position.x = 0.0;
         outDirtyVerts.push_back(vi);

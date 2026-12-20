@@ -97,6 +97,9 @@ public struct SculptBrushSettings: Sendable, Equatable {
     public var radiusMeters: Double = 0.25
     public var strength: Double = 0.45
     public var symmetryX: Bool = false
+    public var radialSymmetryCount: Int = 1
+    public var radialSymmetryAxis: Axis3D = .y
+    public var voxelRemeshSize: Double = 0.08
     public var frontFaceOnly: Bool = true
     public var invert: Bool = false
     public var pressureSensitivity: Bool = true
@@ -2593,28 +2596,78 @@ public final class DocumentEditorState {
         let localViewDir = invWorld.transformDirection(editorCamera.forwardVector).normalized() ?? SIMD3<Double>(0, 0, -1)
         let effPressure = sculptSettings.pressureSensitivity ? max(0.05, min(1.0, pressure)) : 1.0
 
-        switch session.dab(
-            brush: sculptSettings.brush,
-            worldPos: localPos,
-            prevWorldPos: localPrev,
-            surfaceNormal: localNorm,
-            radius: sculptSettings.radiusMeters,
-            strength: sculptSettings.strength,
-            pressure: effPressure,
-            symmetryX: sculptSettings.symmetryX,
-            frontFaceOnly: sculptSettings.frontFaceOnly,
-            viewDirection: localViewDir,
-            invert: sculptSettings.invert
-        ) {
-        case .success:
+        let radialN = max(1, min(16, sculptSettings.radialSymmetryCount))
+        let radialAxis = sculptSettings.radialSymmetryAxis.unitVector
+        var failedErr: PolyCoreError?
+        for k in 0..<radialN {
+            let deg = (360.0 / Double(radialN)) * Double(k)
+            let q = k == 0 ? Quatd.identity : Quatd(axis: radialAxis, angleDegrees: deg)
+            let rPos = k == 0 ? localPos : q.rotate(localPos)
+            let rPrev = k == 0 ? localPrev : q.rotate(localPrev)
+            let rNorm = k == 0 ? localNorm : q.rotate(localNorm)
+            let rView = k == 0 ? localViewDir : q.rotate(localViewDir)
+            if case .failure(let err) = session.dab(
+                brush: sculptSettings.brush,
+                worldPos: rPos,
+                prevWorldPos: rPrev,
+                surfaceNormal: rNorm,
+                radius: sculptSettings.radiusMeters,
+                strength: sculptSettings.strength,
+                pressure: effPressure,
+                symmetryX: sculptSettings.symmetryX,
+                frontFaceOnly: sculptSettings.frontFaceOnly,
+                viewDirection: rView,
+                invert: sculptSettings.invert
+            ) {
+                failedErr = err
+                break
+            }
+        }
+        if let err = failedErr {
+            statusBannerMessage = err.localizedDescription
+            cancelSculptStroke()
+        } else {
             lastSculptWorldPos = worldPoint
             if let liveSnap = session.snapshot() {
                 sculptPreviewMeshOverride = (meshID, liveSnap)
                 reevaluateScene()
             }
+        }
+    }
+
+    public func applySculptMeshFilter(_ kind: SculptMeshFilterKind, strength: Double = 0.22, iterations: Int = 2) {
+        guard !hasActivePreview,
+              let obj = activeObject,
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else { return }
+        switch mesh.applySculptFilter(kind: kind, strength: strength, iterations: iterations) {
+        case .success(let updated):
+            _ = commit(.replaceMesh(meshID: mData.meshID, newMesh: updated, label: "Sculpt Filter: \(kind.displayName)"))
+            statusBannerMessage = "Applied \(kind.displayName) filter."
         case .failure(let err):
-            statusBannerMessage = err.localizedDescription
-            cancelSculptStroke()
+            reportTransientError(err.localizedDescription)
+        }
+    }
+
+    public func voxelRemeshActiveForSculpt(voxelSize: Double? = nil) {
+        guard !hasActivePreview,
+              let obj = activeObject,
+              case .mesh(let mData) = obj.kind,
+              let mesh = snapshot.meshes[mData.meshID] else { return }
+        let vs = max(0.02, min(0.5, voxelSize ?? sculptSettings.voxelRemeshSize))
+        switch mesh.voxelRemesh(voxelSize: vs, maxResolution: 128) {
+        case .success(let remeshed):
+            let finalMesh: MeshHandle
+            if remeshed.faces.contains(where: { $0.cornerCount != 3 }),
+               case .success(let tri) = remeshed.commitTriangulate() {
+                finalMesh = tri.mesh
+            } else {
+                finalMesh = remeshed
+            }
+            _ = commit(.replaceMesh(meshID: mData.meshID, newMesh: finalMesh, label: "Sculpt Voxel Remesh"))
+            statusBannerMessage = "Voxel remeshed (\(finalMesh.faceCount) triangles)."
+        case .failure(let err):
+            reportTransientError(err.localizedDescription)
         }
     }
 

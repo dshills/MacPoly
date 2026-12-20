@@ -99,6 +99,25 @@ public struct SculptPanelView: View {
                         Toggle("X Symmetry", isOn: $editorState.sculptSettings.symmetryX)
                             .font(.caption)
                             .accessibilityIdentifier("macpoly.sculpt.symmetryX")
+
+                        HStack(spacing: 6) {
+                            Stepper(
+                                "Radial: \(editorState.sculptSettings.radialSymmetryCount)×",
+                                value: $editorState.sculptSettings.radialSymmetryCount,
+                                in: 1...16
+                            )
+                            .font(.caption.monospacedDigit())
+                            Picker("Axis", selection: $editorState.sculptSettings.radialSymmetryAxis) {
+                                Text("X").tag(Axis3D.x)
+                                Text("Y").tag(Axis3D.y)
+                                Text("Z").tag(Axis3D.z)
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .frame(width: 78)
+                            .controlSize(.mini)
+                        }
+
                         Toggle("Front Faces Only (Back-Face Exclusion)", isOn: $editorState.sculptSettings.frontFaceOnly)
                             .font(.caption)
                             .accessibilityIdentifier("macpoly.sculpt.frontFaceOnly")
@@ -106,6 +125,39 @@ public struct SculptPanelView: View {
                             .font(.caption)
                         Toggle("Tablet Pressure Mapping", isOn: $editorState.sculptSettings.pressureSensitivity)
                             .font(.caption)
+                    }
+                }
+
+                GroupBox("Global Mesh Filters") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                        Button("Smooth") { editorState.applySculptMeshFilter(.smooth, strength: 0.45, iterations: 3) }
+                        Button("Inflate +") { editorState.applySculptMeshFilter(.inflate, strength: 0.06, iterations: 1) }
+                        Button("Sharpen") { editorState.applySculptMeshFilter(.sharpen, strength: 0.35, iterations: 2) }
+                        Button("Relax") { editorState.applySculptMeshFilter(.relax, strength: 0.5, iterations: 3) }
+                        Button("Surface Noise") { editorState.applySculptMeshFilter(.surfaceNoise, strength: 0.04, iterations: 1) }
+                        Button("Deflate −") { editorState.applySculptMeshFilter(.inflate, strength: -0.06, iterations: 1) }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                GroupBox("Sculpt Voxel Remesh") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Voxel Size").font(.caption)
+                            Slider(value: $editorState.sculptSettings.voxelRemeshSize, in: 0.03...0.25)
+                            Text(String(format: "%.2fm", editorState.sculptSettings.voxelRemeshSize))
+                                .font(.caption.monospacedDigit())
+                        }
+                        Button {
+                            editorState.voxelRemeshActiveForSculpt()
+                        } label: {
+                            Label("Voxel Remesh Now", systemImage: "cube.transparent")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("macpoly.sculpt.voxelRemeshButton")
                     }
                 }
 
@@ -151,6 +203,11 @@ public struct SculptPanelView: View {
         case .pinch: return "arrow.down.right.and.arrow.up.left"
         case .clayStrips: return "rectangle.stack.fill"
         case .flatten: return "line.3.horizontal.decrease"
+        case .snakeHook: return "lasso.badge.sparkles"
+        case .twist: return "tornado"
+        case .elasticGrab: return "hand.raised.fingers.spread"
+        case .scrape: return "hammer.fill"
+        case .clothFold: return "wind"
         }
     }
 }

@@ -2759,4 +2759,91 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         }
         return .success(accum)
     }
+
+    // MARK: - V9.4 Blender Parity Global Sculpt Mesh Filters (Smooth, Inflate, Sharpen, Relax, Surface Noise)
+
+    /// Applies a global Blender-parity Sculpt Mesh Filter respecting per-vertex sculpt masks.
+    public func applySculptFilter(
+        kind: SculptMeshFilterKind,
+        strength: Double = 0.25,
+        iterations: Int = 2,
+        seed: UInt32 = 17
+    ) -> Result<MeshHandle, PolyCoreError> {
+        let verts = self.vertices
+        guard !verts.isEmpty else { return .failure(.invalidOperation("Mesh has no vertices.")) }
+        let clampedIter = max(1, min(24, iterations))
+        var (positions, normals) = computeSmoothVertexNormals()
+        let masks = verts.map { 1.0 - max(0.0, min(1.0, Double($0.mask))) }
+
+        var vIdxByID: [UInt64: Int] = [:]
+        vIdxByID.reserveCapacity(verts.count)
+        for (i, v) in verts.enumerated() { vIdxByID[v.id] = i }
+        var neighbors = Array(repeating: [Int](), count: verts.count)
+        for e in self.edges {
+            if let a = vIdxByID[e.v0], let b = vIdxByID[e.v1], a != b {
+                neighbors[a].append(b)
+                neighbors[b].append(a)
+            }
+        }
+
+        switch kind {
+        case .smooth:
+            let alpha = max(0.0, min(1.0, abs(strength)))
+            for _ in 0..<clampedIter {
+                var next = positions
+                for i in 0..<positions.count where masks[i] > 1e-6 && !neighbors[i].isEmpty {
+                    var avg = SIMD3<Double>.zero
+                    for nb in neighbors[i] { avg += positions[nb] }
+                    avg /= Double(neighbors[i].count)
+                    next[i] = positions[i] + (avg - positions[i]) * (alpha * masks[i])
+                }
+                positions = next
+            }
+        case .inflate:
+            for i in 0..<positions.count where masks[i] > 1e-6 {
+                positions[i] += normals[i] * (strength * masks[i])
+            }
+        case .sharpen:
+            // Unsharp-mask Laplacian sharpening: amplifies local curvature detail!
+            let alpha = max(0.0, min(0.85, abs(strength)))
+            for _ in 0..<clampedIter {
+                var next = positions
+                for i in 0..<positions.count where masks[i] > 1e-6 && !neighbors[i].isEmpty {
+                    var avg = SIMD3<Double>.zero
+                    for nb in neighbors[i] { avg += positions[nb] }
+                    avg /= Double(neighbors[i].count)
+                    let detail = positions[i] - avg
+                    next[i] = positions[i] + detail * (alpha * masks[i])
+                }
+                positions = next
+            }
+        case .relax:
+            // Tangential Laplacian relaxation: equalizes edge lengths while preserving surface volume!
+            let alpha = max(0.0, min(1.0, abs(strength)))
+            for _ in 0..<clampedIter {
+                var next = positions
+                for i in 0..<positions.count where masks[i] > 1e-6 && !neighbors[i].isEmpty {
+                    var avg = SIMD3<Double>.zero
+                    for nb in neighbors[i] { avg += positions[nb] }
+                    avg /= Double(neighbors[i].count)
+                    let diff = avg - positions[i]
+                    let n = normals[i]
+                    let tang = diff - n * simd_dot(diff, n)
+                    next[i] = positions[i] + tang * (alpha * masks[i])
+                }
+                positions = next
+            }
+        case .surfaceNoise:
+            // Multi-octave 3D trigonometric organic rock/stone/clay surface texture along vertex normals!
+            let sOff = Double(seed) * 1.37
+            for i in 0..<positions.count where masks[i] > 1e-6 {
+                let p = positions[i]
+                let n1 = sin(p.x * 5.2 + sOff) * cos(p.y * 5.7 - sOff * 0.5) * sin(p.z * 5.4 + sOff * 0.3)
+                let n2 = 0.5 * sin(p.x * 11.3 - p.z * 9.7 + sOff) * cos(p.y * 10.9 + sOff)
+                let n3 = 0.25 * cos((p.x + p.y + p.z) * 19.1 + sOff)
+                positions[i] += normals[i] * ((n1 + n2 + n3) * strength * masks[i])
+            }
+        }
+        return rebuildingWithPositions(positions)
+    }
 }

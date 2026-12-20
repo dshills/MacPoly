@@ -4167,6 +4167,38 @@ internal struct MCPToolRegistry: Sendable {
                 ],
                 required: ["object", "controlPoints"]
             )
+        ),
+        // V9.4 Blender Parity Sculpting Suite: 14 Pro Brushes, N-Fold Radial Symmetry & Global Mesh Filters (274 Native MCP Tools!)
+        MCPToolSchema(
+            name: "mesh_sculpt_filter",
+            description: "Apply a Blender-parity Global Sculpt Mesh Filter (smooth, inflate, sharpen, relax, surfaceNoise) respecting per-vertex masks.",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "filter": MCPSchemaBuilder.string("Sculpt filter kind.", enumValues: ["smooth", "inflate", "sharpen", "relax", "surfaceNoise"]),
+                    "strength": MCPSchemaBuilder.number("Filter strength (default 0.25; negative deflates for inflate)."),
+                    "iterations": MCPSchemaBuilder.integer("Filter iterations 1..24 (default 2)."),
+                    "seed": MCPSchemaBuilder.integer("Noise seed for surfaceNoise (default 17).")
+                ],
+                required: ["object", "filter"]
+            )
+        ),
+        MCPToolSchema(
+            name: "sculpt_radial_mandala",
+            description: "Apply an N-fold Radial Symmetry sculpted stroke pattern using any of MacPoly's 14 Pro Sculpt Brushes (draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, clothFold).",
+            inputSchema: MCPSchemaBuilder.object(
+                properties: [
+                    "object": MCPSchemaBuilder.string("Target mesh object name or UUID."),
+                    "brush": MCPSchemaBuilder.string("One of 14 Pro Sculpt Brushes.", enumValues: ["draw", "smooth", "grab", "inflate", "mask", "crease", "pinch", "clayStrips", "flatten", "snakeHook", "twist", "elasticGrab", "scrape", "clothFold"]),
+                    "points": MCPSchemaBuilder.array(items: MCPSchemaBuilder.vec3("World-space dab point [x,y,z]"), description: "Stroke path points in world space."),
+                    "radialCount": MCPSchemaBuilder.integer("N-fold radial symmetry copies 1..16 (default 8)."),
+                    "radialAxis": MCPSchemaBuilder.string("Radial symmetry axis: x, y, z (default y).", enumValues: ["x", "y", "z"]),
+                    "radius": MCPSchemaBuilder.number("Brush radius in meters (default 0.35)."),
+                    "strength": MCPSchemaBuilder.number("Brush strength 0.05..1.0 (default 0.65)."),
+                    "invert": MCPSchemaBuilder.boolean("Invert brush direction (default false).")
+                ],
+                required: ["object", "brush", "points"]
+            )
         )
     ]
 
@@ -4598,6 +4630,10 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_hair_fur": return try await handleObjectAddHairFur(arguments)
             case "object_add_particle_emitter": return try await handleObjectAddParticleEmitter(arguments)
             case "constraint_add_follow_path": return try await handleConstraintAddFollowPath(arguments)
+
+            // V9.4 Blender Parity Sculpting: 14 Pro Brushes, Radial Symmetry & Mesh Filters (274 Native MCP Tools!)
+            case "mesh_sculpt_filter": return try await handleMeshSculptFilter(arguments)
+            case "sculpt_radial_mandala": return try await handleSculptRadialMandala(arguments)
 
             default:
                 return .error(
@@ -5628,9 +5664,14 @@ internal struct MCPToolRegistry: Sendable {
             case "crease": brush = .crease
             case "pinch": brush = .pinch
             case "claystrips", "clay": brush = .clayStrips
-            case "flatten", "scrape": brush = .flatten
+            case "flatten": brush = .flatten
+            case "snakehook", "snake": brush = .snakeHook
+            case "twist", "vortex": brush = .twist
+            case "elasticgrab", "elastic": brush = .elasticGrab
+            case "scrape", "chisel": brush = .scrape
+            case "clothfold", "cloth": brush = .clothFold
             default:
-                throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.", suggestedAction: "Use draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, or flatten.")
+                throw MCPToolError(code: "INVALID_BRUSH", message: "Unsupported sculpt brush '\(rawBrush)'.", suggestedAction: "Use draw, smooth, grab, inflate, mask, crease, pinch, clayStrips, flatten, snakeHook, twist, elasticGrab, scrape, or clothFold.")
             }
         }
         guard let rawPoints = args["points"]?.arrayValue, !rawPoints.isEmpty else {
@@ -5675,18 +5716,26 @@ internal struct MCPToolRegistry: Sendable {
         let pressures = [Double](repeating: 1.0, count: localPoints.count)
 
         let session = try workingMesh.beginSculptSession().get()
-        _ = try session.stroke(
-            brush: brush,
-            points: localPoints,
-            normals: normals,
-            pressures: pressures,
-            radius: radius,
-            strength: strength,
-            symmetryX: symmetryX,
-            frontFaceOnly: false,
-            viewDirection: SIMD3<Double>(0, 0, -1),
-            invert: invert
-        ).get()
+        let radialCount = max(1, min(16, Int(args["radialSymmetryCount"]?.intValue ?? 1)))
+        let radialAxis = (Axis3D(rawValue: (args["radialSymmetryAxis"]?.stringValue ?? "y").lowercased()) ?? .y).unitVector
+        for k in 0..<radialCount {
+            let deg = (360.0 / Double(radialCount)) * Double(k)
+            let q = k == 0 ? Quatd.identity : Quatd(axis: radialAxis, angleDegrees: deg)
+            let rPts = k == 0 ? localPoints : localPoints.map { q.rotate($0 - center) + center }
+            let rNorms = k == 0 ? normals : normals.map { q.rotate($0) }
+            _ = try session.stroke(
+                brush: brush,
+                points: rPts,
+                normals: rNorms,
+                pressures: pressures,
+                radius: radius,
+                strength: strength,
+                symmetryX: symmetryX,
+                frontFaceOnly: false,
+                viewDirection: SIMD3<Double>(0, 0, -1),
+                invert: invert
+            ).get()
+        }
         let finished = try session.finish().get()
 
         _ = try await host.applyCommand(
@@ -17318,6 +17367,35 @@ internal struct MCPToolRegistry: Sendable {
             "controlPointCount": .int(Int64(pts.count)),
             "cyclic": .bool(cyclic)
         ]))
+    }
+
+    // MARK: - V9.4 Sculpt Mesh Filter & N-Fold Radial Mandala Handlers
+
+    private func handleMeshSculptFilter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot()
+        let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let filterStr = try requireString("filter", in: args)
+        guard let filter = SculptMeshFilterKind(rawValue: filterStr) else {
+            throw MCPToolError(code: "INVALID_FILTER", message: "Unknown sculpt filter '\(filterStr)'.")
+        }
+        let strength = args["strength"]?.doubleValue ?? 0.25
+        let iterations = Int(args["iterations"]?.intValue ?? 2)
+        let seed = UInt32(max(0, args["seed"]?.intValue ?? 17))
+        let newMesh = try mesh.applySculptFilter(kind: filter, strength: strength, iterations: iterations, seed: seed).get()
+        _ = try await host.applyCommand(.replaceMesh(meshID: meshID, newMesh: newMesh, label: "Sculpt Filter \(filter.displayName)"), label: "Sculpt Filter")
+        return .json(.object([
+            "objectID": .string(obj.id.uuidString),
+            "objectName": .string(obj.name),
+            "filter": .string(filter.rawValue),
+            "vertexCount": .int(Int64(newMesh.vertexCount))
+        ]))
+    }
+
+    private func handleSculptRadialMandala(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        var forwarded = args
+        forwarded["radialSymmetryCount"] = .int(Int64(max(1, min(16, Int(args["radialCount"]?.intValue ?? 8)))))
+        forwarded["radialSymmetryAxis"] = .string(args["radialAxis"]?.stringValue ?? "y")
+        return try await handleMeshSculptStroke(forwarded)
     }
 
     private func makeUniqueName(base: String, in snapshot: DocumentSnapshot) -> String {

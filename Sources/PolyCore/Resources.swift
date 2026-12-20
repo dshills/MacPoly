@@ -76,6 +76,11 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
     case pinch
     case clayStrips
     case flatten
+    case snakeHook
+    case twist
+    case elasticGrab
+    case scrape
+    case clothFold
 
     public var displayName: String {
         switch self {
@@ -88,6 +93,11 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .pinch: return "Pinch"
         case .clayStrips: return "Clay Strips"
         case .flatten: return "Flatten"
+        case .snakeHook: return "Snake Hook"
+        case .twist: return "Twist"
+        case .elasticGrab: return "Elastic Grab"
+        case .scrape: return "Scrape"
+        case .clothFold: return "Cloth Fold"
         }
     }
 
@@ -102,6 +112,29 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .pinch: return PG_BRUSH_PINCH
         case .clayStrips: return PG_BRUSH_CLAY_STRIPS
         case .flatten: return PG_BRUSH_FLATTEN
+        case .snakeHook: return PG_BRUSH_SNAKE_HOOK
+        case .twist: return PG_BRUSH_TWIST
+        case .elasticGrab: return PG_BRUSH_ELASTIC_GRAB
+        case .scrape: return PG_BRUSH_SCRAPE
+        case .clothFold: return PG_BRUSH_CLOTH_FOLD
+        }
+    }
+}
+
+public enum SculptMeshFilterKind: String, CaseIterable, Codable, Sendable, Hashable {
+    case smooth
+    case inflate
+    case sharpen
+    case relax
+    case surfaceNoise
+
+    public var displayName: String {
+        switch self {
+        case .smooth: return "Smooth"
+        case .inflate: return "Inflate"
+        case .sharpen: return "Sharpen"
+        case .relax: return "Relax"
+        case .surfaceNoise: return "Surface Noise"
         }
     }
 }

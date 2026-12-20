@@ -81,7 +81,12 @@ typedef enum PGSculptBrush {
     PG_BRUSH_CREASE = 5,
     PG_BRUSH_PINCH = 6,
     PG_BRUSH_CLAY_STRIPS = 7,
-    PG_BRUSH_FLATTEN = 8
+    PG_BRUSH_FLATTEN = 8,
+    PG_BRUSH_SNAKE_HOOK = 9,
+    PG_BRUSH_TWIST = 10,
+    PG_BRUSH_ELASTIC_GRAB = 11,
+    PG_BRUSH_SCRAPE = 12,
+    PG_BRUSH_CLOTH_FOLD = 13
 } PGSculptBrush;
 
 typedef enum PGBevelFilter {
