@@ -6,7 +6,7 @@ import PolyCore
 final class BlendWriter {
     typealias Value = BlendSchema.Value
     let plan: BlendSavePlan
-    let schema = BlendSchema.profile
+    var schema: BlendSchema { plan.motion == nil ? .profile : .animated }
     var bytes = Data(BlendArchive.header.utf8)
     init(plan: BlendSavePlan) { self.plan = plan }
 
@@ -29,6 +29,13 @@ final class BlendWriter {
     func encode() throws -> Data {
         try scene()
         for object in plan.objects { try emit(object) }
+        if let motion = plan.motion {
+            for object in plan.objects {
+                if let curves = motion.channels[object.id], let address = plan.addresses[object.id] {
+                    try action(name:object.name, address:address+32, curves:curves)
+                }
+            }
+        }
         for item in plan.meshes {
             try Task.checkCancellation()
             try mesh(item.mesh, name:item.name, slots:item.slots)
@@ -48,8 +55,10 @@ final class BlendWriter {
     private func scene() throws {
         let doc = plan.doc
         var title = Data()
-        title.blendInt(1)
-        title.blendInt(250)
+        let start = plan.motion?.clip.startFrame ?? 1
+        let end = plan.motion?.clip.endFrame ?? 250
+        title.blendInt(start)
+        title.blendInt(end)
         title.append(contentsOf:doc.name.utf8)
         title.append(Data(count:264-title.count))
         bytes.append(try schema.block("REND","raw_data",16,title))
@@ -58,8 +67,8 @@ final class BlendWriter {
             "curscene":.i(1000),"cur_view_layer":.i(1020),"colorspace_scene_linear_name":.str("Linear Rec.709")
         ])
         let render = try schema.record("RenderData",[
-            "cfra":.i(1),"sfra":.i(1),"efra":.i(250),"images":.i(100),"framapto":.i(100),"framelen":.f(1),
-            "frame_step":.i(1),"size":.i(100),"frs_sec":.i(24),"xsch":.i(doc.renderSettings.width),
+            "cfra":.i(start),"sfra":.i(start),"efra":.i(end),"images":.i(100),"framapto":.i(100),"framelen":.f(1),
+            "frame_step":.i(1),"size":.i(100),"frs_sec":.i(plan.motion?.clip.fps ?? 24),"xsch":.i(doc.renderSettings.width),
             "ysch":.i(doc.renderSettings.height),"xasp":.f(1),"yasp":.f(1),"frs_sec_base":.f(1),
             "gauss":.f(1),"engine":.str("BLENDER_EEVEE"),"pic":.str("//"),"views":try list(1090),
             "bake":.raw(try schema.record("BakeData",["filepath":.str("//")])),
@@ -114,7 +123,9 @@ final class BlendWriter {
         let identity = (0..<16).map { $0%5 == 0 ? 1.0 : 0.0 }
         let flags = (object.viewportVisible ? 0 : 1) | (object.renderVisible ? 0 : 4)
         let parent = object.parentID.flatMap { plan.addresses[$0] } ?? 0
+        let animated = plan.motion?.channels[object.id] != nil
         try block("OB","Object",address,[
+            "adt":.i(animated ? 112 : 0),
             "id":try id("OB"+object.name),"type":.i(type),"data":.i(link),"parent":.i(parent),
             "loc":.floats([p.x,-p.z,p.y]),"size":.floats(scale),"dscale":.floats([1,1,1]),
             "quat":.floats([orientation.w,orientation.x,orientation.y,orientation.z]),"dquat":.floats([1,0,0,0]),
@@ -123,9 +134,20 @@ final class BlendWriter {
             "col":.floats([1,1,1,1]),"restrictflag":.i(flags),"modifiers":try list(modifier == nil ? 0 : 64),
             "empty_drawsize":.f(1),"empty_drawtype":.i(2),"totcol":.i(slots),
             "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)])
+        if animated {
+            try block("DATA","AnimData",112,["action":.i(address+32),"slot_handle":.i(1),
+                "slot_name":.str("OB"+object.name),"act_influence":.f(1)])
+        }
         if slots > 0 {
-            try raw(Data(count:slots*8),80)
-            try raw(Data(count:slots),96)
+            if plan.slotOverrides.contains(object.id), let mesh {
+                var links = Data()
+                for id in mesh.materialSlots { links.blendInt(id.flatMap { plan.materialAddresses[$0] } ?? 0,8) }
+                try raw(links,80)
+                try raw(Data(repeating:1,count:slots),96)
+            } else {
+                try raw(Data(count:slots*8),80)
+                try raw(Data(count:slots),96)
+            }
         }
         if let modifier, case .subdivide(let levels,let viewport,_,let pin) = modifier.kind {
             let base = try schema.record("ModifierData",["type":.i(1),"mode":.i(3),

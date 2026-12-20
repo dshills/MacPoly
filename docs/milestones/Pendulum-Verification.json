@@ -1,0 +1,89 @@
+{
+  "build": "5.3.1 6dba84d904e6",
+  "comparisons": {
+    "blenderToNativeReopen": {
+      "matrixMaxAbsolute": 5.676923052755356e-07,
+      "objects": 4,
+      "originMaxMeters": 6.356794155287714e-07,
+      "samplesPerObject": 193
+    },
+    "blenderXYZRoundTrip": {
+      "matrixMaxAbsolute": 3.159046173095703e-06,
+      "objects": 4,
+      "originMaxMeters": 3.5729243521728667e-06,
+      "samplesPerObject": 193
+    },
+    "blenderXYZToNative": {
+      "matrixMaxAbsolute": 3.3478358104632733e-06,
+      "objects": 4,
+      "originMaxMeters": 3.7438201117059243e-06,
+      "samplesPerObject": 193
+    },
+    "editedToNative": {
+      "matrixMaxAbsolute": 6.28663835433585e-07,
+      "objects": 4,
+      "originMaxMeters": 6.906750205176364e-07,
+      "samplesPerObject": 193
+    },
+    "milestoneToBlender": {
+      "matrixMaxAbsolute": 4.293071569350104e-07,
+      "objects": 12,
+      "originMaxMeters": 4.553763927803042e-07,
+      "samplesPerObject": 287
+    },
+    "milestoneToNativeReopen": {
+      "matrixMaxAbsolute": 4.921644922717405e-07,
+      "objects": 12,
+      "originMaxMeters": 5.031936480560944e-07,
+      "samplesPerObject": 287
+    },
+    "nativeToBlender": {
+      "matrixMaxAbsolute": 5.60952121753111e-07,
+      "objects": 4,
+      "originMaxMeters": 6.282899839300003e-07,
+      "samplesPerObject": 193
+    }
+  },
+  "editMeters": 0.125,
+  "milestone": {
+    "bytes": 1310335,
+    "notes": [
+      "New scene-only file. Blender uses its own workspace and may show a library file warning.",
+      "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
+      "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera.",
+      "12 editable object actions, 48 F-curves and 10592 keys. Frames 0\u2013143 at 24 fps. Linear quaternion arcs split at two degrees."
+    ],
+    "objects": 109,
+    "sha256": "3bd7b984750de0f595778050d9e3327d4c0cd67f944e7535895a08d2e811545b"
+  },
+  "pendulum": {
+    "bytes": 43373,
+    "notes": [
+      "New scene-only file. Blender uses its own workspace and may show a library file warning.",
+      "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
+      "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera.",
+      "3 editable object actions, 10 F-curves and 403 keys. Frames 1\u201325 at 24 fps. Linear quaternion arcs split at two degrees."
+    ],
+    "objects": 6,
+    "sha256": "3757c4b10949fcf5cb1521b03936da4ed43a6c87e55ce66a1181b36f5c0098f1"
+  },
+  "refused": [
+    "no loss approval",
+    "cycles modifier"
+  ],
+  "repeatIdentical": true,
+  "returned": {
+    "bytes": 472170,
+    "notes": [
+      "New scene-only file. Blender uses its own workspace and may show a library file warning.",
+      "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
+      "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera.",
+      "3 editable object actions, 9 F-curves and 9451 keys. Frames 1\u201325 at 24 fps. Linear quaternion arcs split at two degrees."
+    ],
+    "objects": 4,
+    "sha256": "0782c0046b4c3bed10ffc37b3013cd8e97a3167910f72ac407d62710ec2af042"
+  },
+  "warnings": [
+    "Warning: Library file, loading empty scene"
+  ]
+}

@@ -46,6 +46,11 @@ public enum BlendSave {
         for object in check.objects.values { kinds[object.name] = object.kind }
         for object in plan.objects {
             let saved = kinds[object.name]
+            if let mesh = object.kind.meshData {
+                let slots = mesh.materialSlots.map { $0.flatMap { snapshot.materials[$0]?.name } }
+                let copied = saved?.meshData?.materialSlots.map { $0.flatMap { check.materials[$0]?.name } }
+                try BlendLimits.check(copied == slots,"Material slot assignments changed in Blender verification.")
+            }
             try BlendLimits.check((object.kind.cameraData == nil) == (saved?.cameraData == nil) &&
                                   (object.kind.lightData == nil) == (saved?.lightData == nil),
                                   "Optical object was not recovered in Blender verification.")
@@ -53,6 +58,9 @@ public enum BlendSave {
         let active = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0]?.name }
         try BlendLimits.check(active == check.renderSettings.activeCameraID.flatMap { check.objects[$0]?.name },
                               "The active Blender camera changed during verification.")
+        if let motion = plan.motion {
+            try motion.verify(reopened:check)
+        }
         try ExchangeFiles(url).publish(bytes,overwrite:false)
         return report
     }
@@ -66,15 +74,17 @@ struct BlendSavePlan {
     var addresses = [ObjectID:Int]()
     var meshAddresses = [MeshID:Int]()
     var materialAddresses = [MaterialID:Int]()
+    var slotOverrides = Set<ObjectID>()
     var polygons = 0
+    var motion: BlendMotion?
     private var errors = Set<String>(), losses = Set<String>()
     var report: BlendSaveReport {
-        .init(format:"MacPoly static scene · Blender 5.3",objects:objects.count,meshes:meshes.count,
+        .init(format:motion == nil ? "MacPoly static scene · Blender 5.3" : "MacPoly animated scene · Blender 5.3",objects:objects.count,meshes:meshes.count,
               polygons:polygons,materials:materials.count,errors:errors.sorted(),losses:losses.sorted(),notes:[
                 "New scene-only file. Blender uses its own workspace and may show a library file warning.",
                 "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
                 "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera."
-              ])
+              ] + (motion?.notes ?? []))
     }
 
     init(_ doc: DocumentSnapshot) {
@@ -88,8 +98,12 @@ struct BlendSavePlan {
             errors.insert("Use 1–4,096 ordered objects and up to 1,024 materials.")
             return
         }
-        if !doc.clips.isEmpty || doc.propertyAnimation != nil || !doc.skeletons.isEmpty {
-            errors.insert("Separate animation and rigs from this static-scene export.")
+        if !doc.skeletons.isEmpty { errors.insert("Separate rigs before saving this scene.") }
+        if !doc.clips.isEmpty || doc.propertyAnimation != nil {
+            do {
+                motion = try BlendMotion(doc)
+                losses.insert("Object curves become separate Blender actions on one timeline. Rotations use sampled quaternion components. Clip names and curve groups stay in MacPoly.")
+            } catch { errors.insert(error.localizedDescription) }
         }
         if !doc.libraryLinks.isEmpty || doc.sceneLayout != nil {
             errors.insert("Use a single local scene without library links, instances or view layers.")
@@ -101,7 +115,7 @@ struct BlendSavePlan {
             !doc.shaderAOVs.isEmpty || doc.filmColor != nil || doc.calibratedLighting {
             losses.insert("Sequence, tracking, drawing, compositor, named passes and film configuration stay in MacPoly.")
         }
-        losses.insert("Blender supplies workspace, environment and render defaults. Only frame dimensions transfer.")
+        losses.insert("Blender supplies workspace, environment and render defaults. Only frame dimensions and supported clip timing transfer.")
         if !doc.textBlocks.isEmpty { losses.insert("Text blocks and scripts stay in MacPoly.") }
         if !doc.images.isEmpty { losses.insert("Images and texture bindings stay in MacPoly.") }
         if doc.collections.count != 1 { losses.insert("Collections flatten into one scene collection.") }
@@ -193,7 +207,12 @@ struct BlendSavePlan {
                 }
                 instances += projected
                 if let existing = slotsByMesh[data.meshID] {
-                    if existing != data.materialSlots { errors.insert("Shared meshes require identical material slots.") }
+                    if existing.count != data.materialSlots.count ||
+                       !data.materialSlots.compactMap({ $0 }).allSatisfy({ doc.materials[$0] != nil }) {
+                        errors.insert("Shared meshes require the same slot count and existing materials.")
+                    } else if existing != data.materialSlots {
+                        slotOverrides.insert(id)
+                    }
                     continue
                 }
                 let name = doc.meshNames[mesh.meshID] ?? object.name

@@ -1,0 +1,107 @@
+"""Independent 5.3.1 object action author, sampler and editor for Q32."""
+import json
+from pathlib import Path
+import sys
+
+import bpy
+from mathutils import Matrix, Quaternion
+
+mode, folder = sys.argv[sys.argv.index("--")+1:]
+root = Path(folder)
+basis = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+
+
+def curves(obj):
+    action = obj.animation_data.action
+    return action.layers[0].strips[0].channelbags[0].fcurves
+
+
+def save(name):
+    bpy.ops.wm.save_as_mainfile(filepath=str(root / (name + ".blend")), compress=False)
+
+
+def sample(name):
+    bpy.ops.wm.open_mainfile(filepath=str(root / (name + ".blend")), load_ui=False, use_scripts=False)
+    scene = bpy.context.scene
+    real = name == "Milestone"
+    assert (scene.frame_start, scene.frame_end, scene.render.fps) == ((0, 143, 24) if real else (1, 25, 24))
+    items = {key: scene.objects[key] for key in ("Rail", "Pivot", "Rod", "Bob")} if not real else {}
+    if real:
+        items = {"Bob "+str(i): scene.objects["Bob "+str(i)] for i in range(12)}
+        for i in range(12):
+            bob = items["Bob "+str(i)]
+            assert bob.parent == scene.objects["Hinge "+str(i)]
+            assert bob.material_slots[0].material.name == "Lacquer "+str(i)
+            assert len(curves(bob.parent)) == 4
+    else:
+        assert items["Bob"].parent == items["Rod"].parent == items["Pivot"]
+        assert items["Pivot"].parent == items["Rail"]
+    result = {key: [] for key in items}
+    for i in range(287 if real else 193):
+        frame = i/2 if real else 1+i/8
+        scene.frame_set(int(frame), subframe=frame % 1)
+        for key, obj in items.items():
+            matrix = basis @ obj.matrix_world @ basis.transposed()
+            result[key].append([v for row in matrix for v in row])
+    (root / (name + ".world")).write_text(json.dumps(result))
+    return items
+
+
+def author():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end, scene.render.fps = 1, 25, 24
+
+    def add(name, parent=None):
+        obj = bpy.data.objects.new(name, None)
+        scene.collection.objects.link(obj)
+        obj.parent = parent
+        return obj
+
+    rail = add("Rail")
+    pivot = add("Pivot", rail)
+    rod, bob = add("Rod", pivot), add("Bob", pivot)
+    pivot.location.z, rod.location.z, bob.location.z = 2, -1, -2
+    pivot.rotation_euler.x = 0.18
+    bob.rotation_mode = "QUATERNION"
+    for frame, angle in [(1, 0.72), (13, -0.72), (25, 0.72)]:
+        pivot.rotation_euler.y = angle
+        pivot.keyframe_insert(data_path="rotation_euler", index=1, frame=frame)
+        rail.location.x = angle / 3
+        rail.keyframe_insert(data_path="location", index=0, frame=frame)
+        bob.rotation_quaternion = Quaternion((0, 0, 1), angle * 1.6)
+        bob.keyframe_insert(data_path="rotation_quaternion", frame=frame)
+    for curve in curves(bob):
+        for k in curve.keyframe_points:
+            k.interpolation = "LINEAR"
+    # Non-uniform horizontal handles on the translation.
+    for k in curves(rail)[0].keyframe_points:
+        k.handle_left_type = k.handle_right_type = "FREE"
+        x, y = k.co
+        k.handle_left, k.handle_right = (x-1, y), (x+3, y)
+    scene.frame_set(1)
+    save("Foreign")
+    curves(rail)[0].modifiers.new(type="CYCLES")
+    save("Cycle")
+
+
+if mode == "first":
+    sample("Milestone")
+    items = sample("Pendulum")
+    assert {c.data_path for c in curves(items["Pivot"])} == {"rotation_quaternion"}
+    assert len(curves(items["Pivot"])) == 4
+    assert curves(items["Bob"])[0].keyframe_points[0].interpolation == "CONSTANT"
+    assert curves(items["Rail"])[0].keyframe_points[0].interpolation == "BEZIER"
+    rail = curves(items["Rail"])[0]
+    for k in rail.keyframe_points:
+        k.co.y += 0.125
+        k.handle_left.y += 0.125
+        k.handle_right.y += 0.125
+    rail.update()
+    save("Edited")
+    sample("Edited")
+    author()
+    sample("Foreign")
+elif mode == "return":
+    sample("Returned")
+    (root / "build").write_text(bpy.app.version_string + " " + bpy.app.build_hash.decode())

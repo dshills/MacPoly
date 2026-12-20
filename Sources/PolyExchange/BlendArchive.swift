@@ -210,7 +210,7 @@ struct BlendArchive {
         // Only the qualified upstream bytes and the exact compact profiles.
         // Preserve the initial compact profile when adding optical fields.
         guard layoutDigest == Self.approvedLayout || schema == BlendSchema.profile.data ||
-              schema == BlendSchema.firstProfile.data else {
+              schema == BlendSchema.firstProfile.data || schema == BlendSchema.animated.data else {
             throw ExchangeError.unsupportedFeature("Unqualified Blender 5.3 SDNA layout \(layoutDigest).")
         }
         self.layouts = try BlendLayout.read(schema)

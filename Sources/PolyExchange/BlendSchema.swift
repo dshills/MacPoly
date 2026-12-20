@@ -14,8 +14,10 @@ struct BlendSchema: Sendable {
     static let profile = BlendSchema(optics: true)
     static let firstProfile = BlendSchema(optics: false)
 
-    private init(optics: Bool) {
-        let definitions = [
+    static let animated = BlendSchema(optics: true, animated: true)
+
+    private init(optics: Bool, animated: Bool = false) {
+        var definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
             ("ID","void:*next void:*prev ID:*newid Library:*lib AssetMetaData:*asset_data char:name[258] short:flag int:tag int:us int:session_uid IDOverrideLibrary:*override_library"),
@@ -44,6 +46,19 @@ struct BlendSchema: Sendable {
             ("ModifierData","ModifierData:*next ModifierData:*prev int:type int:mode int:persistent_uid char:name[64]"),
             ("SubsurfModifierData","ModifierData:modifier short:subdivType short:levels short:renderLevels short:uv_smooth short:quality short:boundary_smooth short:flags")
         ]
+        if animated {
+            definitions += [
+                ("AnimData","bAction:*action int:slot_handle char:slot_name[258] ListBase:nla_tracks ListBase:drivers short:act_blendmode float:act_influence"),
+                ("bAction","ID:id ActionLayer:**layer_array int:layer_array_num ActionSlot:**slot_array int:slot_array_num int:last_slot_handle ActionStripKeyframeData:**strip_keyframe_data_array int:strip_keyframe_data_array_num ListBase:curves int:idroot"),
+                ("ActionSlot","char:name[258] short:idtype int:handle int8_t:slot_flags"),
+                ("ActionLayer","char:name[64] float:influence uchar:layer_flags int8_t:layer_mix_mode ActionStrip:**strip_array int:strip_array_num"),
+                ("ActionStrip","int8_t:strip_type int:data_index float:frame_start float:frame_end float:frame_offset"),
+                ("ActionStripKeyframeData","ActionChannelBag:**channelbag_array int:channelbag_array_num"),
+                ("ActionChannelBag","int:slot_handle int:fcurve_array_num FCurve:**fcurve_array"),
+                ("FCurve","FCurve:*next FCurve:*prev ChannelDriver:*driver ListBase:modifiers BezTriple:*bezt int:totvert int:active_keyframe_index short:flag short:extend int:array_index char:*rna_path int:color_mode"),
+                ("BezTriple","float:vec[3][3] char:ipo uchar:h1 uchar:h2 uchar:f1 uchar:f2 uchar:f3")
+            ]
+        }
         let primitives = [("char",1),("uchar",1),("short",2),("ushort",2),("int",4),("long",4),("ulong",4),
                           ("float",4),("double",8),("int64_t",8),("uint64_t",8),("void",0),("int8_t",1)]
         var types = primitives.map(\.0) + definitions.map(\.0)

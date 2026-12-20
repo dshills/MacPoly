@@ -6,7 +6,7 @@ Choose **Inspect Blender Project** to examine the first 1,000 resources and any 
 
 ## Save a new Blender scene
 
-Choose **File → Save Blender Scene Copy** for the open native document. Review the exact blockers or losses before selecting a new filename. This path writes an editable static scene directly. It leaves the MacPoly package untouched.
+Choose **File → Save Blender Scene Copy** for the open native document. Review the exact blockers or losses before selecting a new filename. This path writes an editable static or animated scene directly. It leaves the MacPoly package untouched.
 
 ```sh
 macpoly blend preflight Study.macpoly
@@ -18,23 +18,55 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 
 | Authored data | What the new file contains |
 | --- | --- |
-| Objects | One local scene and collection, empties, parenting, shared meshes with identical slots, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
+| Objects | One local scene and collection, empties, parenting, shared meshes with equal slot counts and object-specific material overrides, local translation, quaternion rotation, scale and object visibility. Positions in meters convert from Y-up to Z-up at single precision. |
 | Editable meshes | Polygon cages, edges, corner indices, smooth or flat faces, up to eight UV sets including active and render links, face slot indices. A single enabled boundary-preserving Catmull–Clark modifier per mesh object can remain live with separate viewport and render levels from 0 to 6. Surface rules may differ. |
 | Appearance | Named viewport materials with RGBA, metallic and roughness. Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
 | Losses requiring review | Collection grouping, locks, workspace, environment, other render settings, split normals, edge flags, sculpt masks, pinned or unmapped flags, color layers, shader graphs, textures, emission, drawing, tracking, compositing and editing timelines. |
-| Blockers | Animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
+| Animation | One object transform timeline with an editable action per animated object. See the [motion profile](#object-action-round-trips). |
+| Blockers | Unsupported animation, armatures, constraints, procedural sources, grooms, live sculpts, linked data, scene layouts, skinning, shape keys, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
 The profile limits a scene to 4,096 objects, 1,024 materials, 256 slots per mesh, 500,000 vertices per mesh, 1,000,000 total cage corners and 16 million estimated corners after instancing and subdivision. Object, mesh and material names must be unique within each category and fit 255 UTF-8 bytes. Blender's editable scene retains more data than the current MacPoly import route. Keep the native package for exact archival.
 
 ### File format and independent evidence
 
-The Swift writer generates a compact SDNA table from its own field declarations and assigns deterministic file-local handles. It ships no Blender startup file, workspace, Blender source code, project template, Python runtime or third-party assets. The native reader accepts both the original compact schema and its optics revision alongside the previously qualified full schema and rejects unknown layouts. The verification scripts run Blender separately. Blender 5.3.1 warns **Library file, loading empty scene** for the file without workspace UI. In the tested background reopen with UI loading enabled the active scene and its objects were present and editable. Interactive workspace behavior and other Blender versions remain unqualified.
+The Swift writer generates a compact SDNA table from its own field declarations and assigns deterministic file-local handles. It ships no Blender startup file, workspace, Blender source code, project template, Python runtime or third-party assets. The native reader accepts the original compact schema and the optics and animation revisions alongside the previously qualified full schema and rejects unknown layouts. The verification scripts run Blender separately. Blender 5.3.1 warns **Library file, loading empty scene** for the file without workspace UI. In the tested background reopen with UI loading enabled the active scene and its objects were present and editable. Interactive workspace behavior and other Blender versions remain unqualified.
 
 ```sh
 python3 Scripts/Parity/blend_save.py --output .build/parity/blend-save.json
 ```
 
 The Q32 fixture creates a native document with no source Blender project. With executable search disabled, two CLI saves produced identical 15,556-byte files. The probe checks refusal without approval, an unapplied mirror modifier and an existing destination. Only then does it start Blender 5.3.1 build `6dba84d904e6`. Blender found five objects, one six-quad cage shared by two objects, an active UV set, a named material, a camera and a sun. Mesh validation made no repairs. The largest measured vector error across parent placement, transformed point, camera location and camera direction was below 1.4 × 10⁻⁷. Blender translated the shared mesh in Edit Mode, edited a UV, material roughness and the live subdivision level, saved and reopened. Evaluated vertex count changed from 26 to 98. MacPoly inspected and converted both the compact output and Blender's subsequent full-schema save.
+
+## Object action round trips
+
+[Open the animated Pendulum scene](milestones/Pendulum.blend) or [inspect the verified matrix errors](milestones/Pendulum-Verification.json). The Blender actions are editable. The native file retains materials, the embedded script and the original clip structure.
+
+```sh
+macpoly blend preflight docs/milestones/Pendulum.macpoly
+macpoly blend save docs/milestones/Pendulum.macpoly Swing.blend --accept-losses
+macpoly blend convert Swing.blend Reopened.macpoly --accept-losses
+python3 Scripts/Parity/blend_motion.py --output .build/parity/blend-motion.json
+```
+
+The writer accepts one unlayered clip at integer 1–120 fps with scene bounds between frames 0 and 1,048,574. Each animated object gets a single-slot Blender action with a full-length strip. Its editable curves store local translation, positive scale and quaternion rotation. Translation and scale support constant, linear and cubic keys. Native property curves can carry weighted handles. Group names, clip names and the original rotation key count can change. Native linear rotation follows the shortest spherical arc. Blender normalizes linearly interpolated components, so the writer adds component keys at intervals of at most two degrees. Constant segments keep the jump at the key.
+
+Native conversion resolves each assigned slot, layer, strip and channel bag on the active scene clock. Objects with separate actions play together, including animated children of animated parents. Blender XYZ Euler channels can use constant, linear or Bézier interpolation. Quaternion channels must have four normalized components keyed together, with linear segments in one hemisphere or constant jumps. Keyed rotation components must align in time and agree on stepped segments. The reader tests quarter, half and three-quarter positions against shortest arcs and subdivides above 0.000002 radians of sampled error. This is an approximation with measured sample errors. It does not certify arbitrary trajectories.
+
+Use constant extrapolation, positive base scale and an identity parent inverse on animated objects. Apply unsupported motion first. Active unsupported object channels, layered strips, NLA, drivers, curve modifiers, animated optical parents with animated children and constrained actions can block conversion. Standalone inactive actions and data-block animation such as lens keys stay in Blender. Native export also refuses rig motion, terminal keys and clips with action settings. The profile limits source or output motion to 4,096 F-curves, 100,000 keys per curve and 200,000 keys total. Resampling stops at 100,000 native rotation keys, depth 18 or insufficient time precision. Compact outputs remain subject to the project-wide file, control count and path budgets.
+
+### Independent motion measurements
+
+The Q32 probe gives the native CLI no executable search path. A separate Blender 5.3.1 process (build `6dba84d904e6`) checks hierarchy, object material assignments, interpolation and world matrices. The scene-only warning described below remains visible. Each error is the maximum over the listed frames and objects.
+
+| Direction | Samples | Largest absolute matrix component difference | Largest world origin distance |
+| --- | --- | ---: | ---: |
+| [Pendulum](milestones/Pendulum.macpoly) → Blender | 12 bobs × 287 half-frame samples | 4.30 × 10⁻⁷ | 0.46 μm |
+| Blender → reopened Pendulum package | 12 × 287 | 4.93 × 10⁻⁷ | 0.51 μm |
+| Native cubic parent, rotating hinge and stepped child → Blender | 4 objects × 193 eighth-frame samples | 5.61 × 10⁻⁷ | 0.63 μm |
+| Blender-authored Euler and quaternion actions → native | 4 × 193 | 3.35 × 10⁻⁶ | 3.75 μm |
+| Same Blender actions → native → Blender | 4 × 193 | 3.16 × 10⁻⁶ | 3.58 μm |
+
+The 109-object Pendulum scene retained the 144-frame sequence, 12 hinge actions, 48 curves and 10,592 scalar keys. In the smaller scene Blender shifted the parent curve by 0.125 m, saved and reopened the file, and MacPoly recovered the shifted motion. Two native writes of the same package were byte-identical. Missing approval and an unsupported Cycles F-curve modifier each left no destination file.
 
 ## Camera and lamp round trips
 
@@ -111,7 +143,7 @@ The Q32 probe starts with a Blender-authored project. An independent Blender pro
 | Meshes | Direct position and polygon arrays, material slots, up to eight UV sets, live Catmull–Clark levels 0–6 | Unsupported topology, attributes, subdivision limit-surface settings and other stacks require review. MacPoly caps viewport levels at render levels. |
 | Scenes | Active scene, names and shared object membership grouped into native collections | Per-scene frame ranges, layer restrictions and original nested collection structure remain in Blender. |
 | Materials | Viewport factors, direct Principled base color, metallic, roughness, opacity and simple scalar value groups | Other nodes, textures and closure channels stay in Blender. Native groups are local to their material. |
-| Motion | Single-layer, single-slot root location and scale curves at integral fps. Preserves constant, linear and weighted cubic controls. | Rotation channels, NLA, drivers, constraints and multi-slot actions stay in Blender. |
+| Motion | A shared integer-rate timeline for local object actions with location, scale and sampled rotation. Constant, linear and weighted cubic location and scale controls survive conversion. | Bake unsupported enabled channels, constraints, NLA, drivers, parent inverses and layered or multi-slot actions before conversion. |
 | Rigs | Rest hierarchy, bind transforms, direct authorized linked armatures and four strongest normalized vertex weights | Rig poses, constraints, masks and live external resync stay in Blender. Binding assumes aligned armature and mesh space. |
 | Bundled scripts | Text stays inert on import. Native conversion preserves local embedded text as [document blocks](PARITY_TEXT.md). It ignores module flags and never resolves external script paths. | No Python execution or third-party add-on compatibility is inferred. |
 

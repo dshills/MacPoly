@@ -1,0 +1,141 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+@testable import PolyExchange
+import XCTest
+
+final class BlendMotionTests: XCTestCase {
+    private func source() -> (DocumentSnapshot,AnimationClip) {
+        var doc = DocumentSnapshot.makeEmpty(name:"Swing")
+        let collection = doc.rootCollectionID
+        let parent = SceneObject(name:"Parent",collectionID:collection,kind:.empty)
+        let child = SceneObject(name:"Child",collectionID:collection,parentID:parent.id,
+                                transform:.init(translation:[0,-2,0]),kind:.empty)
+        let camera = SceneObject(name:"Lens",collectionID:collection,parentID:child.id,
+                                 kind:.camera(CameraData(projection:.perspective(focalLengthMM:36))))
+        for object in [child,camera,parent] {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[collection]?.objectIDs.append(object.id)
+        }
+        var c = AnimationClip(name:"Swing",fps:30,startFrame:0,endFrame:30)
+        let a = Quatd.fromEulerXYZDegrees([10,20,-45]), b = Quatd.fromEulerXYZDegrees([-5,30,42])
+        let rotation = [Keyframe(tick:0,value:.quat(a)),Keyframe(tick:c.endTick,value:.quat(b.negated))]
+        let movement = [
+            Keyframe(tick:0,value:.vec3([0,-2,0]),interpolation:.cubicHermite,outTangent:[0,-1,0.25]),
+            Keyframe(tick:c.endTick,value:.vec3([0,-3,0.25]),inTangent:[0,0,0])]
+        let scale = [
+            Keyframe(tick:0,value:.vec3([1,1,1]),interpolation:.step),
+            Keyframe(tick:c.tick(atFrame:12),value:.vec3([1,2,1])),
+            Keyframe(tick:c.endTick,value:.vec3([1,1,1]))]
+        c.tracks = [.init(target:.objectRotation(parent.id),keyframes:rotation),
+                    .init(target:.objectTranslation(child.id),keyframes:movement),
+                    .init(target:.objectScale(child.id),keyframes:scale),
+                    .init(target:.objectRotation(camera.id),keyframes:rotation)]
+        doc.clips[c.id] = c
+        doc.renderSettings.activeClipID = c.id
+        return (doc,c)
+    }
+
+    private func convert(_ bytes:Data) throws -> DocumentSnapshot {
+        let project = try BlendProject(source:URL(fileURLWithPath:"Swing.blend"),data:bytes)
+        return try project.convert(acceptLosses:true)
+    }
+
+    func testFractionalEvaluatedHierarchyAndSecondSave() throws {
+        let (doc,c) = source()
+        XCTAssertFalse(BlendSave.preflight(snapshot:doc).isBlocked)
+        let bytes = try BlendWriter(plan:.init(doc)).encode()
+        let first = try convert(bytes)
+        XCTAssertEqual(first.clips.count,1)
+        XCTAssertEqual(first.clips.values.first?.fps,30)
+        XCTAssertEqual(first.clips.values.first?.tracks.count,2)
+        XCTAssertEqual(first.propertyAnimation?.curves.count,6)
+        let plan = BlendSavePlan(first)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let again = try convert(BlendWriter(plan:plan).encode())
+        for frame in [0,0.5,1.125,7.5,11.875,12,12.125,19.75,25.25,30] {
+            let tick = TimeClock.secondsToTicks(frame/Double(c.fps))
+            func sample(_ input:DocumentSnapshot) throws -> [String:[Double]] {
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:input,
+                    clipID:input.renderSettings.activeClipID,tick:tick)
+                XCTAssertFalse(result.diagnostics.contains { $0.severity == .error })
+                let world = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:input,pose:result.pose)
+                return try Dictionary(uniqueKeysWithValues:input.objects.values.map { object in
+                    let m = try XCTUnwrap(world[object.id])
+                    return (object.name,(0..<16).map { m[$0/4][$0%4] })
+                })
+            }
+            let original = try sample(doc)
+            for reopened in [first,again] {
+                let actual = try sample(reopened)
+                for (name,entries) in original {
+                    let received = try XCTUnwrap(actual[name])
+                    for i in entries.indices {
+                        XCTAssertEqual(entries[i],received[i],accuracy:1e-5,"\(name) at \(frame)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testUnsupportedMotionCannotPublish() {
+        let (source,clip) = source()
+        func refuse(_ update:(inout AnimationClip)->Void) {
+            var changed = source, c = clip
+            update(&c)
+            changed.clips[c.id] = c
+            XCTAssertTrue(BlendSave.preflight(snapshot:changed).isBlocked)
+        }
+        refuse { $0.tracks[0].extrapolation = .cycle }
+        refuse { $0.tracks[0].keyframes[0].interpolation = .cubicHermite }
+        refuse { $0.tracks[0].keyframes[1].tick = 1 }
+        refuse { $0.tracks[2].keyframes[1].value = .vec3([1,-1,1]) }
+        refuse { $0.action = .init() }
+        refuse { $0.tracks.append($0.tracks[0]) }
+        var multiple = source
+        let other = AnimationClip(name:"Unused")
+        multiple.clips[other.id] = other
+        XCTAssertTrue(BlendSave.preflight(snapshot:multiple).isBlocked)
+    }
+
+    func testDamagedActionArraysAndUnsupportedEffectsAreRefused() throws {
+        let bytes = try BlendWriter(plan:.init(source().0)).encode()
+        let archive = try BlendArchive(bytes)
+        for (type,field,byte) in [("ActionChannelBag","fcurve_array_num",255),("bAction","layer_array_num",2),
+                                  ("ActionSlot","handle",2),("ActionStrip","frame_offset",255),
+                                  ("FCurve","extend",1),("BezTriple","ipo",99),("FCurve","array_index",7),
+                                  ("ActionChannelBag","fcurve_array",0)] {
+            let block = try XCTUnwrap(archive.blocks.first { archive.layouts[$0.schema].name == type })
+            var bad = bytes
+            bad[try archive.record(block).field(field)] = UInt8(byte)
+            XCTAssertThrowsError(try convert(bad),field)
+        }
+    }
+
+    func testDistinctSharedMeshSlotOverrides() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let base = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        var data = try XCTUnwrap(base.kind.meshData)
+        let original = data.materialSlots
+        let copper = MaterialResource(name:"Copper")
+        doc.materials[copper.id] = copper
+        data.materialSlots = [copper.id]
+        let twin = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(data))
+        doc.objectOrder.append(twin.id)
+        doc.objects[twin.id] = twin
+        doc.collections[twin.collectionID]?.objectIDs.append(twin.id)
+        let plan = BlendSavePlan(doc)
+        XCTAssertFalse(plan.report.isBlocked)
+        let result = try convert(BlendWriter(plan:plan).encode())
+        let a = try XCTUnwrap(result.objects.values.first { $0.name == base.name }?.kind.meshData)
+        let b = try XCTUnwrap(result.objects.values.first { $0.name == twin.name }?.kind.meshData)
+        XCTAssertEqual(a.meshID,b.meshID)
+        XCTAssertEqual(a.materialSlots.compactMap { $0.flatMap { result.materials[$0]?.name } },
+                       original.compactMap { $0.flatMap { doc.materials[$0]?.name } })
+        XCTAssertEqual(b.materialSlots.compactMap { $0.flatMap { result.materials[$0]?.name } },["Copper"])
+        data.materialSlots = []
+        doc.objects[twin.id]?.kind = .mesh(data)
+        XCTAssertTrue(BlendSave.preflight(snapshot:doc).isBlocked)
+    }
+}

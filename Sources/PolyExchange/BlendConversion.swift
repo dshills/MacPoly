@@ -12,7 +12,7 @@ extension BlendProject {
         var doc = DocumentSnapshot.makeEmpty(name:"Blender conversion")
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
-        var actionUsers = [UInt64:[ObjectID]]()
+        var actionUsers = [(ObjectID,BlendRecord)]()
         let a = archive
         let scenes = try a.sceneList()
         let optics = try BlendOptics(scene:scenes?.active)
@@ -61,7 +61,8 @@ extension BlendProject {
                     doc.meshNames[handle.meshID] = String(try source.nested("id").string("name").dropFirst(2))
                 }
                 guard let (meshID,slots) = meshes[ref] else { throw ExchangeError.invalidInput("Missing mesh.") }
-                kind = .mesh(try .init(meshID:meshID,materialSlots:slots,modifiers:r.modifiers()))
+                let assigned = try r.materialSlots(defaults:slots,materials:materials)
+                kind = .mesh(try .init(meshID:meshID,materialSlots:assigned,modifiers:r.modifiers()))
             }
             let flags = try r.int("restrictflag")
             let object = try SceneObject(id:id,name:label,collectionID:doc.rootCollectionID,
@@ -72,8 +73,12 @@ extension BlendProject {
             doc.objects[id] = object
             if try r.pointer("adt") != 0 {
                 let animation = try a.record(r.target("adt"))
-                if animation.layout.name == "AnimData", try animation.pointer("action") != 0 {
-                    actionUsers[try animation.pointer("action"),default:[]].append(id)
+                try BlendLimits.check(try animation.layout.name == "AnimData" &&
+                    animation.nested("nla_tracks").pointer("first") == 0 && animation.nested("drivers").pointer("first") == 0,
+                    "Bake object drivers and NLA strips before conversion.")
+                if try animation.pointer("action") != 0 {
+                    try BlendLimits.check(!opticalAxes.contains(parent),"Bake animation below an optical parent first.")
+                    actionUsers.append((id,r))
                 }
             }
         }
@@ -88,7 +93,8 @@ extension BlendProject {
         doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
         if let scenes { try archive.configureScenes(scenes,objects:objects,document:&doc) }
         optics.apply(objects:objects,to:&doc)
-        if !actionUsers.isEmpty, let scene = scenes?.active {
+        if !actionUsers.isEmpty {
+            guard let scene = scenes?.active else { throw ExchangeError.invalidInput("Missing animation scene.") }
             try archive.convertMotion(scene:scene,users:actionUsers,document:&doc)
         }
         return doc
@@ -124,6 +130,23 @@ extension BlendRecord {
         if !opticalParent { matrix = basis*matrix }
         if !optical { matrix = matrix*basis.transpose }
         return try Transform.decompose(matrix:matrix)
+    }
+
+    fileprivate func materialSlots(defaults:[MaterialID?], materials:[UInt64:MaterialID]) throws -> [MaterialID?] {
+        guard try pointer("matbits") != 0 else { return defaults }
+        let count = try int("totcol")
+        let flags = try target("matbits")
+        try BlendLimits.check(count == defaults.count && count <= flags.length && flags.schema == 0,
+                              "Inconsistent object material slot flags.")
+        var result = defaults
+        for i in 0..<count {
+            guard try archive.value(flags.start+i,UInt8.self) != 0 else { continue }
+            let pointers = try target("mat")
+            try BlendLimits.check(pointers.schema == 0 && count*8 <= pointers.length)
+            let link = try archive.value(pointers.start+i*8,UInt64.self)
+            result[i] = materials[link]
+        }
+        return result
     }
 
     func modifiers() throws -> [ModifierSpec] {
@@ -282,78 +305,5 @@ extension BlendRecord {
         }
         for (label,values) in uvs.dropFirst() { mesh = try mesh.addingUVLayer(name:label,coordinates:values) }
         return (mesh,assignments)
-    }
-}
-
-private extension BlendArchive {
-    func convertMotion(scene: BlendRecord, users: [UInt64:[ObjectID]], document: inout DocumentSnapshot) throws {
-        let render = try scene.nested("r"), fps = try render.short("frs_sec")
-        guard (1...120).contains(fps), try render.float("frs_sec_base") == 1 else { return }
-        var animation = PropertyAnimation()
-        var grouped = [Int:[BlendBlock]]()
-        for block in blocks where layouts[block.schema].name == "FCurve" {
-            grouped[block.scope,default:[]].append(block)
-        }
-        for block in blocks where block.code == "AC" {
-            guard let objectIDs = users[block.address], let channels = grouped[block.scope] else { continue }
-            let action = try record(block)
-            guard try action.int("slot_array_num") == 1, try action.int("layer_array_num") == 1 else { continue }
-            let name = String(try action.nested("id").string("name").dropFirst(2))
-            let clip = try AnimationClip(name:name, fps:fps, startFrame:render.int("sfra"), endFrame:render.int("efra"))
-            var curves = [PropertyCurve](), paths = Set<AnimatedPath>()
-            for channel in channels {
-                let curve = try record(channel)
-                guard try curve.pointer("bezt") != 0 else { continue }
-                let address = try curve.target("rna_path")
-                let label = try string(address.start,address.length), axis = try curve.int("array_index")
-                guard ["location","scale"].contains(label), (0...2).contains(axis) else { continue }
-                let names: [AnimatedChannel] = label == "location"
-                    ? [.locationX,.locationZ,.locationY] : [.scaleX,.scaleZ,.scaleY]
-                let sign = label == "location" && axis == 1 ? -1.0 : 1.0
-                let source = try curve.target("bezt")
-                guard (1...100_000).contains(source.count) else { continue }
-                var keys = [Keyframe](), handles = [ActionHandle]()
-                let starts = try (0..<source.count).map { try record(source,$0).field("vec",size:36) }
-                let frames = try starts.map { try float($0+12) }
-                for i in starts.indices {
-                    let offset = starts[i]
-                    let code = try value(record(source,i).field("ipo",size:1),UInt8.self)
-                    guard code <= 2, abs(frames[i]) <= 1_048_574 else { break }
-                    let mode: InterpolationMode = [.step,.linear,.cubicHermite][Int(code)]
-                    let v = try float(offset+16)*sign
-                    let before = try frames[i]-float(offset), after = try float(offset+24)-frames[i]
-                    let left = before > 1e-9 ? try (v-float(offset+4)*sign)*Double(fps)/before : 0
-                    let right = after > 1e-9 ? try (float(offset+28)*sign-v)*Double(fps)/after : 0
-                    let key = Keyframe(tick:TimeClock.secondsToTicks(frames[i]/Double(fps)), value:.scalar(v),
-                                       interpolation:mode,inTangent:[left],outTangent:[right])
-                    let incoming = i > 0 ? before/(frames[i]-frames[i-1]) : 0
-                    let outgoing = i+1 < starts.count ? after/(frames[i+1]-frames[i]) : 0
-                    keys.append(key)
-                    handles.append(.init(keyID:key.id,incoming:max(0,min(1,incoming)),outgoing:max(0,min(1,outgoing))))
-                }
-                guard keys.count == source.count else { continue }
-                for id in objectIDs {
-                    guard document.objects[id]?.parentID == nil else { continue }
-                    let kind = document.objects[id]?.kind
-                    let optical = kind?.cameraData != nil || kind?.lightData != nil
-                    let channels: [AnimatedChannel] = label == "scale" && optical ? [.scaleX,.scaleY,.scaleZ] : names
-                    let target = AnimatedPath(id.rawValue,channels[axis])
-                    if !paths.insert(target).inserted { continue }
-                    let track = TrackID()
-                    curves.append(.init(id:track,clipID:clip.id,target:target,keys:keys,
-                                        channel:.init(trackID:track,group:name,handles:handles)))
-                    try BlendLimits.check(curves.count+animation.curves.count <= 4096)
-                }
-            }
-            if !curves.isEmpty {
-                document.clips[clip.id] = clip
-                if document.renderSettings.activeClipID == nil { document.renderSettings.activeClipID = clip.id }
-                animation.curves.append(contentsOf:curves)
-            }
-        }
-        if !animation.isEmpty {
-            try animation.validate(in:document)
-            document.propertyAnimation = animation
-        }
     }
 }

@@ -1,0 +1,128 @@
+import Foundation
+import PolyCore
+import simd
+
+extension BlendRecord {
+    /// Reconstruct local orientation, keeping the Blender winding. Testing
+    /// the endpoints alone would incorrectly turn a full turn into no motion.
+    func rotations(lanes:[BlendCurve], fps:Int, optical:Bool, budget:inout Int) throws -> [Keyframe] {
+        let euler = try short("rotmode") == 1
+        let times = lanes[0].keys.map(\.frame)
+        for lane in lanes {
+            try BlendLimits.check(lane.keys.map(\.frame) == times,
+                "Align rotation component key times before conversion.")
+        }
+        var rest = SIMD4<Double>.zero
+        if euler {
+            rest = try SIMD4(vector("rot"),0)
+        } else {
+            try BlendLimits.check(lanes.count == 4,"Key all four quaternion components.")
+        }
+        var result = [Keyframe]()
+        func quaternion(_ raw:SIMD4<Double>) throws -> Quatd {
+            let q: Quatd
+            if euler {
+                q = .fromEulerXYZRadians([raw.x,raw.y,raw.z])
+            } else {
+                guard simd_length_squared(raw) >= 0.01,
+                      let v = Quatd(x:raw.y,y:raw.z,z:raw.w,w:raw.x).normalized() else {
+                    throw ExchangeError.invalidInput("Quaternion interpolation approaches zero.")
+                }
+                q = v
+            }
+            return optical ? Quatd(axis:[1,0,0],angleRadians: -.pi/2)*q : Quatd(x:q.x,y:q.z,z:-q.y,w:q.w)
+        }
+        func append(_ frame:Double,_ q:Quatd,_ mode:InterpolationMode) throws {
+            let tick = TimeClock.secondsToTicks(frame/Double(fps))
+            try BlendLimits.check(budget > 0 && tick > (result.last?.tick ?? Int64.min),
+                                  "Rotation resampling exceeds 100,000 keys or the native clock precision.")
+            budget -= 1
+            result.append(.init(tick:tick,value:.quat(q),interpolation:mode))
+        }
+        for (i,frame) in times.enumerated() {
+            var a = rest, b = rest
+            let step = lanes[0].keys[i].mode == .step
+            var excursion = 0.0
+            for lane in lanes {
+                let k = lane.keys[i]
+                a[lane.axis] = k.value
+                guard i+1 < times.count else { continue }
+                let next = lane.keys[i+1]
+                b[lane.axis] = next.value
+                try BlendLimits.check((k.mode == .step) == step,"Use consistent rotation step intervals.")
+                if k.mode == .cubicHermite {
+                    try BlendLimits.check(euler,"Use linear or constant quaternion components.")
+                    excursion += abs(k.value-k.right.y)+abs(k.right.y-next.left.y)+abs(next.left.y-next.value)
+                } else { excursion += abs(k.value-next.value) }
+            }
+            if !euler {
+                try BlendLimits.check(abs(simd_length(a)-1) < 1e-4,"Normalize all quaternion key values.")
+            }
+            let start = try quaternion(a)
+            let mode: InterpolationMode = step ? .step : .linear
+            if i+1 == times.count || step {
+                try append(frame,start,mode)
+                continue
+            }
+            let finish = try quaternion(b)
+            if !euler {
+                try BlendLimits.check(abs(simd_length(a)-1) < 1e-4 && abs(simd_length(b)-1) < 1e-4 && simd_dot(a,b) >= -1e-5,
+                    "Normalize quaternion keys and keep consecutive keys in the same hemisphere.")
+            } else {
+                try BlendLimits.check(excursion <= 32 * Double.pi,"Too many Euler turns in a single segment.")
+            }
+            let span = times[i+1]-frame
+            func evaluate(_ t:Double) throws -> Quatd {
+                var v = a
+                for lane in lanes {
+                    v[lane.axis] = lane.sample(segment:i,t:t)
+                }
+                return try quaternion(v)
+            }
+            // Also test the quarter points: a symmetric ease has zero
+            // midpoint deviation. Subdivide large Euler sweeps before
+            // comparing normalized orientations to avoid angular aliasing.
+            func split(_ lo:Double,_ p:Quatd,_ hi:Double,_ q:Quatd,_ depth:Int) throws {
+                let mid = (lo+hi)/2
+                let m = try evaluate(mid)
+                var divide = euler && (hi-lo)*excursion > Double.pi/3
+                if !divide {
+                    for u in [0.25,0.5,0.75] {
+                        let actual = try u == 0.5 ? m : evaluate(lo+(hi-lo)*u)
+                        if actual.angularDistanceRadians(to:Quatd.slerp(p,q,t:u)) > 0.000002 {
+                            divide = true
+                            break
+                        }
+                    }
+                }
+                if divide {
+                    try BlendLimits.check(depth < 18,"Rotation interpolation exceeds subdivision precision.")
+                    try split(lo,p,mid,m,depth+1)
+                    try split(mid,m,hi,q,depth+1)
+                } else {
+                    try append(frame+span*lo,p,.linear)
+                }
+            }
+            try split(0,start,1,finish,0)
+        }
+        return result
+    }
+}
+
+private extension BlendCurve {
+    func sample(segment i:Int,t:Double) -> Double {
+        let a = keys[i], b = keys[i+1]
+        guard a.mode == .cubicHermite else { return a.value+(b.value-a.value)*t }
+        func bezier(_ p:Double,_ q:Double,_ r:Double,_ s:Double,_ u:Double) -> Double {
+            let v = 1-u
+            return v*v*v*p + 3*u*v*v*q + 3*u*u*v*r + u*u*u*s
+        }
+        let x = a.frame+(b.frame-a.frame)*t
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<36 {
+            let mid = (lo+hi)/2
+            if bezier(a.frame,a.right.x,b.left.x,b.frame,mid) < x { lo = mid } else { hi = mid }
+        }
+        return bezier(a.value,a.right.y,b.left.y,b.value,(lo+hi)/2)
+    }
+}

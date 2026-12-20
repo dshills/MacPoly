@@ -87,7 +87,7 @@ public struct BlendProject {
                 if linked || type == "Library" { losses.insert("Links remain external. An authorized root can copy direct armature rest data.") }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
-                case "bAction": losses.insert("Only single-layer, single-slot root location and scale actions at integer fps convert. NLA, drivers and other channels stay in the Blender copy.")
+                case "bAction": losses.insert("Object transform actions share one timeline. XYZ Euler and quaternion curves become sampled shortest-arc keys. Bake unsupported active actions, NLA and drivers before conversion. Unassigned actions stay in Blender.")
                 case "bArmature": losses.insert("Rig conversion retains rest joints and up to four weights per vertex. Constraints and poses stay in the Blender copy.")
                 case "bNodeTree": losses.insert("Only direct scalar value groups on Principled inputs are converted.")
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")
@@ -115,7 +115,7 @@ public struct BlendProject {
                 }
                 if type == "Object" {
                     if try record.nested("constraints").pointer("first") != 0 {
-                        losses.insert("Object constraints stay in the Blender copy.")
+                        losses.insert("Object constraints stay in the Blender copy. Constrained active actions require an explicit bake.")
                     }
                     if ![0,1,10,11,25].contains(try record.short("type")) {
                         losses.insert("Unsupported object kinds become empty transforms.")
