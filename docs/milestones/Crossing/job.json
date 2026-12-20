@@ -1,0 +1,39 @@
+{
+  "filename" : "{shot}-{frame}",
+  "generation" : "Delivery",
+  "height" : 560,
+  "package" : "Crossing.macpoly",
+  "rate" : {
+    "denominator" : 1,
+    "numerator" : 24
+  },
+  "samples" : 128,
+  "shots" : [
+    {
+      "clip" : "9dea22a9-e5e0-490d-811a-9b58d5585b78",
+      "end" : 95,
+      "image" : "exr",
+      "name" : "Camera",
+      "passes" : true,
+      "start" : 0
+    },
+    {
+      "end" : 95,
+      "graph" : "Clean.json",
+      "image" : "png",
+      "inputs" : {
+        "Render" : "Camera"
+      },
+      "movie" : "mp4H264",
+      "name" : "Clean",
+      "output" : "Preview",
+      "passes" : false,
+      "start" : 0,
+      "transfer" : "rec709",
+      "useFilmColor" : true
+    }
+  ],
+  "transparent" : false,
+  "version" : 2,
+  "width" : 800
+}

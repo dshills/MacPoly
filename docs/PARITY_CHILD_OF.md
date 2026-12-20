@@ -27,3 +27,21 @@ cmp .build/child-of.json Fixtures/Parity/ChildOf/samples.json
 ```
 
 `PolyEvaluationTests/ChildOfTests` compares all 160 owner matrix elements and the inverse at absolute tolerance 0.00001. The largest observed owner element difference was 0.000000643 rounded up. The sequence includes parent motion space, automatic bind, changed target scale and translation, partial influence, retarget, explicit set and clear, shear, reflection, zero and mute. Other tests exercise undo, two-target switching, keyed cycles, stack order and baked transforms. `ChildOfStorageTests` verifies package round trips and rejection of malformed or misdeclared data. `ChildOfExchangeTests` reimports GLB, checks USD sample authoring and rejects shear. `ChildOfToolTests` checks MCP creation and editing through the document host.
+
+## Crossing
+
+[Movie](milestones/Crossing.mp4) · [Frame 50](milestones/Crossing.png) · [Editable scene](milestones/Crossing/Crossing.macpoly) · [Delivery job](milestones/Crossing/job.json)
+
+Two empty carriers rotate through different orbital planes. Both satellites use two inverse bindings evaluated at frame 48. Influence keys switch the active carrier between frames 47 and 48. The camera moves independently. The authoring probe reopens the project, seeks out of order and compares both satellite centers at every output frame against analytic circles. Maximum position error was 1.43 × 10⁻¹⁵ m or less. This checks the two integer-frame paths. It does not assess subframe motion blur during the switch.
+
+The local Release build produced 96 linear camera EXRs and 96 guided composites at 800 × 560, 128 samples and four bounces. The graph uses the isolated highlight option, and the job applies the saved film view. FFmpeg independently decoded the four-second H.264 movie. All 96 frames were distinct. Every decoded frame matched the expected PNG more closely than any other, with a minimum normalized correlation of 0.99646. Resume checked all 192 frames and the movie, with zero replacement frames.
+
+For a new render, copy the entire Crossing folder to a writable location and allow about 10 GiB for intermediates. A source checkout can also create a fresh project with new identifiers using the first command. Use Blender’s Python for the last step.
+
+```sh
+bash Scripts/Parity/handoff.sh "$out" Release
+cli=.build/DerivedData/Build/Products/Release/macpoly
+"$cli" deliver "$out/job.json" --json
+"$cli" deliver "$out/job.json" --resume --json
+"$py" Scripts/Parity/drift_verify.py "$out/Delivery" --crossing
+```

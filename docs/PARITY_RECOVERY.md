@@ -22,7 +22,7 @@ The reader version in a package is independent of the application version. MacPo
 | 1.9.0 | Compositor graph |
 | 1.10.0 | Drawing, tracking, sequencer |
 | 1.11.0 | Asset libraries and version 2 sequences with per-strip framing |
-| 1.12.0 | Child Of constraints and compositor denoising |
+| 1.12.0 | Child Of constraints, compositor denoising and empty groom layers |
 
 ## Interrupted edits or damaged packages
 
@@ -83,3 +83,9 @@ One observation is one CLI call. The totals include migrated copies and cannot b
 **Older-reader limitation.** All four historical readers correctly rejected the true 1.11.0 linked package and six damage or incompatibility controls based on a 1.0.0 document. All four also accepted a deliberately altered linked package that falsely declared 1.0.0 and no required features. The current reader detected the inconsistency. An older reader validating such a modified manifest gives no assurance it preserves newer content. The probe records these results under `rejections.hiddenFeature.readers` and never saves the altered input with an older application.
 
 This controlled fault tests persisted checkpoint discovery. It does not demonstrate crash durability under power loss, a user-interface recovery session, a signed or notarized distribution, clean-account installation, offline startup, or all original hardware gates. Those parts of B34 and Q34 remain open.
+
+## Reader 1.12 follow-up
+
+A local Release run including [Crossing](milestones/Crossing/Crossing.macpoly) checked 72 examples, 22 milestone projects and two generated fixtures. All 96 inputs validated with the candidate and remained byte-identical. All 24 migration and recovery exercises passed. The report digest was `f8aaf27ade4ce8e157fe486a3d856b881f26d2b996cefdb37dfcdd423180a5af`. Replay the command above with the additional `--reader 1.11.0=/path/to/P16/macpoly` argument.
+
+Across originals and migrated copies the five historical binaries validated 510 reads, refused 74 higher minimum versions and produced 16 historical animation target failures on ArticulatedRobot, Medusa and CopperHill. Reader 1.11.0 reported none of the animation errors. It detected the stripped library declaration that earlier readers accepted. All five refused the intact 1.12.0 Crossing package before and after migration. This run predates the new geometry sockets and connected bones.
