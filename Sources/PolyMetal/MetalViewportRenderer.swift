@@ -327,6 +327,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             return
         }
 
+        let uploadsBeforeFrame = encoder.cache.uploadFailureCount
         let drawableW = Int(view.drawableSize.width)
         let drawableH = Int(view.drawableSize.height)
         guard drawableW >= 1, drawableH >= 1 else {
@@ -509,6 +510,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             xRay: xRayEnabled
         )
 
+        guard encoder.cache.uploadFailureCount == uploadsBeforeFrame else {
+            inFlightSemaphore.signal()
+            Self.signposter.endInterval("ViewportFrame", state)
+            return
+        }
         cmdBuf.present(drawable)
         cmdBuf.commit()
 
@@ -655,6 +661,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
               let encoder = sceneEncoder else {
             throw PolyMetalError.noMetalDevice
         }
+        let uploadsBeforeCamera = encoder.cache.uploadFailureCount
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
               (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
@@ -720,6 +727,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             filmGrain: packet.environment.postProcess.filmGrain
         )
 
+        guard encoder.cache.uploadFailureCount == uploadsBeforeCamera else {
+            throw PolyMetalError.commandExecutionFailed(encoder.cache.stats().lastUploadError ?? "GPU upload failed")
+        }
         cmdBuf.commit()
         cmdBuf.waitUntilCompleted()
         if cmdBuf.status != .completed {
@@ -877,6 +887,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             return nil
         }
 
+        let uploadsBeforePick = encoder.cache.uploadFailureCount
         encoder.encodePickPass(
             commandBuffer: cmdBuf,
             packet: packet,
@@ -886,6 +897,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             activeObjectOnly: nil,
             skipLocked: true
         )
+        guard encoder.cache.uploadFailureCount == uploadsBeforePick else { return nil }
         cmdBuf.commit()
         cmdBuf.waitUntilCompleted()
         guard cmdBuf.status == .completed else { return nil }

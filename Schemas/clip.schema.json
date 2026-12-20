@@ -172,6 +172,8 @@
         "targetObjectID": {
           "$ref": "#/$defs/uuid"
         },
+        "targetJointID": { "$ref": "#/$defs/uuid" },
+        "targetShapeKeyID": { "$ref": "#/$defs/uuid" },
         "property": {
           "type": "string",
           "enum": [
@@ -179,7 +181,10 @@
             "rotation",
             "scale",
             "lightIntensity",
-            "cameraFocalLength"
+            "cameraFocalLength",
+            "jointTranslation",
+            "jointRotation",
+            "shapeKeyWeight"
           ]
         },
         "keys": {
@@ -189,9 +194,17 @@
       },
       "allOf": [
         {
+          "if": { "properties": { "property": { "enum": ["jointTranslation", "jointRotation"] } } },
+          "then": { "required": ["targetJointID"] }
+        },
+        {
+          "if": { "properties": { "property": { "const": "shapeKeyWeight" } } },
+          "then": { "required": ["targetShapeKeyID"] }
+        },
+        {
           "if": {
             "properties": {
-              "property": { "enum": ["translation", "scale"] }
+              "property": { "enum": ["translation", "scale", "jointTranslation"] }
             },
             "required": ["property"]
           },
@@ -206,7 +219,7 @@
         {
           "if": {
             "properties": {
-              "property": { "const": "rotation" }
+              "property": { "enum": ["rotation", "jointRotation"] }
             },
             "required": ["property"]
           },
@@ -221,7 +234,7 @@
         {
           "if": {
             "properties": {
-              "property": { "enum": ["lightIntensity", "cameraFocalLength"] }
+              "property": { "enum": ["lightIntensity", "cameraFocalLength", "shapeKeyWeight"] }
             },
             "required": ["property"]
           },

@@ -848,6 +848,12 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     private func prepareScene(packet: RenderPacket, forRender: Bool) throws -> PreparedScene {
+        try GPUResourceCache.checkingUploads(for: packet.documentID, priority: forRender ? .background : .foreground) {
+            try encodeSceneResources(packet: packet, forRender: forRender)
+        }
+    }
+
+    private func encodeSceneResources(packet: RenderPacket, forRender: Bool) throws -> PreparedScene {
         let hdriTex = resourceCache.hdriTexture(for: packet.environment, images: packet.images)
 
         // Resolve scene lights (preserving ray-traced shadows for ALL light kinds)

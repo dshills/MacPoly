@@ -1,0 +1,146 @@
+import Foundation
+import Darwin
+import PolyCore
+
+/// Registered package features are independent of the application marketing version.
+/// An operation that introduces a required feature must keep a fallback and opt in here.
+public enum PackageFeature: String, CaseIterable, Sendable {
+    case linkedImages = "linked-images.v1"
+
+    public var minimumReader: String {
+        switch self {
+        case .linkedImages: return "1.1.0"
+        }
+    }
+
+    public var reason: String {
+        switch self {
+        case .linkedImages: return "Preserve image source identities and their embedded offline copies."
+        }
+    }
+
+    static func requirements(for snapshot: DocumentSnapshot, limits: StorageLimits) throws
+        -> (minimumReader: String, features: [String]) {
+        let links = try PackageLinks.inventory(in: snapshot, limits: limits)
+        if links.isEmpty { return (PolyStorageModule.currentMinimumReaderVersion, []) }
+        return (linkedImages.minimumReader, [linkedImages.rawValue])
+    }
+
+    static func validate(manifest: PackageManifest, snapshot: DocumentSnapshot, limits: StorageLimits) throws {
+        let requirements = try requirements(for: snapshot, limits: limits)
+        guard manifest.requiredFeatures == requirements.features,
+              let declared = SemanticVersion(parsing: manifest.minimumReaderVersion),
+              let required = SemanticVersion(parsing: requirements.minimumReader),
+              declared >= required else {
+            throw StorageError.schemaValidationFailed(member: "manifest.json",
+                detail: "The feature declaration, minimum reader and stored payloads must agree.")
+        }
+    }
+}
+
+/// A linked project always keeps its last verified image bytes. Opening a package never
+/// reads external paths. Only explicit commands may resolve links below a caller-selected root.
+public enum PackageLinks {
+    public struct Source: Equatable, Sendable {
+        public let imageID: ImageID
+        public let path: String
+        public let sha256: String
+    }
+
+    public enum Status: Equatable, Sendable {
+        case available, offline, changed
+    }
+
+    private static let key = "manifest:sourceInventory"
+
+    public static func command(for edited: DocumentSnapshot) throws -> DocumentCommand {
+        _ = try inventory(in: edited)
+        return .setImageLinks(inventory: edited.unknownOptionalJSON[key])
+    }
+    private static var invalid: StorageError {
+        .schemaValidationFailed(member: "manifest.json", detail: "Invalid linked image source inventory.")
+    }
+
+    public static func inventory(in snapshot: DocumentSnapshot, limits: StorageLimits = .default) throws -> [Source] {
+        guard let payload = snapshot.unknownOptionalJSON[key] else { return [] }
+        let dict = try CanonicalJSONParser.parseObject(data: payload, memberName: key, limits: limits)
+        guard dict.count == 2, dict["reason"]?.stringValue == PackageFeature.linkedImages.reason,
+              let images = dict["images"]?.arrayValue, !images.isEmpty,
+              images.count <= limits.maxInventoryEntries else { throw invalid }
+        var seen = Set<ImageID>()
+        return try images.map { entry in
+            guard let fields = entry.objectValue, fields.count == 3,
+                  let id = fields["imageID"]?.stringValue.flatMap(ImageID.init(uuidString:)),
+                  seen.insert(id).inserted, let image = snapshot.images[id],
+                  let path = fields["path"]?.stringValue,
+                  let sha = fields["sha256"]?.stringValue, sha == image.sha256 else { throw invalid }
+            try PackagePathValidator.validateRelativeMemberPath(path)
+            return Source(imageID: id, path: path, sha256: sha)
+        }
+    }
+
+    /// Relinking must identify the exact asset, never an unrelated file with a matching name.
+    public static func relink(_ snapshot: inout DocumentSnapshot, imageID: ImageID,
+                              path: String, authorizedRoot: URL) throws {
+        guard let image = snapshot.images[imageID], !image.isMissingOrCorrupt else { throw invalid }
+        let source = Source(imageID: imageID, path: path, sha256: image.sha256)
+        guard try status(of: source, in: snapshot, authorizedRoot: authorizedRoot) == .available else {
+            throw StorageError.inventoryMismatch(member: path, detail: "Source unavailable or differs from embedded image.")
+        }
+        var sources = try inventory(in: snapshot).filter { $0.imageID != imageID }
+        sources.append(source)
+        try store(sources, in: &snapshot)
+    }
+
+    public static func makeLocal(_ snapshot: inout DocumentSnapshot, imageID: ImageID) throws {
+        let links = try inventory(in: snapshot)
+        guard links.contains(where: { $0.imageID == imageID }) else { throw invalid }
+        try store(links.filter { $0.imageID != imageID }, in: &snapshot)
+    }
+
+    public static func pack(_ snapshot: inout DocumentSnapshot) throws {
+        try store([], in: &snapshot)
+    }
+
+    private static func store(_ sources: [Source], in snapshot: inout DocumentSnapshot) throws {
+        guard !snapshot.isReadOnly else { throw StorageError.readOnlyDocument(reason: "Cannot change source links.") }
+        for source in try inventory(in: snapshot) {
+            guard let image = snapshot.images[source.imageID], !image.isMissingOrCorrupt,
+                  PackageCodec.sha256Hex(image.encodedBytes) == source.sha256 else { throw invalid }
+        }
+        if sources.isEmpty {
+            snapshot.unknownOptionalJSON.removeValue(forKey: key)
+        } else {
+            let images = sources.sorted { $0.imageID < $1.imageID }.map { source in
+                CanonicalJSONValue.object(["imageID": .string(source.imageID.uuidString),
+                                           "path": .string(source.path), "sha256": .string(source.sha256)])
+            }
+            snapshot.unknownOptionalJSON[key] = try CanonicalJSONEncoder.encode(.object([
+                "reason": .string(PackageFeature.linkedImages.reason), "images": .array(images)
+            ]))
+        }
+    }
+
+    public static func status(of source: Source, in snapshot: DocumentSnapshot, authorizedRoot: URL) throws -> Status {
+        guard authorizedRoot.isFileURL, let image = snapshot.images[source.imageID] else { throw invalid }
+        try PackagePathValidator.validateRelativeMemberPath(source.path)
+        // Traverse by directory descriptor to prevent symlink substitution between checks and reads.
+        var fd = open(authorizedRoot.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
+        guard fd >= 0 else { return .offline }
+        defer { close(fd) }
+        let parts = source.path.split(separator: "/")
+        for (index, part) in parts.enumerated() {
+            let flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
+            let next = openat(fd, String(part), index + 1 < parts.count ? flags | O_DIRECTORY : flags)
+            guard next >= 0 else { return .offline }
+            close(fd)
+            fd = next
+        }
+        var attributes = stat()
+        guard fstat(fd, &attributes) == 0, (attributes.st_mode & S_IFMT) == S_IFREG else { return .offline }
+        guard attributes.st_size == image.encodedBytes.count else { return .changed }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        let data = try handle.read(upToCount: image.encodedBytes.count + 1) ?? Data()
+        return PackageCodec.sha256Hex(data) == source.sha256 ? .available : .changed
+    }
+}

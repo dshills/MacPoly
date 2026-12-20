@@ -79,6 +79,10 @@
     "resources": {
       "description": "Optional deterministic index of resource IDs belonging to the scene resource library.",
       "$ref": "#/$defs/resourceIndex"
+    },
+    "featureDescriptors": {
+      "description": "Optional portable descriptors for additive scene metadata. Semantics that affect evaluation or require a new decoder must first register a required feature in the manifest.",
+      "$ref": "#/$defs/featureDescriptors"
     }
   },
   "additionalProperties": true,
@@ -331,7 +335,17 @@
             "array",
             "bevel",
             "solidify",
-            "subdivision"
+            "subdivision",
+            "simpleDeform",
+            "displace",
+            "boolean",
+            "remesh",
+            "decimate",
+            "smooth",
+            "wireframe",
+            "screw",
+            "hairStrands",
+            "particleEmitter"
           ]
         },
         "enabled": {
@@ -361,10 +375,10 @@
           "type": "boolean"
         },
         "count": {
-          "description": "Array: total instance count (1..256, GEO-03).",
+          "description": "Instance, strand or particle count. Each modifier has a separate limit.",
           "type": "integer",
           "minimum": 1,
-          "maximum": 256
+          "maximum": 2500
         },
         "offset": {
           "description": "Array: linear translation offset per copy in object-space meters [x, y, z].",
@@ -395,10 +409,10 @@
           "enum": ["all", "angle", "sharp"]
         },
         "angleDegrees": {
-          "description": "Bevel: minimum dihedral angle threshold in degrees when filter == 'angle'.",
+          "description": "Angle in degrees for bevel, simple deform or screw.",
           "type": "number",
-          "minimum": 0,
-          "maximum": 180
+          "minimum": -3600,
+          "maximum": 3600
         },
         "thickness": {
           "description": "Solidify: shell thickness in meters.",
@@ -438,11 +452,23 @@
         },
         {
           "if": { "properties": { "type": { "const": "array" } }, "required": ["type"] },
-          "then": { "required": ["count", "offset"] }
+          "then": { "required": ["count", "offset"], "properties": { "count": { "maximum": 256 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "hairStrands" } }, "required": ["type"] },
+          "then": { "properties": { "count": { "minimum": 4, "maximum": 2500 }, "segments": { "minimum": 2 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "particleEmitter" } }, "required": ["type"] },
+          "then": { "properties": { "count": { "minimum": 4, "maximum": 1200 } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "simpleDeform" } }, "required": ["type"] },
+          "then": { "properties": { "angleDegrees": { "minimum": -720, "maximum": 720 } } }
         },
         {
           "if": { "properties": { "type": { "const": "bevel" } }, "required": ["type"] },
-          "then": { "required": ["width", "segments", "filter"] }
+          "then": { "required": ["width", "segments", "filter"], "properties": { "angleDegrees": { "minimum": 0, "maximum": 180 } } }
         },
         {
           "if": { "properties": { "type": { "const": "solidify" } }, "required": ["type"] },
@@ -525,9 +551,12 @@
           "enum": [
             "directional",
             "point",
-            "spot"
+            "spot",
+            "area"
           ]
         },
+        "areaWidth": { "type": "number", "exclusiveMinimum": 0 },
+        "areaHeight": { "type": "number", "exclusiveMinimum": 0 },
         "color": {
           "$ref": "#/$defs/colorRGB"
         },
@@ -564,6 +593,10 @@
         {
           "if": { "properties": { "lightType": { "const": "spot" } }, "required": ["lightType"] },
           "then": { "required": ["innerConeAngleDegrees", "outerConeAngleDegrees"] }
+        },
+        {
+          "if": { "properties": { "lightType": { "const": "area" } }, "required": ["lightType"] },
+          "then": { "required": ["areaWidth", "areaHeight"] }
         }
       ],
       "additionalProperties": true
@@ -584,7 +617,22 @@
             "daylight",
             "keyFillRim",
             "transparent",
-            "custom"
+            "sunset",
+            "courtyard",
+            "auroraNight",
+            "cosmicNebula",
+            "marsDustSky",
+            "emeraldForest",
+            "alpineDawn",
+            "imperialTwilight",
+            "tropicalLagoon",
+            "cyberRainStorm",
+            "andeanCloudSea",
+            "goldenSaharaDunes",
+            "bioluminescentTwilight",
+            "sunlitCoralAtoll",
+            "snowyMountainPeak",
+            "enchantedBiolumForest"
           ],
           "default": "studio"
         },
@@ -646,6 +694,154 @@
               }
             },
             "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "stablePropertyPath": {
+      "type": "object",
+      "required": [
+        "documentID",
+        "kind",
+        "entityID",
+        "property"
+      ],
+      "properties": {
+        "documentID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "entityID": {
+          "$ref": "#/$defs/uuid"
+        },
+        "property": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "additionalProperties": false
+    },
+    "featureDescriptor": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "targets": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/stablePropertyPath"
+          }
+        },
+        "references": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "featureDescriptors": {
+      "type": "object",
+      "properties": {
+        "sceneLayers": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "namedAttributes": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "instances": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "graphs": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "media": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "assets": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "cacheDescriptors": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
+          }
+        },
+        "renderPasses": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 0,
+          "items": {
+            "$ref": "#/$defs/featureDescriptor"
           }
         }
       },

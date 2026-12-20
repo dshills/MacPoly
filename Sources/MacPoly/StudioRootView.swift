@@ -171,6 +171,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.activeExchangeSheet) { sheetKind in
             ExchangeSheetContainerView(editorState: editorState, kind: sheetKind)
         }
+        .sheet(isPresented: $editorState.showImageLinks) {
+            ImageLinksSheet(editor: editorState)
+        }
         .sheet(isPresented: $showingRenderCompareSheet) {
             RenderCompareSheetView(editorState: editorState)
         }
@@ -2103,6 +2106,7 @@ public struct StudioRootView: View {
 
     private var localDiagnosticsOverlay: some View {
         let evalStats = editorState.lastEvaluationStats
+        let usage = editorState.evaluator.resourceBroker.snapshot
         let vpDiag = editorState.viewportDiagnostics
         let residentMB = Double(processResidentBytes()) / (1024.0 * 1024.0)
         let gpuMB = Double(vpDiag.cacheStats.totalResidentBytes) / (1024.0 * 1024.0)
@@ -2125,6 +2129,10 @@ public struct StudioRootView: View {
             Text(String(format: "Frame: %.2f ms · Eval: %.2f ms", vpDiag.lastFrameDurationMs, evalStats.lastEvaluationMilliseconds))
             Text("Visible Triangles: \(evalStats.visibleTriangleCount) · Draw Calls: \(vpDiag.cacheStats.lastFrameDrawCalls)")
             Text("Eval Cache Hits/Misses: \(evalStats.meshCacheHits)/\(evalStats.meshEvaluations) · Display Hits: \(evalStats.displayCacheHits)")
+            Text("Transforms \(evalStats.transformEvaluations) computed · \(evalStats.transformCacheHits) reused")
+            Text(String(format: "Queue %.2f ms · %d branches · %d triangulations", evalStats.queueWaitMilliseconds, evalStats.scheduledBranches, evalStats.displayTriangulations))
+            Text("Changed objects \(evalStats.changedObjects) · Vertex span \(evalStats.changedVertexSpan)")
+            Text("Pressure \(String(describing: usage.pressure)) · \(usage.activeLeases) leases · \(usage.refusals) refusals")
             Text(String(format: "Memory: %.1f MiB RSS · GPU Cache: %.1f MiB", residentMB, gpuMB))
         }
         .font(.system(size: 10, design: .monospaced))

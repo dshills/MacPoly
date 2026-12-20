@@ -21,9 +21,9 @@ public struct PackageWriter: Sendable {
         let limits = options.limits
 
         // 1. Validate editability & repair preconditions (DOC-02)
-        if !options.isSaveCopy && snapshot.isReadOnly {
+        if snapshot.isReadOnly {
             throw StorageError.readOnlyDocument(
-                reason: "Cannot save over a read-only document. Use Save Copy instead."
+                reason: "Cannot serialize unsupported fields safely. Keep the original package and use a compatible reader."
             )
         }
         let corruptImages = snapshot.images.values.filter(\.isMissingOrCorrupt)
@@ -35,6 +35,8 @@ public struct PackageWriter: Sendable {
             )
         }
 
+        let requirements = try PackageFeature.requirements(for: snapshot, limits: limits)
+
         // 2. Determine target document identity & generation
         let targetDocumentID: DocumentID
         let targetGeneration: UInt64
@@ -43,7 +45,10 @@ public struct PackageWriter: Sendable {
             targetGeneration = 1
         } else {
             targetDocumentID = snapshot.documentID
-            targetGeneration = max(1, snapshot.generation &+ 1)
+            guard snapshot.generation < UInt64.max else {
+                throw StorageError.readOnlyDocument(reason: "Generation limit reached. Save a new copy.")
+            }
+            targetGeneration = snapshot.generation + 1
         }
 
         // 3. Inspect existing destination before staging (for external conflict detection)
@@ -51,16 +56,32 @@ public struct PackageWriter: Sendable {
         var priorManifestIdentity: FileIdentity?
         var expectedGeneration: UInt64?
 
-        if destinationExists && !options.isSaveCopy {
+        if destinationExists {
+            guard !options.isMigrationCopy else {
+                throw StorageError.readOnlyDocument(reason: "Choose an unused migration destination.")
+            }
             if try fileSystem.isSymlink(at: destinationURL) {
                 throw StorageError.symlinkRejected(path: destinationURL.path)
             }
-            let existingManifestURL = destinationURL.appendingPathComponent("manifest.json", isDirectory: false)
-            if fileSystem.itemExists(at: existingManifestURL) {
-                let currentIdentity = try fileSystem.fileIdentity(at: existingManifestURL)
-                let currentGen = try readExistingGeneration(at: existingManifestURL, limits: limits)
-
-                let expGen = options.expectedGeneration ?? (snapshot.generation > 0 ? snapshot.generation : nil)
+            let existing = destinationURL.appendingPathComponent("manifest.json")
+            if fileSystem.itemExists(at: existing) {
+                guard try !fileSystem.isSymlink(at: existing) else { throw StorageError.symlinkRejected(path: existing.path) }
+                let currentIdentity = try fileSystem.fileIdentity(at: existing)
+                let size = try fileSystem.attributes(at: existing).size
+                guard size <= UInt64(limits.maxJSONMemberBytes) else {
+                    throw StorageError.limitExceeded(kind: "jsonMemberBytes", measured: size,
+                        limit: UInt64(limits.maxJSONMemberBytes), member: "manifest.json")
+                }
+                let header = try CanonicalJSONParser.parseObject(data: fileSystem.readData(at: existing), limits: limits)
+                guard header["major"]?.intValue == PolyStorageModule.currentSchemaMajor,
+                      let minor = header["minor"]?.intValue, minor <= PolyStorageModule.currentSchemaMinor else {
+                    throw StorageError.readOnlyDocument(reason: "Cannot replace a legacy or future package. Save a new copy.")
+                }
+                var preserved: [String: Data] = [:]
+                let (previous, lossless) = try PackageCodec.decodeManifest(from: header, unknownOptionalJSON: &preserved, limits: limits)
+                guard lossless else { throw StorageError.readOnlyDocument(reason: "Unsupported destination fields.") }
+                let currentGen = previous.generation
+                let expGen = options.expectedGeneration ?? (!options.isSaveCopy && snapshot.generation > 0 ? snapshot.generation : nil)
                 if let expGen, currentGen != expGen {
                     throw StorageError.externalConflict(
                         expectedGeneration: expGen,
@@ -163,6 +184,9 @@ public struct PackageWriter: Sendable {
             }
             for (idx, img) in imgInputs.enumerated() {
                 let digest = hBox.hashes[idx]
+                guard digest == img.sha256 else {
+                    throw StorageError.inventoryMismatch(member: img.name, detail: "Embedded bytes differ from the image identity.")
+                }
                 let path = "images/\(digest).\(img.format.fileExtension)"
                 guard seenImagePaths.insert(path).inserted else { continue }
                 let header = try ImageHeaderInspector.inspect(
@@ -188,6 +212,9 @@ public struct PackageWriter: Sendable {
             for imgID in sortedImgIDs {
                 let img = snapshot.images[imgID]!
                 let digest = PackageCodec.sha256Hex(img.encodedBytes)
+                guard digest == img.sha256 else {
+                    throw StorageError.inventoryMismatch(member: img.name, detail: "Embedded bytes differ from the image identity.")
+                }
                 let path = "images/\(digest).\(img.format.fileExtension)"
                 guard seenImagePaths.insert(path).inserted else { continue }
                 let header = try ImageHeaderInspector.inspect(
@@ -302,8 +329,8 @@ public struct PackageWriter: Sendable {
             format: PolyStorageModule.packageFormatTag,
             major: PolyStorageModule.currentSchemaMajor,
             minor: PolyStorageModule.currentSchemaMinor,
-            minimumReaderVersion: PolyStorageModule.currentMinimumReaderVersion,
-            requiredFeatures: [],
+            minimumReaderVersion: requirements.minimumReader,
+            requiredFeatures: requirements.features,
             documentID: targetDocumentID,
             generation: targetGeneration,
             appVersion: options.appVersion,
@@ -445,6 +472,9 @@ public struct PackageWriter: Sendable {
                 try fileSystem.fsync(at: stagedFileURL)
             }
         }
+        guard try fileSystem.readData(at: stagedManifestURL) == manifestData else {
+            throw StorageError.inventoryMismatch(member: "manifest.json", detail: "Staged manifest differs from encoded data.")
+        }
         try fileSystem.fsync(at: stagedManifestURL)
         for subdir in createdSubdirs.sorted() {
             try fileSystem.fsync(at: stagingURL.appendingPathComponent(subdir, isDirectory: true))
@@ -452,43 +482,36 @@ public struct PackageWriter: Sendable {
         try fileSystem.fsync(at: stagingURL)
 
         // 9. Recheck target file identity & generation immediately before atomic replacement (DOC-03)
-        if !options.isSaveCopy {
-            let nowExists = fileSystem.itemExists(at: destinationURL)
-            if nowExists {
-                let targetManifestURL = destinationURL.appendingPathComponent("manifest.json", isDirectory: false)
-                if fileSystem.itemExists(at: targetManifestURL) {
-                    let liveIdentity = try fileSystem.fileIdentity(at: targetManifestURL)
-                    let liveGen = try? readExistingGeneration(at: targetManifestURL, limits: limits)
-
-                    if let prior = priorManifestIdentity {
-                        if liveIdentity != prior {
-                            throw StorageError.externalConflict(
-                                expectedGeneration: expectedGeneration ?? snapshot.generation,
-                                actualGeneration: liveGen,
-                                reason: "Another process modified the package while save was staging."
-                            )
-                        }
-                        if let expGen = expectedGeneration, let liveGen, liveGen != expGen {
-                            throw StorageError.externalConflict(
-                                expectedGeneration: expGen,
-                                actualGeneration: liveGen,
-                                reason: "External writer advanced package generation to \(liveGen)."
-                            )
-                        }
-                    } else if !destinationExists {
-                        // A new file appeared at destination while we were staging
-                        throw StorageError.externalConflict(
-                            expectedGeneration: snapshot.generation,
-                            actualGeneration: liveGen,
-                            reason: "Another process created a package at the destination during save."
-                        )
-                    }
-                }
+        let targetManifestURL = destinationURL.appendingPathComponent("manifest.json", isDirectory: false)
+        if let prior = priorManifestIdentity {
+            guard fileSystem.itemExists(at: targetManifestURL),
+                  try fileSystem.fileIdentity(at: targetManifestURL) == prior,
+                  try readExistingGeneration(at: targetManifestURL, limits: limits) == expectedGeneration else {
+                throw StorageError.externalConflict(
+                    expectedGeneration: expectedGeneration ?? snapshot.generation,
+                    actualGeneration: try? readExistingGeneration(at: targetManifestURL, limits: limits),
+                    reason: "Another process changed or removed the package during save."
+                )
             }
+        } else if !destinationExists && fileSystem.itemExists(at: destinationURL) {
+            throw StorageError.externalConflict(
+                expectedGeneration: snapshot.generation,
+                actualGeneration: nil,
+                reason: "Another process created a package at the destination during save."
+            )
         }
 
         // 10. Atomic coordinated replacement
-        try fileSystem.replaceItem(at: destinationURL, withItemAt: stagingURL)
+        if options.isMigrationCopy {
+            let staged = try PackageReader(fileSystem: fileSystem, limits: limits).read(at: stagingURL)
+            guard !staged.requiresRepair, !staged.snapshot.isReadOnly,
+                  staged.snapshot.semanticHash() == snapshot.semanticHash() else {
+                throw StorageError.migrationFailed(fromVersion: "source", detail: "Staged copy did not reproduce the source.")
+            }
+            try fileSystem.publishNewPackage(at: destinationURL, from: stagingURL)
+        } else {
+            try fileSystem.replaceItem(at: destinationURL, withItemAt: stagingURL)
+        }
         stagingCommitted = true
 
         // Best-effort parent directory fsync

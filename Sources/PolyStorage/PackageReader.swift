@@ -110,9 +110,9 @@ public struct PackageReader: Sendable {
             // Check minimumReaderVersion & requiredFeatures immediately for 1.x packages
             if let minReaderStr = rawManifestDict["minimumReaderVersion"]?.stringValue,
                let reqVer = SemanticVersion(parsing: minReaderStr) {
-                let currentVer = SemanticVersion(parsing: PolyStorageModule.currentMinimumReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
+                let currentVer = SemanticVersion(parsing: PolyStorageModule.currentReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
                 if reqVer > currentVer {
-                    throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentMinimumReaderVersion)
+                    throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentReaderVersion)
                 }
             }
             if let featArr = rawManifestDict["requiredFeatures"]?.arrayValue {
@@ -601,7 +601,7 @@ public struct PackageReader: Sendable {
                 code: "STORAGE_READ_ONLY_UNKNOWN_FIELDS",
                 severity: .warning,
                 message: "Some unknown optional fields could not be preserved losslessly; opened read-only.",
-                suggestedAction: "Use Save Copy to write a new editable copy."
+                suggestedAction: "Retain this source and open with a compatible reader before saving."
             ))
         }
 
@@ -628,6 +628,7 @@ public struct PackageReader: Sendable {
             repairIssues: repairIssues
         )
 
+        try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
         return PackageLoadResult(
             snapshot: snapshot,
             manifest: manifest,

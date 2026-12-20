@@ -78,6 +78,47 @@
       "items": {
         "$ref": "#/$defs/inventoryEntry"
       }
+    },
+    "sourceInventory": {
+      "type": "object",
+      "required": [
+        "reason",
+        "images"
+      ],
+      "properties": {
+        "reason": {
+          "const": "Preserve image source identities and their embedded offline copies."
+        },
+        "images": {
+          "type": "array",
+          "maxItems": 100000,
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "imageID",
+              "path",
+              "sha256"
+            ],
+            "properties": {
+              "imageID": {
+                "$ref": "#/$defs/uuid"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1,
+                "pattern": "^(?![/~])(?![A-Za-z]:)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*[/]$)[^\\\\\\x00]+$"
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256Hex"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": true,
@@ -125,5 +166,40 @@
       },
       "additionalProperties": true
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "sourceInventory"
+        ]
+      },
+      "then": {
+        "properties": {
+          "requiredFeatures": {
+            "contains": {
+              "const": "linked-images.v1"
+            }
+          },
+          "minimumReaderVersion": {
+            "enum": [
+              "1.1",
+              "1.1.0"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "requiredFeatures": {
+            "not": {
+              "contains": {
+                "const": "linked-images.v1"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

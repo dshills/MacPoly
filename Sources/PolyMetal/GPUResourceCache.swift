@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Metal
+import ObjectiveC
 import os
 import PolyCore
 import PolyEvaluation
@@ -18,6 +19,10 @@ public struct GPUCacheStats: Sendable, Equatable {
     public var meshCacheMisses: Int
     public var textureCacheHits: Int
     public var textureCacheMisses: Int
+    public var meshUploadBytes: UInt64 = 0
+    public var textureUploadBytes: UInt64 = 0
+    public var uploadFailures: UInt64 = 0
+    public var lastUploadError: String?
     public var lastFrameDrawCalls: Int
     public var lastFrameTriangleCount: Int
     public var lastFrameMilliseconds: Double
@@ -162,6 +167,10 @@ public final class GPUResourceCache: @unchecked Sendable {
         var meshMisses: Int = 0
         var textureHits: Int = 0
         var textureMisses: Int = 0
+        var meshUploadBytes: UInt64 = 0
+        var textureUploadBytes: UInt64 = 0
+        var uploadFailures: UInt64 = 0
+        var lastUploadError: String?
         var lastFrameDrawCalls: Int = 0
         var lastFrameTriangleCount: Int = 0
         var lastFrameMilliseconds: Double = 0.0
@@ -176,13 +185,85 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     private let lock: OSAllocatedUnfairLock<State>
+    public let resourceBroker: ResourceBroker
+
+    private final class UploadContext: Sendable {
+        let documentID: DocumentID
+        let priority: ResourcePriority
+        let error = OSAllocatedUnfairLock<String?>(initialState: nil)
+
+        init(documentID: DocumentID, priority: ResourcePriority) {
+            self.documentID = documentID
+            self.priority = priority
+        }
+    }
+
+    private static let uploadContext = TaskLocal<UploadContext?>(wrappedValue: nil)
+
+    /// Keep failures local to one render even when two documents use the same cache.
+    /// Existing optional lookup APIs still permit fallbacks for missing source data.
+    static func checkingUploads<T>(for documentID: DocumentID, priority: ResourcePriority,
+                                   _ encode: () throws -> T) throws -> T {
+        let context = UploadContext(documentID: documentID, priority: priority)
+        let result = try uploadContext.withValue(context, operation: encode)
+        if let error = context.error.withLock({ $0 }) {
+            throw PolyMetalError.commandExecutionFailed(error)
+        }
+        return result
+    }
+
+    private func recordFailure(_ message: String) {
+        Self.uploadContext.get()?.error.withLock { $0 = message }
+        lock.withLock {
+            $0.uploadFailures &+= 1
+            $0.lastUploadError = message
+        }
+    }
+
+    private func reserve(_ bytes: Int) -> ResourceLease? {
+        let context = Self.uploadContext.get()
+        func acquire() throws -> ResourceLease {
+            try resourceBroker.acquire(.init(gpuResidencyBytes: bytes),
+                                       priority: context?.priority ?? .foreground, documentID: context?.documentID)
+        }
+        do {
+            return try acquire()
+        } catch {
+            // Cached resources may still be in flight. Only their last owner can return the bytes.
+            clearAll()
+            do { return try acquire() } catch {
+                recordFailure(error.localizedDescription)
+                return nil
+            }
+        }
+    }
+
+    /// Metal command buffers retain the actual MTLResource, not the Swift cache entry.
+    /// Tie admission to that resource so LRU eviction cannot prematurely free its claim.
+    private func retainLease(_ lease: ResourceLease, on resource: any MTLResource) {
+        let key = UnsafeRawPointer(Unmanaged.passUnretained(lease).toOpaque())
+        objc_setAssociatedObject(resource, key, lease, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private func makeResidentTexture(_ descriptor: MTLTextureDescriptor) -> (any MTLTexture)? {
+        let bytes = device.heapTextureSizeAndAlign(descriptor: descriptor).size
+        guard let lease = reserve(bytes) else { return nil }
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            recordFailure("Metal failed to allocate a texture requiring \(bytes) bytes.")
+            return nil
+        }
+        retainLease(lease, on: texture)
+        return texture
+    }
 
     public init(
         device: any MTLDevice,
         maxTextureCacheBytes: Int = defaultMaxTextureCacheBytes,
-        maxMeshCacheBytes: Int = defaultMaxMeshCacheBytes
+        maxMeshCacheBytes: Int = defaultMaxMeshCacheBytes,
+        resourceBroker: ResourceBroker = .shared
     ) throws {
         self.device = device
+        self.resourceBroker = resourceBroker
         self.whiteSRGBTexture = try Self.makeSolidTexture(device: device, rgba: (255, 255, 255, 255), pixelFormat: .rgba8Unorm_srgb, label: "MacPoly.White.sRGB")
         self.whiteLinearTexture = try Self.makeSolidTexture(device: device, rgba: (255, 255, 255, 255), pixelFormat: .rgba8Unorm, label: "MacPoly.White.Linear")
         self.flatNormalTexture = try Self.makeSolidTexture(device: device, rgba: (128, 128, 255, 255), pixelFormat: .rgba8Unorm, label: "MacPoly.FlatNormal")
@@ -237,9 +318,11 @@ public final class GPUResourceCache: @unchecked Sendable {
         }
     }
 
+    var uploadFailureCount: UInt64 { lock.withLock { $0.uploadFailures } }
+
     public func stats() -> GPUCacheStats {
         lock.withLock { s in
-            GPUCacheStats(
+            var stats = GPUCacheStats(
                 residentMeshBufferBytes: s.residentMeshBytes,
                 residentTextureBytes: s.residentTextureBytes,
                 cachedMeshCount: s.meshCache.count,
@@ -252,6 +335,11 @@ public final class GPUResourceCache: @unchecked Sendable {
                 lastFrameTriangleCount: s.lastFrameTriangleCount,
                 lastFrameMilliseconds: s.lastFrameMilliseconds
             )
+            stats.meshUploadBytes = s.meshUploadBytes
+            stats.textureUploadBytes = s.textureUploadBytes
+            stats.uploadFailures = s.uploadFailures
+            stats.lastUploadError = s.lastUploadError
+            return stats
         }
     }
 
@@ -294,36 +382,44 @@ public final class GPUResourceCache: @unchecked Sendable {
         let vCount = dm.vertexCount
         guard vCount > 0 else { return nil }
 
-        let vBufPtr = dm.vertices
-        guard let vBase = vBufPtr.baseAddress else { return nil }
-        let vBytes = vCount * MemoryLayout<PGDisplayVertex>.stride
-        guard let vertexBuffer = device.makeBuffer(bytes: vBase, length: vBytes, options: .storageModeShared) else {
+        let iCount = dm.indexCount
+        let wCount = dm.wireIndexCount
+        // Check size_t counts before computing payload sizes, including the sum of all three buffers.
+        guard vCount <= Int.max / 3 / MemoryLayout<PGDisplayVertex>.stride,
+              iCount <= Int.max / 3 / MemoryLayout<UInt32>.stride,
+              wCount <= Int.max / 3 / MemoryLayout<UInt32>.stride else {
+            recordFailure("GPU mesh payload exceeds addressable storage.")
             return nil
         }
-        vertexBuffer.label = "MacPoly.VB.\(key.prefix(8))"
-
-        var totalBytes = vBytes
-        var indexBuffer: (any MTLBuffer)? = nil
-        let iCount = dm.indexCount
-        if iCount > 0, let iBase = dm.indices.baseAddress {
-            let iBytes = iCount * MemoryLayout<UInt32>.stride
-            if let ib = device.makeBuffer(bytes: iBase, length: iBytes, options: .storageModeShared) {
-                ib.label = "MacPoly.IB.\(key.prefix(8))"
-                indexBuffer = ib
-                totalBytes += iBytes
+        let vBytes = vCount * MemoryLayout<PGDisplayVertex>.stride
+        let iBytes = iCount * MemoryLayout<UInt32>.stride
+        let wBytes = wCount * MemoryLayout<UInt32>.stride
+        let totalBytes = vBytes + iBytes + wBytes
+        var required = 0
+        for bytes in [vBytes, iBytes, wBytes] where bytes > 0 {
+            let aligned = device.heapBufferSizeAndAlign(length: bytes, options: .storageModeShared).size
+            guard aligned >= 0, aligned <= Int.max - required else {
+                recordFailure("GPU mesh allocation exceeds addressable storage.")
+                return nil
             }
+            required += aligned
         }
-
-        var wireIndexBuffer: (any MTLBuffer)? = nil
-        let wCount = dm.wireIndexCount
-        if wCount > 0, let wBase = dm.wireIndices.baseAddress {
-            let wBytes = wCount * MemoryLayout<UInt32>.stride
-            if let wb = device.makeBuffer(bytes: wBase, length: wBytes, options: .storageModeShared) {
-                wb.label = "MacPoly.WireIB.\(key.prefix(8))"
-                wireIndexBuffer = wb
-                totalBytes += wBytes
+        guard let lease = reserve(max(totalBytes, required)) else { return nil }
+        func upload(_ address: UnsafeRawPointer?, _ bytes: Int, _ label: String) -> (any MTLBuffer)? {
+            guard bytes > 0 else { return nil }
+            guard let address,
+                  let buffer = device.makeBuffer(bytes: address, length: bytes, options: .storageModeShared) else {
+                recordFailure("Metal failed to allocate \(bytes) bytes for \(label).")
+                return nil
             }
+            buffer.label = "MacPoly.\(label).\(key.prefix(8))"
+            retainLease(lease, on: buffer)
+            return buffer
         }
+        guard let vertexBuffer = upload(dm.vertices.baseAddress, vBytes, "VB") else { return nil }
+        let indexBuffer = upload(dm.indices.baseAddress, iBytes, "IB")
+        let wireIndexBuffer = upload(dm.wireIndices.baseAddress, wBytes, "WireIB")
+        guard iCount == 0 || indexBuffer != nil, wCount == 0 || wireIndexBuffer != nil else { return nil }
 
         var submeshes: [GPUSubmeshRange] = []
         let smBuf = dm.submeshes
@@ -353,6 +449,7 @@ public final class GPUResourceCache: @unchecked Sendable {
 
         lock.withLock { s in
             s.accessClock &+= 1
+            s.meshUploadBytes &+= UInt64(totalBytes)
             s.meshCache[key] = MeshEntry(buffers: buffers, lastAccess: s.accessClock)
             Self.evictMeshesLRU(state: &s, protectedKeys: [key])
         }
@@ -411,7 +508,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         desc.usage = [.shaderRead]
         desc.storageMode = .shared
 
-        guard let tex = device.makeTexture(descriptor: desc) else {
+        guard let tex = makeResidentTexture(desc) else {
             return (isSRGB ? fallbackCheckerTexture : whiteLinearTexture, true)
         }
         tex.label = "MacPoly.Tex.\(image.name).\(isSRGB ? "sRGB" : "Lin")"
@@ -432,6 +529,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         let texBox = TextureBox(texture: tex)
         lock.withLock { s in
             s.accessClock &+= 1
+            s.textureUploadBytes &+= UInt64(byteSize)
             s.textureCache[key] = TextureEntry(texture: texBox.texture, byteSize: byteSize, lastAccess: s.accessClock)
             Self.evictTexturesLRU(state: &s, protectedKeys: [key])
         }
@@ -487,6 +585,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         let texBox = TextureBox(texture: tex)
         lock.withLock { s in
             s.accessClock &+= 1
+            s.textureUploadBytes &+= UInt64(byteSize)
             s.hdriCache[cacheKey] = TextureEntry(texture: texBox.texture, byteSize: byteSize, lastAccess: s.accessClock)
             Self.evictTexturesLRU(state: &s, protectedKeys: [], protectedHDRIKeys: [cacheKey])
         }
@@ -523,6 +622,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         let texBox = TextureBox(texture: tex)
         lock.withLock { s in
             s.accessClock &+= 1
+            s.textureUploadBytes &+= UInt64(byteSize)
             s.hdriCache[cacheKey] = TextureEntry(texture: texBox.texture, byteSize: byteSize, lastAccess: s.accessClock)
             Self.evictTexturesLRU(state: &s, protectedKeys: [], protectedHDRIKeys: [cacheKey])
         }
@@ -538,7 +638,7 @@ public final class GPUResourceCache: @unchecked Sendable {
         )
         desc.usage = [.shaderRead]
         desc.storageMode = .shared
-        guard let tex = device.makeTexture(descriptor: desc) else {
+        guard let tex = makeResidentTexture(desc) else {
             return nil
         }
         tex.label = label

@@ -159,6 +159,21 @@ public final class OffscreenRenderer: @unchecked Sendable {
         shadingMode: ShadingMode = .sceneLit,
         forRender: Bool = true
     ) throws -> [UInt8] {
+        try GPUResourceCache.checkingUploads(for: packet.documentID, priority: forRender ? .background : .foreground) {
+            try encodeRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                                transparentBackground: transparentBackground, shadingMode: shadingMode, forRender: forRender)
+        }
+    }
+
+    private func encodeRGBA8SRGB(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        samplesPerPixel: Int = 1,
+        transparentBackground: Bool = false,
+        shadingMode: ShadingMode = .sceneLit,
+        forRender: Bool = true
+    ) throws -> [UInt8] {
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
               (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
@@ -358,6 +373,18 @@ public final class OffscreenRenderer: @unchecked Sendable {
         mode: DiagnosticRenderMode = .unlitBaseColor,
         shadingMode: ShadingMode = .sceneLit
     ) throws -> [SIMD4<Float>] {
+        try GPUResourceCache.checkingUploads(for: packet.documentID, priority: .background) {
+            try encodeDiagnosticLinear(packet: packet, width: width, height: height, mode: mode, shadingMode: shadingMode)
+        }
+    }
+
+    private func encodeDiagnosticLinear(
+        packet: RenderPacket,
+        width: Int,
+        height: Int,
+        mode: DiagnosticRenderMode = .unlitBaseColor,
+        shadingMode: ShadingMode = .sceneLit
+    ) throws -> [SIMD4<Float>] {
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width),
               (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
             throw PolyMetalError.invalidDimensions(width: width, height: height)
@@ -450,6 +477,19 @@ public final class OffscreenRenderer: @unchecked Sendable {
     // MARK: - Offscreen R32Uint ID Pick Pass (T00 / T04)
 
     public func renderObjectPickIDBuffer(
+        packet: RenderPacket,
+        viewport: ViewportMetrics,
+        pickMode: UInt32 = 0,
+        activeObjectOnly: ObjectID? = nil,
+        skipLocked: Bool = true
+    ) throws -> GPUPickBufferSnapshot {
+        try GPUResourceCache.checkingUploads(for: packet.documentID, priority: .foreground) {
+            try encodeObjectPickIDBuffer(packet: packet, viewport: viewport, pickMode: pickMode,
+                                         activeObjectOnly: activeObjectOnly, skipLocked: skipLocked)
+        }
+    }
+
+    private func encodeObjectPickIDBuffer(
         packet: RenderPacket,
         viewport: ViewportMetrics,
         pickMode: UInt32 = 0,

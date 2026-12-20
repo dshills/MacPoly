@@ -25,11 +25,56 @@ public struct OversizedEditWarning: Sendable, Equatable {
 
 public struct HistoryEntry: Sendable {
     public let label: String
-    public let beforeSnapshot: DocumentSnapshot
-    public let afterSnapshot: DocumentSnapshot
+    public let changes: DocumentChangeSet
+    fileprivate let delta: HistoryDelta
     public let beforeSelection: SelectionState
     public let afterSelection: SelectionState
     public let estimatedBytes: Int
+}
+
+/// Common transforms and linked mesh edits retain just the changed values.
+/// Structural edits fall back to the immutable full snapshot pair.
+fileprivate enum HistoryDelta: Sendable {
+    case sparse(oldObjects: [ObjectID: SceneObject], newObjects: [ObjectID: SceneObject],
+                oldMeshes: [MeshID: MeshHandle], newMeshes: [MeshID: MeshHandle])
+    case complete(DocumentSnapshot, DocumentSnapshot)
+
+    init(before: DocumentSnapshot, after: DocumentSnapshot, changes: DocumentChangeSet) {
+        let simple: Set<ChangeDomain> = [.transforms, .positions, .topology, .attributes, .bindings]
+        guard changes.domains.isSubset(of: simple),
+              changes.properties.allSatisfy({ $0.kind == .mesh || $0.kind == .object }),
+              changes.objects.allSatisfy({ before.objects[$0] != nil && after.objects[$0] != nil }),
+              changes.meshes.keys.allSatisfy({ before.meshes[$0] != nil && after.meshes[$0] != nil }),
+              before.repairIssues == after.repairIssues, before.isReadOnly == after.isReadOnly else {
+            self = .complete(before, after)
+            return
+        }
+        let ids = changes.objects.filter { before.objects[$0] != after.objects[$0] }
+        self = .sparse(oldObjects: before.objects.filter { ids.contains($0.key) },
+                       newObjects: after.objects.filter { ids.contains($0.key) },
+                       oldMeshes: before.meshes.filter { changes.meshes[$0.key] != nil },
+                       newMeshes: after.meshes.filter { changes.meshes[$0.key] != nil })
+    }
+
+    func applying(to current: DocumentSnapshot, forward: Bool, revision: UInt64) -> DocumentSnapshot {
+        var result = current
+        switch self {
+        case .complete(let old, let new): result = forward ? new : old
+        case .sparse(let oldObjects, let newObjects, let oldMeshes, let newMeshes):
+            for (id, value) in (forward ? newObjects : oldObjects) { result.objects[id] = value }
+            for (id, value) in (forward ? newMeshes : oldMeshes) { result.meshes[id] = value }
+        }
+        result.revision = revision
+        result.generation = current.generation
+        return result
+    }
+}
+
+public struct HistoryRequest: Sendable, Hashable {
+    public let documentID: DocumentID
+    public let revision: UInt64
+    fileprivate let owner: UUID
+    fileprivate let serial: UInt64
 }
 
 public struct PreviewSession: Sendable {
@@ -61,6 +106,26 @@ public final class TransactionHistory: @unchecked Sendable {
     public private(set) var currentSelection: SelectionState
     public private(set) var savedRevision: UInt64
     public private(set) var previewSession: PreviewSession?
+
+    private let owner = UUID()
+    private var requestSerial: UInt64 = 0
+    public private(set) var lastChanges: DocumentChangeSet?
+    public private(set) var domainGenerations: [ChangeDomain: UInt64] = [:]
+
+    /// Guard asynchronous publication even when Undo returns to the same revision
+    /// or a second window reopens the same document UUID.
+    public var request: HistoryRequest {
+        HistoryRequest(documentID: currentSnapshot.documentID, revision: currentSnapshot.revision,
+                       owner: owner, serial: requestSerial)
+    }
+
+    public func accepts(_ token: HistoryRequest) -> Bool { token == request }
+
+    private func publish(_ changes: DocumentChangeSet) {
+        requestSerial &+= 1
+        lastChanges = changes
+        for domain in changes.domains { domainGenerations[domain, default: 0] &+= 1 }
+    }
 
     private var undoStack: [HistoryEntry] = []
     private var redoStack: [HistoryEntry] = []
@@ -113,6 +178,7 @@ public final class TransactionHistory: @unchecked Sendable {
 
     /// Updates selection state without modifying revision or dirty state (`EDIT-01`).
     public func updateSelection(_ selection: SelectionState) {
+        requestSerial &+= 1
         currentSelection = selection
     }
 
@@ -158,6 +224,7 @@ public final class TransactionHistory: @unchecked Sendable {
         guard !currentSnapshot.isReadOnly else {
             return .failure(.readOnlyDocument)
         }
+        requestSerial &+= 1
         previewSession = PreviewSession(
             label: label,
             baseRevision: currentSnapshot.revision,
@@ -170,7 +237,8 @@ public final class TransactionHistory: @unchecked Sendable {
 
     /// Recomputes preview strictly from the captured base revision and selection (`EDIT-01`).
     @discardableResult
-    public func updatePreview(command: DocumentCommand) -> Result<TransactionOutcome, PolyCoreError> {
+    public func updatePreview(command: DocumentCommand, for token: HistoryRequest? = nil) -> Result<TransactionOutcome, PolyCoreError> {
+        if let token, !accepts(token) { return .failure(.invalidPreviewState("Preview has been superseded.")) }
         guard var session = previewSession else {
             return .failure(.invalidPreviewState("No preview session is active."))
         }
@@ -185,6 +253,7 @@ public final class TransactionHistory: @unchecked Sendable {
         )
         switch result {
         case .success(let outcome):
+            requestSerial &+= 1
             session.latestOutcome = outcome
             previewSession = session
             return .success(outcome)
@@ -194,7 +263,8 @@ public final class TransactionHistory: @unchecked Sendable {
     }
 
     @discardableResult
-    public func commitPreview(policy: OversizedEditPolicy = .warn) -> HistoryCommitResult {
+    public func commitPreview(policy: OversizedEditPolicy = .warn, for token: HistoryRequest? = nil) -> HistoryCommitResult {
+        if let token, !accepts(token) { return .failed(.invalidPreviewState("Preview has been superseded.")) }
         guard let session = previewSession else {
             return .failed(.invalidPreviewState("No preview session is active."))
         }
@@ -221,9 +291,13 @@ public final class TransactionHistory: @unchecked Sendable {
     }
 
     /// Cancels active preview and restores exact base revision, selection, and dirty state (`EDIT-01`).
-    public func cancelPreview() {
+    public func cancelPreview(for token: HistoryRequest? = nil) {
+        if let token, !accepts(token) { return }
         guard let session = previewSession else { return }
+        requestSerial &+= 1
+        let generation = currentSnapshot.generation
         currentSnapshot = session.baseSnapshot
+        currentSnapshot.generation = generation
         currentSelection = session.baseSelection
         previewSession = nil
     }
@@ -239,7 +313,9 @@ public final class TransactionHistory: @unchecked Sendable {
             return .failure(.invalidOperation("Nothing to undo."))
         }
         redoStack.append(entry)
-        currentSnapshot = entry.beforeSnapshot
+        let prior = currentSnapshot
+        currentSnapshot = entry.delta.applying(to: prior, forward: false, revision: entry.changes.fromRevision)
+        publish(DocumentChangeSet(from: prior, to: currentSnapshot, bytes: entry.estimatedBytes))
         currentSelection = entry.beforeSelection
         return .success(entry.label)
     }
@@ -253,7 +329,8 @@ public final class TransactionHistory: @unchecked Sendable {
             return .failure(.invalidOperation("Nothing to redo."))
         }
         undoStack.append(entry)
-        currentSnapshot = entry.afterSnapshot
+        currentSnapshot = entry.delta.applying(to: currentSnapshot, forward: true, revision: entry.changes.toRevision)
+        publish(entry.changes)
         currentSelection = entry.afterSelection
         return .success(entry.label)
     }
@@ -281,6 +358,7 @@ public final class TransactionHistory: @unchecked Sendable {
                 let evicted = undoStack.count
                 undoStack.removeAll()
                 redoStack.removeAll()
+                publish(outcome.changes)
                 currentSnapshot = outcome.snapshot
                 currentSelection = outcome.selection
                 nextRevisionCounter = max(nextRevisionCounter + 1, outcome.snapshot.revision + 1)
@@ -290,8 +368,8 @@ public final class TransactionHistory: @unchecked Sendable {
 
         let entry = HistoryEntry(
             label: outcome.label,
-            beforeSnapshot: baseSnapshot,
-            afterSnapshot: outcome.snapshot,
+            changes: outcome.changes,
+            delta: HistoryDelta(before: baseSnapshot, after: outcome.snapshot, changes: outcome.changes),
             beforeSelection: baseSelection,
             afterSelection: outcome.selection,
             estimatedBytes: entryBytes
@@ -299,6 +377,7 @@ public final class TransactionHistory: @unchecked Sendable {
 
         redoStack.removeAll()
         undoStack.append(entry)
+        publish(outcome.changes)
         currentSnapshot = outcome.snapshot
         currentSelection = outcome.selection
         nextRevisionCounter = max(nextRevisionCounter + 1, outcome.snapshot.revision + 1)

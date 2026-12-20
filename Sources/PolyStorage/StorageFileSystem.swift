@@ -48,6 +48,7 @@ public protocol StorageFileSystem: Sendable {
     func createDirectory(at url: URL, withIntermediateDirectories: Bool) throws
     func removeItem(at url: URL) throws
     func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws
+    func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws
     func itemExists(at url: URL) -> Bool
     func attributes(at url: URL) throws -> FileAttributes
     func fileIdentity(at url: URL) throws -> FileIdentity
@@ -58,6 +59,14 @@ public protocol StorageFileSystem: Sendable {
 }
 
 // MARK: - LocalFileSystem
+
+/// Custom stores must opt in to a non-overwriting atomic publish before they can migrate copies.
+public extension StorageFileSystem {
+    func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws {
+        throw StorageError.ioError(operation: "publishNewPackage", path: destinationURL.path,
+                                   underlying: "File system does not support exclusive publication.")
+    }
+}
 
 /// Production POSIX + Foundation filesystem implementation with `lstat`, `F_FULLFSYNC`, and atomic replacement.
 public final class LocalFileSystem: StorageFileSystem {
@@ -99,6 +108,15 @@ public final class LocalFileSystem: StorageFileSystem {
                 return
             }
             throw mapFoundationError(error, operation: "removeItem", url: url)
+        }
+    }
+
+    public func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws {
+        guard renamex_np(stagingURL.path, destinationURL.path, UInt32(RENAME_EXCL)) == 0 else {
+            let code = errno
+            if code == ENOSPC { throw StorageError.diskFull(requiredBytes: 0, availableBytes: 0) }
+            throw StorageError.ioError(operation: "publishNewPackage", path: destinationURL.path,
+                                       underlying: String(cString: strerror(code)))
         }
     }
 
@@ -302,6 +320,9 @@ public enum StorageFault: Sendable, Equatable {
     case failBeforeReplacement
     case failAfterReplacement
     case diskFull
+    case diskFullOnWrite(pathSubstring: String)
+    case diskFullOnSync(pathSubstring: String)
+    case diskFullOnPublish
     case permissionDenied
     case simulateExternalWriter(bumpGeneration: UInt64)
     case truncateRead(pathSubstring: String, maxBytes: Int)
@@ -395,6 +416,9 @@ public final class FaultInjectingFileSystem: StorageFileSystem, @unchecked Senda
             case .diskFull:
                 recordTrigger(fault)
                 throw StorageError.diskFull(requiredBytes: UInt64(data.count), availableBytes: 0)
+            case .diskFullOnWrite(let part) where url.path.contains(part):
+                recordTrigger(fault)
+                throw StorageError.diskFull(requiredBytes: UInt64(data.count), availableBytes: 0)
             case .delayWrite(let ms):
                 recordTrigger(fault)
                 if ms > 0 {
@@ -468,12 +492,20 @@ public final class FaultInjectingFileSystem: StorageFileSystem, @unchecked Senda
     }
 
     public func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws {
+        try publish(at: destinationURL) { try base.replaceItem(at: destinationURL, withItemAt: sourceURL) }
+    }
+
+    public func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws {
+        try publish(at: destinationURL) { try base.publishNewPackage(at: destinationURL, from: stagingURL) }
+    }
+
+    private func publish(at destinationURL: URL, action: () throws -> Void) throws {
         for fault in currentFaults() {
             switch fault {
             case .permissionDenied:
                 recordTrigger(fault)
                 throw StorageError.permissionDenied(path: destinationURL.path)
-            case .diskFull:
+            case .diskFull, .diskFullOnPublish:
                 recordTrigger(fault)
                 throw StorageError.diskFull(requiredBytes: 4096, availableBytes: 0)
             case .failBeforeReplacement:
@@ -485,7 +517,7 @@ public final class FaultInjectingFileSystem: StorageFileSystem, @unchecked Senda
                 )
             case .failAfterReplacement:
                 recordTrigger(fault)
-                try base.replaceItem(at: destinationURL, withItemAt: sourceURL)
+                try action()
                 throw StorageError.ioError(
                     operation: "replaceItem(injected-after-replacement)",
                     path: destinationURL.path,
@@ -495,7 +527,7 @@ public final class FaultInjectingFileSystem: StorageFileSystem, @unchecked Senda
                 break
             }
         }
-        try base.replaceItem(at: destinationURL, withItemAt: sourceURL)
+        try action()
     }
 
     public func itemExists(at url: URL) -> Bool {
@@ -511,6 +543,12 @@ public final class FaultInjectingFileSystem: StorageFileSystem, @unchecked Senda
     }
 
     public func fsync(at url: URL) throws {
+        for fault in currentFaults() {
+            if case .diskFullOnSync(let part) = fault, url.path.contains(part) {
+                recordTrigger(fault)
+                throw StorageError.diskFull(requiredBytes: 1, availableBytes: 0)
+            }
+        }
         try base.fsync(at: url)
     }
 

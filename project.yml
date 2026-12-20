@@ -438,6 +438,12 @@ targets:
         OTHER_LDFLAGS: "-lc++ $(inherited)"
 
   MacPolyUITests:
+    # The local ad-hoc XCTest runner loads an independently signed test bundle.
+    # Keep the application and all Release products on the project runtime policy.
+    settings:
+      configs:
+        Debug:
+          ENABLE_HARDENED_RUNTIME: NO
     type: bundle.ui-testing
     platform: macOS
     sources:

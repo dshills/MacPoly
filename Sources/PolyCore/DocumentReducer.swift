@@ -112,6 +112,7 @@ public enum DocumentCommand: Sendable {
         label: String = "Update Material Texture"
     )
     case removeUnusedResources
+    case setImageLinks(inventory: Data?)
 
     // Modifiers
     case addModifier(objectID: ObjectID, modifier: ModifierSpec, index: Int? = nil)
@@ -208,6 +209,7 @@ public enum DocumentCommand: Sendable {
         case .relinkImage: return "Relink Image"
         case .applyMaterialTexture(_, _, _, _, let label): return label
         case .removeUnusedResources: return "Remove Unused Resources"
+        case .setImageLinks: return "Edit Image Links"
         case .addModifier(_, let mod, _): return "Add \(mod.name) Modifier"
         case .updateModifier(_, let mod): return "Edit \(mod.name) Modifier"
         case .reorderModifier: return "Reorder Modifier"
@@ -272,6 +274,7 @@ public struct InversePatch: Sendable {
 }
 
 public struct TransactionOutcome: Sendable {
+    public let changes: DocumentChangeSet
     public let snapshot: DocumentSnapshot
     public let selection: SelectionState
     public let inversePatch: InversePatch
@@ -291,6 +294,7 @@ public struct TransactionOutcome: Sendable {
     ) {
         self.snapshot = snapshot
         self.selection = selection
+        self.changes = DocumentChangeSet(from: inversePatch.previousSnapshot, to: snapshot, bytes: estimatedDeltaBytes)
         self.inversePatch = inversePatch
         self.label = label
         self.estimatedDeltaBytes = estimatedDeltaBytes
@@ -959,6 +963,9 @@ public enum DocumentReducer {
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
                 affectedObjectIDs = [objectID]
+
+            case .setImageLinks(let inventory):
+                next.unknownOptionalJSON["manifest:sourceInventory"] = inventory
 
             case .removeUnusedResources:
                 let usedMeshes = next.referencedMeshes()
@@ -1639,6 +1646,18 @@ public enum DocumentReducer {
                 createdObjectIDs = orderedUnique(createdObjectIDs)
             }
 
+            if let data = next.unknownOptionalJSON["manifest:sourceInventory"],
+               snapshot.unknownOptionalJSON["manifest:sourceInventory"] != data || snapshot.images != next.images {
+                struct Links: Decodable {
+                    struct Entry: Decodable { let imageID: ImageID; let sha256: String }
+                    let images: [Entry]
+                }
+                guard let links = try? JSONDecoder().decode(Links.self, from: data),
+                      !links.images.isEmpty,
+                      links.images.allSatisfy({ next.images[$0.imageID]?.sha256 == $0.sha256 }) else {
+                    throw PolyCoreError.invalidOperation("Make linked images local before replacing or removing them.")
+                }
+            }
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
             let label = command.undoLabel

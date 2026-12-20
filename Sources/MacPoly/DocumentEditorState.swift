@@ -130,6 +130,8 @@ public final class DocumentEditorState {
     // Core immutable/transactional engines
     public let history: TransactionHistory
     public let evaluator: SceneEvaluator
+    @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
+    @ObservationIgnored private var playbackEvaluation: Task<Void, Never>?
     public let preferences: UserPreferences
     public weak var undoManager: UndoManager?
 
@@ -209,7 +211,7 @@ public final class DocumentEditorState {
     public var currentFrame: Int = 0 {
         didSet {
             if currentFrame != oldValue {
-                reevaluateScene()
+                refreshScene(deferred: isPlaying && !history.hasActivePreview)
             }
         }
     }
@@ -241,6 +243,7 @@ public final class DocumentEditorState {
     // Sheets / overlays driven by document state
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
+    public var showImageLinks = false
     public var activeExchangeSheet: ExchangeSheetKind?
 
     // V1.6 Procedural Geometry & Shader Node Graph Editor state
@@ -429,6 +432,23 @@ public final class DocumentEditorState {
     }
 
     public func reevaluateScene() {
+        refreshScene(deferred: false)
+    }
+
+    public func closeEvaluation() {
+        playbackTask?.cancel()
+        playbackTask = nil
+        isPlaying = false
+        previews.close()
+        playbackEvaluation?.cancel()
+        playbackEvaluation = nil
+        evaluator.clearCaches()
+    }
+
+    private func refreshScene(deferred: Bool) {
+        previews.cancel()
+        playbackEvaluation?.cancel()
+        playbackEvaluation = nil
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
@@ -476,6 +496,22 @@ public final class DocumentEditorState {
             camObjectID = nil
         }
 
+        if deferred {
+            playbackEvaluation = previews.submit(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame,
+                selection: selection, cameraOverride: camOverride, cameraObjectID: camObjectID,
+                aspectRatio: viewportAspectRatio, history: history) { [weak self] packet in
+                guard let self else { return }
+                self.playbackFrameCounter += 1
+                self.publishScene(packet, repairIssues: evalSnapshot.repairIssues)
+            }
+            if let task = playbackEvaluation {
+                Task { [weak self] in
+                    await task.value
+                    if self?.playbackEvaluation == task { self?.playbackEvaluation = nil }
+                }
+                return
+            }
+        }
         let packet = evaluator.evaluate(
             snapshot: evalSnapshot,
             clipID: clipID,
@@ -484,14 +520,18 @@ public final class DocumentEditorState {
             selection: selection,
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
-            aspectRatio: viewportAspectRatio
+            aspectRatio: viewportAspectRatio,
+            changes: history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
+        publishScene(packet, repairIssues: evalSnapshot.repairIssues)
+    }
 
+    private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
         self.currentPacket = packet
         self.lastEvaluationStats = packet.stats
 
         // Merge document repair diagnostics + evaluation diagnostics
-        var mergedDiags: [DiagnosticItem] = evalSnapshot.repairIssues
+        var mergedDiags = repairIssues
         mergedDiags.append(contentsOf: packet.diagnostics)
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
@@ -3781,9 +3821,9 @@ public final class DocumentEditorState {
                     nextFrame = ((raw % totalFrames) + totalFrames) % totalFrames
                 }
 
-                if nextFrame != self.currentFrame {
+                // At most one in-flight sample. Skip obsolete frames on the next clock tick.
+                if nextFrame != self.currentFrame && self.playbackEvaluation == nil {
                     self.currentFrame = nextFrame
-                    self.playbackFrameCounter += 1
                 }
                 let fpsElapsed = now - self.playbackFPSWindowStart
                 if fpsElapsed >= 0.5 {
@@ -3799,10 +3839,12 @@ public final class DocumentEditorState {
     }
 
     public func stopPlayback() {
+        let settle = playbackEvaluation != nil
         isPlaying = false
         playbackTask?.cancel()
         playbackTask = nil
         actualFPS = 0.0
+        if settle { reevaluateScene() }
     }
 
     public func stepFrame(by delta: Int) {

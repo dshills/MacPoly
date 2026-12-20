@@ -342,7 +342,10 @@ public struct ModifierStackEvaluator: Sendable {
         modifiers: [ModifierSpec],
         quality: EvaluationQuality = .full,
         maxTriangles: Int = defaultMaxTriangles,
-        sceneContext: ModifierSceneContext? = nil
+        sceneContext: ModifierSceneContext? = nil,
+        resourceBroker: ResourceBroker = .shared,
+        priority: ResourcePriority = .foreground,
+        documentID: DocumentID? = nil
     ) -> EvaluatedStackResult {
         let key = contentKey(baseMesh: baseMesh, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
         let triLimit = UInt64(max(1, maxTriangles))
@@ -365,6 +368,9 @@ public struct ModifierStackEvaluator: Sendable {
                 quality: quality,
                 maxTriangles: triLimit,
                 sceneContext: sceneContext,
+                resourceBroker: resourceBroker,
+                priority: priority,
+                documentID: documentID,
                 usedViewportReducedLevel: &usedViewportReducedLevel
             )
 
@@ -475,12 +481,50 @@ public struct ModifierStackEvaluator: Sendable {
         case failure(DiagnosticItem)
     }
 
+    /// The five kernel stages supply preflight byte estimates. For the other stages
+    /// reserve working storage from the input size and each builder's expansion bounds.
+    private static func scratchEstimate(mesh: MeshHandle, modifier: ModifierSpec,
+                                        quality: EvaluationQuality, scene: ModifierSceneContext?) -> Int? {
+        func product(_ values: Int...) -> Int {
+            var n = 1
+            for value in values {
+                let (next, overflow) = n.multipliedReportingOverflow(by: value)
+                guard !overflow else { return .max }
+                n = next
+            }
+            return n
+        }
+        let base = mesh.estimatedMemoryBytes
+        let extra: Int
+        switch modifier.kind {
+        case .mirror, .array, .bevel, .solidify, .subdivide: return nil
+        case .simpleDeform, .displace, .smooth, .decimate: extra = base
+        case .boolean(_, let id):
+            guard let id, let target = scene?.targets[id] else { return nil }
+            extra = product(4, max(base, target.mesh.estimatedMemoryBytes))
+        case .remesh(_, let resolution):
+            let side = max(16, min(quality == .viewport ? 96 : 160, resolution))
+            extra = product(side, side, side, 128)
+        case .wireframe: extra = product(mesh.edgeCount, 24, 512)
+        case .screw(_, let steps, _, _): extra = product(mesh.edgeCount, max(3, min(128, steps)), 2, 512)
+        case .hairStrands(let count, _, _, let segments, _, _, _, _):
+            extra = product(max(4, min(2500, count)), max(2, min(8, segments)), 6, 512)
+        case .particleEmitter(_, let count, _, _, _, _, _, _, _):
+            extra = product(max(4, min(1200, count)), 8, 512)
+        }
+        let (bytes, overflow) = base.addingReportingOverflow(extra)
+        return overflow ? .max : bytes
+    }
+
     private static func evaluateSingleStage(
         mesh: MeshHandle,
         modifier: ModifierSpec,
         quality: EvaluationQuality,
         maxTriangles: UInt64,
         sceneContext: ModifierSceneContext?,
+        resourceBroker: ResourceBroker,
+        priority: ResourcePriority,
+        documentID: DocumentID?,
         usedViewportReducedLevel: inout Bool
     ) -> StageOutcome {
         if mesh.isReadOnlyPreview {
@@ -491,6 +535,25 @@ public struct ModifierStackEvaluator: Sendable {
                 suggestedAction: "Repair or replace the base mesh before enabling modifiers."
             ))
         }
+
+        var scratch: ResourceLease?
+        defer { scratch?.release() }
+        func reserve(_ bytes: Int) -> StageOutcome? {
+            do {
+                scratch = try resourceBroker.acquire(ResourceRequest(cpuScratchBytes: bytes),
+                                                     priority: priority, documentID: documentID)
+                return nil
+            } catch {
+                return .failure(makeDiagnostic(
+                    modifier: modifier, code: "MODIFIER_RESOURCE_LIMIT",
+                    message: "Modifier '\(modifier.name)' stopped before expansion. \(error.localizedDescription)",
+                    suggestedAction: "Reduce upstream detail or modifier settings, or wait for pending jobs to finish.",
+                    rawDetails: "estimatedScratchBytes=\(bytes)"
+                ))
+            }
+        }
+        if let bytes = scratchEstimate(mesh: mesh, modifier: modifier, quality: quality, scene: sceneContext),
+           let failure = reserve(bytes) { return failure }
 
         switch modifier.kind {
         case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
@@ -511,6 +574,7 @@ public struct ModifierStackEvaluator: Sendable {
                     suggestedAction: "Reduce base mesh detail or disable Mirror '\(modifier.name)' to stay within the \(maxTriangles)-triangle limit."
                 ))
             }
+            if let failure = reserve(Int(clamping: preflight.estimatedBytes)) { return failure }
             switch mesh.applyMirror(
                 axis: axis,
                 weldCenter: weldCenter,
@@ -568,6 +632,7 @@ public struct ModifierStackEvaluator: Sendable {
                     suggestedAction: "Reduce Array count on '\(modifier.name)' or simplify upstream geometry."
                 ))
             }
+            if let failure = reserve(Int(clamping: preflight.estimatedBytes)) { return failure }
             switch mesh.applyArray(
                 count: UInt32(count),
                 offset: offset,
@@ -620,6 +685,7 @@ public struct ModifierStackEvaluator: Sendable {
                     suggestedAction: "Lower bevel segments or raise the angle threshold on '\(modifier.name)'."
                 ))
             }
+            if let failure = reserve(Int(clamping: preflight.estimatedBytes)) { return failure }
             switch mesh.applyBevel(
                 width: width,
                 segments: UInt32(segments),
@@ -659,6 +725,7 @@ public struct ModifierStackEvaluator: Sendable {
                     suggestedAction: "Simplify upstream geometry or disable Solidify '\(modifier.name)'."
                 ))
             }
+            if let failure = reserve(Int(clamping: preflight.estimatedBytes)) { return failure }
             switch mesh.applySolidify(
                 thickness: thickness,
                 offset: offset,
@@ -709,6 +776,7 @@ public struct ModifierStackEvaluator: Sendable {
             if effectiveLevels == 0 {
                 return .success(mesh: mesh, diagnostics: [])
             }
+            if let failure = reserve(Int(clamping: preflight.estimatedBytes)) { return failure }
             switch mesh.applySubdivide(
                 levels: UInt32(effectiveLevels),
                 preserveBoundaries: preserveBoundaries,

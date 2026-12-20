@@ -91,6 +91,8 @@ public struct PackageLoadResult: Sendable {
 public struct PackageWriteOptions: Sendable {
     /// When `true`, generates a distinct `DocumentID` while preserving all internal entity UUIDs (`DOC-01`).
     public var isSaveCopy: Bool
+    /// Only migration uses a semantic reopen and an exclusive final rename.
+    internal var isMigrationCopy: Bool = false
     /// Expected on-disk generation for conflict detection (`DOC-03`). Defaults to `snapshot.generation` if target exists.
     public var expectedGeneration: UInt64?
     /// Expected POSIX identity of target `manifest.json` captured at open or last save.
@@ -299,9 +301,9 @@ public enum PackageCodec {
               let requiredReader = SemanticVersion(parsing: minReaderStr) else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Missing or invalid 'minimumReaderVersion'.")
         }
-        let currentReader = SemanticVersion(parsing: PolyStorageModule.currentMinimumReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
+        let currentReader = SemanticVersion(parsing: PolyStorageModule.currentReaderVersion) ?? SemanticVersion(major: 1, minor: 0, patch: 0)
         if requiredReader > currentReader {
-            throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentMinimumReaderVersion)
+            throw StorageError.unsupportedMinimumReaderVersion(required: minReaderStr, current: PolyStorageModule.currentReaderVersion)
         }
 
         guard let featuresArr = dict["requiredFeatures"]?.arrayValue else {
@@ -317,6 +319,9 @@ public enum PackageCodec {
             if !PolyStorageModule.supportedRequiredFeatures.contains(f) {
                 unsupportedFeatures.append(f)
             }
+        }
+        guard Set(requiredFeatures).count == requiredFeatures.count else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Duplicate required feature.")
         }
         if !unsupportedFeatures.isEmpty {
             throw StorageError.unsupportedRequiredFeatures(unsupportedFeatures.sorted())
@@ -398,13 +403,19 @@ public enum PackageCodec {
 
         try PackagePathValidator.validateCaseFoldedUniqueness(rawPaths)
 
+        let inventoryLossless = invArr.allSatisfy { $0.objectValue?.count == 3 } && entries.allSatisfy { entry in
+            let path = entry.path
+            return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
+                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) ||
+                (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
+        }
         let lossless = captureUnknownKeys(
             from: dict,
             knownKeys: manifestKnownKeys,
             prefix: "manifest:",
             into: &unknownOptionalJSON,
             limits: limits
-        )
+        ) && inventoryLossless && minor <= PolyStorageModule.currentSchemaMinor
 
         let manifest = PackageManifest(
             format: format,
@@ -1297,7 +1308,7 @@ public enum PackageCodec {
 
     private static let sceneKnownKeys: Set<String> = [
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "cursor3D", "collections", "objects",
+        "rootCollectionID", "collections", "objects",
         "environment", "resources"
     ]
 
@@ -1314,7 +1325,7 @@ public enum PackageCodec {
     ]
 
     private static let environmentKnownKeys: Set<String> = [
-        "preset", "backgroundColor", "ambientColor", "ambientIntensity",
+        "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
         "postProcess"
@@ -1386,17 +1397,20 @@ public enum PackageCodec {
                 )
             }
 
+            var transform: [String: CanonicalJSONValue] = [
+                "translation": .vec3(o.transform.translation),
+                "rotation": .quat(o.transform.rotation),
+                "scale": .vec3(o.transform.scale)
+            ]
+            try mergeUnknownKeys(prefix: "scene.transform:\(oid.uuidString):", from: snapshot.unknownOptionalJSON,
+                                 into: &transform, limits: limits)
             var oObj: [String: CanonicalJSONValue] = [
                 "id": .string(o.id.uuidString),
                 "name": .string(o.name.isEmpty ? "Object" : o.name),
                 "collectionID": .string(o.collectionID.uuidString),
                 "parentID": o.parentID.map { .string($0.uuidString) } ?? .null,
                 "childOrder": .int64(Int64(o.childOrder)),
-                "transform": .object([
-                    "translation": .vec3(o.transform.translation),
-                    "rotation": .quat(o.transform.rotation),
-                    "scale": .vec3(o.transform.scale)
-                ]),
+                "transform": .object(transform),
                 "viewportVisible": .bool(o.viewportVisible),
                 "renderEnabled": .bool(o.renderVisible),
                 "locked": .bool(o.locked)
@@ -1556,6 +1570,8 @@ public enum PackageCodec {
             resourcesObj["skeletonIDs"] = .array(snapshot.skeletons.keys.sorted().map { .string($0.uuidString) })
         }
 
+        try mergeUnknownKeys(prefix: "scene.resources:", from: snapshot.unknownOptionalJSON,
+                             into: &resourcesObj, limits: limits)
         var sceneObj: [String: CanonicalJSONValue] = [
             "name": .string(snapshot.name.isEmpty ? "Untitled" : snapshot.name),
             "displayUnit": .string(snapshot.displayUnit.rawValue),
@@ -1761,6 +1777,10 @@ public enum PackageCodec {
                   let sVal = tfObj["scale"] else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Object \(oid.uuidString) missing valid 'transform'.")
             }
+            if !captureUnknownKeys(from: tfObj, knownKeys: ["translation", "rotation", "scale"],
+                                   prefix: "scene.transform:\(oid.uuidString):", into: &unknownOptionalJSON, limits: limits) {
+                lossless = false
+            }
             let translation = try tVal.asVec3(member: member, path: "$.objects[\(idx)].transform.translation")
             let rotation = try rVal.asQuat(member: member, path: "$.objects[\(idx)].transform.rotation")
             let scale = try sVal.asVec3(member: member, path: "$.objects[\(idx)].transform.scale")
@@ -1921,9 +1941,13 @@ public enum PackageCodec {
             var decodedConstraints: [ObjectConstraint] = []
             if let cArr = oObj["constraints"]?.arrayValue {
                 for cVal in cArr {
-                    if let c = decodeConstraint(cVal) {
-                        decodedConstraints.append(c)
+                    guard let c = decodeConstraint(cVal), let raw = cVal.objectValue,
+                          let known = encodeConstraint(c).objectValue else {
+                        lossless = false
+                        continue
                     }
+                    if !raw.keys.allSatisfy({ known[$0] != nil }) { lossless = false }
+                    decodedConstraints.append(c)
                 }
             }
 
@@ -1959,7 +1983,9 @@ public enum PackageCodec {
               let exposureStops = envObj["exposureStops"]?.doubleValue else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment' fields.")
         }
-        let preset = EnvironmentPreset(rawValue: presetStr) ?? .studio
+        let decodedPreset = EnvironmentPreset(rawValue: presetStr)
+        if decodedPreset == nil { lossless = false }
+        let preset = decodedPreset ?? .studio
         let bgColor = try bgVal.asVec3(member: member, path: "$.environment.backgroundColor")
         let ambientIntensity = envObj["ambientIntensity"]?.doubleValue ?? 0.35
         let studioOverride = envObj["studioPreviewOverride"]?.boolValue ?? false
@@ -2040,6 +2066,11 @@ public enum PackageCodec {
         var imageDescriptors: [ImageResourceDescriptor] = []
 
         if let resObj = dict["resources"]?.objectValue {
+            if !captureUnknownKeys(from: resObj,
+                                   knownKeys: ["meshIDs", "materialIDs", "clipIDs", "imageResources", "meshNames", "skeletonIDs"],
+                                   prefix: "scene.resources:", into: &unknownOptionalJSON, limits: limits) {
+                lossless = false
+            }
             if let arr = resObj["meshIDs"]?.arrayValue {
                 for v in arr {
                     guard let s = v.stringValue, let id = MeshID(uuidString: s) else {

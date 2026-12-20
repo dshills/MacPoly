@@ -388,7 +388,7 @@ cmd_ui() {
         -configuration Debug \
         -derivedDataPath "$DERIVED_DATA" \
         ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
-        -ApplePersistenceIgnoreState YES >"$ui_log" 2>&1
+        -destination 'platform=macOS,arch=arm64' >"$ui_log" 2>&1
     rc=$?
     set -e
 

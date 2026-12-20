@@ -69,7 +69,7 @@ public actor RenderJobQueue {
         backend: (any FrameRenderBackend)? = nil,
         backendProvider: (@Sendable () throws -> any FrameRenderBackend)? = nil,
         fileSystem: any StorageFileSystem = LocalFileSystem(),
-        evaluator: SceneEvaluator = SceneEvaluator(),
+        evaluator: SceneEvaluator = SceneEvaluator(priority: .background),
         maxConcurrentJobs: Int = 1
     ) {
         self.cachedBackend = backend
@@ -267,7 +267,7 @@ public actor RenderJobQueue {
             let fs = self.fileSystem
             let eval = self.evaluator
 
-            let workerTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let workerTask = Task.detached(priority: .utility) { [weak self] in
                 let finalProgress = RenderJobRunner.execute(
                     jobID: nextID,
                     request: request,

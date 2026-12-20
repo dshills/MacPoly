@@ -1326,3 +1326,79 @@ final class PolyJobsTests: XCTestCase {
         XCTAssertTrue(try tempFilesInDirectory(dir).isEmpty)
     }
 }
+
+extension PolyJobsTests {
+    func testBudgetRefusesBeforeRenderAndRechecksBeforePublishing() throws {
+        let dir = try makeTempDirectory()
+        let output = dir.appendingPathComponent("existing.png")
+        let marker = Data("keep me".utf8)
+        try marker.write(to: output)
+        let fixture = makeWindmillFixture(width: 64, height: 64)
+        let request = RenderJobRequest(snapshot: fixture.snapshot,
+                                       target: .singleFrame(frame: 0, outputURL: output),
+                                       collisionPolicy: .overwrite)
+        let backend = MockFrameRenderBackend()
+        var limits = ResourceRequest.systemLimits
+        limits.gpuResidencyBytes = 1
+        let small = SceneEvaluator(resourceBroker: ResourceBroker(limits: limits), priority: .background)
+        XCTAssertThrowsError(try RenderJobRunner.preflight(request: request, evaluator: small)) { error in
+            guard case RenderJobError.blockingEvaluationError(let diagnostics) = error else {
+                return XCTFail("Expected a resource error. Got \(error)")
+            }
+            XCTAssertEqual(diagnostics.first?.code, "RENDER_RESOURCE_LIMIT")
+        }
+        let broker = ResourceBroker()
+        let evaluator = SceneEvaluator(resourceBroker: broker, priority: .background)
+        let plan = try RenderJobRunner.preflight(request: request, evaluator: evaluator)
+        broker.setPressure(.critical)
+        let failed = RenderJobRunner.execute(jobID: RenderJobID(), request: request, preflight: plan,
+                                             backend: backend, evaluator: evaluator)
+        XCTAssertEqual(failed.diagnostics.last?.code, "RENDER_RESOURCE_LIMIT")
+        XCTAssertEqual(try Data(contentsOf: output), marker)
+        XCTAssertEqual(backend.renderedCallCount, 0)
+        XCTAssertEqual(broker.snapshot.usage.backgroundJobs, 0)
+    }
+
+    func testQueueHoldsGPUAndStagingLeasesOnlyWhileRunning() async throws {
+        let dir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 64, height: 64)
+        let request = RenderJobRequest(snapshot: fixture.snapshot,
+                                       target: .singleFrame(frame: 0, outputURL: dir.appendingPathComponent("ok.png")))
+        let broker = ResourceBroker()
+        let expected = try RenderJobRunner.resources(for: request, frames: 1)
+        let backend = MockFrameRenderBackend(onFrameRendered: { _, _ in
+            let active = broker.usage(for: fixture.snapshot.documentID)
+            XCTAssertEqual(active.backgroundJobs, 1)
+            XCTAssertEqual(active.gpuResidencyBytes, expected.gpuResidencyBytes)
+            XCTAssertEqual(active.cacheFileBytes, expected.cacheFileBytes)
+            XCTAssertEqual(active.cpuScratchBytes, expected.cpuScratchBytes)
+        })
+        let evaluator = SceneEvaluator(resourceBroker: broker, priority: .background)
+        let queue = RenderJobQueue(backend: backend, evaluator: evaluator)
+        let job = try await queue.submit(request)
+        let final = await queue.waitForJob(job)
+        XCTAssertEqual(final.state, .completed)
+        XCTAssertEqual(backend.renderedCallCount, 1)
+        XCTAssertEqual(broker.snapshot.highWater.backgroundJobs, 1)
+        let usage = broker.snapshot.usage
+        XCTAssertEqual(usage.backgroundJobs, 0)
+        XCTAssertEqual(usage.gpuResidencyBytes, 0)
+        XCTAssertEqual(usage.cacheFileBytes, 0)
+        XCTAssertEqual(usage.cpuScratchBytes, 0)
+    }
+
+    func testImpossibleFramePlanRejectedBeforeExpansion() throws {
+        let dir = try makeTempDirectory()
+        let fixture = makeWindmillFixture(width: 64, height: 64)
+        for last in [Int.max, Int.max - 1, 1_000_000_000] {
+            let request = RenderJobRequest(snapshot: fixture.snapshot,
+                                           target: .sequence(startFrame: 0, endFrame: last,
+                                                             outputDirectory: dir, filenamePrefix: "Frame"))
+            let broker = ResourceBroker(limits: .init(cpuScratchBytes: 1_000_000, backgroundJobs: 1))
+            let evaluator = SceneEvaluator(resourceBroker: broker, priority: .background)
+            XCTAssertThrowsError(try RenderJobRunner.preflight(request: request, evaluator: evaluator))
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [])
+    }
+}

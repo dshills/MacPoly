@@ -139,6 +139,9 @@ public final class MacPolyDocument: NSDocument {
 
         // Save always consumes the last committed revision and discloses excluded preview (UI-01 / DOC-03)
         let payload: WriteSnapshotPayload = try runOnMainActorSync {
+            if self.editorState.wasMigratedFromVersion != nil {
+                throw StorageError.readOnlyDocument(reason: "Use Save Migrated Copy to preserve the older package.")
+            }
             let committed = self.editorState.committedSnapshot
             let expGen: UInt64? = (isSaveCopy || isSaveAs || self.saveState.lastSavedGeneration == 0)
                 ? nil
@@ -199,8 +202,9 @@ public final class MacPolyDocument: NSDocument {
     @discardableResult
     public func runSaveCopyPanel() -> Bool {
         let panel = NSSavePanel()
-        panel.title = "Save Copy"
-        panel.prompt = "Save Copy"
+        let migrating = editorState.wasMigratedFromVersion != nil
+        panel.title = migrating ? "Save Migrated Copy" : "Save Copy"
+        panel.prompt = panel.title
         panel.allowedContentTypes = [Self.sceneUTType]
         panel.nameFieldStringValue = "\(editorState.committedSnapshot.name) Copy.macpoly"
         panel.canCreateDirectories = true
@@ -216,7 +220,11 @@ public final class MacPolyDocument: NSDocument {
             includeSavedAtTimestamp: true
         )
         do {
-            _ = try PackageWriter().write(snapshot: committed, to: destURL, options: options)
+            if migrating, let source = fileURL {
+                try PackageMigration.saveMigratedCopy(snapshot: committed, from: source, to: destURL, options: options)
+            } else {
+                _ = try PackageWriter().write(snapshot: committed, to: destURL, options: options)
+            }
             editorState.statusBannerMessage = "Saved copy to \(destURL.lastPathComponent)."
             return true
         } catch {
@@ -270,7 +278,7 @@ public final class MacPolyDocument: NSDocument {
     }
 
     public override func close() {
-        editorState.stopPlayback()
+        editorState.closeEvaluation()
         recoveryTimer?.invalidate()
         recoveryTimer = nil
 
@@ -392,7 +400,7 @@ public final class MacPolyDocument: NSDocument {
         wasMigratedFrom: String?,
         markDirty: Bool
     ) {
-        editorState.stopPlayback()
+        editorState.closeEvaluation()
         let freshState = DocumentEditorState(initialSnapshot: snapshot)
         freshState.wasMigratedFromVersion = wasMigratedFrom
         self.editorState = freshState

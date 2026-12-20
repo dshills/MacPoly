@@ -29,6 +29,38 @@ public struct PackageMigrationResult: Sendable {
 /// Pure, non-mutating in-memory migration pipeline (`DOC-02`, `T02`).
 /// Never modifies files on disk; callers present "Save Migrated Copy" first.
 public enum PackageMigration {
+    /// The original stays in place as the recoverable checkpoint until the new copy
+    /// has passed a complete semantic reopen and has been published atomically.
+    @discardableResult
+    public static func migrateCopy(
+        from source: URL, to destination: URL, fileSystem: any StorageFileSystem = LocalFileSystem(),
+        limits: StorageLimits = .default
+    ) throws -> PackageWriteResult {
+        let result = try PackageReader(fileSystem: fileSystem, limits: limits).read(at: source)
+        return try saveMigratedCopy(snapshot: result.snapshot, from: source, to: destination,
+                                    fileSystem: fileSystem, options: .init(limits: limits))
+    }
+
+    /// In an editor the committed snapshot can contain additional changes since migration.
+    @discardableResult
+    public static func saveMigratedCopy(
+        snapshot: DocumentSnapshot, from source: URL, to destination: URL,
+        fileSystem: any StorageFileSystem = LocalFileSystem(), options: PackageWriteOptions = .init()
+    ) throws -> PackageWriteResult {
+        let original = source.standardizedFileURL.resolvingSymlinksInPath()
+        let target = destination.standardizedFileURL.resolvingSymlinksInPath()
+        let originalPath = original.pathComponents.map(PackagePathValidator.caseFoldedKey)
+        let targetPath = target.pathComponents.map(PackagePathValidator.caseFoldedKey)
+        guard !targetPath.starts(with: originalPath),
+              !fileSystem.itemExists(at: destination) else {
+            throw StorageError.readOnlyDocument(reason: "Choose a new package outside the original.")
+        }
+        var options = options
+        options.isSaveCopy = true
+        options.isMigrationCopy = true
+        return try PackageWriter(fileSystem: fileSystem).write(snapshot: snapshot, to: destination, options: options)
+    }
+
     /// Returns `true` if `(major, minor)` requires migration before 1.0 decoding.
     public static func requiresMigration(major: Int, minor: Int) -> Bool {
         major == 0 && minor == 9

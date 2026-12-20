@@ -65,6 +65,21 @@ final class MacPolyUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testManageLinksInNewDocument() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["File"].click()
+        app.menuItems["Manage Image Links…"].click()
+        let pack = app.buttons["Pack All"]
+        XCTAssertTrue(pack.waitForExistence(timeout: 5))
+        XCTAssertFalse(pack.isEnabled)
+        XCTAssertFalse(app.buttons["Check Folder…"].isEnabled)
+        app.buttons["Done"].firstMatch.click()
+        XCTAssertTrue(pack.waitForNonExistence(timeout: 5))
+    }
+
     // MARK: - 1. Launch & Default Cube in Scene Tree
 
     @MainActor

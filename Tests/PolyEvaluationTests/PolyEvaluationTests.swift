@@ -1,9 +1,254 @@
 import XCTest
 import simd
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
 
 final class PolyEvaluationTests: XCTestCase {
+
+    // MARK: - Q06: Dependency invalidation and reference replay
+
+    func testQ06TenThousandSeededChangesMatchFullRebuild() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let meshID = try XCTUnwrap(cube.kind.meshData?.meshID)
+        let camera = try XCTUnwrap(scene.renderSettings.activeCameraID)
+        let root = SceneObject(name: "Parent", collectionID: scene.rootCollectionID, kind: .empty)
+        let linked = SceneObject(name: "Linked", collectionID: scene.rootCollectionID, kind: cube.kind,
+            constraints: [ObjectConstraint(influence: 0.5, kind: .copyLocation(
+                targetObjectID: cube.id, useX: true, useY: true, useZ: true, offset: SIMD3(3, 0, 0)))])
+        for object in [root, linked] {
+            scene.objects[object.id] = object
+            scene.objectOrder.insert(object.id, at: 0)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        scene.objects[cube.id]?.parentID = root.id
+        let history = TransactionHistory(initialSnapshot: scene, budgetBytes: 1 << 20)
+        let evaluator = SceneEvaluator(maxCacheBytes: 1 << 20, mode: .differential)
+        let cold = evaluator.evaluate(snapshot: scene)
+        XCTAssertEqual(cold.stats.meshEvaluations, 1)
+        XCTAssertTrue(cold.stats.replayDifferences.isEmpty)
+        var seed: UInt64 = 0xC0DE_600D
+        var edits = 0
+        for index in 0..<10_000 {
+            seed = 6364136223846793005 &* seed &+ 1442695040888963407
+            let value = Double(seed >> 32) / Double(UInt32.max)
+            let target = Transform(translation: SIMD3(value, value * 2, -value))
+            let action = seed >> 60
+            let command: DocumentCommand?
+            switch action {
+            case 0...2:
+                let id = action == 0 ? cube.id : linked.id
+                history.updateSelection(SelectionState(selectedObjectIDs: [id], activeObjectID: id))
+                command = nil
+            case 3...5:
+                command = .setTransform(objectID: camera, transform: target)
+            case 6...8:
+                command = .setTransform(objectID: root.id, transform: target)
+            case 9...11:
+                command = .setTransform(objectID: cube.id, transform: target)
+            case 12:
+                let mesh = try XCTUnwrap(history.currentSnapshot.meshes[meshID])
+                let edited = try mesh.applyTransform(Transform(translation: SIMD3(value - 0.5, 0, 0)).matrix).get().mesh
+                command = .replaceMesh(meshID: meshID, newMesh: edited, label: "Move linked vertices")
+                edits += 1
+            case 13 where history.canUndo:
+                _ = try history.undo().get()
+                command = nil
+            case 14 where history.canRedo:
+                _ = try history.redo().get()
+                command = nil
+            default:
+                let visible = try XCTUnwrap(history.currentSnapshot.objects[linked.id]?.viewportVisible)
+                command = .setVisibility(objectIDs: [linked.id], viewportVisible: !visible)
+            }
+            if let command {
+                guard history.commit(command: command).isCommitted else {
+                    return XCTFail("Commit rejected at step \(index)")
+                }
+            }
+            let packet = evaluator.evaluate(snapshot: history.currentSnapshot, selection: history.currentSelection,
+                                            changes: command == nil ? nil : history.lastChanges)
+            let stats = packet.stats
+            guard !packet.hasBlockingErrors, stats.replayDifferences.isEmpty else {
+                return XCTFail("Step \(index), seed \(seed): \(stats.replayDifferences) \(packet.diagnostics)")
+            }
+            if action <= 11 {
+                XCTAssertEqual(stats.meshEvaluations, 0)
+                XCTAssertEqual(stats.displayTriangulations, 0)
+                XCTAssertEqual(stats.allocatedDisplayBytes, 0)
+                let expected = action <= 2 ? 0 : action <= 5 ? 1 : action <= 8 ? 3 : 2
+                XCTAssertEqual(stats.transformEvaluations, expected)
+            } else if action == 12 {
+                XCTAssertTrue(stats.changeDomains.contains(.positions))
+                XCTAssertEqual(stats.changedObjects, 2)
+                XCTAssertEqual(stats.changedVertexSpan, 8)
+                XCTAssertEqual(stats.meshEvaluations, 1)
+                XCTAssertEqual(stats.displayTriangulations, 1)
+                XCTAssertEqual(stats.transformEvaluations, 0)
+                XCTAssertEqual(stats.meshCacheHits, 1)
+            }
+        }
+        XCTAssertGreaterThan(edits, 500)
+    }
+
+    func testQ06SameRevisionPreviewsPropagateTimeAndRecoverFromStaleCache() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        let parent = SceneObject(name: "Orbit", collectionID: scene.rootCollectionID, kind: .empty,
+            constraints: [ObjectConstraint(kind: .orbitAround(targetObjectID: nil, radius: 2,
+                speedDegreesPerSecond: 90, axis: .y, phaseDegrees: 0))])
+        scene.objects[parent.id] = parent
+        scene.objectOrder.append(parent.id)
+        scene.objects[cube]?.parentID = parent.id
+        let evaluator = SceneEvaluator(mode: .differential)
+        let first = evaluator.evaluate(snapshot: scene, frame: 0)
+        let later = evaluator.evaluate(snapshot: scene, frame: 24)
+        XCTAssertEqual(later.stats.transformEvaluations, 2)
+        XCTAssertTrue(later.stats.replayDifferences.isEmpty)
+        scene.objects[cube]?.transform.translation.x = 3
+        let preview = evaluator.evaluate(snapshot: scene, frame: 24)
+        XCTAssertEqual(first.documentRevision, preview.documentRevision)
+        XCTAssertTrue(preview.stats.replayDifferences.isEmpty)
+        XCTAssertEqual(preview.stats.transformEvaluations, 1)
+        XCTAssertEqual(evaluator.evaluate(snapshot: scene, frame: 24).stats.transformEvaluations, 0)
+
+        let reference = SceneEvaluator(mode: .reference)
+        let clean = reference.evaluate(snapshot: scene, frame: 24)
+        XCTAssertEqual(reference.cacheSummary().estimatedCacheBytes, 0)
+        XCTAssertEqual(clean.stats.transformCacheHits + clean.stats.meshCacheHits + clean.stats.displayCacheHits, 0)
+        let recovered = evaluator.verify(later, against: clean)
+        XCTAssertTrue(recovered.stats.replayDifferences.contains("pose"))
+        XCTAssertEqual(recovered.worldMatrices, clean.worldMatrices)
+        XCTAssertEqual(evaluator.cacheSummary().estimatedCacheBytes, 0)
+        XCTAssertTrue(evaluator.evaluate(snapshot: scene, frame: 24).differences(from: clean).isEmpty)
+    }
+
+    func testQ06TriangleBudgetCannotBeBypassedByCacheHit() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[cube]?.kind.meshData)
+        data.modifiers = [ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))]
+        scene.objects[cube]?.kind = .mesh(data)
+        let evaluator = SceneEvaluator(mode: .differential)
+        for budget in [48, 47, 48, 1, 48] {
+            let packet = evaluator.evaluate(snapshot: scene, quality: .full, maxTriangles: budget)
+            XCTAssertEqual(packet.hasBlockingErrors, budget < 48)
+            XCTAssertTrue(packet.stats.replayDifferences.isEmpty, "\(packet.stats.replayDifferences)")
+        }
+    }
+
+    func testQ06SingleFlightAcrossConcurrentRequests() async throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let evaluator = SceneEvaluator(maxConcurrentBranches: 2)
+        let packets = await withTaskGroup(of: RenderPacket.self) { group in
+            for frame in 0..<24 {
+                group.addTask { evaluator.evaluate(snapshot: scene, frame: frame) }
+            }
+            var results = [RenderPacket]()
+            for await packet in group { results.append(packet) }
+            return results
+        }
+        XCTAssertEqual(Set(packets.map(\.packetSerial)).count, 24)
+        XCTAssertEqual(packets.reduce(0) { $0 + $1.stats.meshEvaluations }, 1)
+        XCTAssertEqual(packets.reduce(0) { $0 + $1.stats.displayTriangulations }, 1)
+    }
+
+    @MainActor
+    func testQ06PreviewPublicationIsWindowScopedAndRejectsSupersededOrClosedJobs() async throws {
+        let shared = SceneEvaluator(maxConcurrentBranches: 2)
+        let a = ScenePreviewSession(evaluator: shared)
+        let b = ScenePreviewSession(evaluator: shared)
+        var first = DocumentSnapshot.makeDefault()
+        let second = DocumentSnapshot.makeDefault()
+        var published: [DocumentID: UInt64] = [:]
+        let oldest = a.submit(snapshot: first, frame: 0) { _ in XCTFail("Stale packet was published") }
+        first.revision += 1
+        let newer = a.submit(snapshot: first, frame: 1) { published[$0.documentID] = $0.documentRevision }
+        let other = b.submit(snapshot: second, frame: 2) { published[$0.documentID] = $0.documentRevision }
+        await oldest?.value
+        await newer?.value
+        await other?.value
+        XCTAssertEqual(published, [first.documentID: first.revision, second.documentID: second.revision])
+        let history = TransactionHistory(initialSnapshot: first)
+        let previous = a.submit(snapshot: first, frame: 3, history: history) { _ in XCTFail("Stale history packet") }
+        history.updateSelection(SelectionState())
+        await previous?.value
+        try history.beginPreview(label: "Move").get()
+        let objectID = try XCTUnwrap(first.objects.values.first { $0.kind.meshData != nil }?.id)
+        let transform = Transform(translation: SIMD3(7, 0, 0))
+        _ = try history.updatePreview(command: .setTransform(objectID: objectID, transform: transform)).get()
+        let provisional = a.submit(snapshot: history.effectiveSnapshot, frame: 3, history: history) {
+            published[$0.documentID] = $0.documentRevision
+            XCTAssertEqual($0.worldMatrices[objectID], transform.matrix)
+        }
+        await provisional?.value
+        XCTAssertEqual(published[first.documentID], history.effectiveSnapshot.revision)
+        history.cancelPreview()
+        let closing = a.submit(snapshot: first, frame: 3) { _ in XCTFail("Published after close") }
+        a.close()
+        await closing?.value
+        XCTAssertNil(a.submit(snapshot: first, frame: 4) { _ in XCTFail("Closed session accepted work") })
+        let last = b.submit(snapshot: second, frame: 5) { published[$0.documentID] = UInt64($0.evaluatedTick) }
+        await last?.value
+        XCTAssertEqual(published[second.documentID], UInt64(TimeClock.frameToTicks(frame: 5, fps: 24)))
+    }
+
+    func testQ06MorphReuseIgnoresCameraButInvalidatesForChangedDeltasAndWeights() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let camera = try XCTUnwrap(scene.renderSettings.activeCameraID)
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[cube]?.kind.meshData)
+        let vertex = try XCTUnwrap(scene.meshes[data.meshID]?.vertices.first?.id)
+        data.shapeKeys = [ShapeKey(name: "Stretch", weight: 0.4, vertexDeltas: [vertex: SIMD3(0, 0.5, 0)])]
+        scene.objects[cube]?.kind = .mesh(data)
+        let evaluator = SceneEvaluator(mode: .differential)
+        XCTAssertEqual(evaluator.evaluate(snapshot: scene).stats.deformationEvaluations, 1)
+        scene.objects[camera]?.transform.translation.x += 1
+        let warm = evaluator.evaluate(snapshot: scene)
+        XCTAssertTrue(warm.stats.replayDifferences.isEmpty)
+        XCTAssertEqual(warm.stats.deformationCacheHits, 1)
+        XCTAssertEqual(warm.stats.allocatedMeshBytes + warm.stats.allocatedDisplayBytes, 0)
+        for edit in 0...1 {
+            if edit == 0 { data.shapeKeys[0].weight = 0.9 }
+            else { data.shapeKeys[0].vertexDeltas[vertex] = SIMD3(0, 0.7, 0) }
+            scene.objects[cube]?.kind = .mesh(data)
+            let packet = evaluator.evaluate(snapshot: scene)
+            XCTAssertTrue(packet.stats.replayDifferences.isEmpty)
+            XCTAssertEqual(packet.stats.deformationEvaluations, 1)
+            XCTAssertEqual(packet.stats.meshEvaluations, 1)
+            XCTAssertEqual(packet.stats.displayTriangulations, 1)
+        }
+    }
+
+    func testQ06ResourceLeasesReleaseAndDeniedCacheUsesUncachedGeometry() {
+        let scene = DocumentSnapshot.makeDefault()
+        var limits = ResourceRequest.systemLimits
+        limits.cacheBytes = 1
+        let denied = ResourceBroker(limits: limits)
+        let noCache = SceneEvaluator(resourceBroker: denied)
+        let first = noCache.evaluate(snapshot: scene)
+        let second = noCache.evaluate(snapshot: scene)
+        XCTAssertTrue(first.differences(from: second).isEmpty)
+        XCTAssertEqual(second.stats.meshCacheHits + second.stats.displayCacheHits + second.stats.transformCacheHits, 0)
+        XCTAssertEqual(noCache.cacheSummary().estimatedCacheBytes, 0)
+        XCTAssertEqual(denied.snapshot.activeLeases, 0)
+        XCTAssertGreaterThan(denied.snapshot.refusals, 0)
+
+        let broker = ResourceBroker()
+        let cached = SceneEvaluator(resourceBroker: broker)
+        let warm = cached.evaluate(snapshot: scene)
+        XCTAssertGreaterThan(warm.stats.estimatedCacheBytes, 0)
+        XCTAssertEqual(warm.stats.estimatedCacheBytes, broker.usage(for: scene.documentID).cacheBytes)
+        broker.setPressure(.critical)
+        let reduced = cached.evaluate(snapshot: scene)
+        XCTAssertTrue(warm.differences(from: reduced).isEmpty)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        broker.setPressure(.normal)
+        _ = cached.evaluate(snapshot: scene)
+        XCTAssertGreaterThan(broker.snapshot.activeLeases, 0)
+        cached.clearCaches()
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
 
     // MARK: - Q03: Evaluated world transforms
 

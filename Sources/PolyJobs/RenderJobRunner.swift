@@ -80,6 +80,34 @@ public struct RenderPreflightSummary: Sendable, Equatable {
 public enum RenderJobRunner {
     public static let manifestReserveBytes: Int64 = 65_536
 
+    /// One active frame at a time. Reserve room for the frame plan and manifest metadata,
+    /// CPU readback and encoding, GPU color/depth/resolve attachments and sibling staging.
+    /// Final PNG output is separately checked against the actual volume's free space.
+    static func resources(for request: RenderJobRequest, frames: Int) throws -> ResourceRequest {
+        let settings = request.settings
+        let range = RenderSettings.minDimension...RenderSettings.maxDimension
+        guard range.contains(settings.width), range.contains(settings.height),
+              [1, 4].contains(settings.samplesPerPixel) else {
+            throw RenderJobError.invalidDimensions("Cannot estimate render attachments for invalid dimensions or sampling.")
+        }
+        let pixels = settings.width * settings.height
+        let cpuFrame = 16 * pixels
+        let staging = 8 * pixels + Int(manifestReserveBytes)
+        guard frames > 0, frames <= (Int.max - cpuFrame - staging) / 1024,
+              Int64(frames) <= (Int64.max - manifestReserveBytes) / estimatePNGBytes(width: settings.width, height: settings.height) else {
+            throw RenderJobError.invalidFrameRange("Render sequence is too long. Split it into shorter frame ranges.")
+        }
+        return ResourceRequest(cpuScratchBytes: cpuFrame + frames * 1024,
+                               gpuResidencyBytes: pixels * (16 * settings.samplesPerPixel + 8),
+                               cacheFileBytes: staging + frames * 1024, backgroundJobs: 1)
+    }
+
+    private static func resourceDiagnostic(_ error: Error) -> DiagnosticItem {
+        DiagnosticItem(code: "RENDER_RESOURCE_LIMIT", severity: .error,
+                       message: error.localizedDescription,
+                       suggestedAction: "Reduce resolution or the frame range, or wait for active jobs to finish.")
+    }
+
     // MARK: - Preflight Validation
 
     /// Validates dimensions, sampling, frame range, camera, clip, assets, first-frame evaluation,
@@ -87,7 +115,7 @@ public enum RenderJobRunner {
     public static func preflight(
         request: RenderJobRequest,
         fileSystem: any StorageFileSystem = LocalFileSystem(),
-        evaluator: SceneEvaluator = SceneEvaluator()
+        evaluator: SceneEvaluator = SceneEvaluator(priority: .background)
     ) throws -> RenderPreflightSummary {
         let snapshot = request.snapshot
         let settings = request.settings
@@ -135,7 +163,20 @@ public enum RenderJobRunner {
             startFrame = start
             endFrame = end
         }
+        guard endFrame <= Int(Int64.max / TimeClock.ticksPerSecond) else {
+            throw RenderJobError.invalidFrameRange("Render frame is outside the supported tick range.")
+        }
         let totalFrames = endFrame - startFrame + 1
+        let budget = try resources(for: request, frames: totalFrames)
+        let plan: ResourceLease
+        do {
+            try evaluator.resourceBroker.checkCapacity(budget, priority: .background, documentID: snapshot.documentID)
+            plan = try evaluator.resourceBroker.acquire(ResourceRequest(cpuScratchBytes: totalFrames * 1024),
+                                                         priority: .background, documentID: snapshot.documentID)
+        } catch {
+            throw RenderJobError.blockingEvaluationError([resourceDiagnostic(error)])
+        }
+        defer { plan.release() }
 
         // 3. Validate active camera exists
         let resolvedCameraID: ObjectID
@@ -385,7 +426,7 @@ public enum RenderJobRunner {
         preflight: RenderPreflightSummary,
         backend: any FrameRenderBackend,
         fileSystem: any StorageFileSystem = LocalFileSystem(),
-        evaluator: SceneEvaluator = SceneEvaluator(),
+        evaluator: SceneEvaluator = SceneEvaluator(priority: .background),
         cancellationToken: RenderCancellationToken = RenderCancellationToken(),
         onProgress: (@Sendable (RenderJobProgress) -> Void)? = nil
     ) -> RenderJobProgress {
@@ -470,6 +511,21 @@ public enum RenderJobRunner {
         func checkCancelled() -> Bool {
             cancellationToken.isCancelled || Task.isCancelled
         }
+
+        // Admission is repeated here because other queues may have started jobs between preflight
+        // and dispatch. Hold this lease until all readback, staging and manifest work has finished.
+        let lease: ResourceLease
+        do {
+            let budget = try resources(for: request, frames: totalFrames)
+            lease = try evaluator.resourceBroker.acquire(budget, priority: .background,
+                                                         documentID: request.snapshot.documentID)
+        } catch {
+            diagnostics.append(resourceDiagnostic(error))
+            let failed = makeProgress(state: .failed(error.localizedDescription), errorMessage: error.localizedDescription)
+            onProgress?(failed)
+            return failed
+        }
+        defer { lease.release() }
 
         // Ensure output directory exists in case caller invoked execute directly
         if !fileSystem.itemExists(at: request.target.outputDirectory) {

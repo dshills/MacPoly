@@ -571,6 +571,171 @@ final class PolyStorageTests: XCTestCase {
         XCTAssertEqual(result.snapshot.renderSettings.width, 1280)
         XCTAssertEqual(result.snapshot.renderSettings.samplesPerPixel, 1)
         XCTAssertEqual(result.snapshot.clips[clipID]?.tracks.first?.keyframes.last?.tick, 27_720_000)
+        let destination = tempRoot.appendingPathComponent("Migrated.macpoly")
+        XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: pkgURL))
+        XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: pkgURL.appendingPathComponent("Nested.macpoly")))
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: result.snapshot, to: pkgURL))
+        _ = try PackageMigration.migrateCopy(from: pkgURL, to: destination)
+        let migrated = try PackageReader().read(at: destination)
+        XCTAssertFalse(migrated.wasMigrated)
+        XCTAssertEqual(migrated.snapshot.semanticHash(), result.snapshot.semanticHash())
+        XCTAssertNotEqual(migrated.snapshot.documentID, result.snapshot.documentID)
+        XCTAssertEqual(try Data(contentsOf: manifestURL), beforeManifestBytes)
+    }
+
+    func testQ05OpaqueNestedSceneMetadataSurvivesButUnknownConstraintIsProtected() throws {
+        let source = tempRoot.appendingPathComponent("Nested.macpoly")
+        let scene = makeRichSnapshot()
+        _ = try PackageWriter().write(snapshot: scene, to: source)
+        let url = source.appendingPathComponent("scene.json")
+        var content = try CanonicalJSONParser.parseObject(data: Data(contentsOf: url))
+        var objects = try XCTUnwrap(content["objects"]?.arrayValue)
+        var object = try XCTUnwrap(objects.first?.objectValue)
+        let id = try XCTUnwrap(object["id"]?.stringValue)
+        var transform = try XCTUnwrap(object["transform"]?.objectValue)
+        transform["futurePivot"] = .array([.int64(4), .int64(3), .int64(2)])
+        object["transform"] = .object(transform)
+        let path: CanonicalJSONValue = .object(["documentID": .string(scene.documentID.uuidString),
+            "kind": .string("object"), "entityID": .string(id), "property": .string("transform.translation")])
+        content["featureDescriptors"] = .object(["actions": .array([.object([
+            "id": .string(UUID().uuidString), "version": .int64(1), "targets": .array([path])
+        ])])])
+        func replaceScene() throws {
+            objects[0] = .object(object)
+            content["objects"] = .array(objects)
+            let data = try CanonicalJSONEncoder.encode(.object(content))
+            try data.write(to: url)
+            try updateManifestInventory(at: source, updatedMember: "scene.json", newData: data)
+        }
+        try replaceScene()
+        let copy = tempRoot.appendingPathComponent("Metadata.macpoly")
+        try PackageMigration.migrateCopy(from: source, to: copy)
+        let loaded = try PackageReader().read(at: copy)
+        XCTAssertNotNil(loaded.snapshot.unknownOptionalJSON["scene.transform:\(id):futurePivot"])
+        XCTAssertNotNil(loaded.snapshot.unknownOptionalJSON["scene:featureDescriptors"])
+        object["constraints"] = .array([.object(["kind": .string("futureSolve")])])
+        try replaceScene()
+        XCTAssertTrue(try PackageReader().read(at: source).snapshot.isReadOnly)
+    }
+
+    func testQ05PreserveOrProtectUnknownFields() throws {
+        let source = tempRoot.appendingPathComponent("Forward.macpoly")
+        _ = try PackageWriter().write(snapshot: .makeEmpty(), to: source)
+        let header = source.appendingPathComponent("manifest.json")
+        var manifest = try CanonicalJSONParser.parseObject(data: Data(contentsOf: header))
+        manifest["futureSetting"] = .object(["mode": .string("future")])
+        try CanonicalJSONEncoder.encode(.object(manifest)).write(to: header)
+        let copy = tempRoot.appendingPathComponent("Preserved.macpoly")
+        _ = try PackageMigration.migrateCopy(from: source, to: copy)
+        let reopened = try PackageReader().read(at: copy)
+        XCTAssertNotNil(reopened.snapshot.unknownOptionalJSON["manifest:futureSetting"])
+
+        var entries = try XCTUnwrap(manifest["inventory"]?.arrayValue)
+        var entry = try XCTUnwrap(entries.first?.objectValue)
+        entry["futureEncoding"] = .string("opaque")
+        entries[0] = .object(entry)
+        manifest["inventory"] = .array(entries)
+        let protected = try CanonicalJSONEncoder.encode(.object(manifest))
+        try protected.write(to: header)
+        let future = try PackageReader().read(at: source)
+        XCTAssertTrue(future.snapshot.isReadOnly)
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: future.snapshot, to: source))
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: future.snapshot, to: source, options: .init(isSaveCopy: true)))
+        XCTAssertThrowsError(try PackageMigration.migrateCopy(from: source, to: tempRoot.appendingPathComponent("Lossy.macpoly")))
+        XCTAssertEqual(try Data(contentsOf: header), protected)
+        manifest["requiredFeatures"] = .array([.string("future.deformation")])
+        let unsupported = try CanonicalJSONEncoder.encode(.object(manifest))
+        try unsupported.write(to: header)
+        XCTAssertThrowsError(try PackageMigration.migrateCopy(from: source, to: tempRoot.appendingPathComponent("Unknown.macpoly")))
+        XCTAssertEqual(try Data(contentsOf: header), unsupported)
+    }
+
+    func testQ05LinkedImagesRemainPortableOfflineAndRecoverable() async throws {
+        var scene = makeRichSnapshot()
+        let skeleton = SkeletonResource(name: "Rest rig")
+        scene.skeletons[skeleton.id] = skeleton
+        let image = try XCTUnwrap(scene.images.values.first)
+        let path = "original.png"
+        let file = tempRoot.appendingPathComponent(path)
+        try image.encodedBytes.write(to: file)
+        XCTAssertThrowsError(try PackageLinks.relink(&scene, imageID: image.id, path: "../original.png", authorizedRoot: tempRoot))
+        let alias = tempRoot.appendingPathComponent("alias")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: file)
+        XCTAssertThrowsError(try PackageLinks.relink(&scene, imageID: image.id, path: "alias", authorizedRoot: tempRoot))
+        try PackageLinks.relink(&scene, imageID: image.id, path: path, authorizedRoot: tempRoot)
+        let source = try XCTUnwrap(PackageLinks.inventory(in: scene).first)
+        XCTAssertEqual(try PackageLinks.status(of: source, in: scene, authorizedRoot: tempRoot), .available)
+        let url = tempRoot.appendingPathComponent("Linked.macpoly")
+        let write = try PackageWriter().write(snapshot: scene, to: url)
+        XCTAssertEqual(write.manifest.requiredFeatures, ["linked-images.v1"])
+        XCTAssertEqual(write.manifest.minimumReaderVersion, "1.1.0")
+
+        try Data("replacement".utf8).write(to: file)
+        XCTAssertEqual(try PackageLinks.status(of: source, in: scene, authorizedRoot: tempRoot), .changed)
+        XCTAssertThrowsError(try PackageLinks.relink(&scene, imageID: image.id, path: path, authorizedRoot: tempRoot))
+        try FileManager.default.removeItem(at: file)
+        let reopened = try PackageReader().read(at: url)
+        XCTAssertEqual(try PackageLinks.status(of: source, in: reopened.snapshot, authorizedRoot: tempRoot), .offline)
+        XCTAssertEqual(reopened.snapshot.semanticHash(), scene.semanticHash())
+
+        let manager = RecoveryManager(baseDirectory: tempRoot.appendingPathComponent("Recovery"))
+        _ = try await manager.writeCheckpoint(for: reopened.snapshot, isUntitled: true)
+        let recoverables = try await manager.discoverRecoverableDocuments()
+        let recovered = try await manager.openRecoveredCopy(from: XCTUnwrap(recoverables.first))
+        XCTAssertEqual(recovered.snapshot.skeletons[skeleton.id]?.name, "Rest rig")
+        XCTAssertEqual(try PackageLinks.inventory(in: recovered.snapshot), [source])
+
+        var local = reopened.snapshot
+        try PackageLinks.makeLocal(&local, imageID: image.id)
+        XCTAssertTrue(try PackageLinks.inventory(in: local).isEmpty)
+        let history = TransactionHistory(initialSnapshot: local)
+        XCTAssertTrue(history.commit(command: try PackageLinks.command(for: scene)).isCommitted)
+        XCTAssertEqual(try PackageLinks.inventory(in: history.currentSnapshot), [source])
+        XCTAssertTrue(history.lastChanges?.domains.contains(.externalInputs) == true)
+        _ = try history.undo().get()
+        XCTAssertTrue(try PackageLinks.inventory(in: history.currentSnapshot).isEmpty)
+        _ = try history.redo().get()
+        XCTAssertEqual(try PackageLinks.inventory(in: history.currentSnapshot), [source])
+        try PackageLinks.pack(&scene)
+        XCTAssertEqual(local.semanticHash(), scene.semanticHash())
+        let portable = try PackageWriter().write(snapshot: local, to: tempRoot.appendingPathComponent("Packed.macpoly"))
+        XCTAssertEqual(portable.manifest.requiredFeatures, [])
+        XCTAssertEqual(portable.manifest.minimumReaderVersion, "1.0.0")
+        XCTAssertEqual(local.images[image.id]?.encodedBytes, image.encodedBytes)
+
+        let header = url.appendingPathComponent("manifest.json")
+        var manifest = try CanonicalJSONParser.parseObject(data: Data(contentsOf: header))
+        manifest["minimumReaderVersion"] = .string("1.0.0")
+        try CanonicalJSONEncoder.encode(.object(manifest)).write(to: header)
+        XCTAssertThrowsError(try PackageReader().read(at: url))
+        manifest["requiredFeatures"] = .array([])
+        try CanonicalJSONEncoder.encode(.object(manifest)).write(to: header)
+        XCTAssertThrowsError(try PackageReader().read(at: url))
+    }
+
+    func testQ05InterruptedMigrationPreservesSourceAtEveryWriteStage() throws {
+        let source = tempRoot.appendingPathComponent("Source.macpoly")
+        let scene = makeRichSnapshot()
+        let manifest = try PackageWriter().write(snapshot: scene, to: source).manifest
+        let header = try Data(contentsOf: source.appendingPathComponent("manifest.json"))
+        let faults: [StorageFault] = [.diskFull, .failBeforeStaging, .failMidMember(pathSubstring: "scene.json"),
+            .diskFullOnWrite(pathSubstring: "manifest.json"), .diskFullOnSync(pathSubstring: "scene.json"),
+            .diskFullOnSync(pathSubstring: "manifest.json"), .diskFullOnPublish, .failBeforeReplacement,
+            .failAfterReplacement] + manifest.inventory.map { .diskFullOnWrite(pathSubstring: $0.path) }
+        for (index, fault) in faults.enumerated() {
+            let dest = tempRoot.appendingPathComponent("Copy-\(index).macpoly")
+            let fs = FaultInjectingFileSystem(base: LocalFileSystem(), faults: [fault])
+            XCTAssertThrowsError(try PackageMigration.migrateCopy(from: source, to: dest, fileSystem: fs))
+            XCTAssertTrue(fs.recordedTriggeredFaults.contains(fault), "\(fault)")
+            XCTAssertEqual(try Data(contentsOf: source.appendingPathComponent("manifest.json")), header)
+            XCTAssertEqual(try PackageReader().read(at: source).snapshot.semanticHash(), scene.semanticHash())
+            XCTAssertTrue(stagingDirectories(in: tempRoot).isEmpty)
+            if fault == .failAfterReplacement {
+                XCTAssertEqual(try PackageReader().read(at: dest).snapshot.semanticHash(), scene.semanticHash())
+            } else {
+                XCTAssertFalse(FileManager.default.fileExists(atPath: dest.path))
+            }
+        }
     }
 
     // MARK: - T02: Unknown Optional Fields Preservation
@@ -634,7 +799,7 @@ final class PolyStorageTests: XCTestCase {
         try minReaderBytes.write(to: manifestURL)
 
         XCTAssertThrowsError(try PackageReader().read(at: pkgURL)) { error in
-            XCTAssertEqual(error as? StorageError, .unsupportedMinimumReaderVersion(required: "2.5.0", current: "1.0.0"))
+            XCTAssertEqual(error as? StorageError, .unsupportedMinimumReaderVersion(required: "2.5.0", current: "1.1.0"))
         }
         XCTAssertEqual(try Data(contentsOf: manifestURL), minReaderBytes)
 

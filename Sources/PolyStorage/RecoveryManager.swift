@@ -416,6 +416,10 @@ private enum RecoveryIO {
         fileSystem: any StorageFileSystem,
         limits: StorageLimits
     ) throws -> RecoveryCheckpointSummary {
+        guard !snapshot.isReadOnly else {
+            throw StorageError.readOnlyDocument(reason: "Cannot create a lossy checkpoint from unsupported fields.")
+        }
+        let requirements = try PackageFeature.requirements(for: snapshot, limits: limits)
         let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
         let docDir = baseDirectory
             .appendingPathComponent("documents", isDirectory: true)
@@ -514,6 +518,11 @@ private enum RecoveryIO {
             )
         }
 
+        for (id, skeleton) in snapshot.skeletons {
+            localMembers["skeletons/\(id.uuidString).json"] = try PackageCodec.encodeSkeleton(
+                skeleton, unknownOptionalJSON: snapshot.unknownOptionalJSON, limits: limits)
+        }
+
         let sortedPaths = localMembers.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
         var inventory: [InventoryEntry] = []
         inventory.reserveCapacity(sortedPaths.count)
@@ -528,6 +537,8 @@ private enum RecoveryIO {
 
         let now = Date()
         let manifest = PackageManifest(
+            minimumReaderVersion: requirements.minimumReader,
+            requiredFeatures: requirements.features,
             documentID: snapshot.documentID,
             generation: max(1, snapshot.generation),
             inventory: inventory
@@ -862,6 +873,16 @@ private enum RecoveryIO {
             clips[clipID] = clip
         }
 
+        var skeletons: [SkeletonID: SkeletonResource] = [:]
+        for path in jsonMembers.keys.sorted() where path.hasPrefix("skeletons/") && path.hasSuffix(".json") {
+            let stem = String(path.dropFirst("skeletons/".count).dropLast(".json".count))
+            guard let id = SkeletonID(uuidString: stem) else { throw StorageError.invalidPath(path: path, reason: "Invalid skeleton ID.") }
+            let (skeleton, preserved) = try PackageCodec.decodeSkeleton(
+                from: jsonMembers[path]!, expectedID: id, unknownOptionalJSON: &unknownOptionalJSON, limits: limits)
+            skeletons[id] = skeleton
+            lossless = lossless && preserved
+        }
+
         // Load deduplicated image blobs from Recovery/blobs/
         var allDescriptors = descriptorsByID
         for (id, desc) in discoveredImages where allDescriptors[id] == nil {
@@ -931,6 +952,7 @@ private enum RecoveryIO {
             materials: materials,
             images: images,
             clips: clips,
+            skeletons: skeletons,
             environment: decodedScene.environment,
             renderSettings: renderSettings,
             unknownOptionalJSON: unknownOptionalJSON,
@@ -938,6 +960,7 @@ private enum RecoveryIO {
             repairIssues: repairIssues
         )
 
+        try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
         var diagnostics = repairIssues
         if info.fellBackFromCorruptCheckpoint {
             diagnostics.append(DiagnosticItem(

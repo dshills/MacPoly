@@ -6,6 +6,19 @@ import PolyCore
 
 /// Telemetry counters for a single scene evaluation and current cache residency.
 public struct EvaluationStats: Sendable, Equatable {
+    /// Optional authored transaction metadata. These fields never determine cache validity.
+    public var changeDomains: Set<ChangeDomain> = []
+    public var changedObjects = 0
+    public var changedVertexSpan = 0
+    public var transformEvaluations = 0
+    public var deformationEvaluations = 0
+    public var deformationCacheHits = 0
+    public var transformCacheHits = 0
+    public var scheduledBranches = 0
+    public var queueWaitMilliseconds = 0.0
+    public var allocatedMeshBytes = 0
+    public var allocatedDisplayBytes = 0
+    public var replayDifferences: [String] = []
     public var meshEvaluations: Int
     public var meshCacheHits: Int
     public var displayTriangulations: Int
@@ -265,7 +278,7 @@ public struct EvaluatedRenderMesh: Sendable {
 }
 
 /// Drawable and exportable mesh instance referencing a shared entry in `RenderPacket.meshes`.
-public struct RenderInstance: Sendable {
+public struct RenderInstance: Sendable, Equatable {
     public let objectID: ObjectID
     /// Compact 1-based per-packet pick identifier (`0` reserved for background).
     public let pickID: UInt32
@@ -445,7 +458,7 @@ public struct RenderPacket: Sendable {
     public let sceneBounds: BoundingBox3d
     public let hasBlockingErrors: Bool
     public let diagnostics: [DiagnosticItem]
-    public let stats: EvaluationStats
+    public internal(set) var stats: EvaluationStats
     /// All objects after constraint evaluation, including non-renderable parents and targets.
     public let worldMatrices: [ObjectID: simd_double4x4]
     /// Sampled animation channels before world constraints and IK, for authoring.

@@ -142,6 +142,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         state.activeExchangeSheet = .exportUSDZ(currentPose: false)
     }
 
+    @objc public func manageImageLinksAction(_ sender: Any?) {
+        state.showImageLinks = true
+    }
+
     @objc public func exportCurrentPoseUSDZAction(_ sender: Any?) {
         state.activeExchangeSheet = .exportUSDZ(currentPose: true)
     }

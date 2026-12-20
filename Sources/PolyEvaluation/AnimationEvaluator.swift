@@ -1014,22 +1014,43 @@ public extension AnimationEvaluator {
     static func evaluatedWorldMatrices(
         snapshot: DocumentSnapshot, pose: EvaluatedPose
     ) throws -> [ObjectID: simd_double4x4] {
-        try ConstraintEvaluator.resolve(snapshot: snapshot, pose: pose)
+        try ConstraintEvaluator.resolve(snapshot: snapshot, pose: pose, previous: nil).matrices
     }
 }
 
-private enum ConstraintEvaluator {
+/// In-memory only. A revision is not a content identity: two windows can preview different
+/// values at the same revision. Always compare actual sampled inputs before reusing a node.
+struct TransformPlan: Sendable {
+    struct Input: Equatable, Sendable {
+        let local: Transform
+        let parent: ObjectID?
+        let constraints: [ObjectConstraint]
+        let time: Int64?
+    }
+
+    let documentID: DocumentID
+    var inputs: [ObjectID: Input] = [:]
+    var matrices: [ObjectID: simd_double4x4] = [:]
+    var signs: [ObjectID: SIMD3<Double>] = [:]
+    var recomputed = 0
+    var estimatedBytes = 0
+}
+
+enum ConstraintEvaluator {
     private enum Step {
         case visit(ObjectID)
-        case solve(ObjectID)
+        case solve(ObjectID, dependencies: [ObjectID], temporal: Bool)
     }
 
     /// Parent first, then targets in stack order, then the object. An explicit stack
     /// permits deep chains without growing the process call stack.
-    static func resolve(snapshot: DocumentSnapshot, pose: EvaluatedPose) throws -> [ObjectID: simd_double4x4] {
-        var resolved: [ObjectID: simd_double4x4] = [:]
-        resolved.reserveCapacity(snapshot.objects.count)
-        var scaleSigns: [ObjectID: SIMD3<Double>] = [:]
+    static func resolve(
+        snapshot: DocumentSnapshot, pose: EvaluatedPose, previous: TransformPlan?
+    ) throws -> TransformPlan {
+        let reusable = previous?.documentID == snapshot.documentID ? previous : nil
+        var plan = TransformPlan(documentID: snapshot.documentID)
+        plan.matrices.reserveCapacity(snapshot.objects.count)
+        var changed: Set<ObjectID> = []
         var path: [ObjectID] = []
         var visiting: [ObjectID: Int] = [:]
         var pending: [Step] = []
@@ -1040,7 +1061,7 @@ private enum ConstraintEvaluator {
             while let step = pending.popLast() {
                 switch step {
                 case .visit(let id):
-                    if resolved[id] != nil { continue }
+                    if plan.matrices[id] != nil { continue }
                     if let first = visiting[id] {
                         let cycle = (Array(path[first...]) + [id]).map { node in
                             "\(snapshot.objects[node]?.name ?? "?") [\(node.uuidString)]"
@@ -1053,8 +1074,10 @@ private enum ConstraintEvaluator {
                     }
                     visiting[id] = path.count
                     path.append(id)
-                    pending.append(.solve(id))
-                    for c in obj.constraints.reversed() where c.enabled && c.influence != 0 {
+                    var dependencies: [ObjectID] = []
+                    var temporal = false
+                    if let parent = obj.parentID { dependencies.append(parent) }
+                    for c in obj.constraints where c.enabled && c.influence != 0 {
                         guard c.influence.isFinite && (0...1).contains(c.influence) else {
                             throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id, "Invalid influence on '\(c.name)'.")
                         }
@@ -1065,30 +1088,54 @@ private enum ConstraintEvaluator {
                                 throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", id,
                                     "Constraint '\(c.name)' on '\(obj.name)' requires a target.")
                             }
-                            pending.append(.visit(target))
+                            dependencies.append(target)
                         case .orbitAround(let target, _, _, _, _):
-                            if let target { pending.append(.visit(target)) }
-                        case .limitLocation, .limitRotation, .followPath:
+                            temporal = true
+                            if let target { dependencies.append(target) }
+                        case .followPath:
+                            temporal = true
+                        case .limitLocation, .limitRotation:
                             break
                         }
                     }
-                    if let parent = obj.parentID { pending.append(.visit(parent)) }
+                    pending.append(.solve(id, dependencies: dependencies, temporal: temporal))
+                    for dependency in dependencies.reversed() { pending.append(.visit(dependency)) }
 
-                case .solve(let id):
+                case .solve(let id, let dependencies, let temporal):
                     visiting[id] = nil
                     path.removeLast()
                     let obj = snapshot.objects[id]!
                     let local = pose.objectTransforms[id] ?? obj.transform
+                    if previous != nil {
+                        let input = TransformPlan.Input(local: local, parent: obj.parentID,
+                            constraints: obj.constraints, time: temporal ? pose.evaluatedTick : nil)
+                        plan.inputs[id] = input
+                        plan.estimatedBytes += 512 + obj.constraints.count * MemoryLayout<ObjectConstraint>.stride
+                        for constraint in obj.constraints {
+                            if case .followPath(let points, _, _, _, _) = constraint.kind {
+                                plan.estimatedBytes += points.count * MemoryLayout<SIMD3<Double>>.stride
+                            }
+                        }
+                        if let reusable, reusable.inputs[id] == input,
+                           !dependencies.contains(where: changed.contains),
+                           let matrix = reusable.matrices[id], let signs = reusable.signs[id] {
+                            plan.matrices[id] = matrix
+                            plan.signs[id] = signs
+                            continue
+                        }
+                        changed.insert(id)
+                    }
+                    plan.recomputed += 1
                     var matrix = local.matrix
                     var signs = axisSigns(local.scale)
                     if let parent = obj.parentID {
-                        matrix = resolved[parent]! * matrix
-                        signs *= scaleSigns[parent]!
+                        matrix = plan.matrices[parent]! * matrix
+                        signs *= plan.signs[parent]!
                     }
                     if !obj.constraints.isEmpty {
                         do {
-                            matrix = try apply(obj, currentWorld: matrix, worldMatrices: resolved,
-                                timeSeconds: seconds, scaleSigns: scaleSigns, signs: &signs)
+                            matrix = try apply(obj, currentWorld: matrix, worldMatrices: plan.matrices,
+                                timeSeconds: seconds, scaleSigns: plan.signs, signs: &signs)
                         } catch {
                             throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id,
                                 "Cannot solve constraints on '\(obj.name)': \(error.localizedDescription)")
@@ -1097,19 +1144,19 @@ private enum ConstraintEvaluator {
                     guard matrix.isFinite, local.isValid else {
                         throw WorldEvaluationError("EVAL_INVALID_CONSTRAINT", id, "Invalid transform on '\(obj.name)'.")
                     }
-                    resolved[id] = matrix
-                    scaleSigns[id] = signs
+                    plan.matrices[id] = matrix
+                    plan.signs[id] = signs
                 }
             }
         }
 
-        for id in snapshot.objectOrder where snapshot.objects[id] != nil && resolved[id] == nil {
+        for id in snapshot.objectOrder where snapshot.objects[id] != nil && plan.matrices[id] == nil {
             try visit(id)
         }
-        if resolved.count < snapshot.objects.count {
-            for id in snapshot.objects.keys.sorted() where resolved[id] == nil { try visit(id) }
+        if plan.matrices.count < snapshot.objects.count {
+            for id in snapshot.objects.keys.sorted() where plan.matrices[id] == nil { try visit(id) }
         }
-        return resolved
+        return plan
     }
 
     private static func axisSigns(_ scale: SIMD3<Double>) -> SIMD3<Double> {

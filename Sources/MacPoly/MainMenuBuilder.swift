@@ -106,6 +106,7 @@ public enum MainMenuBuilder {
         menu.addItem(saveCopy)
 
         menu.addItem(withTitle: "Duplicate", action: #selector(NSDocument.duplicate(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Manage Image Links…", action: #selector(StudioWindowController.manageImageLinksAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Revert to Saved", action: #selector(NSDocument.revertToSaved(_:)), keyEquivalent: "")
 
         menu.addItem(.separator())

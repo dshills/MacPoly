@@ -2124,3 +2124,51 @@ final class PolyMetalTests: XCTestCase {
         XCTAssertGreaterThan(fxHaloSum, baseHaloSum + 10000, "HDR Bloom must create a bright halo around emissive surfaces (base=\(baseHaloSum), fx=\(fxHaloSum))")
     }
 }
+
+extension PolyMetalTests {
+    func testResidentUploadsStayLeasedAcrossCacheEviction() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let broker = ResourceBroker()
+        let cache = try GPUResourceCache(device: device, resourceBroker: broker)
+        let scene = DocumentSnapshot.makeDefault()
+        let packet = SceneEvaluator().evaluate(snapshot: scene)
+        let mesh = try XCTUnwrap(packet.meshes.values.first)
+        let png = try makeSolidPNG(r: 12, g: 30, b: 40, a: 255)
+        let image = ImageResource(name: "Resident", format: .png, width: 8, height: 8, encodedBytes: png)
+        try autoreleasepool {
+            let buffers = try XCTUnwrap(cache.meshBuffers(for: mesh))
+            let texture = cache.texture(for: image, isSRGB: true)
+            XCTAssertFalse(texture.isMissing)
+            let before = cache.stats()
+            XCTAssertEqual(before.meshUploadBytes, UInt64(buffers.byteSize))
+            XCTAssertEqual(before.textureUploadBytes, 8 * 8 * 4)
+            XCTAssertTrue(cache.meshBuffers(for: mesh) === buffers)
+            XCTAssertTrue(cache.texture(for: image, isSRGB: true).texture === texture.texture)
+            XCTAssertEqual(cache.stats().meshUploadBytes, before.meshUploadBytes)
+            XCTAssertEqual(cache.stats().textureUploadBytes, before.textureUploadBytes)
+            cache.clearAll()
+            withExtendedLifetime((buffers.vertexBuffer, texture.texture)) {
+                XCTAssertEqual(cache.stats().totalResidentBytes, 0)
+                XCTAssertEqual(broker.snapshot.activeLeases, 2)
+                XCTAssertGreaterThanOrEqual(broker.snapshot.usage.gpuResidencyBytes, before.totalResidentBytes)
+            }
+        }
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        XCTAssertEqual(broker.snapshot.usage.gpuResidencyBytes, 0)
+    }
+
+    func testRejectedUploadsCannotSilentlyProduceFinalOutput() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let broker = ResourceBroker(limits: ResourceRequest(gpuResidencyBytes: 1))
+        let cache = try GPUResourceCache(device: device, resourceBroker: broker)
+        let renderer = try OffscreenRenderer(device: device, cache: cache)
+        let packet = SceneEvaluator().evaluate(snapshot: DocumentSnapshot.makeDefault())
+        XCTAssertThrowsError(try renderer.renderRGBA8SRGB(packet: packet, width: 64, height: 64)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("gpuResidencyBytes"))
+        }
+        XCTAssertGreaterThan(cache.stats().uploadFailures, 0)
+        XCTAssertEqual(cache.stats().meshUploadBytes, 0)
+        XCTAssertEqual(cache.stats().textureUploadBytes, 0)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+}

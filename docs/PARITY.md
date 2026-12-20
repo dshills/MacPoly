@@ -63,3 +63,37 @@ The Release Metal raster job below produced 48 distinct PNGs in 1.23 s. This is 
 ```
 
 Bake failure, unrepresentable local transforms and cyclic dependencies block export. Animated IK deformation, particles and potentially changing Boolean topology require a single evaluated pose. Multi-format MCP delivery now requires explicit `allowLoss` approvals and checks all formats before replacing a file. Rerun Q03–Q04 after character and simulation integration. Independent deformed markers, animated optics, live editor interaction and full release qualification remain open.
+
+### P01 gallery
+
+[Orrery movie](milestones/P01-orrery.mp4) · [Path-traced still](milestones/P01-orrery.png) · [Synthetic orbit diagnostic](milestones/P01-orbit-check.mp4)
+
+The four-second 1280 × 720 movie uses the bundled Kinetic Orrery, clip OrreryMotion, frames 0–95 at 24 fps, with four raster samples. The still uses frame 12, 256 path samples and six bounces. The diagnostic is a separate 48-frame Windmill test. The deliberately detached Tower moves independently of the rotor. A path-traced movie attempt at 48 samples and five bounces reported a Metal GPU hang on frame 9 and returned exit 6. No failed output was published. Recheck that job independently before qualifying long path-traced sequences.
+
+## P02 · Project safety and incremental evaluation
+
+[View the reopened project render](milestones/P02-jade.png)
+
+On the M4 Pro, all 224 unit and Metal suite tests passed, plus the recovery, exchange and CLI smoke gates. The P01 consumer replay retained its explicit profile pass and the two known default Godot failures. The Debug UI runner built and started, then timed out enabling macOS automation. The image link and pose sheets still require UI verification. Ad-hoc signing uses the standard non-hardened runtime for the Debug UI test runner only. The application and Release configuration retain their original runtime policy.
+
+### Reproduce the storage demonstration
+
+After the Release build, run the following command with a new directory.
+
+```sh
+python3 Scripts/Parity/reopen_render.py --output .build/parity/jade-replay
+```
+
+The script saves a native copy through MCP, relocates it, reopens both projects in fresh processes and compares identities, hashes, triangle counts and PNG bytes. Both 1600 × 900 Metal renders at 128 samples and six bounces had 9,964 triangles and PNG digest `4cdd0e1406d90eb0f8c02ba5c82d3d7871b2d67674db6826c66aae22453f1ef3`. Compare the two files within the run. Different hardware or image encoders can change the digest. The source remained unchanged.
+
+### What changed
+
+- **Storage.** The migration command publishes a new, disjoint destination only after staging, syncing and reopening the result. It checks authored content before publication. Tests migrated 72 bundled projects plus a legacy 0.9 fixture. Faults at staging, member and manifest writes, sync and publication preserved the source. Unknown required features are refused. Unsupported optional fields are preserved or trigger read-only protection.
+- **Image links.** Use File → Manage Image Links. Match an embedded image to the same bytes on disk. Choose Check Folder to explicitly inspect availability. The app keeps the embedded copy for offline use. Make Local removes one link. Pack All removes all links. Undo and redo restore the inventory. Linked projects declare `linked-images.v1` and require reader 1.1.0. Ordinary portable projects keep 1.0.0. Link paths are relative. Neither opening a file nor rendering follows external paths automatically.
+- **History.** Document-scoped properties use stable entity IDs. Changes report affected domains, linked users, vertex ranges and estimated bytes. Common edits use sparse inverse data. Structural edits keep snapshot pairs. Saving, undo and redo preserve the current package generation. A request carries window ownership and a serial in addition to the document and revision.
+- **Evaluation.** Playback schedules bounded background work and publishes on the main actor. Superseded and closed requests are rejected. `SceneEvaluator(mode: .reference)` computes without inter-evaluation caches. `.differential` compares incremental and reference results and returns the clean result after clearing suspect caches on disagreement. A 10,000-step replay with seed `0xC0DE600D` and a 1 MiB cache passed in 6.77 s with no output differences. Selection and camera edits did no topology work.
+- **Resource limits.** The broker accounts for CPU scratch, retained geometry, GPU uploads, cache files and background job slots. It reserves capacity for interaction and reduces admission during memory pressure. The diagnostics panel reports queue time, branch count, transform reuse and pressure. Upload leases follow Metal resource lifetime past cache eviction. Estimates for temporary render targets and non-kernel modifiers are approximate. These limits do not measure all process allocations.
+
+**Remaining scope.** The optional descriptor schema preserves future data. Later phases still need the editors, evaluators and migration logic for those feature families. Linked images currently require identical bytes. P14 owns richer linked-asset updates. Further physical hardware and interactive presentation tests remain open.
+
+**Release timing on this Mac.** The 1M material and 250k solid 1080p p95 times were 13.86 and 4.70 ms at P01. During concurrent movie work the P02 run measured 49.28 and 15.04 ms, missing the 40 ms material target. Two idle reruns measured 18.74 and 9.22 ms, then 20.88 and 9.03 ms. These are local offscreen checks. The slowdown merits investigation in P04 with paired runs and actual presentation timestamps.
