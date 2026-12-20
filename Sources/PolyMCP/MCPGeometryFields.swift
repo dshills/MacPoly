@@ -14,11 +14,13 @@ extension MCPToolRegistry {
                     "count": S.integer("Requested point count, 1 to 1000000."),
                     "coverage": S.number("Coverage threshold from 0 to 1."),
                     "density": S.number("Nonnegative distribution density."),
+                    "distanceMin": S.number("Minimum spacing in local meters for Poisson disk sampling. Zero disables."),
                     "growth": S.boolean("Include vertex mask capture and repeat and simulation zones.")
                 ], required: ["object"])),
             MCPToolSchema(name: "geo_nodes_edit_fields", description: "Update a socket, mute a geometry node, or install a typed field program as one undoable edit.",
                 inputSchema: S.object(properties: [
                     "object": object, "node": node, "muted": S.boolean("Bypass or enable the geometry node."),
+                    "distanceMin": S.number("Minimum local spacing on a distribution. Zero clears the setting."),
                     "group": S.string("Optional stable group ID, otherwise the root interface."),
                     "socket": S.string("Stable socket ID to update."),
                     "label": S.string("Display name for the socket. Links keep the original ID."),
@@ -39,7 +41,8 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "geo_nodes_realize", description: "Insert a non-destructive Realize Instances node before output.",
                 inputSchema: S.object(properties: [
                     "object": object, "start": S.integer("First placement index, default zero."),
-                    "count": S.integer("Number to realize, default all remaining. Zero keeps all shared.")
+                    "count": S.integer("Number to realize, default all remaining. Zero keeps all shared."),
+                    "depth": S.integer("Levels to realize, 0 through 16384. Omit for all. Zero preserves nesting.")
                 ], required: ["object"]))
         ]
     }()
@@ -67,6 +70,12 @@ extension MCPToolRegistry {
             guard data.count <= 1_048_576 else { throw invalid("Requested program or checkpoint exceeds the 1 MiB transfer limit.") }
             return .string(String(decoding: data, as: UTF8.self))
         }
+        func applySpacing(_ node: inout GeometryNode) throws {
+            guard let raw = args["distanceMin"] else { return }
+            guard node.kind == .distributePointsOnFaces, let distance = raw.doubleValue,
+                  distance.isFinite, distance >= 0 else { throw invalid("Use nonnegative distanceMin on a distribution.") }
+            node.parameters["distanceMin"] = distance > 0 ? .float(distance) : nil
+        }
         var graph: GeometryNodeGraph
         if name == "geo_nodes_create_forest" {
             let seed = try integer("seed", 421)
@@ -78,9 +87,11 @@ extension MCPToolRegistry {
                 throw invalid("Check coverage (0–1), nonnegative density and the point limit.")
             }
             graph = .makeForestPreset(seed: seed, count: count, coverage: coverage, density: density)
-            if args["growth"]?.boolValue == true,
-               let index = graph.nodes.firstIndex(where: { $0.kind == .distributePointsOnFaces }) {
-                graph.nodes[index].fields = .growingForest(seed: seed, coverage: coverage, density: density)
+            if let index = graph.nodes.firstIndex(where: { $0.kind == .distributePointsOnFaces }) {
+                try applySpacing(&graph.nodes[index])
+                if args["growth"]?.boolValue == true {
+                    graph.nodes[index].fields = .growingForest(seed: seed, coverage: coverage, density: density)
+                }
             }
         } else {
             guard let current = object.kind.meshData?.geometryGraph else { throw invalid("Attach a geometry graph first.") }
@@ -88,7 +99,9 @@ extension MCPToolRegistry {
         }
         switch name {
         case "geo_nodes_realize":
-            try graph.insertRealization(start: integer("start", 0), count: args["count"] == nil ? nil : integer("count", 0))
+            try graph.insertRealization(start: integer("start", 0),
+                                        count: args["count"] == nil ? nil : integer("count", 0),
+                                        depth: args["depth"] == nil ? nil : integer("depth", 0))
         case "geo_nodes_edit_fields", "geo_nodes_spreadsheet":
             let key = args["node"]?.stringValue
             let matches = graph.nodes.filter { n in
@@ -121,6 +134,7 @@ extension MCPToolRegistry {
                 return .json(.object(response))
             }
             try graph.editNode(node.id) { item in
+                try applySpacing(&item)
                 if let muted = args["muted"]?.boolValue { item.muted = muted }
                 if let program = try decode(GeometryFieldProgram.self, "programJSON") { item.fields = program }
                 if let socketID = args["socket"]?.stringValue {

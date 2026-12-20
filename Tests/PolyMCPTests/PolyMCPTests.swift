@@ -4352,3 +4352,33 @@ extension PolyMCPTests {
         XCTAssertEqual(muted.parsedText?["realizedFaces"]?.intValue, 6)
     }
 }
+
+extension PolyMCPTests {
+    func testPoissonAndRealizationDepthViaMCP() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let created = try await callTool(server: server, name: "geo_nodes_create_forest", arguments: [
+            "object": .string("Cube"), "count": .int(200), "coverage": .double(1), "distanceMin": .double(50)
+        ])
+        XCTAssertEqual(created.parsedText?["instanceCount"]?.intValue, 1)
+        let restored = try await callTool(server: server, name: "geo_nodes_edit_fields", arguments: [
+            "object": .string("Cube"), "distanceMin": .double(0)
+        ])
+        XCTAssertEqual(restored.parsedText?["instanceCount"]?.intValue, 200)
+        let before = await host.readSnapshot()
+        let rejected = try await callTool(server: server, name: "geo_nodes_realize", arguments: [
+            "object": .string("Cube"), "depth": .int(-1)
+        ])
+        XCTAssertTrue(rejected.isError)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before, after)
+        let bypass = try await callTool(server: server, name: "geo_nodes_realize", arguments: [
+            "object": .string("Cube"), "depth": .int(0)
+        ])
+        XCTAssertEqual(bypass.parsedText?["instanceCount"]?.intValue, 200)
+        let partial = try await callTool(server: server, name: "geo_nodes_realize", arguments: [
+            "object": .string("Cube"), "depth": .int(1), "count": .int(4)
+        ])
+        XCTAssertEqual(partial.parsedText?["instanceCount"]?.intValue, 196)
+    }
+}

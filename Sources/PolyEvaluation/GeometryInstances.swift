@@ -39,6 +39,9 @@ public struct GeometryInstanceSet: Sendable {
     public static let limit = 1_000_000
     public let prototype: MeshHandle
     public let placements: [RenderPlacement]
+    /// Number of Instance on Points boundaries remaining above this prototype.
+    /// Placement transforms already include all ancestors for rendering.
+    public internal(set) var depth: Int = 1
     public let bounds: BoundingBox3d
     public let generation: UInt64
 

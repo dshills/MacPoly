@@ -264,9 +264,11 @@ public enum GeometryNodeEvaluator {
                     instanceOutputs[nodeID] = try sets("Geometry").map { set in
                         guard set.placements.count <= placementBudget else { throw placementLimit() }
                         placementBudget -= set.placements.count
-                        return try GeometryInstanceSet(prototype: set.prototype, placements: set.placements.map { p in
+                        var transformed = try GeometryInstanceSet(prototype: set.prototype, placements: set.placements.map { p in
                             RenderPlacement(localMatrix: matrix * p.localMatrix, stableID: p.stableID, color: p.color)
                         })
+                        transformed.depth = set.depth
+                        return transformed
                     }
                     if source.faceCount == 0 { meshOutputs[nodeID] = source; continue }
                 }
@@ -312,9 +314,8 @@ public enum GeometryNodeEvaluator {
                     count: count,
                     minScale: minScale,
                     maxScale: maxScale, namespace: RenderPlacement.namespace(nodeID), fields: fields,
-                    remaining: pointBudget
+                    remaining: &pointBudget, distanceMin: node.parameters["distanceMin"]?.floatValue ?? 0
                 )
-                pointBudget -= points.count
                 pointOutputs[nodeID] = points
                 latestDistributedPoints = points
 
@@ -369,29 +370,20 @@ public enum GeometryNodeEvaluator {
                 guard start >= 0, start <= total, amount >= 0, amount <= total - start else {
                     throw PolyCoreError.invalidOperation("Realize Instances range exceeds the placement count.")
                 }
-                if amount == 0 {
-                    meshOutputs[nodeID] = mesh ?? .empty(id: generatedID)
+                let levels = node.parameters["depth"]?.intValue ?? Int.max
+                meshOutputs[nodeID] = mesh ?? .empty(id: generatedID)
+                if amount == 0 || levels == 0 {
                     instanceOutputs[nodeID] = sources
                     continue
                 }
-                let result = try GeometryInstanceSet.realize(sources, start: start, count: amount, base: mesh, maxTriangles: triLimit)
-                meshOutputs[nodeID] = result.mesh
-                realizedOutputs[nodeID, default: []] += result.sources
-                var offset = 0
-                for set in sources {
-                    let end = offset + set.placements.count
-                    let low = max(start, offset)
-                    let high = min(end, start + amount)
-                    defer { offset = end }
-                    if low >= high { instanceOutputs[nodeID, default: []].append(set) }
-                    else if high - low < set.placements.count {
-                        let kept = set.placements.count - (high - low)
-                        guard kept <= placementBudget else { throw placementLimit() }
-                        placementBudget -= kept
-                        var rest = set.placements
-                        rest.removeSubrange((low - offset)..<(high - offset))
-                        instanceOutputs[nodeID, default: []].append(try .init(prototype: set.prototype, placements: rest))
-                    }
+                let part = try partition(sources, range: start..<(start + amount), levels: levels,
+                                         budget: &placementBudget)
+                instanceOutputs[nodeID] = part.residual
+                if part.count > 0 {
+                    let result = try GeometryInstanceSet.realize(part.eligible, start: part.first, count: part.count,
+                                                                 base: mesh, maxTriangles: triLimit)
+                    meshOutputs[nodeID] = result.mesh
+                    realizedOutputs[nodeID, default: []] += result.sources
                 }
 
             case .joinGeometry:
@@ -864,7 +856,7 @@ public enum GeometryNodeEvaluator {
         minScale: Double,
         maxScale: Double,
         namespace: UInt64,
-        fields: GeometryFieldResult?, remaining: Int
+        fields: GeometryFieldResult?, remaining: inout Int, distanceMin: Double
     ) throws -> [EvaluatedPointInstance] {
         let verts = mesh.vertices
         let faces = mesh.faces
@@ -886,37 +878,47 @@ public enum GeometryNodeEvaluator {
         let densities = fields?.density
         let scales = fields?.scale
         let colors = fields?.color
-        for (index, face) in faces.enumerated() {
+        func add(_ index: Int, _ p0: SIMD3<Double>, _ p1: SIMD3<Double>, _ p2: SIMD3<Double>) throws {
+            guard selection?[index] != false else { return }
             let density = densities?[index] ?? 1
-            guard selection?[index] != false else { continue }
             guard density.isFinite, density >= 0 else {
                 throw PolyCoreError.invalidOperation("Density must be finite and nonnegative.")
             }
-            let cnt = Int(face.cornerCount)
-            guard cnt >= 3 else { continue }
-            let start = Int(face.cornerStart)
-            let end = min(corners.count, start + cnt)
-            guard end - start >= 3 else { continue }
-
-            guard let p0 = posByVertexID[corners[start].vertexID] else { continue }
-            for k in 1..<(end - start - 1) {
-                guard let p1 = posByVertexID[corners[start + k].vertexID],
-                      let p2 = posByVertexID[corners[start + k + 1].vertexID] else { continue }
-                let cross = simd_cross(p1 - p0, p2 - p0)
-                let len = simd_length(cross)
-                let area = 0.5 * len
-                guard area.isFinite && area > 1e-15 else { continue }
-                let normal = cross / len
-                selectedArea += area
-                guard density > 0 else { continue }
-                cumulative += area * density
-                triangles.append(SampleTriangle(
-                    p0: p0,
-                    p1: p1,
-                    p2: p2,
-                    normal: normal,
-                    face: index, cumulativeArea: cumulative
-                ))
+            let cross = simd_cross(p1 - p0, p2 - p0)
+            let len = simd_length(cross)
+            let area = 0.5 * len
+            guard area.isFinite && area > 1e-15 else { return }
+            selectedArea += area
+            guard density > 0 else { return }
+            cumulative += area * density
+            triangles.append(.init(p0: p0, p1: p1, p2: p2, normal: cross / len,
+                                   face: index, cumulativeArea: cumulative))
+        }
+        if distanceMin > 0 {
+            // Sample the evaluator's actual triangles, including concave n-gons.
+            // Use the index buffer for topology and the original Double positions.
+            let display = try mesh.triangulateDisplay().get().displayMesh
+            defer { withExtendedLifetime(display) {} }
+            let vertices = display.vertices, indices = display.indices
+            let byFace = Dictionary(uniqueKeysWithValues: faces.enumerated().map { ($0.element.id, $0.offset) })
+            for i in stride(from: 0, to: indices.count, by: 3) {
+                let a = vertices[Int(indices[i])], b = vertices[Int(indices[i+1])], c = vertices[Int(indices[i+2])]
+                guard let index = byFace[a.faceID], let p0 = posByVertexID[a.vertexID],
+                      let p1 = posByVertexID[b.vertexID], let p2 = posByVertexID[c.vertexID] else {
+                    throw PolyCoreError.invalidOperation("Cannot locate a scatter triangle on the source mesh.")
+                }
+                try add(index, p0, p1, p2)
+            }
+        } else {
+            // Preserve the legacy fan order and random stream.
+            for (index, face) in faces.enumerated() {
+                let start = Int(face.cornerStart), end = min(corners.count, start + Int(face.cornerCount))
+                guard end - start >= 3, let p0 = posByVertexID[corners[start].vertexID] else { continue }
+                for k in 1..<(end - start - 1) {
+                    guard let p1 = posByVertexID[corners[start + k].vertexID],
+                          let p2 = posByVertexID[corners[start + k + 1].vertexID] else { continue }
+                    try add(index, p0, p1, p2)
+                }
             }
         }
 
@@ -925,10 +927,13 @@ public enum GeometryNodeEvaluator {
               outputCount <= min(remaining, GeometryInstanceSet.limit) else { throw placementLimit() }
 
         var rng = SplitMix64(seed: UInt64(bitPattern: Int64(seed)))
+        remaining -= outputCount  // Rejected darts also consume the evaluation budget.
+        var grid = distanceMin > 0 ? try PoissonGrid(distanceMin, capacity: outputCount) : nil
         var result: [EvaluatedPointInstance] = []
         result.reserveCapacity(outputCount)
 
         for ordinal in 0..<outputCount {
+            if ordinal.isMultiple(of: 4096) { try Task.checkCancellation() }
             let target = rng.nextUnitDouble() * cumulative
             let triIndex = binarySearchTriangle(triangles, targetArea: target)
             let tri = triangles[triIndex]
@@ -943,6 +948,7 @@ public enum GeometryNodeEvaluator {
             let position = tri.p0 * w0 + tri.p1 * w1 + tri.p2 * w2
             let rotationY = rng.nextDouble(in: 0.0...(2.0 * .pi))
             let scale = rng.nextDouble(in: minScale...maxScale)
+            if try grid?.accept(position, in: result) == false { continue }
             var point = EvaluatedPointInstance(
                 position: position,
                 normal: tri.normal,
@@ -955,6 +961,49 @@ public enum GeometryNodeEvaluator {
         }
 
         return result
+    }
+
+    /// Seeded Poisson disk dart throwing in local Euclidean space. A single
+    /// grid spans all faces and disconnected islands. Dictionary order never
+    /// participates in point selection. Chain indices refer to accepted rows.
+    private struct PoissonGrid {
+        private typealias Cell = SIMD3<Int>
+        private let width: Double
+        private let threshold: Double
+        private let lease: ResourceLease
+        private var head: [Cell: Int] = [:]
+        private var previous: [Int] = []
+
+        init(_ distance: Double, capacity: Int) throws {
+            width = 1.25 * distance
+            threshold = distance * distance
+            lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: capacity * 128))
+            head.reserveCapacity(capacity)
+            previous.reserveCapacity(capacity)
+        }
+
+        mutating func accept(_ p: SIMD3<Double>, in points: [EvaluatedPointInstance]) throws -> Bool {
+            // The 25% margin also covers rounding at the largest supported
+            // cell index. A conflicting sample is in the same or an adjacent cell.
+            let q = p / width
+            guard q.isFinite, simd_abs(q).max() < 0x1p49 else {
+                throw PolyCoreError.invalidOperation("Distance Min is too small at this location. Recenter the mesh.")
+            }
+            let cell = Cell(Int(floor(q.x)), Int(floor(q.y)), Int(floor(q.z)))
+            for x in -1...1 {
+                for y in -1...1 {
+                    for z in -1...1 {
+                        var row = head[cell &+ Cell(x, y, z)] ?? -1
+                        while row >= 0 {
+                            if simd_distance_squared(points[row].position, p) < threshold { return false }
+                            row = previous[row]
+                        }
+                    }
+                }
+            }
+            previous.append(head.updateValue(points.count, forKey: cell) ?? -1)
+            return true
+        }
     }
 
     private static func binarySearchTriangle(_ triangles: [SampleTriangle], targetArea: Double) -> Int {
@@ -1269,6 +1318,52 @@ extension GeometryNodeEvaluator {
         .geometryFailure(status: .limitExceeded, message: "Placement budget exceeded before allocation. Reduce point counts.", diagnostics: [])
     }
 
+    /// A node's start/count addresses the original flattened placement stream.
+    /// Filter that stream by depth for the bounded mesh builder. A deeper path
+    /// advances only under the selected range, retaining its already composed
+    /// transform, color and ID. Subsequent realizations consume the remainder.
+    private static func partition(_ sources: [GeometryInstanceSet], range: Range<Int>, levels: Int,
+                                  budget: inout Int) throws -> (eligible: [GeometryInstanceSet], first: Int,
+                                      count: Int, residual: [GeometryInstanceSet]) {
+        var eligible = [GeometryInstanceSet](), residual = [GeometryInstanceSet]()
+        var offset = 0, first = 0, count = 0
+        for set in sources {
+            let n = set.placements.count
+            let lower = min(n, max(0, range.lowerBound - offset))
+            let upper = min(n, max(0, range.upperBound - offset))
+            offset += n
+            let selected = upper - lower
+            if selected == 0 { residual.append(set); continue }
+            if levels >= set.depth {
+                eligible.append(set)
+                first += lower
+                count += selected
+                if selected == n { continue }
+                let kept = n - selected
+                guard kept <= budget else { throw placementLimit() }
+                budget -= kept
+                var placements = set.placements
+                placements.removeSubrange(lower..<upper)
+                var keptSet = try GeometryInstanceSet(prototype: set.prototype, placements: placements)
+                keptSet.depth = set.depth
+                residual.append(keptSet)
+            } else if selected == n {
+                var reduced = set
+                reduced.depth -= levels
+                residual.append(reduced)
+            } else {
+                guard n <= budget else { throw placementLimit() }
+                budget -= n
+                for slice in [0..<lower, lower..<upper, upper..<n] where !slice.isEmpty {
+                    var piece = try GeometryInstanceSet(prototype: set.prototype, placements: Array(set.placements[slice]))
+                    piece.depth = slice.lowerBound == lower ? set.depth - levels : set.depth
+                    residual.append(piece)
+                }
+            }
+        }
+        return (eligible, first, count, residual)
+    }
+
     private static func makePlacements(points: [EvaluatedPointInstance], instances: [GeometryInstanceSet],
                                        mesh: MeshHandle, fields: GeometryFieldResult?, seed: Int, align: Bool,
                                        minScale: Double?, maxScale: Double?, namespace: UInt64,
@@ -1312,7 +1407,9 @@ extension GeometryNodeEvaluator {
                         stableID: RenderPlacement.child(child.stableID, of: parent.stableID), color: parent.color * child.color))
                 }
             }
-            sets.append(try .init(prototype: inner.prototype, placements: paths))
+            var nested = try GeometryInstanceSet(prototype: inner.prototype, placements: paths)
+            nested.depth = inner.depth + 1
+            sets.append(nested)
         }
         return sets
     }

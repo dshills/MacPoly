@@ -48,3 +48,60 @@ final class GeometryFieldStorageTests: XCTestCase {
         XCTAssertFalse(decoded.losslessUnknowns)
     }
 }
+
+extension GeometryFieldStorageTests {
+    func testPrimitiveDepthKeepsOriginalDimensionAndReaderVersion() throws {
+        let doc = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let history = TransactionHistory(initialSnapshot: doc)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        for version in [1, 2] {
+            var graph = GeometryNodeGraph.makeScatterPreset(instanceKind: .primitiveGrid)
+            graph.formatVersion = version
+            graph.nodes[2].parameters["depth"] = .float(4.25)
+            XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
+            let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+            XCTAssertEqual(saved.manifest.minimumReaderVersion, version == 1 ? "1.0.0" : "1.4.0")
+            let read = try PackageReader().read(at: url)
+            XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, graph)
+        }
+    }
+
+    func testGeometrySocketsRequireNewReaderOnlyWhenUsed() throws {
+        let doc = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let history = TransactionHistory(initialSnapshot: doc)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let base = GeometryNodeGraph.makeForestPreset()
+        let point = try XCTUnwrap(base.nodes.first { $0.kind == .distributePointsOnFaces })
+        var invalid = base
+        for value in [NodeValue.float(-1), .float(.nan), .float(.leastNonzeroMagnitude), .bool(true)] {
+            XCTAssertThrowsError(try invalid.editNode(point.id) { $0.parameters["distanceMin"] = value })
+            XCTAssertEqual(invalid, base)
+        }
+        for depth in [-1, Int.max] {
+            XCTAssertThrowsError(try invalid.insertRealization(depth: depth))
+            XCTAssertEqual(invalid, base)
+        }
+        for (spacing, depth) in [(0.0, nil as Int?), (0.2, nil), (0, 0), (0.3, 1)] {
+            var graph = base
+            try graph.editNode(point.id) { $0.parameters["distanceMin"] = .float(spacing) }
+            try graph.insertRealization(depth: depth)
+            XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
+            let hash = history.currentSnapshot.semanticHash()
+            _ = try history.undo().get()
+            XCTAssertNotEqual(hash, history.currentSnapshot.semanticHash())
+            _ = try history.redo().get()
+            let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+            let feature = spacing > 0 || depth != nil
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("geometry-sockets.v1"), feature)
+            XCTAssertEqual(saved.manifest.minimumReaderVersion, feature ? "1.12.0" : "1.4.0")
+            let read = try PackageReader().read(at: url)
+            XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, graph)
+            XCTAssertEqual(read.snapshot.semanticHash(), hash)
+            XCTAssertFalse(read.snapshot.isReadOnly)
+        }
+    }
+}

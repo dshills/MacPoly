@@ -260,6 +260,19 @@ public extension GeometryNodeGraph {
         for node in nodes {
             guard node.canvasPosition.x.isFinite, node.canvasPosition.y.isFinite,
                   node.parameters.values.allSatisfy(\.isFiniteValue) else { throw fieldFailure("Non-finite value at '\(node.name)'.") }
+            if let value = node.parameters["distanceMin"] {
+                guard formatVersion >= 2, node.kind == .distributePointsOnFaces,
+                      let distance = value.floatValue, distance >= 0,
+                      distance == 0 || (distance * distance).isNormal else {
+                    throw fieldFailure("Use a finite, nonnegative Distance Min on a version 2 distribution node.")
+                }
+            }
+            if node.kind == .realizeInstances, let value = node.parameters["depth"] {
+                guard formatVersion >= 2, case .int(let depth) = value,
+                      (0...16384).contains(depth) else {
+                    throw fieldFailure("Realization depth must be a whole number from 0 through 16384.")
+                }
+            }
             if formatVersion == 1 {
                 guard node.fields == nil, !node.muted, node.kind != .realizeInstances else {
                     throw fieldFailure("Upgrade the graph to version 2 to use '\(node.name)'.")

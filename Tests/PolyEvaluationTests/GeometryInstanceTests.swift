@@ -88,3 +88,117 @@ final class GeometryInstanceTests: XCTestCase {
         XCTAssertEqual(selected.stats.replayDifferences, [])
     }
 }
+
+extension GeometryInstanceTests {
+    func testPoissonReplayMatchesIndependentGreedyFilterAcrossCloseSurfaces() throws {
+        let moved = try terrain.applyTransform(Transform(translation: [0, 0.045, 0]).matrix).get().mesh
+        let layers = try terrain.join(secondary: moved).get().mesh
+        let input = try XCTUnwrap(forest().nodes.first { $0.kind == .distributePointsOnFaces })
+        func sample(_ distance: Double?, count: Int = 1500, seed: Int = 421,
+                    density: Double = 1) throws -> [EvaluatedPointInstance] {
+            var graph = GeometryNodeGraph.makeForestPreset(seed: seed, count: count, coverage: 1, density: density)
+            try graph.editNode(input.id) { $0.parameters["distanceMin"] = distance.map(NodeValue.float) }
+            return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: layers).get().distributedPoints
+        }
+        let candidates = try sample(1e-8)
+        XCTAssertEqual(candidates.count, 1500)
+        var accepted = [EvaluatedPointInstance]()
+        for point in candidates where !accepted.contains(where: { simd_distance($0.position, point.position) < 0.55 }) {
+            accepted.append(point)
+        }
+        let filtered = try sample(0.55)
+        XCTAssertEqual(filtered, accepted)
+        XCTAssertEqual(filtered, try sample(0.55))
+        XCTAssertNotEqual(filtered, try sample(0.55, seed: 422))
+        XCTAssertEqual(try sample(0.55, density: 0.5), try sample(0.55, count: 750))
+        XCTAssertEqual(try sample(0.55, density: 0).count, 0)
+        XCTAssertEqual(try sample(0, count: 50), try sample(nil, count: 50))
+        XCTAssertLessThan(filtered.count, candidates.count)
+        XCTAssertEqual(Set(filtered.map(\.stableID)).count, filtered.count)
+        XCTAssertEqual(try sample(50).count, 1)
+        XCTAssertThrowsError(try sample(1e-30))
+    }
+
+    private func mixedDepth() throws -> GeometryNodeGraph {
+        var graph = forest(2)
+        let inner = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let original = try XCTUnwrap(graph.nodes.first { $0.kind == .distributePointsOnFaces })
+        let cube = GeometryNode(name: "Outer cube", kind: .primitiveCube)
+        let parents = GeometryNode(name: "Origins", kind: .distributePointsOnFaces, parameters: ["count": .int(2)])
+        let mixed = GeometryNode(name: "Outer and inner", kind: .joinGeometry)
+        let outer = GeometryNode(name: "Group", kind: .instanceOnPoints)
+        let mirror = GeometryNode(name: "Reflect", kind: .transform, parameters: ["scale": .vec3([-1,1,1])])
+        let edge = try XCTUnwrap(graph.links.firstIndex(where: { $0.fromNodeID == inner.id }))
+        graph.links[edge].fromNodeID = mirror.id
+        graph.nodes += [cube, parents, mixed, outer, mirror]
+        func add(_ a: GeometryNode, _ b: GeometryNode, _ port: String = "Geometry") {
+            graph.links.append(.init(fromNodeID: a.id, fromSocket: port == "Points" ? "Points" : "Geometry",
+                                     toNodeID: b.id, toSocket: port))
+        }
+        add(cube, mixed, "GeometryA")
+        add(inner, mixed, "GeometryB")
+        add(parents, outer, "Points")
+        add(mixed, outer, "Instance")
+        add(outer, mirror)
+        try graph.editNode(original.id) { $0.parameters["count"] = .int(3) }
+        return graph
+    }
+
+    func testRealizationDepthComposesAndPreservesReflectedLeaves() throws {
+        var graph = try mixedDepth()
+        func evaluate(_ graph: GeometryNodeGraph) throws -> GeometryGraphEvaluationResult {
+            try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        }
+        let shared = try evaluate(graph)
+        XCTAssertEqual(shared.instanceSets.map(\.depth), [1,2])
+        XCTAssertEqual(shared.instanceSets.map { $0.placements.count }, [2,6])
+        var all = graph
+        try all.insertRealization()
+        let baseline = try evaluate(all)
+        try graph.insertRealization(depth: 0)
+        let pass = try evaluate(graph)
+        XCTAssertEqual(pass.instanceSets.map(\.depth), [1,2])
+        XCTAssertEqual(pass.mesh.faceCount, terrain.faceCount)
+        try graph.insertRealization(depth: 1)
+        let stage = try evaluate(graph)
+        XCTAssertEqual(stage.mesh.faceCount, terrain.faceCount + 12)
+        XCTAssertEqual(stage.instanceSets.map(\.depth), [1])
+        XCTAssertEqual(stage.instanceSets.first?.placements, shared.instanceSets.last?.placements)
+        XCTAssertEqual(stage.realizedSources.map(\.stableID), shared.instanceSets[0].placements.map(\.stableID))
+        let page = try GeometrySpreadsheet.inspect(graph: graph, input: terrain, nodeID: graph.nodes[1].id,
+                                                   domain: .instance)
+        XCTAssertEqual(page.total, 6)
+        XCTAssertTrue(page.rows.allSatisfy { $0.values["depth"] == .int(1) })
+        try graph.insertRealization(depth: 1)
+        let result = try evaluate(graph)
+        XCTAssertTrue(result.instanceSets.isEmpty)
+        XCTAssertEqual(result.realizedSources, baseline.realizedSources)
+        XCTAssertEqual(result.mesh.faceCount, baseline.mesh.faceCount)
+        XCTAssertEqual(result.mesh.vertexCount, baseline.mesh.vertexCount)
+        for (a,b) in zip(result.mesh.vertices, baseline.mesh.vertices) {
+            XCTAssertEqual(SIMD3<Double>(pgVec3d: a.position), SIMD3<Double>(pgVec3d: b.position))
+        }
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain,
+                                                                 maxTriangles: 200).get())
+    }
+
+    func testPartialDepthDoesNotConsumeUnselectedLeaves() throws {
+        var graph = try mixedDepth()
+        let prior = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        let placements = prior.instanceSets.flatMap(\.placements)
+        try graph.insertRealization(start: 1, count: 3, depth: 1)
+        let first = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        XCTAssertEqual(first.realizedSources.map(\.stableID), [placements[1].stableID])
+        XCTAssertEqual(first.instanceSets.map(\.depth), [1,1,2])
+        XCTAssertEqual(first.instanceSets.flatMap(\.placements), [placements[0]] + Array(placements.dropFirst(2)))
+        try graph.insertRealization(depth: 1)
+        let second = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        XCTAssertEqual(second.realizedSources.map(\.stableID), [1,0,2,3].map { placements[$0].stableID })
+        XCTAssertEqual(second.instanceSets.map(\.depth), [1])
+        XCTAssertEqual(second.instanceSets.first?.placements, Array(placements.dropFirst(4)))
+        try graph.insertRealization(depth: 1)
+        let last = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        XCTAssertTrue(last.instanceSets.isEmpty)
+        XCTAssertEqual(Set(last.realizedSources.map(\.stableID)), Set(placements.map(\.stableID)))
+    }
+}

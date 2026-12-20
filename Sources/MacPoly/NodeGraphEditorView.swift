@@ -1180,11 +1180,35 @@ public struct NodeGraphEditorView: View {
                 updateGeometryParam(nodeID: node.id, key: "seed", value: .int(v), in: graph, objectID: objectID)
             }
             intSliderRow(
-                label: "Count",
+                label: node.parameters["distanceMin"] == nil ? "Count" : "Darts",
                 value: node.parameters["count"]?.intValue ?? 24,
                 range: 1...(graph.formatVersion == 2 ? 10000 : 256)
             ) { v in
                 updateGeometryParam(nodeID: node.id, key: "count", value: .int(v), in: graph, objectID: objectID)
+            }
+
+            Toggle("Poisson Disk", isOn: Binding(
+                get: { node.parameters["distanceMin"] != nil },
+                set: { enabled in
+                    do {
+                        var draft = graph
+                        try draft.editNode(node.id) { $0.parameters["distanceMin"] = enabled ? .float(0.1) : nil }
+                        editorState.setGeometryGraph(draft, for: objectID)
+                    } catch { editorState.reportTransientError(error.localizedDescription) }
+                }
+            )).controlSize(.mini).foregroundStyle(.white)
+                .help("Use seeded surface samples with a minimum separation. This upgrades legacy graphs to shared instances.")
+            if let spacing = node.parameters["distanceMin"]?.floatValue {
+                HStack {
+                    Text("Distance Min").font(.caption).foregroundStyle(.white)
+                    TextField("Distance Min", value: Binding(
+                        get: { spacing }, set: { distance in
+                            updateGeometryParam(nodeID: node.id, key: "distanceMin", value: .float(distance),
+                                                in: graph, objectID: objectID)
+                        }), format: .number.precision(.significantDigits(1...8)))
+                        .controlSize(.small).accessibilityLabel("Minimum separation in local meters")
+                    Text("m").font(.caption).foregroundStyle(.white)
+                }.help("Minimum distance between accepted points in local space. Zero keeps every candidate.")
             }
 
         case .instanceOnPoints:
@@ -1369,11 +1393,22 @@ public struct NodeGraphEditorView: View {
             }
 
         case .realizeInstances:
+            Toggle("Realize All", isOn: Binding(get: { node.parameters["depth"] == nil }, set: { all in
+                updateGeometryNode(nodeID: node.id, in: graph, objectID: objectID) {
+                    $0.parameters["depth"] = all ? nil : .int(1)
+                }
+            })).controlSize(.mini).foregroundStyle(.white)
+                .help("Realize all nesting levels in the selected placement range.")
+            if let depth = node.parameters["depth"]?.intValue {
+                intParamRow(label: "Depth", value: depth, range: 0...16384) { value in
+                    updateGeometryParam(nodeID: node.id, key: "depth", value: .int(value), in: graph, objectID: objectID)
+                }.help("Number of nesting levels to consume. Zero leaves the instances shared.")
+            }
             intParamRow(label: "Start", value: node.parameters["start"]?.intValue ?? 0,
                         range: 0...GeometryInstanceSet.limit) { value in
                 updateGeometryParam(nodeID: node.id, key: "start", value: .int(value), in: graph, objectID: objectID)
             }
-            Toggle("All remaining", isOn: Binding(get: { node.parameters["count"] == nil }, set: { all in
+            Toggle("All remaining placements", isOn: Binding(get: { node.parameters["count"] == nil }, set: { all in
                 updateGeometryNode(nodeID: node.id, in: graph, objectID: objectID) {
                     $0.parameters["count"] = all ? nil : .int(1)
                 }

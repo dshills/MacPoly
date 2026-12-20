@@ -88,7 +88,7 @@ public struct GeometrySpreadsheet: Sendable {
                 for placement in set.placements { ids.append(placement.stableID) }
                 ends.append(ids.count)
             }
-            return try page(ids: ids, columns: ["position", "scale", "color"],
+            return try page(ids: ids, columns: ["position", "scale", "color", "depth"],
                             offset: offset, limit: limit, stableID: stableID) { index in
                 var low = 0, high = ends.count
                 while low < high {
@@ -100,7 +100,8 @@ public struct GeometrySpreadsheet: Sendable {
                 let p = m.columns.3
                 let scale = SIMD3(simd_length(m.columns.0), simd_length(m.columns.1), simd_length(m.columns.2))
                 return ["position": .vec3(SIMD3(Double(p.x), Double(p.y), Double(p.z))),
-                        "scale": .vec3(SIMD3<Double>(scale)), "color": .color(SIMD4<Double>(item.color))]
+                        "scale": .vec3(SIMD3<Double>(scale)), "color": .color(SIMD4<Double>(item.color)),
+                        "depth": .int(sets[low].depth)]
             }
         case .face, .edge, .vertex, .corner:
             guard let program = node.fields, node.kind == .distributePointsOnFaces else {

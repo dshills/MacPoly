@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["child-of.v1", "composite-denoise.v1", "empty-groom.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["child-of.v1", "composite-denoise.v1", "empty-groom.v1", "geometry-sockets.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.12", "1.12.0"] } } }
     },
     {

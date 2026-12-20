@@ -24,6 +24,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case multires = "multires-sculpt.v1"
     case materialPrograms = "material-programs.v2"
     case surfaceLayers = "surface-layers.v1"
+    case geometrySockets = "geometry-sockets.v1"
     case geometryFields = "geometry-fields.v2"
     case sceneLayout = "scene-layout.v1"
     case surfaceModifiers = "surface-modifiers.v1"
@@ -33,7 +34,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
-        case .childOf: return "1.12.0"
+        case .childOf, .geometrySockets: return "1.12.0"
         case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .drawing: return "1.10.0"
         case .tracking: return "1.10.0"
@@ -72,6 +73,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .multires: return "Preserve editable sculpt levels and displacement on the original quad cage."
         case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
         case .surfaceLayers: return "Preserve corner layers, texture map identities and UDIM tile assignments."
+        case .geometrySockets: return "Preserve Poisson disk spacing and nested realization depth."
         case .geometryFields: return "Evaluate typed geometry fields and shared instance graphs."
         case .sceneLayout: return "Preserve scene membership, collection instances and layer visibility."
         case .surfaceModifiers: return "Evaluate surface-dependent modifiers."
@@ -175,14 +177,19 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if layers { features.append(.surfaceLayers) }
         if typedMaterials { features.append(.materialPrograms) }
-        var typedGraph = false
+        var typedGraph = false, usesGeometrySockets = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
+                if graph.nodes.contains(where: {
+                    ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
+                        ($0.kind == .realizeInstances && $0.parameters["depth"] != nil)
+                }) { usesGeometrySockets = true }
             }
         }
         if typedGraph { features.append(.geometryFields) }
+        if usesGeometrySockets { features.append(.geometrySockets) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }
