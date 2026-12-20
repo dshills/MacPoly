@@ -10,7 +10,8 @@ struct ActionEditor: View {
     @State private var settings: ActionSettings
     @State private var selected: UUID?
     @State private var marker = ""
-    @State private var path: [SIMD3<Double>] = []
+    @State private var path: [(frame: Int, position: SIMD3<Double>)] = []
+    @State private var sampleIndex = 0
     @State private var error: String?
     @State private var rateN: Int
     @State private var rateD: Int
@@ -63,6 +64,8 @@ struct ActionEditor: View {
                                 Button(editor.snapshot.clips[strip.clipID]?.name ?? "Missing") { selected = strip.id }
                                     .buttonStyle(.borderedProminent)
                                     .tint(selected == strip.id ? Color.accentColor : Color.gray)
+                                    .accessibilityLabel("\(layer.name), \(editor.snapshot.clips[strip.clipID]?.name ?? "Missing"), starts at frame \(clip.nearestFrame(atTick: strip.start))")
+                                    .accessibilityAddTraits(selected == strip.id ? .isSelected : [])
                             }
                             Spacer()
                             Menu("Add strip") {
@@ -106,7 +109,15 @@ struct ActionEditor: View {
                         }
                         Button("Clear markers") { settings.markers.removeAll() }.disabled(settings.markers.isEmpty)
                     }
-                    if !path.isEmpty { pathChart }
+                    if path.indices.contains(sampleIndex) {
+                        pathChart
+                        let sample = path[sampleIndex]
+                        HStack {
+                            Stepper("Path sample \(sampleIndex + 1) of \(path.count)", value: $sampleIndex, in: 0...(path.count - 1))
+                            Text("Frame \(sample.frame) · X \(sample.position.x) · Y \(sample.position.y) · Z \(sample.position.z)")
+                                .monospacedDigit().textSelection(.enabled)
+                        }
+                    }
                 }.padding(6)
             }
             .scrollIndicators(.automatic)
@@ -165,7 +176,7 @@ struct ActionEditor: View {
     private var pathChart: some View {
         Canvas { context, size in
             for (axis, color) in [Color.red, Color.green, Color.blue].enumerated() {
-                let values = path.map { $0[axis] }
+                let values = path.map { $0.position[axis] }
                 guard let lo = values.min(), let hi = values.max() else { continue }
                 var graph = Path()
                 for (index, value) in values.enumerated() {
@@ -192,7 +203,8 @@ struct ActionEditor: View {
         do {
             let snapshot = try prepared()
             path = try AnimationEvaluator.motionPath(snapshot: snapshot, clipID: clip.id, objectID: id,
-                                                    strideFrames: max(1, clip.frameCount / 512)).map(\.position)
+                                                    strideFrames: max(1, clip.frameCount / 512))
+            sampleIndex = 0
             error = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -226,7 +238,7 @@ private struct ActionStripControls: View {
                     ForEach(ActionMix.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }.frame(width: 155)
                 Text("Influence")
-                Slider(value: $strip.influence, in: 0...1).frame(width: 90)
+                Slider(value: $strip.influence, in: 0...1).frame(width: 90).accessibilityLabel("Strip influence")
                 Stepper("Repeat ×\(strip.repeats)", value: $strip.repeats, in: 1...4096)
                 Toggle("Reverse", isOn: $strip.reversed)
                 Toggle("Mute", isOn: $strip.muted)
@@ -240,7 +252,7 @@ private struct ActionStripControls: View {
                 frame("Out", $strip.blendOut, clip)
                 if let source {
                     frame("Source start", $strip.sourceStart, source)
-                    frame("End", $strip.sourceEnd, source)
+                    frame("Source end", $strip.sourceEnd, source)
                 }
             }
             HStack {

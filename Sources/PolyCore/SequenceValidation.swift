@@ -2,7 +2,7 @@ import Foundation
 
 public extension SequenceTimeline {
     func validate() throws {
-        guard formatVersion == 1, (16...4096).contains(width), (16...4096).contains(height),
+        guard (1...2).contains(formatVersion), (16...4096).contains(width), (16...4096).contains(height),
               (1...120).contains(rate.value), (0...100_000_000).contains(timecodeStart),
               assets.count <= 4096, nested.count <= 128 else {
             throw SequenceError("Unsupported sequence dimensions, version, rate or resource count.")
@@ -17,6 +17,7 @@ public extension SequenceTimeline {
                 throw SequenceError("Duplicate asset ID, invalid frame rate or malformed media path.")
             }
         }
+        let frameable = Set(assets.filter { $0.kind != .scene && $0.kind != .sound }.map(\.id))
         let edits = [root] + nested
         guard Set(edits.map(\.id)).count == edits.count else { throw SequenceError("Duplicate sequence ID.") }
         let byID = Dictionary(uniqueKeysWithValues: edits.map { ($0.id, $0) })
@@ -39,6 +40,11 @@ public extension SequenceTimeline {
                       (0...10_000_000).contains(strip.trimOffset), (0...10_000_000).contains(strip.sourceIn),
                       (0.01...100).contains(strip.speed?.value ?? 1),
                       strip.name.utf8.count <= 255 else { throw SequenceError("Invalid strip or duplicate identity.") }
+                if strip.framing != nil {
+                    guard formatVersion == 2, case .asset(let id) = strip.source, frameable.contains(id) else {
+                        throw SequenceError("Framing requires a visual media strip and a version 2 edit.")
+                    }
+                }
                 let length = strip.originalDuration ?? strip.duration
                 guard (1...10_000_000).contains(length), strip.trimOffset + strip.duration <= length,
                       (0...length).contains(strip.fadeIn), (0...length).contains(strip.fadeOut),

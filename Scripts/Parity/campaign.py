@@ -11,7 +11,7 @@ import sys
 import tempfile
 from time import perf_counter_ns
 
-from verify import (CASES, SEED, TRIALS, VERSION, canonical, digest, file_hash,
+from verify import (PINNED, REFERENCES, check_reference, CASES, SEED, TRIALS, VERSION, canonical, digest, file_hash,
                     orders, require, verify, result_shape)
 
 HERE = Path(__file__).resolve().parent
@@ -37,26 +37,27 @@ def machine():
                 capture='headless monotonic clock', display=None)
 
 
-def identity(out):
+def identity(out, reference):
     sys.path.insert(0, str(HERE.parent))
     from build_identity import product_identity
     product = product_identity(PRODUCTS)
     lines = command(str(BLENDER), '--version').splitlines()
     build = next(line.split(':', 1)[1].strip() for line in lines if 'build hash:' in line)
-    require(lines[0] == 'Blender 5.3.0' and build == '02f0899d78e3', 'unexpected Blender build')
+    reference_product = dict(version=lines[0], build=build, sha256=file_hash(BLENDER))
+    check_reference(reference_product, reference)
     return dict(macpoly=dict(version=product['productVersion'], sha256=file_hash(PRODUCTS / 'macpoly'),
                              library=file_hash(PRODUCTS / 'libPolyGeometry.a'),
                              probe=file_hash(out / 'modifiers'), **product),
-                blender=dict(version=lines[0], build=build, sha256=file_hash(BLENDER)))
+                blender=reference_product)
 
 
-def manifest(out, blocks, profile, fault, host):
+def manifest(out, blocks, profile, fault, host, reference=PINNED):
     if profile == 'grid':
         inputs = dict(recipes=file_hash(RECIPES),
                       cpp=file_hash(COMPARE / 'modifiers.cpp'),
                       blender=file_hash(COMPARE / 'blender.py'),
                       driver=file_hash(HERE / 'grid_blender.py'))
-        products = identity(out)
+        products = identity(out, reference)
     else:
         inputs = dict(texture=file_hash(TEXTURE))
         products = {p: dict(version='replay-1', sha256=file_hash(Path(__file__)))
@@ -124,7 +125,7 @@ def control_events(product, run, block):
                    cache_hit=fault == 'cache', duration_ms=cost + (2 if fault == 'delay' else 0))
 
 
-def write_events(out, run):
+def write_events(out, run, reference=PINNED):
     manifest_id = digest(run)
     (out / 'manifest.json').write_text(canonical(run) + '\n')
     print(out, manifest_id, flush=True)
@@ -147,7 +148,7 @@ def write_events(out, run):
     raw = {str(p.relative_to(out)): file_hash(p) for p in out.glob('block-*/*/*')
            if p.suffix in ('.xyz', '.csv', '.json')}
     (out / 'index.json').write_text(canonical(dict(manifest=manifest_id, events=file_hash(events), raw=raw)))
-    report = verify(out)
+    report = verify(out, reference)
     (out / 'verdict.json').write_text(json.dumps(report, indent=2) + '\n')
     print(report['status'], report.get('errors', []), flush=True)
     return report
@@ -174,6 +175,7 @@ def main():
     parser.add_argument('profile', choices=['controls', 'grid'])
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--blocks', type=int, default=20)
+    parser.add_argument('--reference', choices=REFERENCES, default=PINNED)
     args = parser.parse_args()
     out = args.output.resolve()
     orders(args.blocks)
@@ -184,8 +186,8 @@ def main():
     subprocess.run(['clang++', '-O3', '-std=c++20', '-I', ROOT / 'Sources/PolyGeometry/include',
                     COMPARE / 'modifiers.cpp', PRODUCTS / 'libPolyGeometry.a',
                     '-o', out / 'modifiers'], check=True)
-    run = manifest(out, args.blocks, 'grid', None, machine())
-    write_events(out, run)
+    run = manifest(out, args.blocks, 'grid', None, machine(), args.reference)
+    write_events(out, run, args.reference)
     print('Capture complete. Run verify.py separately for the diagnostic verdict.')
 
 

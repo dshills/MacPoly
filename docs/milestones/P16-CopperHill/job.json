@@ -1,0 +1,27 @@
+{
+  "filename" : "{shot}-{frame}",
+  "generation" : "Flight",
+  "height" : 576,
+  "package" : "CopperHill.macpoly",
+  "rate" : {
+    "denominator" : 1,
+    "numerator" : 24
+  },
+  "samples" : 4,
+  "shots" : [
+    {
+      "clip" : "34fb9b1c-c876-482d-a06f-9db749a1aff8",
+      "end" : 47,
+      "image" : "png",
+      "movie" : "mp4H264",
+      "name" : "Gust",
+      "passes" : false,
+      "simulation" : "cache.json",
+      "start" : 0,
+      "transfer" : "rec709"
+    }
+  ],
+  "transparent" : false,
+  "version" : 1,
+  "width" : 960
+}

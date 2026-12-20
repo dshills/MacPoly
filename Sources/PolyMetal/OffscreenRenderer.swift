@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Metal
+import os
 import simd
 import UniformTypeIdentifiers
 import PolyCore
@@ -104,7 +105,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
         packet: RenderPacket,
         settings: RenderSettings,
         shadingMode: ShadingMode = .sceneLit,
-        rejectBlockingErrors: Bool = false
+        rejectBlockingErrors: Bool = false,
+        isCancelled: @Sendable () -> Bool = { Task.isCancelled }
     ) throws -> OffscreenRenderOutput {
         let startTime = CFAbsoluteTimeGetCurrent()
 
@@ -127,8 +129,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
             samplesPerPixel: settings.samplesPerPixel,
             transparentBackground: settings.transparentBackground,
             shadingMode: shadingMode,
-            forRender: true
+            forRender: true, isCancelled: isCancelled
         )
+        guard !isCancelled() else { throw CancellationError() }
 
         let pngData = try Self.encodeSRGBPNG(
             rgba8Bytes: rgbaBytes,
@@ -157,11 +160,33 @@ public final class OffscreenRenderer: @unchecked Sendable {
         samplesPerPixel: Int = 1,
         transparentBackground: Bool = false,
         shadingMode: ShadingMode = .sceneLit,
-        forRender: Bool = true
+        forRender: Bool = true,
+        isCancelled: @Sendable () -> Bool = { Task.isCancelled }
     ) throws -> [UInt8] {
-        try GPUResourceCache.checkingUploads(for: packet.documentID, priority: forRender ? .background : .foreground) {
-            try encodeRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
-                                transparentBackground: transparentBackground, shadingMode: shadingMode, forRender: forRender)
+        try recoverFrame(forRender: forRender, isCancelled: isCancelled) {
+            try GPUResourceCache.checkingUploads(for: packet.documentID, priority: forRender ? .background : .foreground) {
+                try encodeRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                                    transparentBackground: transparentBackground, shadingMode: shadingMode, forRender: forRender)
+            }
+        }
+    }
+
+    // The attempt owns all render targets. A GPU reset can discard uploads in the
+    // same command buffer. Drop their cache entries before rebuilding the frame.
+    func recoverFrame<T>(forRender: Bool, isCancelled: () -> Bool, attempt: () throws -> T) throws -> T {
+        guard !isCancelled() else { throw CancellationError() }
+        do {
+            do { return try attempt() }
+            catch let failure as TraceBatchFailure where failure.isTransient {
+                cache.clearAll()
+                guard forRender else { throw failure }
+                guard !isCancelled() else { throw CancellationError() }
+                Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded raster frame once")
+                return try attempt()
+            }
+        } catch let failure as TraceBatchFailure {
+            cache.clearAll()
+            throw PolyMetalError.commandExecutionFailed(failure.message)
         }
     }
 
@@ -323,7 +348,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
             cmdBuf.commit()
             cmdBuf.waitUntilCompleted()
             guard cmdBuf.status == .completed else {
-                throw PolyMetalError.commandExecutionFailed(cmdBuf.error?.localizedDescription ?? "Film readback failed.")
+                throw TraceBatchFailure(cause: cmdBuf.error as NSError?,
+                                        message: cmdBuf.error?.localizedDescription ?? "Film readback failed.")
             }
             var rgba = [UInt8]()
             rgba.reserveCapacity(width*height*4)
@@ -384,7 +410,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         cmdBuf.waitUntilCompleted()
         if cmdBuf.status != .completed {
             let msg = cmdBuf.error?.localizedDescription ?? "Unknown GPU execution error (status \(cmdBuf.status.rawValue))"
-            throw PolyMetalError.commandExecutionFailed(msg)
+            throw TraceBatchFailure(cause: cmdBuf.error as NSError?, message: msg)
         }
 
         var pixels = [UInt8](repeating: 0, count: width * height * 4)

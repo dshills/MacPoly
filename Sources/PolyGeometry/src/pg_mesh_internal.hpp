@@ -279,9 +279,9 @@ struct PGReplicaPlan {
     }
 };
 
-// Replication assigns every field of every loop before a result is
-// observable. Begin the lifetime of the trivial record without also
-// clearing several MiB that the parallel fill immediately overwrites.
+// Replication, subdivision and mpmesh decoding assign every field of each
+// resized record before publication. Skip expensive redundant zero fills.
+// Pass an explicit value to resize when a path needs cleared records.
 template<class T>
 struct PGOverwriteAllocator : std::allocator<T> {
     using value_type = T;
@@ -297,6 +297,8 @@ struct PGOverwriteAllocator : std::allocator<T> {
     }
 };
 
+using PGEdgeBuffer = std::vector<PGEdgeRecord, PGOverwriteAllocator<PGEdgeRecord>>;
+using PGFaceBuffer = std::vector<PGFaceRecord, PGOverwriteAllocator<PGFaceRecord>>;
 using PGCornerBuffer = std::vector<PGCornerRecord, PGOverwriteAllocator<PGCornerRecord>>;
 
 // Active map data stays in PGCornerRecord. The other corner streams are
@@ -351,8 +353,8 @@ struct PGMeshOpaque {
     std::shared_ptr<const PGReplicaPlan> replicaPlan; // atomic_load / atomic_store
 
     std::vector<PGVertexRecord> vertices;
-    std::vector<PGEdgeRecord> edges;
-    std::vector<PGFaceRecord> faces;
+    PGEdgeBuffer edges;
+    PGFaceBuffer faces;
     PGCornerBuffer corners;
     std::shared_ptr<const PGMeshLayers> layers;
 
@@ -400,7 +402,9 @@ struct PGMeshOpaque {
     uint64_t allocID() { return nextID++; }
     void rebuildTopology();
     void refreshBounds();
-    void rebuildReplicatedTopology(const PGMeshOpaque& source, uint32_t copies, const std::vector<uint8_t>& reverseFlags);
+    void setBounds(const pg::AABB3d& box);
+    void rebuildReplicatedTopology(const PGMeshOpaque& source, uint32_t copies,
+                                   const std::vector<uint8_t>& reverseFlags, const pg::AABB3d& box);
 };
 
 struct PGDisplayMeshOpaque {

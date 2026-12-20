@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import os
 import simd
 import PolyCore
@@ -180,6 +181,7 @@ public final class SceneEvaluator: Sendable {
     private struct DeformationInput: Sendable, Equatable {
         let documentID: DocumentID
         let meshHash: String
+        let directDisplay: Bool
         let shapeKeys: [ShapeKey]
         let weights: [Double]
         let binding: MeshSkinBinding?
@@ -190,6 +192,7 @@ public final class SceneEvaluator: Sendable {
 
     private struct DeformationEntry: Sendable {
         let input: DeformationInput
+        let positionKey: String?
         let mesh: MeshHandle
         let estimatedBytes: Int
         let residency: ResourceLease
@@ -942,6 +945,29 @@ public final class SceneEvaluator: Sendable {
         let reusedStages: Int
     }
 
+    // The position primitive copies all non-positional state from an immutable
+    // mesh whose canonical digest is already needed for deformation reuse. Hash
+    // only the ordered ID/position records in fixed-size, padding-free chunks.
+    // This key has a disjoint namespace from canonical hexadecimal mesh digests.
+    private static func positionKey(source: String, mesh: MeshHandle) -> String {
+        var hash = SHA256()
+        hash.update(data: Data(source.utf8))
+        let vertices = mesh.vertices
+        defer { withExtendedLifetime(mesh) {} }
+        withUnsafeTemporaryAllocation(of: SIMD4<UInt64>.self, capacity: 512) { chunk in
+            for start in stride(from: 0, to: vertices.count, by: chunk.count) {
+                let count = min(chunk.count, vertices.count - start)
+                for index in 0..<count {
+                    let vertex = vertices[start + index]
+                    let p = vertex.position
+                    chunk[index] = SIMD4(vertex.id, p.x.bitPattern, p.y.bitPattern, p.z.bitPattern)
+                }
+                hash.update(bufferPointer: UnsafeRawBufferPointer(start: chunk.baseAddress, count: count * MemoryLayout<SIMD4<UInt64>>.stride))
+            }
+        }
+        return EvaluatedRenderMesh.positionNamespace + Data(hash.finalize()).base64EncodedString()
+    }
+
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
@@ -963,9 +989,12 @@ public final class SceneEvaluator: Sendable {
         let hasActiveSkinning = (meshData.skinBinding != nil && evalSkeleton != nil && !(meshData.skinBinding?.vertexWeights.isEmpty ?? true))
         let effectiveBaseMesh: MeshHandle
         var deformation = Deformation.inactive
+        var positionKey: String?
         if hasActiveShapeKeys || hasActiveSkinning {
             let input = DeformationInput(
-                documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex, shapeKeys: meshData.shapeKeys,
+                documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
+                directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
+                shapeKeys: meshData.shapeKeys,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices,
                 world: hasActiveSkinning ? worldMatrix : nil)
@@ -976,26 +1005,31 @@ public final class SceneEvaluator: Sendable {
             if let cached, cached.input == input {
                 deformation = .reused
                 effectiveBaseMesh = cached.mesh
+                positionKey = cached.positionKey
                 state.withLock {
                     $0.accessClock &+= 1
                     $0.deformations[oid]?.lastAccess = $0.accessClock
                 }
             } else {
                 deformation = .computed
-                effectiveBaseMesh = SkinningEvaluator.deformMesh(
+                let deformed = SkinningEvaluator.deformForEvaluation(
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix, shapeKeys: meshData.shapeKeys,
                     skinBinding: meshData.skinBinding, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
+                effectiveBaseMesh = deformed.mesh
+                if input.directDisplay && deformed.positionClone {
+                    positionKey = Self.positionKey(source: input.meshHash, mesh: effectiveBaseMesh)
+                }
                 if !reference {
                     let deltas = input.shapeKeys.reduce(0) { $0 + $1.vertexDeltas.count }
                     let bytes = effectiveBaseMesh.estimatedMemoryBytes + 96 * (deltas + (input.binding?.vertexWeights.count ?? 0))
                         + 768 * (input.joints?.count ?? 0)
-                    state.withLock {
-                        guard $0.epoch == epoch, bytes <= $0.maxCacheBytes,
+                    state.withLock { [positionKey] state in
+                        guard state.epoch == epoch, bytes <= state.maxCacheBytes,
                               let reservation = retainCache(bytes: bytes, documentID: snapshot.documentID) else { return }
-                        $0.accessClock &+= 1
-                        $0.deformations[oid] = DeformationEntry(input: input, mesh: effectiveBaseMesh,
-                            estimatedBytes: bytes, residency: reservation, lastAccess: $0.accessClock)
+                        state.accessClock &+= 1
+                        state.deformations[oid] = DeformationEntry(input: input, positionKey: positionKey, mesh: effectiveBaseMesh,
+                            estimatedBytes: bytes, residency: reservation, lastAccess: state.accessClock)
                     }
                 }
             }
@@ -1004,7 +1038,7 @@ public final class SceneEvaluator: Sendable {
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
-        let baseMeshHash = effectiveBaseMesh.contentHashHex
+        let baseMeshHash = positionKey ?? effectiveBaseMesh.contentHashHex
         let stackKeyBaseHash: String
         if let geoGraph = meshData.geometryGraph {
             let graphHash = GeometryNodeEvaluator.graphContentHash(geoGraph)
@@ -1106,6 +1140,11 @@ public final class SceneEvaluator: Sendable {
                         contentKey: stackKey
                     )
                 }
+            } else if positionKey != nil {
+                // Empty modifier stack only. Preserve the original triangle
+                // count and the preflight limit in the cache address.
+                evaluated = EvaluatedStackResult(mesh: effectiveBaseMesh, baseCage: effectiveBaseMesh, isValid: true,
+                    triangleCount: ModifierStackEvaluator.derivedTriangleCount(of: effectiveBaseMesh), contentKey: contentKey)
             } else {
                 evaluated = ModifierStackEvaluator.evaluateStages(
                     baseMesh: effectiveBaseMesh,
@@ -1116,7 +1155,7 @@ public final class SceneEvaluator: Sendable {
                     documentID: snapshot.documentID, prefixes: prefixes
                 )
             }
-            let evalHash = evaluated.mesh.contentHashHex
+            let evalHash = positionKey ?? evaluated.mesh.contentHashHex
             let bounds = evaluated.mesh.bounds
             if !reference && evaluated.isValid && evaluated.allDiagnostics.isEmpty {
                 storeStackCache(key: slot, documentID: snapshot.documentID, result: evaluated, evaluatedMeshHash: evalHash,

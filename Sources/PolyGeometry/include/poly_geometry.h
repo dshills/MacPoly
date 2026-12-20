@@ -583,6 +583,10 @@ PGStatus pg_mesh_loop_cut(
     PGDiagnosticList* outDiagnostics
 );
 
+// Certify an immutable triangular cage for position-only deformation.
+// False requests the general triangulation or normal reconstruction path.
+bool pg_mesh_supports_triangle_deform(PGMeshRef mesh);
+
 // Position-only edit retaining identity, topology and authored attributes.
 PGStatus pg_mesh_replace_positions(
     PGMeshRef mesh, const PGVec3d* positions, size_t count,

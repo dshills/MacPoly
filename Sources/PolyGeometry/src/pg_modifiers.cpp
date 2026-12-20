@@ -159,12 +159,19 @@ PGStatus validateReplicasAndPublish(std::unique_ptr<PGMeshOpaque> candidate,
             if (!isFinite(dst.vertices[i].position)) { regular.store(false); return; }
         }
         const double tol = dst.tolerance;
-        for (size_t i = lo(dst.edges.size()); i < hi(dst.edges.size()); ++i) {
-            const auto [a, b] = endpoints[i % ne];
-            const size_t first = (i / ne) * nv;
-            if (!(distSq(dst.vertices[first + a].position, dst.vertices[first + b].position) > tol * tol)) {
-                regular.store(false);
-                return;
+        // Visit contiguous source edge spans. Only the boundaries between
+        // copies need division, so edge validation remains linear even when
+        // the source and output counts are not multiples of the task count.
+        const size_t end = hi(dst.edges.size());
+        for (size_t i = lo(dst.edges.size()); i < end;) {
+            const size_t copy = i / ne, first = copy * nv;
+            const size_t stop = std::min(end, (copy + 1) * ne);
+            for (; i < stop; ++i) {
+                const auto [a, b] = endpoints[i - copy * ne];
+                if (!(distSq(dst.vertices[first + a].position, dst.vertices[first + b].position) > tol * tol)) {
+                    regular.store(false);
+                    return;
+                }
             }
         }
         for (size_t i = lo(dst.faces.size()); i < hi(dst.faces.size()); ++i) {
@@ -282,7 +289,12 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
     // Ranges never overlap, and the callback neither allocates nor throws. The
     // source and the offsets above are immutable until all dispatch workers join.
     const size_t slices = std::max<size_t>(1, std::min<size_t>(8, (nc + 16383) / 16384));
-    auto fill = [&](size_t task) noexcept {
+    // Keep the reduction bounded independently of the requested copy count.
+    // Ranges own their bounds and publish exactly once after writing vertices.
+    std::array<AABB3d, 32> bounds;
+    const size_t tasks = count * slices;
+    const size_t workers = std::min(tasks, bounds.size());
+    auto fill = [&](size_t task, AABB3d& box) noexcept {
         const size_t copy = task / slices, slice = task % slices;
         auto lo = [&](size_t n) { return n * slice / slices; };
         auto hi = [&](size_t n) { return n * (slice + 1) / slices; };
@@ -291,7 +303,11 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
                 const auto n = input.size();
                 if (n) std::copy(input.begin() + lo(n), input.begin() + hi(n), output.begin() + lo(n));
             };
-            copyRange(src.vertices, dst.vertices);
+            for (size_t vi = lo(nv); vi < hi(nv); ++vi) {
+                const auto& v = src.vertices[vi];
+                dst.vertices[vi] = v;
+                if (isFinite(v.position)) box.expand(v.position);
+            }
             copyRange(src.faces, dst.faces);
             copyRange(src.edges, dst.edges);
             copyRange(src.corners, dst.corners);
@@ -303,7 +319,9 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         const uint64_t firstEdge = first + nv + nf;
         for (size_t vi = lo(nv); vi < hi(nv); ++vi) {
             const auto& v = src.vertices[vi];
-            dst.vertices[copy * nv + vi] = {first + vi, mat4TransformPoint(transform.matrix, v.position), v.mask};
+            const PGVec3d p = mat4TransformPoint(transform.matrix, v.position);
+            dst.vertices[copy * nv + vi] = {first + vi, p, v.mask};
+            if (isFinite(p)) box.expand(p);
         }
         for (size_t ei = lo(ne); ei < hi(ne); ++ei) {
             const auto [a, b] = endpoints[ei];
@@ -332,12 +350,20 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
     };
     {
         PGTraceSpan trace("Replicate.fill");
-        parallelReplicaRanges(count * slices, nc * count, fill);
+        parallelReplicaRanges(workers, nc * count, [&](size_t worker) noexcept {
+            AABB3d local;
+            for (size_t task = worker * tasks / workers; task < (worker + 1) * tasks / workers; ++task) {
+                fill(task, local);
+            }
+            bounds[worker] = local;
+        });
     }
     {
         PGTraceSpan trace("Replicate.topology");
-        if (prior) dst.refreshBounds();
-        else dst.rebuildReplicatedTopology(src, count, reversed);
+        AABB3d box;
+        for (size_t i = 0; i < workers; ++i) box.expand(bounds[i]);
+        if (prior) dst.setBounds(box);
+        else dst.rebuildReplicatedTopology(src, count, reversed, box);
     }
     if (src.layers) {
         std::vector<uint32_t> indices(nc * count);

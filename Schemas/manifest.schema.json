@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "const": "asset-libraries.v1" } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["asset-libraries.v1", "sequence-timeline.v2"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.11", "1.11.0"] } } }
     },
     {

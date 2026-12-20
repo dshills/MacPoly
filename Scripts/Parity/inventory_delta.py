@@ -1,0 +1,147 @@
+"""Evidence-linked candidate review relative to the frozen P00 catalogue."""
+import argparse
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+import catalogue
+
+
+ROOT = catalogue.ROOT
+FIXTURE = catalogue.FIXTURES / "p15"
+BASE = catalogue.FIXTURES / "lock.json"
+COLUMNS = ("test", "action", "remaining", "source", "check")
+STATES = {"candidate", "gap", "unreviewed"}
+
+
+def read_review(path=FIXTURE / "review.json"):
+    data = catalogue.load(path)
+    if data["schema"] != 1 or tuple(data["columns"]) != COLUMNS:
+        raise ValueError("unsupported review schema")
+    if not isinstance(data["rows"], dict) or not data["rows"]:
+        raise ValueError("review requires explicit stable IDs")
+    return data
+
+
+def anchor(spec, role, cache):
+    if not isinstance(spec, str) or spec.count("#") != 1:
+        raise ValueError(f"invalid {role} locator")
+    path, needle = spec.split("#")
+    parts = Path(path).parts
+    roots = ("Sources",) if role == "source" else ("Tests", "Scripts", "docs")
+    if not needle.strip() or not parts or parts[0] not in roots or ".." in parts:
+        raise ValueError(f"bad {role} path or anchor {spec}")
+    file = ROOT / path
+    if file.resolve() != file or not file.is_file():
+        raise ValueError(f"missing or indirect file {path}")
+    if path not in cache:
+        raw = file.read_bytes()
+        cache[path] = hashlib.sha256(raw).hexdigest(), raw.decode().splitlines()
+    sha, lines = cache[path]
+    matches = [(i, line.strip()) for i, line in enumerate(lines, 1) if needle in line]
+    if len(matches) != 1:
+        raise ValueError(f"expected one literal match, found {len(matches)} for {spec}")
+    number, text = matches[0]
+    kind = {"Sources": "implementation", "Tests": "test", "Scripts": "probe", "docs": "scope"}[parts[0]]
+    return dict(kind=kind, path=path, line=number, text=text, sha256=sha,
+                contextStart=max(1, number - 2), context=lines[max(0, number - 3):number + 2])
+
+
+def proposal(key, fields, cat, cache):
+    if key not in cat["rows"] or not isinstance(fields, list) or len(fields) != len(COLUMNS):
+        raise ValueError(f"unknown ID or malformed row {key}")
+    test, action, remaining, source, check = fields
+    if not isinstance(test, str) or test not in cat["tests"]:
+        raise ValueError(f"unknown test for {key}")
+    if not isinstance(remaining, str) or not remaining.strip():
+        raise ValueError(f"missing boundary for {key}")
+    if action is not None and (not isinstance(action, str) or not action.strip()):
+        raise ValueError(f"empty action for {key}")
+    state = "candidate" if action else "gap"
+    assignment = cat["tests"][test]
+    record = dict(state=state, action=action, constraints=remaining, test=test,
+                  requirement=assignment["requirement"], phase=assignment["phase"],
+                  testOwner=assignment["testOwner"], dataOwner=catalogue.data_owner(test),
+                  evidence=source.split("#")[0] if isinstance(source, str) else None)
+    evidence = [anchor(source, "source", cache), anchor(check, "check", cache)]
+    return record, evidence
+
+
+def reconcile(ref, cat, review):
+    cache, changes = {}, {}
+    rows = dict(cat["rows"])
+    transitions, reviewed, phases = Counter(), Counter(), Counter()
+    checks, kinds = Counter(), Counter()
+    missing = {key for key, value in rows.items() if value["state"] != "unreviewed"} - review["rows"].keys()
+    if missing:
+        raise ValueError(f"previously reviewed IDs missing from overlay: {sorted(missing)}")
+    for key, fields in sorted(review["rows"].items()):
+        new, evidence = proposal(key, fields, cat, cache)
+        old = rows[key]
+        reviewed[new["state"]] += 1
+        checks[evidence[1]["kind"]] += 1
+        kinds[key.split(":", 1)[0]] += 1
+        phases[new["phase"]] += 1
+        transitions[old["state"] + "->" + new["state"]] += 1
+        changes[key] = dict(before=old, after=new, reference=ref["entries"][key], evidence=evidence)
+        rows[key] = new
+    states = Counter(row["state"] for row in rows.values())
+    if set(states) - STATES or rows.keys() != ref["entries"].keys():
+        raise ValueError("inventory scope or state changed")
+    delta = dict(schema=1, reference=cat["reference"], baseline=catalogue.digest(cat),
+                 review=catalogue.digest(review), rows=changes)
+    inventory = dict(schema=1, reference=cat["reference"], tests=cat["tests"], rows=rows)
+    summary = dict(schema=1, reference=cat["reference"], baseline=delta["baseline"],
+                   version=ref["version"], build=ref["build"], review=delta["review"],
+                   inventory=catalogue.digest(inventory), delta=catalogue.digest(delta),
+                   total=len(rows), reviewed=len(changes), untouched=len(rows) - len(changes),
+                   reviewedByPhase=phases, reviewedByState=reviewed, transitions=transitions,
+                   states=states, reviewedByKind=kinds, relatedEvidence=checks, qualified=0, checksRun=0)
+    return {"summary.json": summary, "inventory.json": inventory, "delta.json": delta}
+
+
+def generate(baseline):
+    ref = catalogue.load(baseline / "reference.json")
+    cat = catalogue.load(baseline / "catalogue.json")
+    catalogue.verify(ref, cat, catalogue.load(BASE), catalogue.load(catalogue.FIXTURES / "review.json"))
+    review = read_review()
+    if catalogue.digest(review) != (FIXTURE / "review.sha256").read_text().strip():
+        raise ValueError("candidate review changed, reconcile IDs and anchors before re-pinning")
+    return reconcile(ref, cat, review)
+
+
+def publish(files, out):
+    out.mkdir(parents=True, exist_ok=False)
+    for name, obj in files.items():
+        with (out / name).open("xb") as stream:
+            stream.write(catalogue.canonical(obj) + b"\n")
+
+
+def verify(files, directory):
+    for name, obj in files.items():
+        if catalogue.canonical(obj) + b"\n" != (directory / name).read_bytes():
+            raise ValueError(f"stale or altered {name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path, help="verified P00 reference.json and catalogue.json directory")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out", type=Path, help="new evidence directory")
+    mode.add_argument("--verify", type=Path, help="recompute against this tree and compare")
+    args = parser.parse_args()
+    files = generate(args.baseline)
+    if args.out:
+        publish(files, args.out)
+    else:
+        verify(files, args.verify)
+    print(json.dumps(files["summary.json"], sort_keys=True))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        sys.exit(f"inventory delta: {exc}")

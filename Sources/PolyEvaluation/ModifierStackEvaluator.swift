@@ -1420,6 +1420,17 @@ public struct ModifierStackEvaluator: Sendable {
             newPositions.append(fromAxisFrame(dq))
         }
 
+        // A triangular cage already has the exact fan topology needed here.
+        // Keep its IDs and corner attributes, and let the geometry kernel
+        // revalidate every deformed edge and area on a shared-topology clone.
+        // Authored split normals need a separate normal-space transform, so
+        // retain the existing normal reconstruction for that input class.
+        if pg_mesh_supports_triangle_deform(mesh.rawRef) {
+            switch mesh.rebuildingWithPositions(newPositions) {
+            case .success(let result): return .success(mesh: result, diagnostics: [])
+            case .failure(let error): return .failure(makeErrorDiagnostic(modifier: modifier, error: error))
+            }
+        }
         return rebuildDeformedMesh(baseMesh: mesh, newPositions: newPositions, modifier: modifier)
     }
 

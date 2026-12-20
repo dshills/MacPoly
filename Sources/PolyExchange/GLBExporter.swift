@@ -297,11 +297,11 @@ public enum GLBExporter {
             }
             let detail: String
             if !omittedLightNames.isEmpty && hasEnvironmentLighting {
-                detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s) and the \(snapshot.environment.preset.rawValue) studio environment."
+                detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s) and the \(snapshot.environment.preset.rawValue) environment."
             } else if !omittedLightNames.isEmpty {
                 detail = "glTF 2.0 core export omits \(omittedLightNames.count) scene light(s)."
             } else {
-                detail = "glTF 2.0 core export omits the \(snapshot.environment.preset.rawValue) studio environment lighting."
+                detail = "glTF 2.0 core export omits the \(snapshot.environment.preset.rawValue) environment lighting."
             }
             losses.append(ExchangeLossItem(
                 code: .lighting,
@@ -333,6 +333,8 @@ public enum GLBExporter {
         let constrained = Set(orderedExportIDs.filter {
             ConstrainedMotion.requiresEvaluatedLocal($0, in: snapshot)
         })
+        informationalNotes.append(contentsOf: ConstrainedMotion.constraintNotes(
+            snapshot: snapshot, ids: constrained, frame: options.currentPoseFrame))
         let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
         if options.currentPoseFrame == nil {
             // The sampled action captures IK as local joint channels. Keep all other

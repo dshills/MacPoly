@@ -68,22 +68,33 @@ public enum SequenceMedia {
         return result
     }
 
-    public static func resize(_ film: LinearFilm, width: Int, height: Int) throws -> LinearFilm {
+    public static func resize(_ film: LinearFilm, width: Int, height: Int,
+                              framing: SequenceFraming = .stretch) throws -> LinearFilm {
         guard (1...4096).contains(width), (1...4096).contains(height) else {
             throw SequenceError("Invalid target resolution.")
         }
         let src = try pixels(film)
         if width == film.width && height == film.height { return self.film(width: width, height: height, pixels: src) }
         var dst = [SIMD4<Float>](repeating: .zero, count: width*height)
-        func coordinate(_ i: Int, _ count: Int, _ destination: Int) -> (Int,Int,Float) {
-            let v = max(0, (Float(i)+0.5)*Float(count)/Float(destination) - 0.5)
+        let sx = Double(width)/Double(film.width), sy = Double(height)/Double(film.height)
+        let uniform = framing == .fit ? min(sx,sy) : max(sx,sy)
+        func coordinate(_ i: Int, _ count: Int, _ destination: Int) -> (Int,Int,Float)? {
+            let v: Float
+            if framing == .stretch {
+                v = max(0, (Float(i)+0.5)*Float(count)/Float(destination) - 0.5)
+            } else {
+                let position = (Double(i)+0.5-Double(destination)*0.5)/uniform + Double(count)*0.5
+                guard position >= 0, position < Double(count) else { return nil }
+                v = max(0, Float(position - 0.5))
+            }
             let first = min(count-1,Int(v))
             return (first,min(count-1,first+1),v-Float(first))
         }
+        let columns = (0..<width).map { coordinate($0,film.width,width) }
         for y in 0..<height {
-            let (a,b,t) = coordinate(y,film.height,height)
+            guard let (a,b,t) = coordinate(y,film.height,height) else { continue }
             for x in 0..<width {
-                let (c,d,s) = coordinate(x,film.width,width)
+                guard let (c,d,s) = columns[x] else { continue }
                 let lo = src[a*film.width+c]*(1-s) + src[a*film.width+d]*s
                 let hi = src[b*film.width+c]*(1-s) + src[b*film.width+d]*s
                 dst[y*width+x] = lo*(1-t) + hi*t

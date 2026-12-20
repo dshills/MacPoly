@@ -468,6 +468,29 @@ final class PolyExchangeTests: XCTestCase {
 
     // MARK: - T11: Windmill Animation Oracle (Frames 0..48, 24 fps, Independent GLB Decoder)
 
+    func testQ04TargetDrivenConstraintNotes() throws {
+        let mill = makeWindmillScene()
+        var doc = mill.snapshot
+        let tower = try XCTUnwrap(doc.objects.values.first { $0.name == "Tower" }?.id)
+        doc.environment.preset = .studio
+        doc.objects[tower]?.constraints = [
+            ObjectConstraint(kind: .trackTo(targetObjectID: mill.tipID, trackAxis: .posY, upAxis: .z)),
+            ObjectConstraint(enabled: false, kind: .copyScale(targetObjectID: mill.tipID, useX: true, useY: false, useZ: false))
+        ]
+        for frame: Int? in [nil, 8] {
+            let glb = GLBExporter.preflightGLBExport(snapshot: doc, options: .init(currentPoseFrame: frame))
+            let usd = USDExporter.preflightUSDExport(snapshot: doc, options: .init(currentPoseFrame: frame))
+            for report in [glb, usd] {
+                XCTAssertFalse(report.isBlocked, "\(report.errors)")
+                let note = try XCTUnwrap(report.informationalNotes.first { $0.contains("Track To") })
+                XCTAssertTrue(note.contains("Tower"))
+                XCTAssertTrue(note.contains(frame == nil ? "bakes rotation" : "freezes rotation at frame 8"))
+                XCTAssertFalse(report.informationalNotes.contains { $0.contains("Copy Scale") })
+            }
+            XCTAssertFalse(glb.losses.contains { $0.message.contains("studio studio") })
+        }
+    }
+
     func testQ04UnkeyedOrbitAndCurrentPose() throws {
         let mill = makeWindmillScene()
         var doc = mill.snapshot
@@ -547,6 +570,31 @@ final class PolyExchangeTests: XCTestCase {
             }
             XCTAssertEqual(try Data(contentsOf: url), prior)
         }
+    }
+
+    func testQ04USDSeparatesLinearRotorAndNonlinearGaugeSampling() throws {
+        let mill = makeWindmillScene()
+        var doc = mill.snapshot
+        let gauge = SceneObject(name: "Gauge", collectionID: doc.rootCollectionID,
+            transform: Transform(translation: SIMD3(4.28, 3, 1.25)), kind: .empty,
+            constraints: [ObjectConstraint(kind: .trackTo(targetObjectID: mill.tipID, trackAxis: .posY, upAxis: .z))])
+        doc.objects[gauge.id] = gauge
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(gauge.id)
+        doc.objectOrder.append(gauge.id)
+        let output = try USDExporter.exportUSDA(snapshot: doc, options: .init(approvedLosses: [.lighting]))
+        func times(_ name: String, _ op: String) throws -> [Double] {
+            let marker = "def Xform \"\(name)\""
+            let text = try XCTUnwrap(output.usdaString.components(separatedBy: marker).dropFirst().first)
+            let line = try XCTUnwrap(text.split(separator: "\n").first { $0.contains("xformOp:\(op).timeSamples") })
+            return line.components(separatedBy: ": (").dropLast().compactMap {
+                $0.split(separator: " ").last.flatMap { Double($0) }
+            }
+        }
+        // Subframe rotations on a uniform 7.5°/frame rotor can produce non-unit
+        // short-arc interpolation in OpenUSD. Keep every integral key, including 48.
+        XCTAssertEqual(try times("Rotor","orient"), (0...48).map(Double.init))
+        XCTAssertGreaterThan(try times("Gauge","orient").count, 49)
+        XCTAssertGreaterThan(try times("Rotor","translate").count, 49)
     }
 
     func testT11_WindmillAnimationOracleAndTerminalLoopKey() throws {

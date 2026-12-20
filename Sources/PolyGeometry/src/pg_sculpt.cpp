@@ -1,4 +1,4 @@
-#include "pg_mesh_internal.hpp"
+#include "pg_sculpt_validation.hpp"
 #include <cmath>
 
 struct PGSculptSessionOpaque {
@@ -764,8 +764,11 @@ PGMeshRef pg_sculpt_session_snapshot(PGSculptSessionRef session) {
 PGStatus pg_sculpt_session_finish(PGSculptSessionRef session, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
     if (!session || !outMesh) return PG_ERR_INVALID_ARGUMENT;
     try {
-        PGMeshOpaque* result = pg_mesh_clone(session->working);
-        PGStatus st = validateAndPublish(result, outMesh, outDiagnostics);
+        // Finish consumes the private working copy. Earlier preview snapshots
+        // own their vertex buffers independently, so no final clone is needed.
+        std::unique_ptr<PGMeshOpaque> result(session->working);
+        session->working = nullptr;
+        PGStatus st = publishSculptClone(*session->original, std::move(result), outMesh, outDiagnostics);
         delete session;
         return st;
     } catch (const std::exception& e) {

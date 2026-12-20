@@ -92,6 +92,7 @@ public enum USDExporter {
                 next = snapshot.objects[current]?.parentID
             }
         }
+        notes.append(contentsOf: ConstrainedMotion.constraintNotes(snapshot: snapshot, ids: includedIDs, frame: frame))
         var subjects = frame == nil ? Set<ObjectID>() : includedIDs
         for id in includedIDs {
             if ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot) {
@@ -593,6 +594,36 @@ public enum USDExporter {
 
     // MARK: - Object Prim Emission
 
+    /// The motion sampler shares a tick grid across all animated objects.
+    /// OpenUSD's near-parallel quaternion interpolation can return a non-unit
+    /// result on very short arcs. This shifts a distant child when the reader
+    /// converts the interpolated quaternion to axis-angle. Omit a frame's
+    /// extra orientation keys only if each lies on the same timed arc.
+    private static func redundantOrientations(_ samples: [MotionSample], clip: AnimationClip) -> IndexSet {
+        var omit = IndexSet()
+        var start: Int?
+        for (end, sample) in samples.enumerated() {
+            let frame = clip.nearestFrame(atTick: sample.tick)
+            guard clip.tick(atFrame: frame) == sample.tick else { continue }
+            defer { start = end }
+            guard let start, end > start + 1,
+                  let a = samples[start].transform.rotation.normalized(),
+                  let b = sample.transform.rotation.normalized(),
+                  abs(Quatd.dot(a, b)) > 0.95 else { continue }
+            let span = Double(sample.tick - samples[start].tick)
+            let interior = (start + 1)..<end
+            let linear = interior.allSatisfy { i in
+                let t = Double(samples[i].tick - samples[start].tick) / span
+                let expected = Quatd.slerp(a, b, t: t)
+                let q = samples[i].transform.rotation.ensuredSignContinuity(relativeTo: expected)
+                return abs(expected.x - q.x) < 1e-12 && abs(expected.y - q.y) < 1e-12
+                    && abs(expected.z - q.z) < 1e-12 && abs(expected.w - q.w) < 1e-12
+            }
+            if linear { omit.insert(integersIn: interior) }
+        }
+        return omit
+    }
+
     private static func emitObjectPrim(
         obj: SceneObject,
         primName: String,
@@ -621,7 +652,9 @@ public enum USDExporter {
             var tSamples: [String] = []
             var rSamples: [String] = []
             var sSamples: [String] = []
-            for (tick, tr) in samples {
+            let omit = redundantOrientations(samples, clip: clip)
+            for (i, sample) in samples.enumerated() {
+                let (tick, tr) = sample
                 // Keep one-tick hold boundaries distinct, even near the end of long clips.
                 let nearest = clip.nearestFrame(atTick: tick)
                 let frame = clip.tick(atFrame: nearest) == tick
@@ -629,7 +662,9 @@ public enum USDExporter {
                 let q = tr.rotation.normalized() ?? .identity
                 tSamples.append("\(frame): (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
                 // USD quatd is (w, x, y, z)
-                rSamples.append("\(frame): (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+                if !omit.contains(i) {
+                    rSamples.append("\(frame): (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+                }
                 sSamples.append("\(frame): (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
             }
             lines.append("\(childIndent)double3 xformOp:translate.timeSamples = { \(tSamples.joined(separator: ", ")) }")

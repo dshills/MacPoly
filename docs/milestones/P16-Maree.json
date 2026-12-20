@@ -1,0 +1,347 @@
+{
+  "cliSHA256": "4a323905f91491a63ba69cdaf5d7e6a5ae3cdb9d0db2c6506549978f40550f07",
+  "consumers": {
+    "pinned": {
+      "blender": "5.3.0",
+      "build": "02f0899d78e3",
+      "cases": {
+        "Maree": {
+          "glb": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 4.3263184778358203e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 304.00002002716064,
+              "24": 88.00005167722702,
+              "48": 304.00002002716064,
+              "72": 88.00005167722702,
+              "96": 304.00002002716064
+            }
+          },
+          "openusd": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.857645106936185e-15,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 304.0,
+              "24": 88.00000000000031,
+              "48": 304.0,
+              "72": 88.00000000000031,
+              "96": 304.0
+            }
+          },
+          "usdz": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.6647473559198905e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 304.00002002716064,
+              "24": 88.00000697374344,
+              "48": 304.00002002716064,
+              "72": 88.00000697374344,
+              "96": 304.00002002716064
+            }
+          }
+        },
+        "Original": {
+          "glb": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 3.6650863667392785e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 272.0000147819519,
+              "24": 88.00005167722702,
+              "48": 272.0000147819519,
+              "72": 88.00005167722702,
+              "96": 272.0000147819519
+            }
+          },
+          "openusd": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.727797369378579e-15,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 272.0,
+              "24": 88.00000000000028,
+              "48": 272.0,
+              "72": 88.00000000000028,
+              "96": 272.0
+            }
+          },
+          "usdz": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.6647473559198905e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 272.0000147819519,
+              "24": 88.00000697374344,
+              "48": 272.0000147819519,
+              "72": 88.00000697374344,
+              "96": 272.0000147819519
+            }
+          }
+        }
+      },
+      "openusd": [
+        0,
+        26,
+        8
+      ]
+    },
+    "stable": {
+      "blender": "5.3.1",
+      "build": "6dba84d904e6",
+      "cases": {
+        "Maree": {
+          "glb": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 4.3263184778358203e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 304.00002002716064,
+              "24": 88.00005167722702,
+              "48": 304.00002002716064,
+              "72": 88.00005167722702,
+              "96": 304.00002002716064
+            }
+          },
+          "openusd": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.857645106936185e-15,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 304.0,
+              "24": 88.00000000000031,
+              "48": 304.0,
+              "72": 88.00000000000031,
+              "96": 304.0
+            }
+          },
+          "usdz": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.6647473559198905e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 304.00002002716064,
+              "24": 88.00000697374344,
+              "48": 304.00002002716064,
+              "72": 88.00000697374344,
+              "96": 304.00002002716064
+            }
+          }
+        },
+        "Original": {
+          "glb": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 3.6650863667392785e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 272.0000147819519,
+              "24": 88.00005167722702,
+              "48": 272.0000147819519,
+              "72": 88.00005167722702,
+              "96": 272.0000147819519
+            }
+          },
+          "openusd": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.727797369378579e-15,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 272.0,
+              "24": 88.00000000000028,
+              "48": 272.0,
+              "72": 88.00000000000028,
+              "96": 272.0
+            }
+          },
+          "usdz": {
+            "landmarks": 772,
+            "maxPositionErrorMeters": 2.6647473559198905e-08,
+            "meshes": 135,
+            "textures": [
+              "IDPlate",
+              "ScaleGlass",
+              "SisalCloth"
+            ],
+            "widthXmm": {
+              "0": 272.0000147819519,
+              "24": 88.00000697374344,
+              "48": 272.0000147819519,
+              "72": 88.00000697374344,
+              "96": 272.0000147819519
+            }
+          }
+        }
+      },
+      "openusd": [
+        0,
+        26,
+        8
+      ]
+    }
+  },
+  "delivery": {
+    "Maree": {
+      "glb": {
+        "approved": [
+          "lighting"
+        ],
+        "notes": [],
+        "sha256": "49bf1a66c87e6fb6b0fd589690a2a1b8bcaeb3e86ca0f3c3198d8b5b60d9d4a1"
+      },
+      "manifest": "4121db1c8d0b83010d98b5eaddf2cb438889a5d5f944fed31415ccfc442c56af",
+      "usdz": {
+        "approved": [],
+        "notes": [],
+        "sha256": "60f015e157597203cb452088752f6683d5431d752a722c7898570f8245a68e1a"
+      }
+    },
+    "Original": {
+      "glb": {
+        "approved": [
+          "lighting"
+        ],
+        "notes": [],
+        "sha256": "3065cf6277c6c7a16225aaf88376e5d42ce1c6fd67c25bba2753c2f334cd18c5"
+      },
+      "manifest": "2d619eca79f056cb27940173e94d823ab2a6750785183a11e7ea8532be2d6d5f",
+      "usdz": {
+        "approved": [],
+        "notes": [],
+        "sha256": "3cd02bd9fef524d4a799d24f3016ebd6cbdc18ce14a767abbf83413696d0f1cc"
+      }
+    }
+  },
+  "media": {
+    "still": {
+      "bounces": 4,
+      "engine": "pathtracer",
+      "redKeyHits": 985,
+      "sha256": "8dc4ae3332d83e77e59adb506654e259974d8fa8f8b7127e520fd9932b5ba2a7",
+      "size": [
+        1600,
+        1120
+      ],
+      "spp": 96
+    },
+    "turntable": {
+      "codec": "h264",
+      "distinctDecoded": 96,
+      "engine": "raster",
+      "fps": 24,
+      "frames": 96,
+      "minRedKeyHits": 29,
+      "samples": 4,
+      "sha256": "887cc03dffd77656481e3c01e266d94ee0d4143095272f930f326675486cf5ce",
+      "size": [
+        1280,
+        896
+      ]
+    }
+  },
+  "native": {
+    "hashes": [
+      "6fdfa6f5f02032985a9a6188374d91dceb53e17ba4a26b97796f60ca1e59756d",
+      "cf660057b69391ba66cc01351d7813e283c33149835501e7cc73178a3d4cb704",
+      "a35fedaaccaf345104e9ca17fe9615cb316d08488a50e7a38dc9aa003cf97c11",
+      "cf660057b69391ba66cc01351d7813e283c33149835501e7cc73178a3d4cb704",
+      "a35fedaaccaf345104e9ca17fe9615cb316d08488a50e7a38dc9aa003cf97c11",
+      "a35fedaaccaf345104e9ca17fe9615cb316d08488a50e7a38dc9aa003cf97c11"
+    ],
+    "images": {
+      "Dials": "c15627c136ba1c69e64ba87ce8685924ab621a04bd27cd27dd5a3710a64f2384",
+      "Identification": "578ee32453d3b6c99b862eaf0bc90c5aa3b33bcd38666461a18ebe2050df0277",
+      "Sisal": "5ca59e1ff7683cf60689767a5ed225aa8fcdd408221d808a0303ef03e460e83b"
+    },
+    "objects": 141,
+    "partCount": 135,
+    "refitCount": 16,
+    "revisions": [
+      0,
+      1,
+      2,
+      1,
+      2,
+      0
+    ],
+    "sources": 43,
+    "widthMeters": [
+      0.272,
+      0.304,
+      0.272,
+      0.304,
+      0.304
+    ]
+  },
+  "studioManifest": "b81e5b38bcf60a5756f9e77ad81d9c4caec4d768df058779686ab7346e3cfb69",
+  "validators": {
+    "Maree": {
+      "codes": [],
+      "errors": 0,
+      "version": "2.0.0-dev.3.10",
+      "warnings": 0
+    },
+    "Original": {
+      "codes": [],
+      "errors": 0,
+      "version": "2.0.0-dev.3.10",
+      "warnings": 0
+    }
+  }
+}

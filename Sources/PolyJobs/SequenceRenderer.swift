@@ -56,6 +56,7 @@ public actor SequenceRenderer {
         let url: URL
         let index: Int
         let pixels: [Pixel]
+        let framing: SequenceFraming
         let lease: ResourceLease
     }
     private var still: SourceCache?
@@ -94,7 +95,7 @@ public actor SequenceRenderer {
             case .asset(let id):
                 guard let asset = assets[id], asset.kind != .sound else { continue }
                 let index = try strip.sourceFrame(at: frame, timelineRate: timeline.rate, mediaRate: asset.frameRate)
-                src = try await decode(asset, index: index)
+                src = try await decode(asset, index: index, framing: strip.framing ?? .stretch)
             case .nested(let id):
                 guard let child = edits[id] else { throw SequenceError("Missing nested edit.") }
                 let index = try strip.sourceFrame(at: frame, timelineRate: timeline.rate)
@@ -129,7 +130,7 @@ public actor SequenceRenderer {
         return dest
     }
 
-    private func decode(_ asset: SequenceAsset, index: Int) async throws -> [Pixel] {
+    private func decode(_ asset: SequenceAsset, index: Int, framing: SequenceFraming) async throws -> [Pixel] {
         let sample = asset.kind == .still ? 0 : index
         let url = try asset.url(root: root, index: sample)
         let rate = asset.frameRate ?? timeline.rate
@@ -151,7 +152,7 @@ public actor SequenceRenderer {
             return result
         }
         let mediaIndex = asset.kind == .movie || asset.kind == .drawing ? sample + asset.firstFrame : 0
-        if asset.kind == .still, preview == nil, let still, still.url == url, still.index == mediaIndex {
+        if asset.kind == .still, preview == nil, let still, still.url == url, still.index == mediaIndex, still.framing == framing {
             return still.pixels
         }
         let film: LinearFilm
@@ -161,11 +162,11 @@ public actor SequenceRenderer {
         if film.width == canvas.width && film.height == canvas.height {
             pixels = try SequenceMedia.pixels(film)
         } else {
-            pixels = try SequenceMedia.pixels(SequenceMedia.resize(film,width:canvas.width,height:canvas.height))
+            pixels = try SequenceMedia.pixels(SequenceMedia.resize(film,width:canvas.width,height:canvas.height,framing:framing))
         }
         if asset.kind == .still, preview == nil,
            let lease = try? broker.acquire(.init(cacheBytes: pixels.count*16)) {
-            still = SourceCache(url: url, index: mediaIndex, pixels: pixels, lease: lease)
+            still = SourceCache(url: url, index: mediaIndex, pixels: pixels, framing: framing, lease: lease)
         }
         return pixels
     }

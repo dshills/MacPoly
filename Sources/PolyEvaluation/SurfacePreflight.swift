@@ -142,7 +142,7 @@ final class SurfaceDiagnosticCache: Sendable {
                         unavailable.insert(imageID)
                     }
                 }
-                let key = Key(hash: mesh.evaluatedMeshHash, material: mat, slot: UInt32(slot), unavailable: unavailable)
+                let key = Key(hash: mesh.renderCacheKey, material: mat, slot: UInt32(slot), unavailable: unavailable)
                 guard seen.insert(key).inserted else { continue }
                 if !reference, let hit = entries.withLock({ $0[key] }) {
                     result.append(contentsOf: hit)

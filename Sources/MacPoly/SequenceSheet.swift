@@ -64,6 +64,8 @@ public struct SequenceSheet: View {
         _selected = State(initialValue: snapshot.sequenceTimeline?.root.strips.first?.id)
     }
 
+    @FocusState private var stripsFocused: Bool
+    private var lastFrame: Int { max(1, min(10_000_000, edit.root.duration)) - 1 }
     private var index: Int? { edit.root.strips.firstIndex { $0.id == selected } }
 
     public var body: some View {
@@ -73,30 +75,43 @@ public struct SequenceSheet: View {
                 VStack {
                     ZStack {
                         Color.black
-                        if let preview { Image(nsImage: preview).resizable().scaledToFit() }
+                        if let preview {
+                            Image(nsImage: preview).resizable().scaledToFit()
+                                .accessibilityLabel("Sequence preview, frame \(frame)")
+                        }
                         else { Text("Sequence preview").foregroundStyle(.secondary) }
                     }
                     .frame(minWidth: 360, minHeight: 180)
                     HStack {
                         Button { move(-1) } label: { Image(systemName:"backward.frame") }
+                            .accessibilityLabel("Previous sequence frame")
                         Text(edit.timecode(frame)).monospacedDigit()
+                        TextField("Frame", value: Binding(get: { frame }, set: { frame = min(lastFrame, max(0, $0)) }),
+                                  format: .number.grouping(.never))
+                            .frame(width: 72)
+                            .accessibilityLabel("Sequence frame")
+                            .accessibilityIdentifier("macpoly.sequence.frame")
                         Button { move(1) } label: { Image(systemName:"forward.frame") }
+                            .accessibilityLabel("Next sequence frame")
                         Spacer()
                         Toggle("Proxy", isOn: $useProxy)
                         Toggle("Scrub audio", isOn: $hearAudio)
                         Button("Refresh") { refresh() }
                     }
                     bars
-                    Slider(value: Binding(get: { Double(frame) }, set: { frame = Int($0.rounded()) }),
-                           in: 0...Double(max(1, min(10_000_000,max(1,edit.root.duration))-1)), step: 1)
+                    Slider(value: Binding(get: { Double(frame) }, set: { frame = min(lastFrame, Int($0.rounded())) }),
+                           in: 0...Double(max(1, lastFrame)), step: 1)
+                        .disabled(lastFrame == 0)
+                        .accessibilityLabel("Sequence playhead")
+                        .accessibilityValue("Frame \(frame) of \(lastFrame)")
                     HStack {
-                        Button("Snap") { frame = min(edit.root.duration-1,edit.root.snapped(frame)) }
+                        Button("Snap") { frame = max(0, min(lastFrame, edit.root.snapped(frame))) }
                         TextField("Marker",text:$marker)
                         Button("Mark") { edit.root.markers.append(.init(frame,marker)) }
                         Menu("Markers") {
                             ForEach(edit.root.markers.indices, id: \.self) { i in
                                 let m = edit.root.markers[i]
-                                Button("\(m.name)  \(m.frame)") { frame = m.frame }
+                                Button("\(m.name)  \(m.frame)") { frame = max(0, min(lastFrame, m.frame)) }
                             }
                             Divider()
                             Button("Remove here") { edit.root.markers.removeAll { $0.frame == frame } }
@@ -109,15 +124,21 @@ public struct SequenceSheet: View {
                             Text(strip.name).lineLimit(1)
                             Text("Channel \(strip.channel)   \(strip.start) – \(strip.end - 1)")
                                 .font(.caption).foregroundStyle(.secondary)
-                        }.tag(strip.id)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue(strip.muted ? "Muted" : "Active")
+                        .tag(strip.id)
                     }.frame(minHeight:90)
+                    .focused($stripsFocused)
+                    .accessibilityLabel("Sequence strips")
+                    .accessibilityIdentifier("macpoly.sequence.strips")
                     if let i = index { controls(i) }
                 }.padding(.leading,10).frame(width:298)
             }
             HStack {
                 Text(status).lineLimit(2).font(.callout)
                 Spacer()
-                if let delivery { ProgressView().controlSize(.small); Button("Cancel export") { delivery.cancel() } }
+                if let delivery { ProgressView().controlSize(.small); Button("Cancel export") { delivery.cancel() }.keyboardShortcut(.cancelAction) }
                 else {
                     Picker("Movie",selection:$format) {
                         Text("H.264").tag(MovieOutputFormat.mp4H264)
@@ -125,7 +146,10 @@ public struct SequenceSheet: View {
                     }.frame(width:170)
                     Button("Export…") { export() }
                 }
-                Button("Done") { dismiss() }.disabled(delivery != nil)
+                if delivery == nil {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                        .accessibilityHint("Discard sequence changes since opening this sheet")
+                }
                 Button("Apply to document") {
                     perform {
                         let stored = try editorState.mediaDirectory?().map { try edit.rebased(from: root, to: $0) } ?? edit
@@ -136,7 +160,8 @@ public struct SequenceSheet: View {
             }
         }
         .padding().frame(minWidth:970, minHeight:680)
-        .onAppear { refresh() }
+        .onAppear { if selected != nil { stripsFocused = true }; refresh() }
+        .onChange(of: edit.root.duration) { _, _ in frame = min(lastFrame, frame) }
         .onChange(of:frame) { _,_ in refresh() }
         .onChange(of:useProxy) { _,_ in refresh() }
         .onDisappear { render?.cancel(); scope?.cancel(); audition.stop() }
@@ -162,7 +187,10 @@ public struct SequenceSheet: View {
                 }
             }
             Text("Frames")
-            TextField("Length",value:$edit.root.duration,format:.number).frame(width:68)
+            TextField("Length", value: Binding(get: { edit.root.duration },
+                set: { edit.root.duration = min(10_000_000, max(1, $0)) }),
+                format: .number.grouping(.never)).frame(width:68)
+                .accessibilityLabel("Sequence length in frames")
             Button("Waveform") { measureWaveform() }
         }
     }
@@ -192,6 +220,9 @@ public struct SequenceSheet: View {
             }
             context.fill(Path(CGRect(x:CGFloat(frame)*width,y:0,width:1,height:size.height)),with:.color(.red))
         }.frame(height:120).background(.quaternary)
+        .accessibilityLabel("Sequence overview")
+        .accessibilityValue("\(edit.root.strips.count) strips, \(edit.root.markers.count) markers, frame \(frame)")
+        .accessibilityHint("Choose a strip from the list to edit its timing.")
     }
 
     private func controls(_ i: Int) -> some View {
@@ -203,13 +234,29 @@ public struct SequenceSheet: View {
                 Button("Relink…") { relink(i) }
             }
             if case .asset(let id) = strip.wrappedValue.source,
+               let asset = edit.assets.first(where: { $0.id == id }), asset.kind != .scene && asset.kind != .sound {
+                Picker("Framing", selection: Binding<SequenceFraming>(
+                    get: { strip.wrappedValue.framing ?? .stretch },
+                    set: { value in
+                        if value != .stretch { edit.formatVersion = 2 }
+                        strip.wrappedValue.framing = value == .stretch ? nil : value
+                    })) {
+                    Text("Fit").tag(SequenceFraming.fit)
+                    Text("Fill").tag(SequenceFraming.fill)
+                    Text("Stretch").tag(SequenceFraming.stretch)
+                }.help("Fit keeps the entire picture. Fill crops the center to the canvas. Stretch resizes each axis.")
+            }
+            if case .asset(let id) = strip.wrappedValue.source,
                edit.assets.first(where: { $0.id == id })?.kind == .imageSequence {
                 Button("New take from playhead…") { revise(i) }
                     .disabled(frame < strip.wrappedValue.start || frame >= strip.wrappedValue.end)
                     .help("Select the revised frame for this position. Keep the original four-digit source numbering.")
             }
             HStack {
-                Text("Start"); TextField("Frame",value:strip.start,format:.number)
+                Text("Start")
+                TextField("Strip start", value: Binding(get: { strip.start.wrappedValue },
+                          set: { strip.start.wrappedValue = max(0, min(lastFrame, $0)) }),
+                          format: .number.grouping(.never))
                 Text("Slip"); TextField("Source in",value:strip.sourceIn,format:.number)
                 Text("Ch"); TextField("Channel",value:strip.channel,format:.number)
             }
@@ -235,12 +282,12 @@ public struct SequenceSheet: View {
                 }
             }
             HStack {
-                Picker("",selection:strip.transition) {
+                Picker("Transition",selection:strip.transition) {
                     Text("Dissolve").tag(SequenceTransition.dissolve)
                     Text("Wipe").tag(SequenceTransition.wipe)
                 }.labelsHidden()
-                Text("In"); TextField("Fade",value:strip.fadeIn,format:.number)
-                Text("Out"); TextField("Fade",value:strip.fadeOut,format:.number)
+                Text("In"); TextField("Fade in frames",value:strip.fadeIn,format:.number)
+                Text("Out"); TextField("Fade out frames",value:strip.fadeOut,format:.number)
             }
             parameter("Gain",strip.gain,.gain,0...2,i)
             parameter("Pan",strip.pan,.pan,-1...1,i)
@@ -257,17 +304,25 @@ public struct SequenceSheet: View {
                            _ range: ClosedRange<Double>, _ i: Int) -> some View {
         HStack {
             Text(name).frame(width:64,alignment:.leading)
-            Slider(value:binding,in:range)
-            TextField("",value:binding,format:.number.precision(.fractionLength(2))).frame(width:60)
+            Slider(value:binding,in:range).accessibilityLabel(name)
+            TextField(name,value:binding,format:.number.precision(.fractionLength(2))).frame(width:60)
             Button {
                 let strip = edit.root.strips[i]
-                guard strip.start >= 0, strip.end > strip.start, (strip.start..<strip.end).contains(frame) else { return }
+                guard strip.start >= 0, strip.end > strip.start, (strip.start..<strip.end).contains(frame) else {
+                    status = "Move the playhead inside the selected strip to set a key."
+                    return
+                }
                 let local = frame - strip.start + strip.trimOffset
                 var keys = strip.curves[key.rawValue] ?? []
                 keys.removeAll { $0.frame == local }
                 keys.append(.init(local,binding.wrappedValue))
                 edit.root.strips[i].curves[key.rawValue] = keys.sorted { $0.frame < $1.frame }
-            } label: { Image(systemName:"diamond") }.help("Set a key at the current frame")
+                refresh()
+            } label: { Image(systemName:"diamond") }
+            .help("Set a key at the current frame")
+            .accessibilityLabel("Set \(name) key at frame \(frame)")
+            .accessibilityValue("\(edit.root.strips[i].curves[key.rawValue]?.count ?? 0) keys")
+            .accessibilityIdentifier("macpoly.sequence.key.\(key.rawValue)")
         }
     }
 
@@ -276,11 +331,11 @@ public struct SequenceSheet: View {
         catch { status = error.localizedDescription }
     }
 
-    private func move(_ delta: Int) { frame = max(0,min(edit.root.duration-1,frame+delta)) }
+    private func move(_ delta: Int) { frame = max(0,min(lastFrame,frame+delta)) }
 
     private func insert(_ name: String, source: SequenceSource) {
         let channel = min(127, max(0, edit.root.strips.map(\.channel).max() ?? 0))+1
-        let strip = SequenceStrip(name,source:source,start:frame,duration:max(1,edit.root.duration-frame),channel:channel)
+        let strip = SequenceStrip(name,source:source,start:frame,duration:max(1,lastFrame+1-frame),channel:channel)
         edit.root.strips.append(strip)
         selected = strip.id
         refresh()

@@ -1,6 +1,7 @@
 // W06. A swimming medusa with eight arms and a layered action.
 import PolyExchange
 import Foundation
+import CryptoKit
 import simd
 import PolyCore
 import PolyEvaluation
@@ -351,7 +352,44 @@ private struct Workload {
         }
     }
 
+    // Arm64 little-endian reference from the committed P09 fixture before
+    // position-only cache identities. Compute canonical hashes outside timings.
+    static func verifyDisplay(_ scene: DocumentSnapshot) throws {
+        let evaluator = SceneEvaluator()
+        var signatures = [String]()
+        for frame in 0..<240 {
+            let packet = evaluator.evaluate(snapshot: scene, clipID: scene.renderSettings.activeClipID,
+                                            frame: frame, quality: .full)
+            guard !packet.hasBlockingErrors, packet.stats.visibleTriangleCount >= 159_200,
+                  let arm = packet.meshes.values.first(where: { $0.meshHandle.vertexCount == 80_000 }),
+                  arm.evaluatedMeshHash == arm.meshHandle.contentHashHex else {
+                throw Failure("Invalid arm packet at frame \(frame)")
+            }
+            var display = SHA256()
+            func add<T>(_ buffer: UnsafeBufferPointer<T>) {
+                display.update(bufferPointer: UnsafeRawBufferPointer(buffer))
+            }
+            add(arm.displayMesh.vertices)
+            add(arm.displayMesh.indices)
+            add(arm.displayMesh.submeshes)
+            add(arm.displayMesh.wireIndices)
+            let signature = Data(display.finalize()).base64EncodedString()
+            signatures.append("\(frame) \(arm.canonicalContentKey) \(arm.evaluatedMeshHash) \(signature)")
+        }
+        let bytes = Data(signatures.joined(separator: "\n").utf8)
+        let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        guard digest == "b25ab7b035ebaa151fe0b4b6fff9e20802636b02d573d0990f322464a81c050a" else {
+            throw Failure("Medusa display differs from the reference. Observed \(digest)")
+        }
+        print("240 frames matched canonical keys, meshes and display buffers", digest)
+    }
+
     static func run() throws {
+        if CommandLine.arguments[2] == "verify-display" {
+            let saved = try PackageReader().read(at: URL(fileURLWithPath: "docs/milestones/P09-Medusa.macpoly")).snapshot
+            try verifyDisplay(saved)
+            return
+        }
         let destination = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
         try FileManager.default.createDirectory(at:destination,withIntermediateDirectories:true)
         let url = destination.appendingPathComponent("Medusa.macpoly")

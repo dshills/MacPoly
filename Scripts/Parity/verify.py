@@ -1,5 +1,6 @@
 """Offline, standard-library verifier for P00 comparison campaigns."""
 import argparse
+import csv
 from collections import defaultdict
 from hashlib import sha256
 import json
@@ -11,6 +12,11 @@ import sys
 import re
 from datetime import datetime
 
+REFERENCES = {
+    '5.3.0': ('02f0899d78e3', '53c8e8266f4e3f619a7c3e87c3a8d34a846339d50f55ebe193cf9ad3528153da'),
+    '5.3.1': ('6dba84d904e6', '47a95ae9ad5373e1726a5e78f95e59ce4d6f0b7dcdca5e22f3944fb596ea7b32'),
+}
+PINNED = '5.3.0'
 VERSION = 1
 SEED = 421
 PRODUCTS = ('macpoly', 'blender')
@@ -96,7 +102,13 @@ def valid_hash(value):
     return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) is not None
 
 
-def validate(manifest, events):
+def check_reference(product, reference=PINNED):
+    build, binary = REFERENCES[reference]
+    require(product == dict(version='Blender ' + reference, build=build, sha256=binary),
+            'reference changed')
+
+
+def validate(manifest, events, reference=PINNED):
     require(set(manifest) == set('schema created commit dirty profile fault cases products machine '
                                 'fixture tools orders seed trials blocks unit metric'.split()), 'manifest fields')
     datetime.fromisoformat(manifest['created'])
@@ -119,8 +131,7 @@ def validate(manifest, events):
         require(valid_hash(manifest['products'][p]['sha256']), 'bad product digest')
     if profile == 'grid':
         blender = manifest['products']['blender']
-        require(blender['build'] == '02f0899d78e3' and blender['version'] == 'Blender 5.3.0',
-                'reference changed')
+        check_reference(blender, reference)
         require(manifest['fault'] is None, 'fault injection only allowed for controls')
         mac = manifest['products']['macpoly']
         require(mac['executableDigestsSHA256']['cli'] == mac['executableDigestsSHA256']['helper']
@@ -195,7 +206,46 @@ def validate(manifest, events):
                 scope='diagnostic only', workflow_qualification='unverified')
 
 
-def verify(out):
+def corroborate_grid(out, manifest, raw, events, reference):
+    """Bind each reported cost and coordinate digest to the native process output."""
+    samples = iter(events)
+    known = {}
+    for block, order in enumerate(manifest['orders']):
+        for product in order:
+            root = out / f'block-{block:03d}' / product
+            if product == 'blender':
+                require(read_json((root / 'reference.json').read_text()) ==
+                        dict(version=reference, build=REFERENCES[reference][0]), 'wrong consumer process')
+            with (root / 'samples.csv').open(newline='') as stream:
+                for row in csv.reader(stream, strict=True):
+                    event = next(samples, None)
+                    require(event is not None and len(row) == 12, 'incomplete native sample')
+                    case = row[0] + row[1]
+                    require(case in GRID and (block, product, case, int(row[2])) ==
+                            (event['block'], event['product'], event['case'], event['trial']),
+                            'event disagrees with sample order')
+                    require(float(row[3]) == event['duration_ms'] and
+                            list(map(float, row[4:])) == event['shape'], 'event disagrees with native measurement')
+                    output = None
+                    if event['trial'] == TRIALS - 1:
+                        mesh = root / (case + '.xyz')
+                        key = raw[mesh.relative_to(out).as_posix()], result_shape(case)[0]
+                        if key not in known:
+                            points = []
+                            with mesh.open() as src:
+                                for line in src:
+                                    xyz = line.split()
+                                    require(len(xyz) == 3 and len(points) < key[1], 'invalid coordinate record')
+                                    points.append([round(float(v) * 100000) for v in xyz])
+                            require(len(points) == key[1], 'missing coordinate records')
+                            known[key] = digest(sorted(points))
+                        output = known[key]
+                    require(event['output'] == output, 'event disagrees with measured coordinates')
+                    yield event
+    require(next(samples, None) is None, 'extra events without native samples')
+
+
+def verify(out, reference=PINNED):
     manifest = read_json((out / 'manifest.json').read_text())
     index = read_json((out / 'index.json').read_text())
     require(index['manifest'] == digest(manifest), 'manifest changed')
@@ -213,22 +263,26 @@ def verify(out):
         for name in expected:
             require(file_hash(out / name) == index['raw'][name], f'changed raw data: {name}')
     with (out / 'events.jsonl').open() as stream:
-        return validate(manifest, (read_json(line) for line in stream))
+        events = (read_json(line) for line in stream)
+        if manifest['profile'] == 'grid':
+            events = corroborate_grid(out, manifest, index['raw'], events, reference)
+        return validate(manifest, events, reference)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('campaign', type=Path)
+    parser.add_argument('--reference', choices=REFERENCES, default=PINNED)
     parser.add_argument('--expect-manifest', help='digest from the archived preregistration')
     args = parser.parse_args()
     try:
         if args.expect_manifest:
             require(digest(read_json((args.campaign / 'manifest.json').read_text())) ==
                     args.expect_manifest, 'wrong preregistration')
-        result = verify(args.campaign)
+        result = verify(args.campaign, args.reference)
     except FileNotFoundError as err:
         result = dict(status='unverified', reason=f'missing evidence: {err.filename}')
-    except (KeyError, IndexError, TypeError, ValueError, OSError, OverflowError) as err:
+    except (KeyError, IndexError, TypeError, ValueError, OSError, OverflowError, csv.Error) as err:
         result = dict(status='invalid', reason=str(err))
     print(json.dumps(result, indent=2, allow_nan=False))
     return VERDICTS[result['status']]

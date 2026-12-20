@@ -17,6 +17,10 @@ void PGMeshOpaque::refreshBounds() {
     PGTraceSpan trace("Mesh.bounds");
     AABB3d box;
     for (const auto& v : vertices) if (isFinite(v.position)) box.expand(v.position);
+    setBounds(box);
+}
+
+void PGMeshOpaque::setBounds(const AABB3d& box) {
     if (box.valid()) {
         cachedBounds = {box.min, box.max, true};
         tolerance = std::max(1e-9, length(sub(box.max, box.min)) * 1e-10);
@@ -27,7 +31,7 @@ void PGMeshOpaque::refreshBounds() {
 }
 
 void PGMeshOpaque::rebuildReplicatedTopology(const PGMeshOpaque& src, uint32_t copies,
-                                             const std::vector<uint8_t>& reverseFlags) {
+                                             const std::vector<uint8_t>& reverseFlags, const AABB3d& box) {
     PGTraceSpan trace("Mesh.replicatedIndices");
     const size_t nv = src.vertices.size(), nf = src.faces.size(), ne = src.edges.size(), nc = src.corners.size();
     const uint64_t stride = nv + nf + ne + nc;
@@ -98,7 +102,7 @@ void PGMeshOpaque::rebuildReplicatedTopology(const PGMeshOpaque& src, uint32_t c
     {
         for (size_t i = 0; i < copies * slices; ++i) fill(i);
     }
-    refreshBounds();
+    setBounds(box);
 }
 
 void PGMeshOpaque::rebuildTopology() {

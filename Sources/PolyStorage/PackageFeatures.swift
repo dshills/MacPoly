@@ -9,6 +9,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetLibraries = "asset-libraries.v1"
     case drawing = "drawing.v1"
     case tracking = "tracking.v1"
+    case sequenceFraming = "sequence-timeline.v2"
     case sequenceTimeline = "sequence-timeline.v1"
     case compositeGraph = "composite-graph.v1"
     case filmColor = "film-color.v1"
@@ -29,7 +30,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var minimumReader: String {
         switch self {
-        case .assetLibraries: return "1.11.0"
+        case .assetLibraries, .sequenceFraming: return "1.11.0"
         case .drawing: return "1.10.0"
         case .tracking: return "1.10.0"
         case .sequenceTimeline: return "1.10.0"
@@ -50,6 +51,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .drawing: return "Keep drawing layers, stroke timing and pressure."
         case .tracking: return "Keep calibrated markers, masks and camera tracking."
+        case .sequenceFraming: return "Keep per-strip picture framing and time maps."
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
         case .filmColor: return "Use the pinned working space and display transform."
@@ -105,7 +107,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if let resource = snapshot.sequenceTimeline {
             try resource.validate()
-            features.append(.sequenceTimeline)
+            features.append(resource.formatVersion == 2 ? .sequenceFraming : .sequenceTimeline)
         }
         if let graph = snapshot.compositeGraph {
             try graph.validate()

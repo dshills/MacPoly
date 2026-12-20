@@ -12,6 +12,8 @@ public struct TimelineWorkspaceView: View {
     @State private var showChannelZ: Bool = true
     @State private var replaceCollidingKeys: Bool = true
     @State private var newClipName: String = "Turn"
+    @State private var browsingKeys = false
+    @FocusState private var keyButtonFocused: Bool
     @State private var editingAction = false
     @State private var showingCreateClipPopover: Bool = false
 
@@ -21,7 +23,9 @@ public struct TimelineWorkspaceView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            transportBar
+            ScrollView(.horizontal) {
+                transportBar
+            }.fixedSize(horizontal: false, vertical: true)
             Divider()
             if let warn = editorState.pendingTemporaryPoseWarning {
                 HStack(spacing: 8) {
@@ -47,6 +51,10 @@ public struct TimelineWorkspaceView: View {
             }
         }
         .background(.regularMaterial)
+        .onChange(of: editorState.activeClip?.id) { _, _ in
+            editorState.selectedTrackID = nil
+            editorState.selectedKeyIDs.removeAll()
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.timeline.root")
     }
@@ -96,7 +104,7 @@ public struct TimelineWorkspaceView: View {
                         .frame(width: 180)
                     HStack {
                         Spacer()
-                        Button("Cancel") { showingCreateClipPopover = false }
+                        Button("Cancel") { showingCreateClipPopover = false }.keyboardShortcut(.cancelAction)
                         Button("Create") {
                             let clip = AnimationClip(name: newClipName.isEmpty ? "Clip" : newClipName, fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
                             if editorState.commit(.createClip(clip: clip)) {
@@ -116,25 +124,30 @@ public struct TimelineWorkspaceView: View {
 
             // Transport controls
             Button { editorState.currentFrame = startF } label: { Image(systemName: "backward.end.fill") }
-                .buttonStyle(.borderless).help("First Frame")
+                .buttonStyle(.borderless).help("First Frame").accessibilityLabel("First Frame")
             Button { editorState.stepFrame(by: -1) } label: { Image(systemName: "backward.frame.fill") }
-                .buttonStyle(.borderless).help("Previous Frame")
+                .buttonStyle(.borderless).help("Previous Frame").accessibilityLabel("Previous Frame")
             Button { editorState.togglePlayback() } label: {
                 Image(systemName: editorState.isPlaying ? "pause.fill" : "play.fill")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
             .help("Play / Pause (Space)")
+            .accessibilityLabel(editorState.isPlaying ? "Pause animation" : "Play animation")
             .accessibilityIdentifier("macpoly.timeline.playPause")
             Button { editorState.stepFrame(by: 1) } label: { Image(systemName: "forward.frame.fill") }
-                .buttonStyle(.borderless).help("Next Frame")
+                .buttonStyle(.borderless).help("Next Frame").accessibilityLabel("Next Frame")
             Button { editorState.currentFrame = endF } label: { Image(systemName: "forward.end.fill") }
-                .buttonStyle(.borderless).help("Last Frame")
+                .buttonStyle(.borderless).help("Last Frame").accessibilityLabel("Last Frame")
 
             // Current Frame readout
             HStack(spacing: 4) {
                 Text("Frame").font(.caption).foregroundStyle(.secondary)
-                TextField("Frame", value: $editorState.currentFrame, format: .number)
+                TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { frame in
+                    editorState.stopPlayback()
+                    editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
+                }), format: .number.grouping(.never))
+                    .accessibilityLabel("Current animation frame")
                     .textFieldStyle(.roundedBorder)
                     .controlSize(.small)
                     .frame(width: 52)
@@ -165,6 +178,22 @@ public struct TimelineWorkspaceView: View {
             }
             .controlSize(.small)
             .accessibilityIdentifier("macpoly.timeline.insertKey")
+
+            if let clip = active {
+                Button("Keyframes…") {
+                    editorState.stopPlayback()
+                    browsingKeys = true
+                }
+                .controlSize(.small)
+                .focused($keyButtonFocused)
+                .keyboardShortcut("k", modifiers: [.command, .option])
+                .disabled(clip.tracks.isEmpty)
+                .help("Browse tracks, select or move keys, and enter exact values and slopes")
+                .accessibilityIdentifier("macpoly.timeline.keyframes")
+                .sheet(isPresented: $browsingKeys, onDismiss: { keyButtonFocused = true }) {
+                    KeyframeBrowser(editor: editorState, clip: clip)
+                }
+            }
 
             Menu {
                 Button("360° Orbit Camera Turntable") {
@@ -314,6 +343,8 @@ public struct TimelineWorkspaceView: View {
                 .frame(width: labelWidth, alignment: .leading)
                 .padding(.leading, 8)
                 .background(isSelectedTrack ? Color.accentColor.opacity(0.14) : Color.clear)
+                .accessibilityAddTraits(isSelectedTrack ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { editorState.selectedTrackID = track.id }
                 .onTapGesture { editorState.selectedTrackID = track.id }
 
                 ZStack(alignment: .leading) {
@@ -333,6 +364,12 @@ public struct TimelineWorkspaceView: View {
                             .font(.system(size: 10))
                             .foregroundStyle(isSelKey ? Color.yellow : Color.orange)
                             .position(x: x, y: 12)
+                            .accessibilityLabel("\(objName), \(channelLabel), frame \(framePos), \(key.interpolation.rawValue)")
+                            .accessibilityAddTraits(isSelKey ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction {
+                                editorState.selectedTrackID = track.id
+                                editorState.selectedKeyIDs = [key.id]
+                            }
                             .onTapGesture {
                                 editorState.selectedTrackID = track.id
                                 if NSEvent.modifierFlags.contains(.shift) {
@@ -352,7 +389,7 @@ public struct TimelineWorkspaceView: View {
                                 Button("Interpolation: Linear") {
                                     _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, interpolation: .linear))
                                 }
-                                if case .objectRotation = track.target {
+                                if track.target.expectedComponentCount == 4 {
                                     // Cubic Hermite is unsupported for quaternions per ANIM-02
                                 } else {
                                     Button("Interpolation: Cubic Hermite") {
@@ -435,8 +472,7 @@ public struct TimelineWorkspaceView: View {
                     .controlSize(.mini)
                     .frame(width: 96)
 
-                    if let firstSelKeyID = editorState.selectedKeyIDs.first,
-                       let key = track.keyframes.first(where: { $0.id == firstSelKeyID }) {
+                    if let key = track.keyframes.first(where: { editorState.selectedKeyIDs.contains($0.id) }) {
                         Picker("Interpolation", selection: Binding(
                             get: { key.interpolation },
                             set: { mode in
@@ -445,7 +481,7 @@ public struct TimelineWorkspaceView: View {
                         )) {
                             Text("Step").tag(InterpolationMode.step)
                             Text("Linear").tag(InterpolationMode.linear)
-                            if case .objectRotation = track.target {
+                            if track.target.expectedComponentCount == 4 {
                                 // Quaternion cubic disabled per ANIM-02
                             } else {
                                 Text("Cubic").tag(InterpolationMode.cubicHermite)
@@ -467,6 +503,7 @@ public struct TimelineWorkspaceView: View {
                                         _ = editorState.commit(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, outTangent: .some(vec)))
                                     }
                                 ), in: -10...10)
+                                .accessibilityLabel("Outgoing slope for all components")
                                 .frame(width: 78)
                                 Text(String(format: "%.1f", curOut)).font(.caption2.monospacedDigit())
                             }
@@ -596,6 +633,9 @@ public struct TimelineWorkspaceView: View {
                         ph.addLine(to: CGPoint(x: playX, y: padY + plotH))
                         context.stroke(ph, with: .color(.accentColor), lineWidth: 1.6)
                     }
+                    .accessibilityLabel("\(targetDisplayName(track.target)) curves")
+                    .accessibilityValue("Frame \(editorState.currentFrame), \(track.keyframes.count) keys")
+                    .accessibilityHint("Use Keyframes to select keys and edit values or slopes.")
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)

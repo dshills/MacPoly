@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import campaign
 import verify
@@ -25,6 +26,17 @@ class CampaignTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.directory.cleanup()
 
+    def test_build_pin_is_not_inferred_from_candidate_evidence(self):
+        for version, (build, signature) in verify.REFERENCES.items():
+            reference = dict(version='Blender ' + version, build=build, sha256=signature)
+            verify.check_reference(reference, version)
+            if version != verify.PINNED:
+                with self.assertRaises(ValueError):
+                    verify.check_reference(reference)
+            for field in reference:
+                with self.assertRaises(ValueError):
+                    verify.check_reference(dict(reference, **{field: '0'*64}), version)
+
     def test_offline_replay(self):
         first = verify.verify(self.control)
         self.assertEqual(first, verify.verify(self.base / 'b'))
@@ -37,6 +49,42 @@ class CampaignTests(unittest.TestCase):
         delayed = verify.verify(self.base / 'delay')['cases']['texture-copy']
         self.assertEqual(delayed['timing'], 'fail')
         self.assertGreater(delayed['lower'], 2)
+
+    def test_capture_replays_with_explicit_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(campaign, 'verify', wraps=verify.verify) as replay:
+                campaign.write_events(Path(tmp), self.manifest, '5.3.1')
+                replay.assert_called_once_with(Path(tmp), '5.3.1')
+
+    def test_grid_replay_corroborates_raw_output_independently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            root = out / 'block-000/blender'
+            root.mkdir(parents=True)
+            reference = root / 'reference.json'
+            reference.write_text(json.dumps(dict(version='5.3.0', build=verify.REFERENCES['5.3.0'][0])))
+            row = '32,MIRROR,8,0.125,2178,2048,-3,0,-1,3,0,1\n'
+            csvfile = root / 'samples.csv'
+            csvfile.write_text(row)
+            xyz = root / '32MIRROR.xyz'
+            xyz.write_text('1 2 3\n' * 2178)
+            sample = dict(block=0, product='blender', case='32MIRROR', trial=8, duration_ms=0.125,
+                          shape=verify.result_shape('32MIRROR'), output=campaign.coordinates(xyz, 2178))
+
+            def replay(events):
+                raw = {xyz.relative_to(out).as_posix(): verify.file_hash(xyz)}
+                return list(verify.corroborate_grid(out, dict(orders=[['blender']]), raw, events, '5.3.0'))
+
+            self.assertEqual(replay([sample]), [sample])
+            for events in ([], [sample, sample], [dict(sample, duration_ms=.01)], [dict(sample, trial=7)]):
+                with self.assertRaises(ValueError):
+                    replay(events)
+            xyz.write_text('1 2 4\n' * 2178)
+            with self.assertRaisesRegex(ValueError, 'coordinates'):
+                replay([sample])
+            reference.write_text('{}')
+            with self.assertRaisesRegex(ValueError, 'consumer'):
+                replay([sample])
 
     def test_ratio_orientation_and_confidence(self):
         events = copy.deepcopy(self.events)

@@ -193,6 +193,22 @@ public enum SkinningEvaluator {
         pose: EvaluatedPose,
         skeleton: SkeletonResource? = nil
     ) -> MeshHandle {
+        deformForEvaluation(baseMesh: baseMesh, meshWorldMatrix: meshWorldMatrix, shapeKeys: shapeKeys,
+                            skinBinding: skinBinding, evaluatedSkeleton: evaluatedSkeleton, pose: pose,
+                            skeleton: skeleton).mesh
+    }
+
+    // Only the position-replacement primitive guarantees that every element
+    // ID, layer and topology record is unchanged. Repair paths may split faces.
+    static func deformForEvaluation(
+        baseMesh: MeshHandle,
+        meshWorldMatrix: simd_double4x4,
+        shapeKeys: [ShapeKey],
+        skinBinding: MeshSkinBinding?,
+        evaluatedSkeleton: EvaluatedSkeleton?,
+        pose: EvaluatedPose,
+        skeleton: SkeletonResource? = nil
+    ) -> (mesh: MeshHandle, positionClone: Bool) {
         let weights = correctedWeights(shapeKeys: shapeKeys, skeleton: skeleton, evaluated: evaluatedSkeleton, pose: pose)
         let activeShapeKeys: [(key: ShapeKey, weight: Double)] = zip(shapeKeys, weights).compactMap { key, w in
             guard w.isFinite && abs(w) > 1e-9 && !key.vertexDeltas.isEmpty else { return nil }
@@ -210,12 +226,12 @@ public enum SkinningEvaluator {
         }()
 
         guard !activeShapeKeys.isEmpty || hasSkinning else {
-            return baseMesh
+            return (baseMesh, false)
         }
 
         let baseVerts = baseMesh.vertices
         let vCount = baseVerts.count
-        guard vCount > 0 else { return baseMesh }
+        guard vCount > 0 else { return (baseMesh, false) }
 
         var positions = [SIMD3<Double>](repeating: .zero, count: vCount)
         for i in 0..<vCount {
@@ -287,14 +303,14 @@ public enum SkinningEvaluator {
 
         // Preserve stable IDs and every corner layer across deformation. Only the
         // legacy read-only or degenerate case requires reconstructing a preview.
-        if case .success(let mesh) = baseMesh.rebuildingWithPositions(positions) { return mesh }
+        if case .success(let mesh) = baseMesh.rebuildingWithPositions(positions) { return (mesh, true) }
         if baseMesh.faces.contains(where: { $0.cornerCount > 3 }),
            case .success(let split) = baseMesh.commitTriangulate(),
            split.mesh.vertices.elementsEqual(baseVerts, by: { $0.id == $1.id }),
-           case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return mesh }
+           case .success(let mesh) = split.mesh.rebuildingWithPositions(positions) { return (mesh, false) }
 
         let vertexIDToIndex = Dictionary(uniqueKeysWithValues: baseVerts.enumerated().map { ($0.element.id, $0.offset) })
-        return rebuildMesh(from: baseMesh, deformedPositions: positions, vertexIDToIndex: vertexIDToIndex)
+        return (rebuildMesh(from: baseMesh, deformedPositions: positions, vertexIDToIndex: vertexIDToIndex), false)
     }
 
     // MARK: - Skinning Kernels (LBS & Dual-Quaternion)

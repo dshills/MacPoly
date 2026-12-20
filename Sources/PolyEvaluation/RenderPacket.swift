@@ -252,7 +252,20 @@ public struct EvaluatedLight: Sendable, Equatable {
 /// Linked instances sharing identical base geometry and enabled modifier settings reference one `EvaluatedRenderMesh`.
 public struct EvaluatedRenderMesh: Sendable {
     public let contentKey: String
-    public let evaluatedMeshHash: String
+    /// Opaque, in-memory cache address. Never persist this value. A position-only
+    /// skin may use a source-and-positions identity instead of re-encoding topology.
+    public let renderCacheKey: String
+    static let positionNamespace = "positions-v1:"
+    public var evaluatedMeshHash: String {
+        renderCacheKey.hasPrefix(Self.positionNamespace) ? meshHandle.contentHashHex : renderCacheKey
+    }
+
+    /// Preserve the established frame digest on disk, even when the live
+    /// packet references its mesh by a transient position-only cache key.
+    public var canonicalContentKey: String {
+        guard renderCacheKey.hasPrefix(Self.positionNamespace) else { return contentKey }
+        return contentKey.replacingOccurrences(of: renderCacheKey, with: evaluatedMeshHash)
+    }
     public let meshHandle: MeshHandle
     public let displayMesh: DisplayMeshHandle
     public let localBounds: BoundingBox3d
@@ -271,7 +284,7 @@ public struct EvaluatedRenderMesh: Sendable {
         isReadOnlyPreview: Bool
     ) {
         self.contentKey = contentKey
-        self.evaluatedMeshHash = evaluatedMeshHash
+        self.renderCacheKey = evaluatedMeshHash
         self.meshHandle = meshHandle
         self.displayMesh = displayMesh
         self.localBounds = localBounds

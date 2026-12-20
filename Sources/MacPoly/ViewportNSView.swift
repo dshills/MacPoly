@@ -67,6 +67,7 @@ public final class ViewportMTKView: MTKView {
         self.setAccessibilityRole(.group)
         self.setAccessibilityIdentifier("macpoly.viewport")
         self.setAccessibilityLabel("3D Viewport")
+        self.setAccessibilityHelp("Option-Tab moves to the next control. Option-Shift-Tab moves to the previous control.")
         bindState()
         syncRendererFromState()
     }
@@ -670,7 +671,14 @@ public final class ViewportMTKView: MTKView {
 
         // Direct viewport keys (UI-02 + V1.1 Gizmo & Pie Menu)
         if keyCode == 48 { // Tab
-            if mods == .shift {
+            // Preserve plain Tab and Shift-Tab as modeling commands. Let the key
+            // window own traversal so a second document never receives focus.
+            let navigation = mods.intersection([.option, .control, .command, .shift])
+            if navigation == .option {
+                window?.selectNextKeyView(self)
+            } else if navigation == [.option, .shift] {
+                window?.selectPreviousKeyView(self)
+            } else if mods == .shift {
                 editorState.snapSettings.enabled.toggle()
             } else if mods.isEmpty {
                 editorState.toggleEditMode()

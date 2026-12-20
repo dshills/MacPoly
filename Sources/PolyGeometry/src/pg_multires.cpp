@@ -1,4 +1,4 @@
-#include "pg_mesh_internal.hpp"
+#include "pg_sculpt_validation.hpp"
 
 using namespace pg;
 
@@ -108,7 +108,7 @@ PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, siz
             v.mask = static_cast<float>(std::clamp(double(v.mask) + patch.maskDelta, 0.0, 1.0));
         }
         candidate->refreshBounds();
-        return validateAndPublish(candidate.release(), result, diagnostics);
+        return publishSculptClone(*rest, std::move(candidate), result, diagnostics);
     } catch (const std::exception& e) { return handleStdException(e, diagnostics); }
     catch (...) { return handleUnknownException(diagnostics); }
 }

@@ -373,8 +373,8 @@ PGStatus pg_mesh_transform_vertices(
             bool canUseFastLocalSplit = true;
             uint64_t nextID = mesh->nextID;
             RemapBuilder remap;
-            std::vector<PGEdgeRecord> newEdges = mesh->edges;
-            std::vector<PGFaceRecord> outFaces;
+            PGEdgeBuffer newEdges = mesh->edges;
+            PGFaceBuffer outFaces;
             PGCornerBuffer outCorners;
             outFaces.reserve(mesh->faces.size() + warpedFaces.size() * 2);
             outCorners.reserve(mesh->corners.size() + warpedFaces.size() * 6);
@@ -1447,6 +1447,19 @@ bool validTriangleDeformation(const PGMeshOpaque& mesh) {
 }
 
 } // namespace
+
+bool pg_mesh_supports_triangle_deform(PGMeshRef mesh) {
+    if (!mesh || mesh->readOnlyPreview || mesh->faces.empty() ||
+        mesh->corners.size() != mesh->faces.size() * 3) return false;
+    for (const auto& face : mesh->faces) if (face.cornerCount != 3) return false;
+    for (const auto& corner : mesh->corners)
+        if (corner.flags & PG_CORNER_HAS_SPLIT_NORMAL) return false;
+
+    // Procedural cages may construct connectivity without a validation pass.
+    // Certify the immutable source once. Each new deformation still checks
+    // geometry in pg_mesh_replace_positions, including changed tolerances.
+    return mesh->validated.load() || pg_mesh_validate(mesh, nullptr) == PG_OK;
+}
 
 PGStatus pg_mesh_replace_positions(
     PGMeshRef mesh, const PGVec3d* positions, size_t count,

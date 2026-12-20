@@ -210,7 +210,7 @@ struct CPURayScene: Sendable {
                 throw PolyCoreError.invalidOperation("Missing display mesh for '\(host.name)'.")
             }
             bytes += (placements?.count ?? 1) * 256
-            if hashes.insert(mesh.evaluatedMeshHash).inserted { bytes += mesh.displayMesh.indexCount / 3 * 120 }
+            if hashes.insert(mesh.renderCacheKey).inserted { bytes += mesh.displayMesh.indexCount / 3 * 120 }
         }
         lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: bytes), priority: .background,
                                                   documentID: packet.documentID)
@@ -218,7 +218,7 @@ struct CPURayScene: Sendable {
         var lookup = [String: Int]()
         for (host, placements) in hosts where host.renderVisible && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
-            let key = mesh.evaluatedMeshHash
+            let key = mesh.renderCacheKey
             let meshIndex: Int
             if let index = lookup[key] { meshIndex = index }
             else {

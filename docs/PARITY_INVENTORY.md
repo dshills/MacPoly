@@ -1,0 +1,63 @@
+# P15 implementation review against the P00 catalogue
+
+The [P00 reference](PARITY_CATALOGUE.md) still contains 18,212 IDs from Blender 5.3.0 build `02f0899d78e3`. This separate [review](../Fixtures/Parity/Catalogue/p15/review.json) revisits all 79 earlier decisions and examines another 139 IDs. Its scope includes every factory editor and each of the 25 import and export requests. It samples new work under Q03 through Q32 and retains seven interface assignments under Q33.
+
+**Zero operations qualify from this review.** A candidate identifies a particular native workflow to compare. A gap means the reviewed route does not provide the requested behavior, or the review found no adequate route. The other IDs keep their P00 triage assignments. Owners and tests describe the next evaluation. They confer no result.
+
+| P00 state | Candidate now | Gap now | Still unreviewed |
+| --- | ---: | ---: | ---: |
+| Candidate | 51 | 0 | 0 |
+| Gap | 12 | 16 | 0 |
+| Unreviewed | 124 | 15 | 17,994 |
+| Total | 187 | 31 | 17,994 |
+
+The 12 former gaps with candidate routes are clip tracking, layered action strips, sequence editing, spreadsheet inspection, Alembic read and write, PLY read and write, the two FBX import commands, FBX export and Blender project inspection with conversion. Their individual constraints remain in the delta. The 31 explicit gaps are a lower bound on outstanding work. No family, modifier, socket or file extension grants credit to its siblings.
+
+## Reproduce
+
+Use the original checked P00 evidence directory, or generate a fresh one using the pinned Blender build. Keep both evidence directories outside the tracked tree. Choose new output names for each run.
+
+```sh
+base=.build/parity/inventory-p00
+out=.build/parity/inventory-p15
+python3 Scripts/Parity/catalogue.py check --out "$base"
+python3 Scripts/Parity/inventory_delta_tests.py
+python3 Scripts/Parity/inventory_delta.py "$base" --out "$out"
+python3 Scripts/Parity/inventory_delta.py "$base" --verify "$out"
+```
+
+The [generator](../Scripts/Parity/inventory_delta.py) first verifies both P00 snapshot digests and replays its mappings against the checkout. It checks a separate canonical review digest, exact IDs, Q assignments and unique source anchors. A missing prior decision, stale locator or missing test blocks output. The generator refuses to reuse a directory. Verification regenerates the files in memory and compares their bytes.
+
+| Generated file | Contents |
+| --- | --- |
+| `summary.json` | Reference build and digests, state transitions, phase and kind counts, evidence types, checks executed and qualification count |
+| `inventory.json` | Every ID, proposed state, scoped action or gap, remaining work, primary owner and shared Q oracle |
+| `delta.json` | The 218 explicit decisions, including original and proposed rows, raw Blender metadata and native evidence |
+
+Each evidence record identifies a path, exact line, nearby text and file SHA-256. The second locator points to related test code in 205 cases, a probe in one and a documented scope in 12. A related test may cover only a prerequisite or a neighboring case. The generator does not run it. For gaps the source may show the closest supported feature. Inspect its boundary before designing the missing operation. To compare a candidate and a gap directly, run this from the same shell.
+
+```sh
+python3 - "$out/delta.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    rows = json.load(f)["rows"]
+for key in ["node:GeometryNodeRealizeInstances", "socket:GeometryNodeRealizeInstances.in.Depth"]:
+    print(key, json.dumps(rows[key], indent=2))
+PY
+```
+
+## Boundaries worth retesting
+
+| Area | Route to exercise | Remaining question |
+| --- | --- | --- |
+| Motion and files | Export a constrained path to GLB or USD and read it independently | Does the correct parent basis survive, and are unrepresentable channels rejected? |
+| Evaluation and geometry | Invalidate a linked mesh, inspect its triangulated corners, mirror it and undo with two documents open | Does a second document keep its own revision, selection and frame? |
+| Modeling and fields | Project a lattice cage, evaluate seeded scatter, then realize a range | A range cannot express recursive depth or a minimum distance between points. |
+| Materials and sculpt | Paint named UV layers, test a glass closure and reshape a retained sculpt | A fixed closure list excludes ray portals. Creating levels does not establish extending an existing sculpt. |
+| Rigging and rendering | Mirror a rig branch, retime strips and inspect linear EXR channels | Bone creation alone does not establish endpoint extrusion. Fixed passes leave shader-defined AOVs unresolved. |
+| Jobs and simulation | Relink a composite, interrupt a shot, change a collider and resume | Recheck temporal dependencies. A liquid cache does not establish a separate turbulence bake. |
+| Tracking and finishing | Solve a surveyed camera, overlay strokes and split audio-linked media | Verify unsurveyed reconstruction, nested strip phase and drift. OTIO remains open. |
+| Exchange and libraries | Resync native links and compare a static mesh in another application | A first-sample Alembic mesh lacks animated geometry. SVG triangle projection cannot preserve drawing layers. |
+| Scripting and migration | Review a scoped command, convert a supported Blender project and edit a sibling copy | JSON transactions do not run arbitrary Blender Python. Updating existing controls cannot serialize an arbitrary native project to Blender. |
+
+Keep the P00 lock and review fixed. When deliberately revising this overlay, review each changed ID, boundary and locator, then refresh only `Fixtures/Parity/Catalogue/p15/review.sha256` with `catalogue.digest(inventory_delta.read_review())`. Re-run both the tests and generator. Preserve earlier evidence when source digests change. [Q01](../specs/BLENDER_PARITY_ACCEPTANCE.md) still needs human workflow review and reference-version reconciliation. The option matrix, independent results, timings and hardware campaign remain separate.

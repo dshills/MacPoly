@@ -594,7 +594,7 @@ public final class GPUResourceCache: @unchecked Sendable {
     /// The provisional result is usable only by later encoders on this command buffer.
     func encodeSparseUpdate(_ mesh: EvaluatedRenderMesh, previousHash: String,
                             commandBuffer: any MTLCommandBuffer) -> GPUMeshBuffers? {
-        let key = mesh.evaluatedMeshHash
+        let key = mesh.renderCacheKey
         guard key != previousHash else { return nil }
         let (prior, epoch) = lock.withLock { state in
             (state.meshCache[key] == nil ? state.meshCache[previousHash]?.buffers : nil, state.epoch)
@@ -689,7 +689,7 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     public func meshBuffers(for evaluatedMesh: EvaluatedRenderMesh, previousMeshHash: String? = nil) -> GPUMeshBuffers? {
-        let key = evaluatedMesh.evaluatedMeshHash
+        let key = evaluatedMesh.renderCacheKey
         let cached: GPUMeshBuffers? = lock.withLock { s in
             if var entry = s.meshCache[key] {
                 s.accessClock &+= 1

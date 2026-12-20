@@ -1,0 +1,513 @@
+{
+  "checks": {
+    "cli": {
+      "maximum": {
+        "Follower": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 0.0
+        },
+        "Rotor": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 6.661338147750939e-13
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 0.0,
+          "mm": 1.4432899320127035e-12
+        }
+      },
+      "samples": 49
+    },
+    "editedHash": "1b0da15952a19b72486ee86d71592a0e6865413abf06fb4adb550f493055e17a",
+    "editor": {
+      "maximum": {
+        "Follower": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 0.0
+        },
+        "Rotor": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 6.661338147750939e-13
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 0.0,
+          "mm": 1.4432899320127035e-12
+        }
+      },
+      "samples": 49
+    },
+    "mcp": {
+      "maximum": {
+        "Follower": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 0.0
+        },
+        "Rotor": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 6.661338147750939e-13
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 0.0,
+          "mm": 1.4432899320127035e-12
+        }
+      },
+      "samples": 98
+    },
+    "packageManifest": "a9ceb17ae49e542869e4e661b71501ddefa55861d50a88d691e909d814c68c23",
+    "packet": {
+      "maximum": {
+        "Follower": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 6.661338147750939e-13
+        }
+      },
+      "samples": 49
+    },
+    "revisions": [
+      0,
+      1,
+      2,
+      1,
+      2
+    ],
+    "sourceHash": "40f3c8a1755ef9fc3bfd62036de57bcf4bd953ce5ba461a8c3615ec66782a8cf"
+  },
+  "cliSHA256": "4a323905f91491a63ba69cdaf5d7e6a5ae3cdb9d0db2c6506549978f40550f07",
+  "exchange": {
+    "Bearing-pose.glb": {
+      "channels": {},
+      "report": {
+        "errors": [],
+        "informationalNotes": [
+          "Export freezes rotation at frame 12 for \u2018Follower\u2019. The editable Track To constraint stays in the native project.",
+          "Evaluated modifier stacks at full quality for Tower, Roof; base edit cages remain in the native project."
+        ],
+        "isBlocked": false,
+        "losses": [
+          {
+            "affectedEntities": [
+              "KeyLight",
+              "FillLight",
+              "Environment (studio)"
+            ],
+            "code": "lighting",
+            "message": "glTF 2.0 core export omits 2 scene light(s) and the studio environment."
+          },
+          {
+            "affectedEntities": [
+              "Turn"
+            ],
+            "code": "animation",
+            "message": "Current Pose export freezes frame 12 and omits 1 animation clip(s)."
+          }
+        ],
+        "requiredLossCodes": [
+          "animation",
+          "lighting"
+        ],
+        "warnings": []
+      },
+      "sha256": "ee445dcd07435a9872569c3299c580a2c5d97fbbe1746aba5a674b87d019b01a"
+    },
+    "Bearing-pose.usdz": {
+      "report": {
+        "errors": [],
+        "informationalNotes": [
+          "Export freezes rotation at frame 12 for \u2018Follower\u2019. The editable Track To constraint stays in the native project.",
+          "Modifier stacks and procedural geometry graphs are evaluated at full quality for USD export."
+        ],
+        "isBlocked": false,
+        "losses": [
+          {
+            "affectedEntities": [
+              "Turn"
+            ],
+            "code": "animation",
+            "message": "Animation clips omitted for a single evaluated USD pose."
+          }
+        ],
+        "requiredLossCodes": [
+          "animation"
+        ],
+        "warnings": []
+      },
+      "sha256": "4b8b9118f86c2b7c417920f156e441dd39ec6d94277aa7f5797e8c8680294ae7"
+    },
+    "Bearing.glb": {
+      "channels": {
+        "Follower.rotation": 605,
+        "Follower.scale": 605,
+        "Follower.translation": 605,
+        "Rotor.rotation": 93
+      },
+      "report": {
+        "errors": [],
+        "informationalNotes": [
+          "Export bakes rotation into local transforms for \u2018Follower\u2019. The editable Track To constraint stays in the native project.",
+          "Evaluated modifier stacks at full quality for Tower, Roof; base edit cages remain in the native project."
+        ],
+        "isBlocked": false,
+        "losses": [
+          {
+            "affectedEntities": [
+              "KeyLight",
+              "FillLight",
+              "Environment (studio)"
+            ],
+            "code": "lighting",
+            "message": "glTF 2.0 core export omits 2 scene light(s) and the studio environment."
+          }
+        ],
+        "requiredLossCodes": [
+          "lighting"
+        ],
+        "warnings": []
+      },
+      "sha256": "b6a31b5c09cf191ee0329a457ef58852fafaa4bfbec4462002402beedf4ee77a"
+    },
+    "Bearing.usdz": {
+      "report": {
+        "errors": [],
+        "informationalNotes": [
+          "Export bakes rotation into local transforms for \u2018Follower\u2019. The editable Track To constraint stays in the native project.",
+          "Modifier stacks and procedural geometry graphs are evaluated at full quality for USD export."
+        ],
+        "isBlocked": false,
+        "losses": [],
+        "requiredLossCodes": [],
+        "warnings": []
+      },
+      "sha256": "92e45b49edbbce21c5df65dc60d72dc1beb1e5309b1c0feaf7fd090c3de1158a"
+    }
+  },
+  "exchangeCLISHA256": "4a323905f91491a63ba69cdaf5d7e6a5ae3cdb9d0db2c6506549978f40550f07",
+  "movie": {
+    "distinctDecoded": 48,
+    "fps": 24,
+    "frames": 48,
+    "minimumRingHits": 16,
+    "minimumShaftHits": 23,
+    "sha256": "80974f6f2a8539819ae131a6ab358ebc7ed2147f3c3b12fc4519c1f3eb6ca6bb",
+    "size": [
+      1920,
+      1080
+    ]
+  },
+  "pinned": {
+    "Bearing-blender": {
+      "build": "02f0899d78e3",
+      "cameraFOV": 0.5738775327167849,
+      "lights": 0,
+      "maximum": {
+        "Follower": {
+          "deg": 0.0005830392662912514,
+          "mm": 0.00020980834936068504
+        },
+        "Rotor": {
+          "deg": 0.00010806224878894574,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 0.0005830392662912514,
+          "mm": 0.011244759298759274
+        },
+        "ShotCamera": {
+          "deg": 4.676310850554341e-06,
+          "mm": 1.907348590179936e-05
+        },
+        "Tip": {
+          "deg": 0.00010806224878894574,
+          "mm": 0.0042320056704186464
+        }
+      },
+      "samples": 4394,
+      "version": "5.3.0"
+    },
+    "Bearing-pose-blender": {
+      "build": "02f0899d78e3",
+      "cameraFOV": 0.5738775327167849,
+      "lights": 0,
+      "maximum": {
+        "Follower": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.00020980834936068504
+        },
+        "Rotor": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.00030532475633345094
+        },
+        "ShotCamera": {
+          "deg": 4.676310850554341e-06,
+          "mm": 1.907348590179936e-05
+        },
+        "Tip": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.00033717478808715227
+        }
+      },
+      "samples": 1,
+      "version": "5.3.0"
+    },
+    "Bearing-pose-usd": {
+      "cameraFOV": 0.573877505861539,
+      "channels": {},
+      "lights": 2,
+      "maximum": {
+        "Follower": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Rotor": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 0.0,
+          "mm": 1.3322676295501878e-12
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 0.0,
+          "mm": 2.6645352591003757e-12
+        }
+      },
+      "samples": 1,
+      "version": [
+        0,
+        26,
+        8
+      ]
+    },
+    "Bearing-pose-validator": {
+      "errors": 0,
+      "version": "2.0.0-dev.3.10",
+      "warnings": 0
+    },
+    "Bearing-usd": {
+      "cameraFOV": 0.573877505861539,
+      "channels": {
+        "Follower.xformOp:orient": 607,
+        "Follower.xformOp:scale": 607,
+        "Follower.xformOp:translate": 607,
+        "Rotor.xformOp:orient": 49,
+        "Rotor.xformOp:scale": 607,
+        "Rotor.xformOp:translate": 607
+      },
+      "lights": 2,
+      "maximum": {
+        "Follower": {
+          "deg": 0.0008532304734365413,
+          "mm": 9.930136612989092e-13
+        },
+        "Rotor": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 4.440892098500626e-13
+        },
+        "Ruby": {
+          "deg": 0.0008532304734365413,
+          "mm": 0.016455317412748218
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 1.074075481335277e-09
+        }
+      },
+      "samples": 7717,
+      "version": [
+        0,
+        26,
+        8
+      ]
+    },
+    "Bearing-validator": {
+      "errors": 0,
+      "version": "2.0.0-dev.3.10",
+      "warnings": 0
+    }
+  },
+  "pinnedBlenderSHA256": "53c8e8266f4e3f619a7c3e87c3a8d34a846339d50f55ebe193cf9ad3528153da",
+  "renderSeconds": 4.549576997756958,
+  "scope": "Q34 mechanical demonstration, not a performance or release qualification",
+  "stable": {
+    "Bearing-blender": {
+      "build": "6dba84d904e6",
+      "cameraFOV": 0.5738775327167849,
+      "lights": 0,
+      "maximum": {
+        "Follower": {
+          "deg": 0.0005830392662912514,
+          "mm": 0.00020980834936068504
+        },
+        "Rotor": {
+          "deg": 0.00010806224878894574,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 0.0005830392662912514,
+          "mm": 0.011244759298759274
+        },
+        "ShotCamera": {
+          "deg": 4.676310850554341e-06,
+          "mm": 1.907348590179936e-05
+        },
+        "Tip": {
+          "deg": 0.00010806224878894574,
+          "mm": 0.0042320056704186464
+        }
+      },
+      "samples": 4394,
+      "version": "5.3.1"
+    },
+    "Bearing-pose-blender": {
+      "build": "6dba84d904e6",
+      "cameraFOV": 0.5738775327167849,
+      "lights": 0,
+      "maximum": {
+        "Follower": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.00020980834936068504
+        },
+        "Rotor": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.00030532475633345094
+        },
+        "ShotCamera": {
+          "deg": 4.676310850554341e-06,
+          "mm": 1.907348590179936e-05
+        },
+        "Tip": {
+          "deg": 7.73124918760008e-06,
+          "mm": 0.00033717478808715227
+        }
+      },
+      "samples": 1,
+      "version": "5.3.1"
+    },
+    "Bearing-pose-usd": {
+      "cameraFOV": 0.573877505861539,
+      "channels": {},
+      "lights": 2,
+      "maximum": {
+        "Follower": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Rotor": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Ruby": {
+          "deg": 0.0,
+          "mm": 1.3322676295501878e-12
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 0.0,
+          "mm": 2.6645352591003757e-12
+        }
+      },
+      "samples": 1,
+      "version": [
+        0,
+        26,
+        8
+      ]
+    },
+    "Bearing-pose-validator": {
+      "errors": 0,
+      "version": "2.0.0-dev.3.10",
+      "warnings": 0
+    },
+    "Bearing-usd": {
+      "cameraFOV": 0.573877505861539,
+      "channels": {
+        "Follower.xformOp:orient": 607,
+        "Follower.xformOp:scale": 607,
+        "Follower.xformOp:translate": 607,
+        "Rotor.xformOp:orient": 49,
+        "Rotor.xformOp:scale": 607,
+        "Rotor.xformOp:translate": 607
+      },
+      "lights": 2,
+      "maximum": {
+        "Follower": {
+          "deg": 0.0008532304734365413,
+          "mm": 9.930136612989092e-13
+        },
+        "Rotor": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 4.440892098500626e-13
+        },
+        "Ruby": {
+          "deg": 0.0008532304734365413,
+          "mm": 0.016455317412748218
+        },
+        "ShotCamera": {
+          "deg": 0.0,
+          "mm": 0.0
+        },
+        "Tip": {
+          "deg": 1.2074182697257333e-06,
+          "mm": 1.074075481335277e-09
+        }
+      },
+      "samples": 7717,
+      "version": [
+        0,
+        26,
+        8
+      ]
+    },
+    "Bearing-validator": {
+      "errors": 0,
+      "version": "2.0.0-dev.3.10",
+      "warnings": 0
+    }
+  },
+  "stableBlenderSHA256": "47a95ae9ad5373e1726a5e78f95e59ce4d6f0b7dcdca5e22f3944fb596ea7b32"
+}

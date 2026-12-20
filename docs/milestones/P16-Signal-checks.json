@@ -1,0 +1,81 @@
+{
+  "tracking": {
+    "heldOut": 384,
+    "medianPixels": 0.012780933963067355,
+    "p95Pixels": 0.02239956167757447,
+    "layers": 2,
+    "exposures": 192
+  },
+  "linear": {
+    "frame": 78,
+    "channels": 61,
+    "trimPixels": 871,
+    "inkPixels": 1438,
+    "transportError": 4.76837158203125e-06,
+    "compositeError": 9.5367431640625e-07,
+    "displayError": 1
+  },
+  "pcm": {
+    "samples": 192000,
+    "maximumError": 0.0,
+    "offsets": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "minimumCorrelation": 0.9999999977531913
+  },
+  "prores": {
+    "frames": 96,
+    "timecode": "01:00:00:00",
+    "segments": 396,
+    "minimumPictureCorrelation": 0.9997537732124329,
+    "aac": {
+      "offsets": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "minimumCorrelation": 0.9999875388480017
+    }
+  },
+  "h264": {
+    "frames": 96,
+    "timecode": null,
+    "segments": 396,
+    "minimumPictureCorrelation": 0.9990686774253845,
+    "aac": {
+      "offsets": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "minimumCorrelation": 0.9999875388480017
+    }
+  },
+  "sha256": {
+    "Reference.exr": "8a44b410b2094cba915588d07562c574f32f102de198a66835da1043bd4bb53d",
+    "Frames/Print-0078.png": "9e39d1da414d7a8300739b9908c2708c27dd60cda841d35a166a9cfe8ead0d8b",
+    "Master/movie.mov": "291f21fc53dbbc704cffb87882b45f24656850bbdf3eb24eefe8c2699ed8a52d",
+    "Review/movie.mp4": "fd11dcf367b7370351886869b5371fbdfe2a30b887b2de6628bb718e7012ae21",
+    "Master/mix.wav": "127c4db696a9c8414910aed16fa8c38b9d6dc2696ed18ff58996f9f97909591b",
+    "Contact.json": "1bcdec7908376b8332d73b1da4eec673aee32f29f0cbcbaf8676b3dd8013db1d",
+    "Contact.mpsequence": "29157908c81a92d0d42545540858a08d5c443b0c0831e5ebe698e479c87e8668",
+    "poses.json": "26e14678ac9f3a6990e6ad90658a892c87e89592ed8445c59205b6c99c1d32da"
+  }
+}

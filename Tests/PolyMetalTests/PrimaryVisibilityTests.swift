@@ -1,0 +1,85 @@
+import Foundation
+import Metal
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+final class PrimaryVisibilityTests: XCTestCase {
+    func testCorruptDispatchIsReplayedOrRejectedBeforePublication() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let marker = "if (bounce == 0u && visibilityMode != 0u) {"
+        // Simulate a successful dispatch with primary hits missing from one
+        // sample. The 128-wide tile recovers when split into 32-row commands.
+        // The smaller tile has a persistent error, even on split dispatches.
+        let injected = """
+        if (visibilityMode == 1u && bounce == 0u && params.sampleIndex == 3u &&
+            (params.width < 100u || (params.width == 128u && firstRow == 0u && gid.y >= 42u))) didHit = false;
+        if (visibilityMode == 2u && params.width == 288u && sample == 3u &&
+            gid.x + 1u == params.width && gid.y + 1u == params.height) didHit = !didHit;
+        \(marker)
+        """
+        let source = PathTracerShaderSources.pathTracerMSL.replacingOccurrences(of: marker, with: injected)
+        XCTAssertNotEqual(source, PathTracerShaderSources.pathTracerMSL)
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let broken = try MetalPathTracer(device: device, library: device.makeLibrary(source: source, options: options))
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: 128, height: 128, transparentBackground: true)
+        var reference: PathTraceTile?, received = 0
+        _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { reference = $0 }
+        let metrics = try broken.renderTiles(packet: packet, settings: settings, plan: plan) { corrected in
+            received += 1
+            let expected = try XCTUnwrap(reference)
+            XCTAssertEqual(corrected.beauty, expected.beauty)
+            XCTAssertEqual(corrected.depth, expected.depth)
+            XCTAssertEqual(corrected.normal, expected.normal)
+            XCTAssertEqual(corrected.albedo, expected.albedo)
+            XCTAssertEqual(corrected.passes, expected.passes)
+        }
+        XCTAssertEqual(metrics.retriedTiles, 1)
+        XCTAssertEqual(received, 1)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let persistent = PathTraceTilePlan(width: 73, height: 73, transparentBackground: true)
+        XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: persistent,
+            checkpointDirectory: folder, consume: { _ in XCTFail("Unverified tile reached the consumer.") })) {
+            XCTAssertTrue($0 is PrimaryVisibilityMismatch, $0.localizedDescription)
+        }
+        let fresh = try tracer.renderTiles(packet: packet, settings: settings, plan: persistent,
+            checkpointDirectory: folder, consume: { _ in })
+        XCTAssertEqual(fresh.resumedTiles, 0)
+
+        // The last pixel of the last sample is in its own verifier command
+        // on the calibrated path. Drain even this final buffer before reading
+        // the status word or passing an apparently healthy tile downstream.
+        let trailing = PathTraceTilePlan(width: 288, height: 269, tileSize: 288, calibrated: true)
+        XCTAssertThrowsError(try broken.renderTiles(packet: packet, settings: settings, plan: trailing,
+            consume: { _ in XCTFail("Late verification failure escaped.") })) {
+            XCTAssertTrue($0 is PrimaryVisibilityMismatch, $0.localizedDescription)
+        }
+    }
+
+    func testAdaptiveWarmupAndVisibilityWindowRollover() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        let settings = PathTracerSettings(samplesPerPixel: 35, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        var depth: [Float]?
+        for _ in 0..<2 {
+            let plan = PathTraceTilePlan(width: 67, height: 67, sampleStart: 19, transparentBackground: true)
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { tile in
+                if let depth { XCTAssertEqual(tile.depth, depth) }
+                depth = tile.depth
+            }
+        }
+        XCTAssertTrue(try XCTUnwrap(depth).contains { $0 > 0 })
+    }
+}

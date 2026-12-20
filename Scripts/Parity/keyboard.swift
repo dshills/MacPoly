@@ -1,0 +1,204 @@
+import AppKit
+import SwiftUI
+import PolyCore
+@testable import MacPoly
+
+/// In-process smoke only. Never request AX trust, post to the system event
+/// queue, activate the app, or send an event to another process.
+@main @MainActor
+struct KeyboardSmoke {
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
+        init(_ message: String) { description = message }
+    }
+
+    static func require(_ condition: Bool, _ message: String) throws {
+        guard condition else { throw Failure(message) }
+    }
+
+    static func pump(_ seconds: Double = 0.06) {
+        let end = Date(timeIntervalSinceNow: seconds)
+        while Date() < end {
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+        }
+    }
+
+    static func wait(_ message: String, until ready: () -> Bool) throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            pump(0.02)
+            if ready() { return }
+        } while ContinuousClock.now < deadline
+        throw Failure(message)
+    }
+
+    static func host<V: View>(_ view: V) throws -> NSPanel {
+        let rect = CGRect(x: -20000, y: -20000, width: 1100, height: 620)
+        let panel = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isFloatingPanel = false
+        panel.isReleasedWhenClosed = false
+        panel.isExcludedFromWindowsMenu = true
+        panel.animationBehavior = .none
+        panel.level = .init(rawValue: Int(CGWindowLevelForKey(.desktopWindow)))
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        let root = NSHostingView(rootView: view)
+        root.frame = CGRect(origin: .zero, size: rect.size)
+        panel.contentView = root
+        // Do not order this panel onto the screen or activate the application.
+        root.layoutSubtreeIfNeeded()
+        pump()
+        try require(!panel.isVisible && !panel.isKeyWindow && !panel.isMainWindow && !NSApp.isActive, "Unexpected activation")
+        return panel
+    }
+
+    static func find<T: NSView>(_ root: NSView?, _ kind: T.Type) -> T? {
+        guard let root else { return nil }
+        if let hit = root as? T { return hit }
+        for child in root.subviews {
+            if let hit = find(child, kind) { return hit }
+        }
+        return nil
+    }
+
+    static func keyboard(_ panel: NSPanel, code: UInt16, text: String, flags: NSEvent.ModifierFlags = [],
+                         shortcut: Bool = false) throws {
+        guard !panel.isVisible, panel.alphaValue == 0, panel.ignoresMouseEvents, !NSApp.isActive,
+              let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else {
+            throw Failure("Expected an invisible, nonactivating local test panel")
+        }
+        if shortcut {
+            try require(panel.performKeyEquivalent(with: event), "Unhandled key equivalent \(code)")
+        } else {
+            panel.sendEvent(event)
+        }
+        pump()
+    }
+
+    static func outline(_ panel: NSPanel, count: Int, selected: [Int]) throws -> NSTableView {
+        try wait("Missing native list") { find(panel.contentView, NSTableView.self)?.numberOfRows == count }
+        guard let table = find(panel.contentView, NSTableView.self) else { throw Failure("List disappeared") }
+        // Ask the general AppKit protocol for the row proxies. The more
+        // specific NSTableView API force-casts some legacy outline proxies.
+        let ax: any NSAccessibilityProtocol = table
+        try require(ax.accessibilityRole() == .outline || ax.accessibilityRole() == .table, "Missing list role")
+        try wait("Native selection and accessibility selection must both be \(selected)") {
+            guard let rows = ax.accessibilityRows() as? [NSObject],
+                  let marked = ax.accessibilitySelectedRows() as? [NSObject] else { return false }
+            return rows.count == count && marked.count == selected.count &&
+                marked.compactMap { rows.firstIndex(of: $0) }.sorted() == selected &&
+                Array(table.selectedRowIndexes) == selected
+        }
+        return table
+    }
+
+    static func selectNext(_ panel: NSPanel, in table: NSTableView, extend: Bool = false) throws {
+        try require(panel.makeFirstResponder(table), "Could not focus the local list")
+        var flags: NSEvent.ModifierFlags = [.numericPad, .function]
+        if extend { flags.insert(.shift) }
+        try keyboard(panel, code: 125, text: "\u{f701}", flags: flags)
+    }
+
+    static func enterOffset(_ panel: NSPanel, digits: [UInt16]) throws {
+        try keyboard(panel, code: 14, text: "e", flags: [.command, .option], shortcut: true)
+        try wait("Offset field did not receive focus") {
+            guard let field = find(panel.contentView, NSTextField.self), let editor = field.currentEditor() else { return false }
+            return panel.firstResponder === editor && field.stringValue == "0"
+        }
+        guard let field = find(panel.contentView, NSTextField.self), let editor = field.currentEditor() else {
+            throw Failure("Offset field disappeared")
+        }
+        try require(editor.accessibilityRole() == .textArea || editor.accessibilityRole() == .textField,
+                    "Missing accessibility role for focused text editor")
+        editor.selectAll(nil)
+        var input = ""
+        for digit in digits {
+            let text = String(digit)
+            let codes: [UInt16] = [29,18,19,20,21,23,22,26,28,25]
+            try keyboard(panel, code: codes[Int(digit)], text: text)
+            input += text
+        }
+        try require(editor.string == input && field.stringValue == input, "Typed offset mismatch")
+    }
+
+    static func run() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
+            throw Failure("Use the keyboard smoke runner with isolated defaults")
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        try require(app.activationPolicy() == .prohibited, "Cannot prohibit activation")
+        app.finishLaunching()
+        var scene = DocumentSnapshot.makeDefault()
+        guard let id = scene.defaultInitialSelection.activeObjectID else { throw Failure("Missing active object") }
+        let keys = [0, 8, 24].map { frame in
+            Keyframe(tick: TimeClock.frameToTicks(frame: frame, fps: 24),
+                     value: .vec3(SIMD3<Double>(Double(frame), 1, 2)))
+        }
+        let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
+        scene.clips[clip.id] = clip
+        scene.renderSettings.activeClipID = clip.id
+        let a = DocumentEditorState(initialSnapshot: scene)
+        let b = DocumentEditorState(initialSnapshot: scene)
+        try require(a.preferences.isIsolated && b.preferences.isIsolated, "Expected isolated defaults")
+        let first = try host(KeyframeBrowser(editor: a, clip: clip))
+        defer { first.orderOut(nil) }
+        let second = try host(KeyframeBrowser(editor: b, clip: clip))
+        defer { second.orderOut(nil) }
+        try selectNext(first, in: outline(first, count: 3, selected: [0]))
+        _ = try outline(first, count: 3, selected: [1])
+        try enterOffset(first, digits: [3])
+        try keyboard(first, code: 53, text: "\u{1b}", shortcut: true)
+        _ = try outline(first, count: 3, selected: [1])
+        try require(a.snapshot == scene && !a.canUndo && a.currentFrame == 0, "Escape changed document state")
+        // Exercise local draft validation. Avoid the standard app alert sound
+        // used for failed reducer commands, such as a key collision.
+        try enterOffset(first, digits: [1, 0, 0, 0, 0, 0, 1])
+        try keyboard(first, code: 36, text: "\r", shortcut: true)
+        try require(a.snapshot == scene && !a.canUndo && find(first.contentView, NSTextField.self) != nil,
+                    "Out-of-range frame offset was not rejected in place")
+        try keyboard(first, code: 53, text: "\u{1b}", shortcut: true)
+        _ = try outline(first, count: 3, selected: [1])
+        try enterOffset(first, digits: [3])
+        try keyboard(first, code: 36, text: "\r", shortcut: true)
+        try wait("Apply did not move the selected key from frame 8 to frame 11") {
+            a.currentFrame == 11 && a.selectedKeyIDs == [keys[1].id] &&
+                a.activeClip?.tracks.first?.keyframes.first(where: { $0.id == keys[1].id })?.tick == clip.tick(atFrame: 11)
+        }
+        try require(a.canUndo && b.snapshot == scene && !b.canUndo && b.currentFrame == 0, "Edit crossed windows")
+        _ = try a.performUndoThrowing()
+        try require(a.activeClip == clip && !a.canUndo, "Undo did not restore the clip in one step")
+        try selectNext(second, in: outline(second, count: 3, selected: [0]))
+        try selectNext(second, in: outline(second, count: 3, selected: [1]), extend: true)
+        _ = try outline(second, count: 3, selected: [1, 2])
+        try keyboard(second, code: 36, text: "\r", shortcut: true)
+        try require(b.currentFrame == 8 && b.selectedKeyIDs == [keys[1].id, keys[2].id] && !b.canUndo,
+                    "Select and Go changed the clip or selected incorrect keys")
+        let c = DocumentEditorState(initialSnapshot: scene)
+        let graph = GeometryNodeGraph.makeNoiseDisplacePreset()
+        c.applyGeometryNodePreset(graph)
+        let before = c.snapshot
+        let nodes = try host(NodeGraphEditorView(editorState: c))
+        defer { nodes.orderOut(nil) }
+        try require(find(nodes.contentView, NSTableView.self) == nil, "Expected graph canvas")
+        try keyboard(nodes, code: 37, text: "l", flags: [.command, .option], shortcut: true)
+        try selectNext(nodes, in: outline(nodes, count: graph.nodes.count, selected: [0]))
+        _ = try outline(nodes, count: graph.nodes.count, selected: [1])
+        try keyboard(nodes, code: 37, text: "l", flags: [.command, .option], shortcut: true)
+        try wait("Failed to return to canvas") { find(nodes.contentView, NSTableView.self) == nil }
+        try require(c.snapshot == before && !app.isActive, "Browsing nodes changed the scene or activated the host")
+    }
+
+    static func main() {
+        do {
+            try run()
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"voiceOver":"unverified"}"#)
+        } catch {
+            FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
+            exit(1)
+        }
+    }
+}

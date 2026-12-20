@@ -16,6 +16,28 @@ public enum ConstrainedMotion {
         return object.parentID == nil && (snapshot.placementTransform(for: object.collectionID) ?? .identity) != .identity
     }
 
+    /// Target-driven constraints can move with an animated parent even without a speed parameter.
+    /// Record the channels that lose editable relationships independently of the sampling heuristic.
+    static func constraintNotes(snapshot: DocumentSnapshot, ids: Set<ObjectID>, frame: Int?) -> [String] {
+        var notes = [String]()
+        for id in snapshot.objectOrder where ids.contains(id) {
+            guard let object = snapshot.objects[id] else { continue }
+            for constraint in object.constraints where constraint.enabled && constraint.influence > 0 {
+                let channels: String
+                switch constraint.kind {
+                case .copyLocation, .limitLocation, .orbitAround: channels = "translation"
+                case .trackTo, .copyRotation, .limitRotation: channels = "rotation"
+                case .copyScale: channels = "scale"
+                case .followCurve(_, _, _, let align), .followPath(_, _, _, _, let align):
+                    channels = align ? "translation and rotation" : "translation"
+                }
+                let operation = frame.map { "freezes \(channels) at frame \($0)" } ?? "bakes \(channels) into local transforms"
+                notes.append("Export \(operation) for ‘\(object.name)’. The editable \(constraint.kind.displayName) constraint stays in the native project.")
+            }
+        }
+        return notes
+    }
+
     static func timeDriven(_ object: SceneObject) -> Bool {
         object.constraints.contains { constraint in
             guard constraint.enabled, constraint.influence > 0 else { return false }

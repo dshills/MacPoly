@@ -573,3 +573,74 @@ bash Scripts/Parity/reel.sh "$s" Release 96
 ```
 
 The final P15 run passed 500 distinct native tests, 41 Python checks, both embedded worker probes and the Release benchmark. The CLI identity gate passed again after removing the injected test permissions from the embedded worker. This integrates P15 with the scope limits above. Q31 and Q32 remain unqualified.
+
+## P16 · Local integration and release checks, 20 December 2026
+
+**Release decision remains unverified.** These runs used an Apple M4 Pro with 64 GiB on macOS 27.2.1. The [inventory review](PARITY_INVENTORY.md) identifies 187 implementation candidates, 31 explicit gaps and 17,994 entries awaiting review. Neither the original 18,212-entry catalogue nor the [21 changes in Blender 5.3.1](PARITY_STABLE.md) has a complete set of workflow checks. Use the [qualification procedure](PARITY_QUALIFICATION.md) for a release decision. Raw measurements below are engineering observations on a development build.
+
+### Watch the results
+
+[Showcase movie](milestones/P16-Showcase.mp4) · [Editable sequence](milestones/P16-Showcase.mpsequence) · [Contact sheet](milestones/P16-Contact.png) · [Slate project](milestones/P16-Slate.macpoly)
+
+The sequence plays 16 shots in 24 seconds. Keep it beside the source media in this directory. Version 2 sequences support centering and cropping with Fill, transparent bars with Fit and the original Stretch option. Existing version 1 edits retain their previous appearance. Each shot spans 36 frames, including a 192-sample [slate](milestones/P16-Slate.png) with editable lettering. MacPoly rendered the edit at 1280 × 800 and 24 fps. FFmpeg decoded 576 distinct pictures and 1,152,000 samples per channel. In each of 16 bars, peak correlation between the original score and decoded mono audio occurred at zero offset. The smallest normalized correlation was 0.99983.
+
+| Demonstration | What the local exercise established |
+| --- | --- |
+| [Bearing](milestones/P16-Bearing.mp4) · [mechanical measurements](PARITY_MECHANICAL.md) | A constrained pointer tracks a windmill sail. Preserving integral keys and dropping redundant subframe keys on the uniformly turning rotor brought the peak tip displacement under 0.1 mm. Blender 5.3.0 and 5.3.1 inspected GLB and USDZ. |
+| [Marée](milestones/P16-Maree.mp4) · [editable studio](milestones/P16-Maree.macpoly) · [asset checks](PARITY_PRODUCT.md) | The cabinet grew from 272 to 304 mm. Both revisions retained 135 meshes and three textures in Blender. The largest observed landmark error was 4.33 × 10⁻⁸ m. The original center pixel test sampled glare. The revised check projects the full red key and verifies that the opposite ivory key stays clear across all 96 frames. |
+| [A gust on Copper Hill](milestones/P16-CopperHill.mp4) · [still](milestones/P16-CopperHill.png) · [replay](PARITY_HABITAT.md) | Revision of a 112-tree forest left the simulation unchanged. A rig edit retained frames 0–8 and recomputed 9–47 to match a cold bake. The moving paw collider is sampled offline. Manual rig changes require a new collider sample and bake. |
+| [Signal](milestones/P16-Signal.mp4) · [independent decode](PARITY_FINAL_SHOT.md) | Tracked synthetic landmarks, 61-channel film inspection, composited ink and 96-frame ProRes and H.264 delivery. All eight chime attacks survived the sound edit with zero measured sample displacement. |
+| [Late Show](milestones/P16-LateShow) · [wide](milestones/P16-LateShow/Wide.mp4) · [close](milestones/P16-LateShow/Close.mp4) | An edit to a copy of the Blender projector survived conversion and scripted authoring. The 113-object shot retained the local switch name and paint when the linked library advanced from generation 3 to 4. The resync was undone and redone. Both shots rendered from a packed copy with the source moved away, an isolated home and no executable search path. All 36 frames were distinct within their shots and reused on resume. |
+
+The studio input is this project's authored Blender fixture. The batch exercise establishes local operation with disconnected source files. It cannot establish unrestricted project compatibility, clean-account installation, firewall isolation or portability of third-party extensions.
+
+### Regression checks
+
+- [Sculpt publication](PARITY_BRUSH.md) reduced median stroke completion on Hazel from over 115 ms to 2.63 ms across ten unmirrored replays. Five mirrored replays measured 2.71 ms. Beginning the stroke still took about 18 ms.
+- [Medusa evaluation](PARITY_RIG_CACHE.md) reduced sequential median CPU scene time from about 30 to 14 ms. All 240 canonical identities and display buffers matched the earlier reference. Cold frame zero still exceeded the 24 fps budget.
+- [Metal primary visibility](PARITY_VISIBILITY.md) compares hit coverage before publishing a traced tile with passes. The integrated run matched all 53 planes across 27 renders of the nine suspect cases without replay. Repeating Drift rendered 144 frames and reused 144 on resume. The 48 Distance prints matched the prior independently repeated output at every one of 19.2 million pixels. This outcome does not identify the original fault or rule out driver errors. Offscreen rendering also clears failed upload state and bounds retries for transient Metal failures.
+- [Keyboard checks](PARITY_KEYBOARD.md) exercised native accessibility rows, multi-selection, invalid input, Escape, undo and a graph node list in a local host. VoiceOver speech, physical tablet input, mixed displays and independent artist sessions remain open.
+- [Recovery and rollback](PARITY_RECOVERY.md) use archived reader binaries and copies of source documents. Keep original packages, linked media, worker permissions and old readers for rollback. A local ad hoc DMG exercises packaging only. Developer ID signing, notarization and clean standard-account installation remain open.
+
+For a fresh local rehearsal after building Release and the Debug app, keep large GPU jobs serial. These examples write under a new directory. The demonstration guides above specify the remaining consumer and decode commands.
+
+```sh
+run=$(mktemp -d .build/p16.XXXXXX)
+bash Scripts/Parity/slate.sh "$run/Slate.macpoly" Release
+bash Scripts/Parity/showcase.sh "$run/Reel" Release
+python3 Scripts/Parity/studio.py "$run/Studio"
+python3 Scripts/Parity/keyboard.py --derived-data .build/DerivedData
+```
+
+### Paired modifier and presentation diagnostics
+
+The [development reports](milestones/P16-Diagnostics.json) preserve both manifests, raw index digests, all block ratios, absolute distributions and the five on-screen summaries. Each version ran in 20 paired blocks with balanced order, two warmups and nine measured operations per case. Medians are milliseconds. The upper value is the one-sided 95% bootstrap bound on the paired MacPoly / Blender cost ratio. The same Release library ran against both references. The source checkout was dirty while assembling this milestone.
+
+| Grid | Operation | MacPoly / Blender 5.3.0 ms | Upper | MacPoly / Blender 5.3.1 ms | Upper |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 32² | Mirror | 0.0503 / 0.3134 | 0.1635 | 0.0499 / 0.0665 | 0.7860 |
+| 32² | Array | 0.0668 / 0.3131 | 0.2153 | 0.0678 / 0.0704 | 0.9811 |
+| 32² | Subdivision | 0.2287 / 1.5776 | 0.1466 | 0.2269 / 1.3211 | 0.1741 |
+| 128² | Mirror | 0.2323 / 0.4946 | 0.5087 | 0.2544 / 0.2516 | **1.0341** |
+| 128² | Array | 0.3503 / 0.6080 | 0.5911 | 0.3412 / 0.3586 | 0.9630 |
+| 128² | Subdivision | 2.6676 / 18.5975 | 0.1480 | 2.6236 / 18.2534 | 0.1460 |
+
+The larger Mirror case remains inconclusive against 5.3.1. Its lower bound is 0.9005. The C++ operation and Blender dependency graph have different dispatch overheads. This diagnostic checks vertex counts, bounds and coordinate multisets. W01 also needs corner data, winding, curved seams, stack edits and end-to-end app comparisons. The verifier now checks the native CSV samples, per-process build IDs and coordinates against the event log. Replaying both original captures with those additional checks produced the same verdicts.
+
+The on-screen probe used five fresh processes at 1920 × 1080 with 60 measured steps per case. Worst p95 frame intervals were 16.67 ms solid and 33.34 ms material. Worst p95 response was 32.76 ms to pick, 32.81 ms to edit and 32.75 ms to change the deformation stack, previously 116.09 ms. The full-quality CPU path retains triangular topology during deformation. Median open to presentation for the 100 MiB fixture was 526.97 ms. Each run recorded one retry and one to four stale callbacks. The checks require a matching displayed state for each recorded edit. A second display, Blender presentation traces, physical input timing and qualification hardware are outstanding.
+
+```sh
+for version in 5.3.0 5.3.1; do
+  if [ "$version" = 5.3.0 ]; then exe="$BLENDER_530"; else exe="$BLENDER_531"; fi
+  out="$run/w01-$version"
+  BLENDER="$exe" python3 Scripts/Parity/campaign.py grid --output "$out" --reference "$version" --blocks 20
+  python3 Scripts/Parity/verify.py "$out" --reference "$version"
+done
+python3 Scripts/Parity/presentation.py --output "$run/present"
+```
+
+### Verification before the local freeze
+
+The full Debug run passed 520 distinct native tests. A second unit run included the new reader-floor resave test and passed 353 unit tests, bringing distinct native coverage to 521. Python passed 85 parity tests in the system interpreter and five build checks. Discovery there skips the film module because NumPy and OpenEXR are absent. All four of its tests passed under Blender's bundled Python. The Release benchmark, the embedded worker checks and schema checks on all five P16 native projects passed. The original gate report remains 14 pass, nine unverified.
+
+All 94 source trees survived the final reader matrix unchanged, including 72 examples, 20 milestones and two generated packages. All 22 recovery cases reopened. Four archived readers made 386 successful validations and 62 expected reader-floor refusals. Sixteen historical calls misclassified joint targets in Articulated Robot, Medusa or Copper Hill. The current reader accepted all three. The disk image passed SHA-256 and disk-image verification. The read-only mounted app passed recursive strict verification of its local ad hoc signature. No independent release or distribution approval is implied.

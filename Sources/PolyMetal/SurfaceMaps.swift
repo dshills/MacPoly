@@ -63,7 +63,7 @@ final class SurfaceMaps: @unchecked Sendable {
         func include(_ instance: RenderInstance) {
             guard let mesh = packet.meshes[instance.contentKey] else { return }
             for case let id? in instance.materialSlots {
-                used[SurfaceKey(hash: mesh.evaluatedMeshHash, material: id)] = mesh
+                used[SurfaceKey(hash: mesh.renderCacheKey, material: id)] = mesh
             }
         }
         for host in packet.instances { include(host) }

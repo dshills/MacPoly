@@ -1,5 +1,6 @@
 // Q17/Q18 CPU replay. Measures native operations independently from display and tablet input.
 import Foundation
+import CryptoKit
 import simd
 import PolyCore
 import PolyStorage
@@ -23,18 +24,56 @@ import PolyStorage
             throw PolyCoreError.invalidOperation("Expected a sculpt and a bound groom.")
         }
         bytes["start"] = BenchmarkFixtures.currentPeakFootprintBytes()
-        let session = try MultiresSession(sculpt:sculpt,cage:cage)
-        let brush = MultiresBrush(kind:.draw,radius:0.19,strength:0.1)
-        for k in 0..<100 {
-            let angle = Double(k) * Double.pi / 50
-            let sample = SculptSample(position:SIMD3(0.08*sin(angle),0.04*cos(angle),1.053),
-                                      normal:SIMD3(0,0,1),pressure:0.52+0.42*sin(3*angle),
-                                      tilt:SIMD2(0.3,-0.21))
-            try measure("quadDab") { try session.dab(brush:brush,sample:sample) }
-            if k%4 == 0 { _ = try measure("quadPreview") { try session.snapshot() } }
+        let options = CommandLine.arguments.dropFirst(2)
+        let mode = options.dropFirst().first ?? "off"
+        guard let runs = Int(options.first ?? "1"), (1...100).contains(runs), ["off", "mirror"].contains(mode) else {
+            throw PolyCoreError.invalidOperation("Use 1...100 repetitions and off or mirror.")
         }
-        let result = try measure("quadFinish") { try session.finish() }
-        guard result != sculpt else { throw PolyCoreError.invalidOperation("Stroke missed the face.") }
+        let mirror = mode == "mirror"
+        var signature: [String:String] = [:]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        func digest(_ data: Data) -> String { Data(SHA256.hash(data:data)).base64EncodedString() }
+        for run in 0..<runs {
+            let session = try measure("quadBegin") { try MultiresSession(sculpt:sculpt,cage:cage) }
+            let brush = MultiresBrush(kind:.draw,radius:0.19,strength:0.1,symmetryX:mirror)
+            for k in 0..<100 {
+                let angle = Double(k) * Double.pi / 50
+                let sample = SculptSample(position:SIMD3(0.08*sin(angle),0.04*cos(angle),1.053),
+                                          normal:SIMD3(0,0,1),pressure:0.52+0.42*sin(3*angle),
+                                          tilt:SIMD2(0.3,-0.21))
+                try measure("quadDab") { try session.dab(brush:brush,sample:sample) }
+                if k%4 == 0 { _ = try measure("quadPreview") { try session.snapshot() } }
+            }
+            let result = try measure("quadFinish") { try session.finish() }
+            guard result != sculpt else { throw PolyCoreError.invalidOperation("Stroke missed the face.") }
+            let history = TransactionHistory(initialSnapshot:doc)
+            let commit = measure("quadCommit") { history.commit(command:.setMultires(meshID:id,sculpt:result)) }
+            guard commit.isCommitted, history.undoCount == 1 else {
+                throw PolyCoreError.invalidOperation("Expected one reversible stroke.")
+            }
+            let current = [
+                "meshSHA256":try digest(result.activeMesh.encodeMPMesh().get()),
+                "recordSHA256":try digest(encoder.encode(result.record)),
+                "historyBytes":String(history.totalHistoryBytes),
+                "revision":String(history.currentSnapshot.revision)
+            ]
+            if run == 0 {
+                signature = current
+                _ = try measure("quadUndo") { try history.undo().get() }
+                let original = history.currentSnapshot.sculpts[id]
+                guard original == sculpt, original?.activeMesh.contentHashHex == sculpt.activeMesh.contentHashHex else {
+                    throw PolyCoreError.invalidOperation("Undo changed the original sculpt.")
+                }
+                _ = try measure("quadRedo") { try history.redo().get() }
+                let restored = history.currentSnapshot.sculpts[id]
+                guard restored == result, restored?.activeMesh.contentHashHex == result.activeMesh.contentHashHex else {
+                    throw PolyCoreError.invalidOperation("Redo changed the edited sculpt.")
+                }
+            } else if signature != current {
+                throw PolyCoreError.invalidOperation("Sculpt replay changed the mesh, patches or history.")
+            }
+        }
         bytes["afterSculpt"] = BenchmarkFixtures.currentPeakFootprintBytes()
         let comb = GroomBrush(kind:.comb,radius:0.63,strength:0.5)
         var guides = coat
@@ -65,7 +104,8 @@ import PolyStorage
             return ["p50": sorted[(sorted.count-1)/2], "p95": sorted[Int(ceil(Double(sorted.count)*0.95))-1]]
         }
         let report: [String:Any] = ["samplesMs":samples,"summaryMs":summaries,"peakBytes":bytes,
-                                     "adaptiveFaces":surface.faceCount,"quadVertices":sculpt.activeMesh.vertexCount]
+                                     "adaptiveFaces":surface.faceCount,"quadVertices":sculpt.activeMesh.vertexCount,
+                                     "quadReplays":runs,"symmetryX":mirror,"quadResult":signature]
         print(String(decoding:try JSONSerialization.data(withJSONObject:report,options:.sortedKeys),as:UTF8.self))
     }
 

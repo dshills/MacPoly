@@ -63,6 +63,12 @@ public enum SequenceTransition: String, Codable, Sendable, Hashable, CaseIterabl
     case dissolve, wipe
 }
 
+/// Fit adds transparent margins. Fill crops equally about the source center.
+/// A missing setting preserves the original per-axis stretch for v1 edits.
+public enum SequenceFraming: String, Codable, Sendable, CaseIterable {
+    case stretch, fit, fill
+}
+
 public struct SequenceStrip: Codable, Hashable, Sendable, Identifiable {
     public private(set) var id: UUID
     public var name: String
@@ -77,6 +83,7 @@ public struct SequenceStrip: Codable, Hashable, Sendable, Identifiable {
     public var opacity = 1.0
     public var exposure = 0.0
     public var translation = SIMD2<Double>.zero
+    public var framing: SequenceFraming?
     public var scale = 1.0
     public var rotation = 0.0
     public var fadeIn = 0, fadeOut = 0

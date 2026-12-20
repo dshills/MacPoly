@@ -172,6 +172,10 @@ private struct PendingWireSource: Equatable {
 public struct NodeGraphEditorView: View {
     @Bindable var editorState: DocumentEditorState
 
+    @State private var useNodeList = false
+    @State private var listedNode: NodeID?
+    @FocusState private var listFocused: Bool
+
     // Canvas pan / zoom state
     @State private var panOffset: CGSize = CGSize(width: 24, height: 18)
     @State private var activePanDrag: CGSize = .zero
@@ -258,6 +262,8 @@ public struct NodeGraphEditorView: View {
                    let program = material.shaderGraph?.program {
                     MaterialProgramEditor(editor: editorState, material: material, program: program)
                         .id(material.id)
+                } else if useNodeList {
+                    nodeList
                 } else {
                     interactiveCanvasSurface
                 }
@@ -274,6 +280,8 @@ public struct NodeGraphEditorView: View {
                             pendingWire = nil
                         }
                         .controlSize(.mini)
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityLabel("Cancel connection")
                         .buttonStyle(.bordered)
                     }
                     .padding(.horizontal, 10)
@@ -306,7 +314,16 @@ public struct NodeGraphEditorView: View {
             attemptedCycleError = nil
             refreshGeometryEvaluationTelemetry()
         }
+        .onChange(of: pendingWire) { _, wire in
+            if useNodeList && wire != nil { listFocused = true }
+        }
+        .onChange(of: activeMaterial?.id) { _, _ in
+            pendingWire = nil
+            attemptedCycleError = nil
+        }
         .onChange(of: editorState.snapshot.revision) { _, _ in
+            // Undo and external edits can remove a pending source socket.
+            pendingWire = nil
             refreshGeometryEvaluationTelemetry()
         }
         .accessibilityElement(children: .contain)
@@ -332,6 +349,15 @@ public struct NodeGraphEditorView: View {
 
                 Divider().frame(height: 16)
 
+                if editorState.nodeEditorMode == .geometry || activeShaderGraph?.program == nil {
+                    Toggle("Node List", isOn: $useNodeList)
+                        .toggleStyle(.button)
+                        .controlSize(.small)
+                        .keyboardShortcut("l", modifiers: [.command, .option])
+                        .accessibilityIdentifier("macpoly.nodeEditor.listToggle")
+                        .help("Browse all nodes and their connections without panning")
+                }
+
                 if editorState.nodeEditorMode == .geometry {
                     geometryModeToolbarItems
                 } else {
@@ -348,7 +374,7 @@ public struct NodeGraphEditorView: View {
                         Image(systemName: "minus.magnifyingglass")
                     }
                     .buttonStyle(.borderless)
-                    .help("Zoom Out")
+                    .help("Zoom Out").accessibilityLabel("Zoom Out")
 
                     Text("\(Int((zoom * 100).rounded()))%")
                         .font(.caption2.monospacedDigit())
@@ -361,7 +387,7 @@ public struct NodeGraphEditorView: View {
                         Image(systemName: "plus.magnifyingglass")
                     }
                     .buttonStyle(.borderless)
-                    .help("Zoom In")
+                    .help("Zoom In").accessibilityLabel("Zoom In")
 
                     Button("Reset View") {
                         panOffset = CGSize(width: 24, height: 18)
@@ -378,7 +404,7 @@ public struct NodeGraphEditorView: View {
                         Image(systemName: "xmark")
                     }
                     .buttonStyle(.borderless)
-                    .help("Close Node Graph Editor")
+                    .help("Close Node Graph Editor").accessibilityLabel("Close Node Graph Editor")
                     .accessibilityIdentifier("macpoly.nodeEditor.closeButton")
                 }
             }
@@ -727,6 +753,79 @@ public struct NodeGraphEditorView: View {
         .frame(width: 560)
     }
 
+    /// Both layouts render the same cards, sockets, parameters and undoable operations.
+    @ViewBuilder private var nodeList: some View {
+        switch editorState.nodeEditorMode {
+        case .geometry:
+            if let graph = activeGeometryGraph, let object = activeMeshObject {
+                browse(graph.nodes.map { ($0.id, $0.name, $0.canvasPosition) }, links: graph.links) { id in
+                    if let node = graph.nodes.first(where: { $0.id == id }) {
+                        geometryNodeCard(node: node, graph: graph, objectID: object.id,
+                                         isInCycle: currentCycleError?.cycleNodeIDs.contains(id) == true)
+                    }
+                } move: { id, position in
+                    updateGeometryNode(nodeID: id, in: graph, objectID: object.id) { $0.canvasPosition = position }
+                }
+            } else { geometryEmptyStateOverlay }
+        case .shader:
+            if let graph = activeShaderGraph, let material = activeMaterial {
+                browse(graph.nodes.map { ($0.id, $0.name, $0.canvasPosition) }, links: graph.links) { id in
+                    if let node = graph.nodes.first(where: { $0.id == id }) {
+                        shaderNodeCard(node: node, graph: graph, materialID: material.id,
+                                       isInCycle: currentCycleError?.cycleNodeIDs.contains(id) == true)
+                    }
+                } move: { id, position in
+                    updateShaderNode(nodeID: id, in: graph, materialID: material.id) { $0.canvasPosition = position }
+                }
+            } else { shaderEmptyStateOverlay }
+        }
+    }
+
+    private func browse<Card: View>(_ rows: [(id: NodeID, name: String, point: SIMD2<Double>)],
+                                    links: [NodeLink], @ViewBuilder card: (NodeID) -> Card,
+                                    move: @escaping (NodeID, SIMD2<Double>) -> Void) -> some View {
+        let current = rows.first { $0.id == listedNode } ?? rows.first
+        func title(_ id: NodeID) -> String {
+            guard let index = rows.firstIndex(where: { $0.id == id }) else { return "Missing node" }
+            return "\(index + 1). \(rows[index].name)"
+        }
+        return HStack(spacing: 12) {
+            List(rows, id: \.id, selection: Binding(get: { current?.id }, set: { listedNode = $0 })) { item in
+                Text(title(item.id)).tag(item.id)
+            }
+            .frame(minWidth: 145, idealWidth: 200, maxWidth: 250)
+            .focused($listFocused)
+            .onAppear { listFocused = true }
+            .accessibilityLabel("Graph nodes")
+            .accessibilityIdentifier("macpoly.nodeEditor.list")
+            if let current {
+                ScrollView([.horizontal, .vertical]) {
+                    HStack(alignment: .top, spacing: 14) {
+                        card(current.id)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(title(current.id)).font(.headline)
+                            NodePositionControl(position: current.point, revision: editorState.snapshot.revision) {
+                                move(current.id, $0)
+                            }
+                            Text("Connections").font(.headline)
+                            let wires = links.filter { $0.fromNodeID == current.id || $0.toNodeID == current.id }
+                            if wires.isEmpty { Text("No links") }
+                            ForEach(wires) { link in
+                                Text("\(title(link.fromNodeID)) · \(link.fromSocket) to \(title(link.toNodeID)) · \(link.toSocket)")
+                            }
+                            Text("Choose an output, then a node and input. Escape cancels a wire. A linked input disconnects when no wire is pending.")
+                                .font(.callout)
+                        }
+                        .frame(width: 256, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }.padding(12).padding(.bottom, pendingWire == nil ? 0 : 55)
+                }
+                .id(current.id)
+            }
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
     // MARK: - Interactive Drafting Canvas (Dot-Grid + Bezier Noodles + Node Cards)
 
     private var interactiveCanvasSurface: some View {
@@ -1029,8 +1128,8 @@ public struct NodeGraphEditorView: View {
                 }
             }
         )
-        .scaleEffect(zoom, anchor: .topLeading)
-        .offset(x: screenX, y: screenY)
+        .scaleEffect(useNodeList ? 1 : zoom, anchor: .topLeading)
+        .offset(x: useNodeList ? 0 : screenX, y: useNodeList ? 0 : screenY)
     }
 
     @ViewBuilder
@@ -1354,8 +1453,8 @@ public struct NodeGraphEditorView: View {
                 shaderNodeParametersView(node: node, graph: graph, materialID: materialID)
             }
         )
-        .scaleEffect(zoom, anchor: .topLeading)
-        .offset(x: screenX, y: screenY)
+        .scaleEffect(useNodeList ? 1 : zoom, anchor: .topLeading)
+        .offset(x: useNodeList ? 0 : screenX, y: useNodeList ? 0 : screenY)
     }
 
     @ViewBuilder
@@ -1589,6 +1688,7 @@ public struct NodeGraphEditorView: View {
                     }
                     .buttonStyle(.plain)
                     .help("Remove Node")
+                    .accessibilityLabel("Remove node \(title)")
                 }
             }
             .padding(.horizontal, 10)
@@ -1615,7 +1715,7 @@ public struct NodeGraphEditorView: View {
                         draggedNodeID = nil
                         draggedNodeScreenDelta = .zero
                         onCommitDrag(canvasDelta)
-                    }
+                    }, including: useNodeList ? .subviews : .all
             )
 
             // Typed Input / Output Socket Rows (aligned with NodeCardMetrics!)
@@ -1649,6 +1749,9 @@ public struct NodeGraphEditorView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("\(title), input \(sock.name), \(sock.type.rawValue)")
+                                .accessibilityValue(isLinked ? "Connected" : "Unconnected")
+                                .accessibilityHint(pendingWire != nil ? "Finish connection" : (isLinked ? "Disconnect" : "Select an output first"))
                                 .help(pendingWire != nil ? "Click to connect wire to \(sock.name)" : (isLinked ? "Click to disconnect \(sock.name)" : sock.name))
                             }
 
@@ -1680,6 +1783,9 @@ public struct NodeGraphEditorView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("\(title), output \(sock.name), \(sock.type.rawValue)")
+                                .accessibilityValue(isSourceActive ? "Wiring" : (isLinked ? "Connected" : "Unconnected"))
+                                .accessibilityHint("Start connection")
                                 .help("Click to wire from \(sock.name)")
                             }
                         }
@@ -1733,6 +1839,7 @@ public struct NodeGraphEditorView: View {
                 in: range
             )
             .controlSize(.mini)
+            .accessibilityLabel(label)
             Text(String(format: format, value))
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(Color.white.opacity(0.88))
@@ -1761,6 +1868,7 @@ public struct NodeGraphEditorView: View {
                 step: 1
             )
             .controlSize(.mini)
+            .accessibilityLabel(label)
             Text("\(value)")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(Color.white.opacity(0.88))
@@ -1782,7 +1890,7 @@ public struct NodeGraphEditorView: View {
             Text("\(value)")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(Color.white.opacity(0.9))
-            Stepper("", value: Binding(
+            Stepper(label, value: Binding(
                 get: { min(max(value, range.lowerBound), range.upperBound) },
                 set: { onChange($0) }
             ), in: range)
@@ -2269,5 +2377,55 @@ public struct NodeGraphEditorView: View {
 private extension CGFloat {
     var roundedToTwoDecimals: CGFloat {
         (self * 100).rounded() / 100
+    }
+}
+
+private struct NodePositionControl: View {
+    let position: SIMD2<Double>
+    let revision: UInt64
+    let move: (SIMD2<Double>) -> Void
+    @State private var open = false
+    @State private var originalRevision: UInt64 = 0
+    @State private var x = ""
+    @State private var y = ""
+    @FocusState private var editingX: Bool
+
+    private var point: SIMD2<Double>? {
+        guard let px = Double(x), let py = Double(y), abs(px) <= 1e6, abs(py) <= 1e6 else { return nil }
+        return [px, py]
+    }
+
+    var body: some View {
+        Text("Canvas X \(position.x), Y \(position.y)")
+        Button("Move Node…") {
+            x = String(position.x)
+            y = String(position.y)
+            originalRevision = revision
+            open = true
+        }
+        .accessibilityIdentifier("macpoly.nodeEditor.move")
+        .sheet(isPresented: $open) {
+            VStack(alignment: .leading) {
+                Text("Canvas position").font(.headline)
+                TextField("Canvas X", text: $x).focused($editingX)
+                TextField("Canvas Y", text: $y)
+                if originalRevision != revision {
+                    Text("The graph changed. Cancel and try again.")
+                } else if point == nil {
+                    Text("Enter each coordinate from −1000000 to 1000000 using a decimal point.")
+                }
+                HStack {
+                    Button("Cancel") { open = false }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Move") {
+                        guard let point, revision == originalRevision else { return }
+                        open = false
+                        if point != position { move(point) }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(point == nil || revision != originalRevision)
+                }
+            }.padding(20).frame(width: 310).onAppear { editingX = true }
+        }
     }
 }

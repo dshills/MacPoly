@@ -74,6 +74,8 @@ struct TrackingWorkspaceView: View {
     @State private var maskID: UUID?
     @State private var replacePlate = false
     @State private var markerDrag: UUID?
+    @State private var pixelEntry: PlatePixelEntry?
+    @FocusState private var pixelButton: Bool
 
     init(editor: DocumentEditorState) {
         self.editor = editor
@@ -92,9 +94,9 @@ struct TrackingWorkspaceView: View {
                 VStack(spacing:10) {
                     Picker("View",selection:$mode) {
                         ForEach(PlateView.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented).labelsHidden()
+                    }.pickerStyle(.segmented).labelsHidden().disabled(editingMask)
                     plateArea
-                    frameControls
+                    frameControls.disabled(editingMask)
                 }.padding(12).frame(minWidth:510)
                 ScrollView {
                     VStack(alignment:.leading,spacing:15) {
@@ -108,14 +110,15 @@ struct TrackingWorkspaceView: View {
             HStack {
                 if job != nil {
                     ProgressView().controlSize(.small)
-                    Button("Stop") { cancel() }
+                    Button("Stop") { cancel() }.keyboardShortcut(.cancelAction)
+                        .accessibilityLabel("Stop tracking operation")
                 }
                 Text(status).font(.callout).lineLimit(3).textSelection(.enabled)
                 Spacer()
                 Button("Save Tracks") { if editor.commit(.setTracking(draft)) { dismiss() } }
-                    .disabled(job != nil)
+                    .disabled(job != nil || editingMask)
                 Button("Apply Motion") { apply() }.buttonStyle(.borderedProminent)
-                    .disabled(job != nil || solution.isEmpty)
+                    .disabled(job != nil || solution.isEmpty || editingMask)
             }.padding(12)
         }
         .controlSize(.small)
@@ -129,6 +132,28 @@ struct TrackingWorkspaceView: View {
         .onChange(of:last) { _,_ in solution = [] }
         .onChange(of:mode) { _,_ in refresh() }
         .onDisappear { cancel() }
+        .sheet(item: $pixelEntry, onDismiss: { pixelButton = true }) { entry in
+            PlatePixelForm(entry: entry, width: draft.camera.width, height: draft.camera.height) { point in
+                guard plate?.frame == entry.frame else {
+                    status = "The plate changed. Reopen pixel entry."
+                    return
+                }
+                switch entry.kind {
+                case .point:
+                    guard editingMask else { return }
+                    points.append(point)
+                    status = "Added point \(points.count) at \(point.x), \(point.y)."
+                case .add:
+                    var marker = TrackingMarker(name: "Marker \(draft.markers.count + 1)")
+                    marker.put(.init(frame: entry.frame, pixel: point))
+                    draft.markers.append(marker)
+                    selected = marker.id
+                case .correct(let id):
+                    guard let index = draft.markers.firstIndex(where: { $0.id == id }) else { return }
+                    draft.markers[index].put(.init(frame: entry.frame, pixel: point))
+                }
+            }
+        }
         .sheet(isPresented:$drawing) {
             let camera = draft.camera
             let pose = objectMotion ? draft.initialCamera :
@@ -159,8 +184,11 @@ struct TrackingWorkspaceView: View {
             Text(draft.sourceName).lineLimit(1).truncationMode(.middle)
             Spacer()
             Button("Draw Overlay…") { openDrawing() }.disabled(plate == nil)
-            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-        }.disabled(job != nil)
+            if !editingMask && job == nil {
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    .accessibilityHint("Discard unsaved tracking changes")
+            }
+        }.disabled(job != nil || editingMask)
     }
 
     private var frameControls: some View {
@@ -208,6 +236,8 @@ struct TrackingWorkspaceView: View {
                 if let preview, let image = NSImage(data:preview) {
                     ZStack {
                         Image(nsImage:image).resizable().frame(width:width,height:height)
+                            .accessibilityLabel("\(mode.rawValue) at frame \(plate?.frame ?? frame)")
+                            .accessibilityHint("Use Markers and Feathered masks for pixel coordinates.")
                         if mode == .original, let plate {
                             overlays(scale:scale,frame:plate.frame)
                         }
@@ -285,6 +315,23 @@ struct TrackingWorkspaceView: View {
                         ForEach(draft.markers) { Text($0.name).tag(Optional($0.id)) }
                     }
                 }
+                if let plate, mode == .original, !editingMask {
+                    HStack {
+                        Button("Add at Pixel…") {
+                            pixelEntry = .init(frame: plate.frame, kind: .add)
+                        }
+                        .focused($pixelButton)
+                        .disabled(draft.markers.count >= 4096)
+                        .accessibilityIdentifier("macpoly.tracking.addPixel")
+                        if let marker = draft.markers.first(where: { $0.id == selected }) {
+                            Button("Set Sample…") {
+                                pixelEntry = .init(frame: plate.frame, kind: .correct(marker.id),
+                                                   point: marker.sample(at: plate.frame)?.pixel)
+                            }
+                            .accessibilityIdentifier("macpoly.tracking.setPixel")
+                        }
+                    }
+                }
                 if let i = draft.markers.firstIndex(where:{ $0.id == selected }) {
                     let marker = draft.markers[i]
                     let drivesMask = draft.masks.contains { $0.markerIDs.contains(marker.id) }
@@ -300,6 +347,14 @@ struct TrackingWorkspaceView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Text("\(marker.samples.count) samples")
+                    if let frame = plate?.frame {
+                        if let sample = marker.sample(at: frame) {
+                            Text("Frame \(frame) · X \(sample.pixel.x) · Y \(sample.pixel.y) · confidence \(sample.confidence)")
+                                .monospacedDigit().textSelection(.enabled)
+                        } else {
+                            Text("No sample at frame \(frame)")
+                        }
+                    }
                     if let position = Binding($draft.markers[i].position) {
                         Text(objectMotion ? "Local position (m)" : "World position (m)")
                         HStack {
@@ -371,7 +426,7 @@ struct TrackingWorkspaceView: View {
                 Picker("Mask",selection:$maskID) {
                     Text("New mask").tag(UUID?.none)
                     ForEach(draft.masks) { Text($0.name).tag(Optional($0.id)) }
-                }
+                }.disabled(editingMask)
                 Toggle("Follow visible markers",isOn:$useWarp).disabled(maskID != nil)
                 HStack {
                     Text("Feather (px)")
@@ -380,10 +435,21 @@ struct TrackingWorkspaceView: View {
                 Slider(value:$opacity,in:0...1) { Text("Opacity") }
                 if editingMask {
                     Text("Click the plate to place polygon corners in order. Keyframes must have matching vertex counts.")
+                    if let plate {
+                        Button("Add Point at Pixel…") {
+                            pixelEntry = .init(frame: plate.frame, kind: .point)
+                        }
+                        .focused($pixelButton)
+                        .disabled(mode != .original || points.count >= 4096)
+                        .accessibilityIdentifier("macpoly.tracking.maskPixel")
+                        Text("\(points.count) points on frame \(plate.frame)")
+                        if let last = points.last { Text("Last point X \(last.x), Y \(last.y)") }
+                    }
                     HStack {
                         Button("Undo Point") { _ = points.popLast() }
                         Button("Save Key") { finishMask() }.disabled(points.count < 3)
                         Button("Cancel") { editingMask = false; points = [] }
+                            .keyboardShortcut(.cancelAction).accessibilityLabel("Discard mask points")
                     }
                 } else {
                     HStack {
@@ -642,5 +708,61 @@ struct TrackingWorkspaceView: View {
         panel.nameFieldStringValue = "\(mode.rawValue)-\(plate?.frame ?? frame).exr"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         perform({ try CompositeIO.write(output,to:url) }) { _ in status = "Saved \(url.lastPathComponent)" }
+    }
+}
+
+private struct PlatePixelEntry: Identifiable {
+    enum Kind { case add, correct(UUID), point }
+    let id = UUID()
+    let frame: Int
+    let kind: Kind
+    var point: SIMD2<Double>? = nil
+
+    var title: String {
+        switch kind {
+        case .add: return "Add marker"
+        case .correct: return "Set marker sample"
+        case .point: return "Add mask point"
+        }
+    }
+}
+
+private struct PlatePixelForm: View {
+    let entry: PlatePixelEntry
+    let width: Int
+    let height: Int
+    let save: (SIMD2<Double>) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var editingX: Bool
+    @State private var x = ""
+    @State private var y = ""
+
+    private var point: SIMD2<Double>? {
+        guard let px = Double(x), let py = Double(y),
+              (0...Double(width)).contains(px), (0...Double(height)).contains(py) else { return nil }
+        return [px, py]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(entry.title) · frame \(entry.frame)").font(.headline)
+            Text("Origin at top left. X from 0 to \(width), Y from 0 to \(height). First pixel center is 0.5, 0.5.")
+            TextField("Pixel X", text: $x).focused($editingX)
+            TextField("Pixel Y", text: $y)
+            if point == nil { Text("Enter both coordinates in range using a decimal point.").font(.callout) }
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(entry.title) {
+                    guard let point else { return }
+                    save(point)
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(point == nil)
+            }
+        }.padding(20).frame(width: 340)
+        .onAppear {
+            if let p = entry.point { x = String(p.x); y = String(p.y) }
+            editingX = true
+        }
     }
 }

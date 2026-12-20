@@ -52,7 +52,7 @@ public struct ViewportDrawTable: @unchecked Sendable {
             }
             pickIDs[id] = pick
             packetIDs[pick] = instance.pickID
-            hashes[id] = packet.meshes[instance.contentKey]?.evaluatedMeshHash
+            hashes[id] = packet.meshes[instance.contentKey]?.renderCacheKey
         }
 
         // Camera-only passes retain byte-identical transform pages. If optional residency
@@ -141,7 +141,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     private func buffers(for mesh: EvaluatedRenderMesh, object: ObjectID,
                          table: ViewportDrawTable?) -> GPUMeshBuffers? {
-        table?.pending[mesh.evaluatedMeshHash] ??
+        table?.pending[mesh.renderCacheKey] ??
             cache.meshBuffers(for: mesh, previousMeshHash: table?.previousHashes[object])
     }
 
@@ -569,7 +569,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 for range in gpu.submeshes where range.indexCount > 0 {
                     let material = resolveMaterial(for: host, slot: range.materialSlot, in: maps)
                     if pass == .shaded && (material.alphaMode == .blend) != blendOnly { continue }
-                    var mu = bindMaterialTextures(encoder: encoder, material: material, maps: maps, hash: mesh.evaluatedMeshHash,
+                    var mu = bindMaterialTextures(encoder: encoder, material: material, maps: maps, hash: mesh.renderCacheKey,
                                                   shadowTexture: shadow ?? fallbackShadowTexture,
                                                   baseColorOnly: pass != .shaded)
                     encoder.setFragmentBytes(&mu, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)
@@ -633,7 +633,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let matUniforms = bindMaterialTextures(
                     encoder: encoder,
                     material: material,
-                    maps: maps, hash: evalMesh.evaluatedMeshHash,
+                    maps: maps, hash: evalMesh.renderCacheKey,
                     shadowTexture: fallbackShadowTexture,
                     baseColorOnly: true
                 )
@@ -818,7 +818,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     var mu = bindMaterialTextures(
                         encoder: encoder,
                         material: material,
-                        maps: maps, hash: evalMesh.evaluatedMeshHash,
+                        maps: maps, hash: evalMesh.renderCacheKey,
                         shadowTexture: boundShadow,
                         baseColorOnly: false
                     )
@@ -1242,7 +1242,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 var mu = bindMaterialTextures(
                     encoder: encoder,
                     material: material,
-                    maps: maps, hash: evalMesh.evaluatedMeshHash,
+                    maps: maps, hash: evalMesh.renderCacheKey,
                     shadowTexture: fallbackShadowTexture,
                     baseColorOnly: true
                 )

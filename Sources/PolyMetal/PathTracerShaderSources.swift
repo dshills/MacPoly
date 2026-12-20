@@ -2523,7 +2523,10 @@ inline void ptRecordPasses(device float4* planes, constant PTFrameUniforms& para
 }
 
 kernel void pathtrace_rows_kernel(
-    uint2 localPixel [[thread_position_in_grid]],
+    uint3 localPixel [[thread_position_in_grid]],
+    device uint2* visibility [[buffer(11)]],
+    device atomic_uint* visibilityStatus [[buffer(12)]],
+    constant uint& visibilityMode [[buffer(13)]],
     constant uint& firstRow [[buffer(8)]],
     device float4* passes [[buffer(25)]],
     device const float2* coordinates [[buffer(9)]],
@@ -2549,14 +2552,27 @@ kernel void pathtrace_rows_kernel(
     sampler hdriSampler [[sampler(0)]],
     sampler texSampler [[sampler(1)]]
 ) {
-    const uint2 gid = localPixel + uint2(0, firstRow);
+    const uint2 gid = localPixel.xy + uint2(0, firstRow);
     if (gid.x >= params.width || gid.y >= params.height) {
         return;
     }
 
     // V3.7 Adaptive Variance-Guided Pixel Sampling: early-out converged sky/flat regions after warmup
     uint minAdaptiveSamples = (params.camRightAndLensRadius.w > 1e-6f || params.shutterParams.x > 1e-4f) ? 24u : 16u;
-    if (params.sampleIndex >= minAdaptiveSamples) {
+    const bool verifying = visibilityMode == 2u;
+    const uint sample = params.sampleIndex + localPixel.z;
+    const uint visibilityIndex = gid.y * params.width + gid.x;
+    if (verifying) {
+        // Playback is a separate dispatch over the same absolute pixel/sample
+        // addresses. Do not re-evaluate adaptive sampling from final exposure.
+        if (all(localPixel == 0u))
+            atomic_fetch_add_explicit(visibilityStatus, 1u, memory_order_relaxed);
+        if (sample >= visibility[visibilityIndex].x) {
+            if (sample < minAdaptiveSamples)
+                atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+            return;
+        }
+    } else if (params.sampleIndex >= minAdaptiveSamples) {
         float prevSigma = aovAlbedo.read(gid).a;
         float prevMeanLum = ptLuminance(accumBeauty.read(gid).rgb);
         float relStdErr = prevSigma / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
@@ -2568,7 +2584,7 @@ kernel void pathtrace_rows_kernel(
     // Random sequence and camera projection use the same absolute address,
     // independent of row batching, resident tile bounds or restart order.
     const uint2 pixel = gid + params.tileInfo.xy;
-    const uint sequence = params.sampleIndex + params.passInfo.z;
+    const uint sequence = sample + params.passInfo.z;
     const uint2 film = params.tileInfo.zw;
     uint rng = pcgHash(pixel.x + pixel.y * 4099u + sequence * 104729u + params.seed * 65537u + 17u);
 
@@ -2700,6 +2716,23 @@ kernel void pathtrace_rows_kernel(
                 didHit = true;
                 break;
             }
+        }
+
+        if (bounce == 0u && visibilityMode != 0u) {
+            // Compare the accepted surface (after cutout / stochastic alpha)
+            // for each sample, including fully transparent pixels.
+            const uint mask = 1u << (sample & 31u);
+            if (verifying) {
+                const bool expected = (visibility[visibilityIndex].y & mask) != 0u;
+                if (didHit != expected)
+                    atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+                return;
+            }
+            uint2 history = visibility[visibilityIndex];
+            if (sample != history.x)
+                atomic_fetch_or_explicit(visibilityStatus, 0x80000000u, memory_order_relaxed);
+            if ((sample & 31u) == 0u) history.y = 0u;
+            visibility[visibilityIndex] = uint2(sample + 1u, history.y | (didHit ? mask : 0u));
         }
 
         if (!didHit) {

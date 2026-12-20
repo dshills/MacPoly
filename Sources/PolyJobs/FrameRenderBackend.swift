@@ -69,6 +69,12 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
         samplesPerPixel: Int,
         transparentBackground: Bool
     ) throws -> Data {
+        try renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                        transparentBackground: transparentBackground, cancellationToken: RenderCancellationToken())
+    }
+
+    public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
+                            transparentBackground: Bool, cancellationToken: RenderCancellationToken) throws -> Data {
         let settings = RenderSettings(
             width: width,
             height: height,
@@ -81,9 +87,12 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
                     packet: packet,
                     settings: settings,
                     shadingMode: .sceneLit,
-                    rejectBlockingErrors: true
+                    rejectBlockingErrors: true,
+                    isCancelled: { cancellationToken.isCancelled || Task.isCancelled }
                 )
                 return output.pngData
+            } catch is CancellationError {
+                throw RenderJobError.cancelled
             } catch PolyMetalError.noMetalDevice {
                 throw RenderJobError.noMetalDevice
             } catch {
@@ -424,9 +433,11 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
         feedInt64(Int64(visibleInstances.count))
         for inst in visibleInstances {
             feedString(inst.objectID.uuidString)
-            feedString(inst.contentKey)
             if let mesh = packet.meshes[inst.contentKey] {
+                feedString(mesh.canonicalContentKey)
                 feedString(mesh.evaluatedMeshHash)
+            } else {
+                feedString(inst.contentKey)
             }
             feedMat4(inst.worldMatrix)
             feedInt64(Int64(inst.materialSlots.count))
