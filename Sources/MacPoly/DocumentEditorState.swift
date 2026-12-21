@@ -288,7 +288,6 @@ public final class DocumentEditorState {
     public var showProjectSettings = false
 
     public var showImageLinks = false
-    public var activeExchangeSheet: ExchangeSheetKind?
 
     // V1.6 Procedural Geometry & Shader Node Graph Editor state
     public var isNodeEditorOpen: Bool = false

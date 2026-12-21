@@ -136,6 +136,14 @@ def run(inputs, out, blender, godot, validator, include_path=False, include_pose
         raise ValueError("Select an empty output directory for consumer evidence")
     frames = {case: schedule(inputs / (case + ".glb")) for case in cases}
     (out / "schedule.json").write_text(json.dumps(frames))
+    run_tools(inputs, out, blender, godot, validator)
+    result = evaluate(inputs, out, cases)
+    (out / "summary.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    return result
+
+
+def run_tools(inputs, out, blender, godot, validator, *options):
+    """Read the selected files with independent consumers in a disposable profile."""
     with tempfile.TemporaryDirectory(prefix="mp-import-") as tmp:
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("BLENDER_", "PYTHON")) and k != "OCIO"}
@@ -143,15 +151,12 @@ def run(inputs, out, blender, godot, validator, include_path=False, include_pose
         commands = [
             ["node", HERE / "consumer_validate.cjs", validator, inputs, out],
             [blender, "--background", "--factory-startup", "--disable-autoexec",
-             "--python-exit-code", "1", "--python", HERE / "consumer_blender.py", "--", inputs, out],
+             "--python-exit-code", "1", "--python", HERE / "consumer_blender.py", "--", inputs, out, *options],
             [godot, "--headless", "--log-file", out / "godot.log", "--path", tmp,
-             "--script", HERE / "consumer_godot.gd", "--", inputs, out],
+             "--script", HERE / "consumer_godot.gd", "--", inputs, out, *options],
         ]
         for command in commands:
             subprocess.run(command, cwd=tmp, env=env, check=True, timeout=180)
-    result = evaluate(inputs, out, cases)
-    (out / "summary.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
-    return result
 
 
 def reader_arguments(p):

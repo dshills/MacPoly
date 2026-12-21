@@ -92,6 +92,7 @@ public struct CommandPaletteView: View {
             selectedIndex = 0
         }
         .onChange(of: query) { _, _ in selectedIndex = 0 }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.commandPalette.root")
     }
 

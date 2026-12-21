@@ -9,7 +9,7 @@ import PolyExchange
 public struct ExchangeSheetContainerView: View {
     @Bindable var editorState: DocumentEditorState
     let kind: DocumentEditorState.ExchangeSheetKind
-    @Environment(\.dismiss) private var dismiss
+    private let dismiss: () -> Void
 
     // GLB & USDZ Export state
     @State private var useAtlas = false
@@ -31,7 +31,9 @@ public struct ExchangeSheetContainerView: View {
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind) {
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind,
+                dismiss: @escaping () -> Void) {
+        self.dismiss = dismiss
         self.editorState = editorState
         self.kind = kind
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
@@ -61,6 +63,7 @@ public struct ExchangeSheetContainerView: View {
         .padding(16)
         .frame(width: 540)
         .onAppear { runPreflight() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.exchange.sheet")
     }
 
@@ -125,7 +128,7 @@ public struct ExchangeSheetContainerView: View {
             lossChecklistView
 
             HStack {
-                Button("Cancel") { dismiss() }
+                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Export \(format)…") {
                     performSceneExport(format: format, currentPose: currentPose)
@@ -161,7 +164,7 @@ public struct ExchangeSheetContainerView: View {
             lossChecklistView
 
             HStack {
-                Button("Cancel") { dismiss() }
+                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Export OBJ…") {
                     performOBJExport()
@@ -193,7 +196,7 @@ public struct ExchangeSheetContainerView: View {
             Toggle("Allow Labeled Partial Preview if Unsupported Features Found", isOn: $allowPartialPreview)
 
             HStack {
-                Button("Cancel") { dismiss() }
+                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Import into New Document") {
                     performGLBImport()
@@ -250,7 +253,7 @@ public struct ExchangeSheetContainerView: View {
             }
 
             HStack {
-                Button("Cancel") { dismiss() }
+                Button("Cancel", action: dismiss).keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Import into Scene") {
                     performOBJImport()

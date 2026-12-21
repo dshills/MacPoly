@@ -62,14 +62,47 @@ def usd(path, frames):
     return results, sorted(stage_samples)
 
 
-inputs, out = map(Path, sys.argv[sys.argv.index("--")+1:])
+def windmill():
+    """Read the actual imported material, mesh corners and texture in glTF coordinates."""
+    bpy.context.scene.frame_set(0)
+    tower = bpy.data.objects["Tower"]
+    tower_points = [tower.matrix_world @ v.co for v in tower.data.vertices]
+    blade = bpy.data.objects["Blade_0"].data
+    shader, = [n for n in blade.materials[0].node_tree.nodes if n.type == "BSDF_PRINCIPLED"]
+    texture, = shader.inputs["Base Color"].links
+    image = texture.from_node.image
+    width, height = image.size
+    pixels = image.pixels[:]
+    colors = []
+    for x, y in ((48, 48), (464, 48), (48, 464), (464, 464), (256, 80), (256, 432)):
+        start = 4 * ((height - 1 - y) * width + x)
+        colors.append([round(c*255) for c in pixels[start:start+3]])
+    corners = []
+    for i, loop in enumerate(blade.loops):
+        x, y, z = blade.vertices[loop.vertex_index].co
+        a, b, c = blade.corner_normals[i].vector
+        u, v = blade.uv_layers.active.data[i].uv
+        corners.append([[x, z, -y], [a, c, -b], [u, 1-v]])
+    return {"towerBounds": [[fn(values) for values in zip(*[(p.x, p.z, -p.y) for p in tower_points])]
+                            for fn in (min, max)],
+            "bladeCorners": corners, "imageSize": [width, height], "colors": colors,
+            "metallic": shader.inputs["Metallic"].default_value,
+            "roughness": shader.inputs["Roughness"].default_value}
+
+
+inputs, out, *options = sys.argv[sys.argv.index("--")+1:]
+inputs, out = Path(inputs), Path(out)
 schedule = json.loads((out / "schedule.json").read_text())
 for case, frames in schedule.items():
     for engine, extension, reader in (("blender", "glb", blender), ("usd", "usdz", usd)):
+        if "--windmill" in options and engine != "blender":
+            continue
         result = {"hostBuild": bpy.app.build_hash.decode()}
         if engine == "blender":
             result["samples"] = reader(inputs / f"{case}.{extension}", frames)
             result["version"] = bpy.app.version_string
+            if "--windmill" in options:
+                result["geometry"] = windmill()
         else:
             result["samples"], result["stageSamples"] = reader(inputs / f"{case}.{extension}", frames)
             result["version"] = list(Usd.GetVersion())

@@ -173,6 +173,9 @@ public struct StudioRootView: View {
             statusStrip
         }
         .frame(minWidth: 1024, minHeight: 700)
+        // Scope the studio identifier to the container so it cannot mask its controls.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.studio.root")
         .sheet(isPresented: $editorState.isCommandPalettePresented) {
             CommandPaletteView(editorState: editorState)
         }
@@ -193,9 +196,6 @@ public struct StudioRootView: View {
         .sheet(isPresented: $editorState.isShortcutOverlayPresented) {
             ShortcutOverlayView(preferences: editorState.preferences)
         }
-        .sheet(item: $editorState.activeExchangeSheet) { sheetKind in
-            ExchangeSheetContainerView(editorState: editorState, kind: sheetKind)
-        }
         .sheet(isPresented: $editorState.showProjectSettings) {
             ProjectSettingsView(editor: editorState)
         }
@@ -205,7 +205,6 @@ public struct StudioRootView: View {
         .sheet(isPresented: $showingRenderCompareSheet) {
             RenderCompareSheetView(editorState: editorState)
         }
-        .accessibilityIdentifier("macpoly.studio.root")
     }
 
     // MARK: - Unified Apple-Native Top Studio Header Bar (Zero Horizontal Scroll!)
@@ -348,6 +347,9 @@ public struct StudioRootView: View {
                 .fill(Color.primary.opacity(0.09))
                 .frame(height: 0.75)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Toolbar")
+        .accessibilityIdentifier("macpoly.toolbar")
     }
 
     private func workspaceIcon(_ ws: WorkspaceKind) -> String {

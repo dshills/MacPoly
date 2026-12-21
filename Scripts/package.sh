@@ -10,6 +10,7 @@ SIGN_IDENTITY="${MACPOLY_SIGN_IDENTITY:--}"
 NOTARY_PROFILE="${MACPOLY_NOTARY_PROFILE:-}"
 ENTITLEMENTS="$ROOT_DIR/Config/MacPoly.entitlements"
 REQUIRE_SIGNED=0
+LOCAL_SIGNED=0
 SKIP_BUILD=0
 
 usage() {
@@ -22,6 +23,7 @@ Developer ID + hardened runtime + notarytool + stapler + spctl with --signed),
 and creates a compressed .dmg + .sha256 checksums manifest in .build/dist/.
 
 Options:
+  --local-signed      Developer ID for local testing. No Apple upload or timestamp service.
   --signed            Require Developer ID signing, notarization, stapling & spctl verification
   --output-dir <dir>  Output directory (default: .build/dist)
   --skip-build        Reuse existing Release MacPoly.app in MACPOLY_DERIVED_DATA
@@ -37,6 +39,10 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --local-signed)
+            LOCAL_SIGNED=1
+            shift
+            ;;
         --signed)
             REQUIRE_SIGNED=1
             shift
@@ -69,6 +75,16 @@ python3 Scripts/build_identity.py --check
 
 # Validate signing credentials upfront when --signed is requested (never keep credentials in tree)
 IS_DEVELOPER_SIGNED=0
+if [ "$LOCAL_SIGNED" -eq 1 ]; then
+    if [ "$REQUIRE_SIGNED" -eq 1 ] || [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
+        echo "ERROR: --local-signed needs MACPOLY_SIGN_IDENTITY and cannot be combined with --signed." >&2
+        exit 2
+    fi
+    # Explicit local mode never inherits a notary profile from a login shell.
+    NOTARY_PROFILE=""
+fi
+TIMESTAMP=--timestamp
+if [ "$LOCAL_SIGNED" -eq 1 ]; then TIMESTAMP=--timestamp=none; fi
 if [ "$REQUIRE_SIGNED" -eq 1 ]; then
     if [ -z "$SIGN_IDENTITY" ] || [ "$SIGN_IDENTITY" = "-" ]; then
         echo "ERROR: --signed requested, but MACPOLY_SIGN_IDENTITY is unset or ad-hoc ('-')." >&2
@@ -153,6 +169,8 @@ check_required_path "Contents/Helpers/macpoly-extension-worker"
 check_required_path "Contents/Resources/Examples"
 check_required_path "Contents/Resources/Docs"
 check_required_path "Contents/Resources/Shaders"
+check_required_path "Contents/Resources/godot_import.py"
+check_required_path "Contents/Resources/godot_import.gd"
 
 if [ ! -f "$STAGED_APP/Contents/Resources/NOTICES.md" ] && [ ! -f "$STAGED_APP/Contents/Resources/Docs/NOTICES.md" ]; then
     echo "ERROR: Required NOTICES.md missing from MacPoly.app/Contents/Resources/" >&2
@@ -177,7 +195,7 @@ sign_binary() {
     local use_entitlements="$2"
     local args=(--force --sign "$SIGN_IDENTITY")
     if [ "$IS_DEVELOPER_SIGNED" -eq 1 ]; then
-        args+=(--options runtime --timestamp)
+        args+=(--options runtime "$TIMESTAMP")
     fi
     if [ "$use_entitlements" -eq 2 ]; then
         args+=(--identifier com.macpoly.ExtensionWorker --entitlements "$ROOT_DIR/Config/ExtensionWorker.entitlements")
@@ -197,7 +215,7 @@ if [ -d "$STAGED_APP/Contents/Frameworks" ]; then
 fi
 
 # 2. Sign bundled macpoly CLI executable
-echo "  -> Signing Contents/Helpers/macpoly (identity=$SIGN_IDENTITY)"
+echo "  -> Signing Contents/Helpers/macpoly"
 sign_binary "$STAGED_APP/Contents/Helpers/macpoly" 0
 
 # The isolated worker must retain its own App Sandbox after distribution signing.
@@ -211,14 +229,17 @@ check_worker(Path(sys.argv[1]))
 PYTHON
 
 # 3. Sign main MacPoly.app bundle with entitlements
-echo "  -> Signing MacPoly.app (identity=$SIGN_IDENTITY)"
+echo "  -> Signing MacPoly.app"
 sign_binary "$STAGED_APP" 1
 
 echo "=== Verifying Code Signatures ==="
 codesign --verify --deep --strict --verbose=2 "$STAGED_APP"
 
 if [ "$IS_DEVELOPER_SIGNED" -eq 1 ]; then
-    if ! codesign -dvv "$STAGED_APP" 2>&1 | grep -q "runtime"; then
+    # Read all of the signature. An early grep -q match can terminate
+    # codesign with SIGPIPE and make a correct signature fail under pipefail.
+    signature="$(codesign -dvv "$STAGED_APP" 2>&1)"
+    if ! grep -Eq 'flags=0x[0-9a-fA-F]+\(([^,()]+,)*runtime(,[^,()]+)*\)' <<< "$signature"; then
         echo "ERROR: Hardened runtime flag not detected on $STAGED_APP" >&2
         exit 1
     fi
@@ -250,10 +271,12 @@ GATEKEEPER_VERIFIED="false"
 
 if [ "$IS_DEVELOPER_SIGNED" -eq 1 ]; then
     echo "=== Signing, Notarizing, Stapling & Gatekeeper Verification ==="
-    codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG_PATH"
+    codesign --force "$TIMESTAMP" --sign "$SIGN_IDENTITY" "$DMG_PATH"
     codesign --verify --verbose=2 "$DMG_PATH"
 
-    if [ -n "$NOTARY_PROFILE" ]; then
+    if [ "$LOCAL_SIGNED" -eq 1 ]; then
+        echo "Local Developer ID build. Skipping upload, stapling and Gatekeeper assessment."
+    elif [ -n "$NOTARY_PROFILE" ]; then
         echo "  -> Submitting $DMG_NAME to Apple Notary Service (profile=$NOTARY_PROFILE)..."
         xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
 

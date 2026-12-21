@@ -4,6 +4,29 @@ extends SceneTree
 func _initialize() -> void:
     call_deferred("run")
 
+func windmill(scene: Node, tower: ImporterMeshInstance3D) -> Dictionary:
+    var blade := scene.find_child("Blade_0", true, false) as ImporterMeshInstance3D
+    var arrays := blade.mesh.get_surface_arrays(0)
+    var material := blade.mesh.get_surface_material(0) as StandardMaterial3D
+    var image := material.albedo_texture.get_image()
+    var colors := []
+    for p in [Vector2i(48, 48), Vector2i(464, 48), Vector2i(48, 464), Vector2i(464, 464),
+              Vector2i(256, 80), Vector2i(256, 432)]:
+        var pixel := image.get_pixelv(p)
+        colors.append([pixel.r8, pixel.g8, pixel.b8])
+    var corners := []
+    for i in arrays[Mesh.ARRAY_INDEX]:
+        var p: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+        var n: Vector3 = arrays[Mesh.ARRAY_NORMAL][i]
+        var uv: Vector2 = arrays[Mesh.ARRAY_TEX_UV][i]
+        corners.append([[p.x, p.y, p.z], [n.x, n.y, n.z], [uv.x, uv.y]])
+    var bounds := tower.global_transform * tower.mesh.get_mesh().get_aabb()
+    var a := bounds.position
+    var b := bounds.end
+    return {"towerBounds": [[a.x, a.y, a.z], [b.x, b.y, b.z]],
+            "bladeCorners": corners, "imageSize": [image.get_width(), image.get_height()],
+            "colors": colors, "metallic": material.metallic, "roughness": material.roughness}
+
 func sample(path: String, frames: Array, rate: int) -> Dictionary:
     var doc := GLTFDocument.new()
     var state := GLTFState.new()
@@ -45,9 +68,13 @@ func sample(path: String, frames: Array, rate: int) -> Dictionary:
             var s: Vector3 = obj.global_basis.get_scale()
             scales.append_array([s.x, s.y, s.z])
         rows.append([[a.x, a.y, a.z], [b.x, b.y, b.z], [r.x, r.y, r.z, r.w], scales])
-    scene.free()
-    return {"version": Engine.get_version_info().string, "bakeFPS": rate if rate else "default",
+    var result := {"version": Engine.get_version_info().string, "bakeFPS": rate if rate else "default",
             "keys": counts, "samples": rows}
+    if "--windmill" in OS.get_cmdline_user_args():
+        player.seek(0, true)
+        result["geometry"] = windmill(scene, tower)
+    scene.free()
+    return result
 
 func run() -> void:
     var args := OS.get_cmdline_user_args()

@@ -20,6 +20,8 @@ Subcommands:
   metal      Verify Metal GPU availability, build Debug (MacPoly-Metal), run GPU & integration tests
   recovery   Run storage & job recovery/fault-injection tests inside a disposable temp directory
   exchange   Run PolyExchangeTests and validate Examples/Windmill.glb & Examples/Tower.obj
+  reliability  Run T19 in separate leaks and AddressSanitizer processes
+  consumers  Collect T11 evidence for the bundled GLB in a fresh reports directory
   ui         Run MacPolyUITests via xcodebuild test -scheme MacPoly-UI with isolated defaults
   sanitizer  Build and test MacPoly-Sanitizer scheme (AddressSanitizer)
   all        Run unit, metal, recovery, exchange, and CLI smoke tests; emit acceptance report JSON + MD
@@ -674,6 +676,7 @@ from Scripts.gate_evidence import record_cases, source_identity, supplemental_re
 identity = source_identity()
 ui_rep = supplemental_report(reports_dir / "ui.json", identity)
 san_rep = supplemental_report(reports_dir / "sanitizer.json", identity)
+leak_rep = supplemental_report(reports_dir / "reliability.json", identity)
 bench_rep = load_json("benchmark.json")
 
 def bundle_status(rep, bundle_name):
@@ -696,6 +699,12 @@ cli_st = cli_rep.get("status", "unverified")
 
 ext_val = exchange_rep.get("windmillGLB", {}).get("externalValidator", "not_installed")
 ext_val_installed = isinstance(ext_val, dict) and ext_val.get("status") == "ran"
+reader_dir = reports_dir / "windmill"
+readers = "unverified"
+if reader_dir.exists():
+    check = subprocess.run([sys.executable, "-B", root / "Scripts/Parity/windmill.py",
+                            "--verify", "--output", reader_dir], cwd=root)
+    readers = "pass" if check.returncode == 0 else "fail"
 
 def combine(*statuses):
     if any(s == "fail" for s in statuses):
@@ -809,9 +818,10 @@ rows = [
         "testID": "T11",
         "requirements": ["IO-01", "SCN-01", "ANIM-01"],
         "case": "glTF 2.0 GLB export, Windmill oracle, Khronos validator & Blender/Godot import",
-        "result": "fail" if exch_gate_st == "fail" else "unverified",
+        "result": combine(exch_gate_st, exch_unit_st, readers),
         "durationSeconds": exch_unit_dur,
-        "artifacts": [str(reports_dir / "exchange.json")],
+        "artifacts": [str(reports_dir / "exchange.json")] + (
+            [str(reader_dir / "receipt.json")] if readers == "pass" else []),
         "notes": (
             f"Automated GLB + Windmill oracle={'pass' if exchange_rep.get('windmillGLB', {}).get('valid') else 'fail'}, "
             "validator and consumer results tracked independently"
@@ -884,10 +894,10 @@ rows = [
         "testID": "T19",
         "requirements": ["DOC-02", "DOC-03", "DOC-04", "ARCH-02", "ARCH-03", "ARCH-04"],
         "case": "Fuzzing, corruption matrix, sanitizer & leak checks",
-        "result": combine(stor_st, int_st, san_rep["status"], "unverified"),
-        "durationSeconds": san_rep.get("durationSeconds", 0.0) if san_rep else 0.0,
-        "artifacts": [str(reports_dir / "sanitizer.json")] if san_rep.get("logPath") else [],
-        "notes": "AddressSanitizer and leak checks require separate evidence",
+        "result": combine(stor_st, int_st, san_rep["status"], leak_rep["status"]),
+        "durationSeconds": san_rep.get("durationSeconds", 0.0) + leak_rep.get("durationSeconds", 0.0),
+        "artifacts": [rep["logPath"] for rep in (san_rep, leak_rep) if rep.get("logPath")],
+        "notes": "Sanitized CPU suite and T19 under both leaks and AddressSanitizer",
     },
     {
         "testID": "T20",
@@ -923,9 +933,13 @@ if ext_val_installed and ext_val.get("exitCode") == 0 and ext_val.get("numErrors
     validator = "pass"
 elif isinstance(ext_val, dict) and (ext_val.get("numErrors", 0) or ext_val.get("exitCode", 0)):
     validator = "fail"
+if readers == "pass" and validator != "fail":
+    validator = "pass"
 record_cases(rows, reports_dir, [unit_rep, metal_rep, recovery_rep, exchange_rep.get("xctest", {})],
-             {"ui": ui_rep["status"], "sanitizer": san_rep["status"], "validator": validator})
+             {"ui": ui_rep["status"], "sanitizer": san_rep["status"], "validator": validator,
+              "blender": readers, "godot": readers, "leakCheck": leak_rep["status"]})
 executed_failed = any(rc != 0 for rc in (unit_rc, metal_rc, recovery_rc, exchange_rc, cli_rc))
+executed_failed |= any(row["result"] == "fail" for row in rows)
 counts = {
     "pass": sum(1 for r in rows if r["result"] == "pass"),
     "fail": sum(1 for r in rows if r["result"] == "fail"),
@@ -936,7 +950,8 @@ report = {
     **identity,
     "configuration": "Debug",
     "executableDigestsSHA256": cli_rep.get("executableDigestsSHA256", {}),
-    "supplementalRuns": {"ui": ui_rep, "sanitizer": san_rep, "validator": ext_val},
+    "supplementalRuns": {"ui": ui_rep, "sanitizer": san_rep, "validator": ext_val,
+                         "reliability": leak_rep, "windmill": readers},
     "schemaVersion": "1.0",
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "overallExecutedGatesStatus": "fail" if executed_failed else "pass",
@@ -996,6 +1011,9 @@ md_out = reports_dir / "acceptance-report.md"
 md_out.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
 print(f"Wrote {json_out}")
 print(f"Wrote {md_out}")
+if executed_failed:
+    print("One or more executed checks failed. See the acceptance report.", file=sys.stderr)
+    sys.exit(1)
 PY
 
     if [ "$unit_rc" -ne 0 ] || [ "$metal_rc" -ne 0 ] || [ "$recovery_rc" -ne 0 ] || [ "$exchange_rc" -ne 0 ] || [ "$cli_rc" -ne 0 ]; then
@@ -1019,6 +1037,8 @@ case "$SUBCMD" in
     recovery)  cmd_recovery "$@" ;;
     exchange)  cmd_exchange "$@" ;;
     ui)        cmd_ui "$@" ;;
+    reliability) python3 -m Scripts.reliability --derived "$DERIVED_DATA" --asan-derived "${MACPOLY_ASAN_DERIVED_DATA:-$DERIVED_DATA-asan}" --reports "$REPORTS_DIR" ;;
+    consumers) python3 -B Scripts/Parity/windmill.py --output "$REPORTS_DIR/windmill" "$@" ;;
     sanitizer) cmd_sanitizer "$@" ;;
     all)       cmd_all "$@" ;;
     -h|--help|help)

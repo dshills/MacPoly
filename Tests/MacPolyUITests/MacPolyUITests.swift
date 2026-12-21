@@ -179,28 +179,15 @@ final class MacPolyUITests: XCTestCase {
         // Open Command Palette via Cmd-Shift-P (UI-02)
         window.typeKey("p", modifierFlags: [.command, .shift])
 
-        let paletteByID = app.descendants(matching: .any).matching(identifier: "macpoly.commandPalette.searchField").firstMatch
-        let searchField = app.descendants(matching: .searchField).firstMatch
-        let textField = app.descendants(matching: .textField).matching(
-            NSPredicate(format: "identifier CONTAINS[c] 'palette' OR identifier CONTAINS[c] 'command' OR placeholderValue CONTAINS[c] 'command' OR placeholderValue CONTAINS[c] 'search'")
-        ).firstMatch
-
-        let paletteInput: XCUIElement
-        if paletteByID.waitForExistence(timeout: 3.0) {
-            paletteInput = paletteByID
-        } else if searchField.waitForExistence(timeout: 2.0) {
-            paletteInput = searchField
-        } else {
-            paletteInput = textField
+        // Match the palette specifically. The scene tree also has a search field.
+        let paletteInput = app.textFields["macpoly.commandPalette.searchField"]
+        guard paletteInput.waitForExistence(timeout: 5) else {
+            return XCTFail("Pressing Cmd-Shift-P must open the searchable Command Palette.")
         }
-        XCTAssertTrue(
-            paletteInput.exists || paletteInput.waitForExistence(timeout: 3.0),
-            "Pressing Cmd-Shift-P must open the searchable Command Palette."
-        )
-
-        // Search for an action and dismiss with Escape
         paletteInput.typeText("Frame")
+        XCTAssertEqual(paletteInput.value as? String, "Frame")
         paletteInput.typeKey(XCUIKeyboardKey.escape, modifierFlags: [])
+        XCTAssertTrue(paletteInput.waitForNonExistence(timeout: 5))
 
         // Palette should dismiss cleanly without closing the document window
         XCTAssertTrue(window.exists, "Dismissing Command Palette with Escape must keep the main document window open.")

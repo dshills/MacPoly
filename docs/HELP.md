@@ -3,6 +3,8 @@
 **Version:** 2.0 · **Format:** `.macpoly` v1.0 (`com.macpoly.scene`, strictly backward-compatible)
 **Offline Reference:** Bundled inside `MacPoly.app/Contents/Resources/Docs/HELP.md`
 
+See [the local artist beta walkthrough](ARTIST_BETA.md) for the hinged case, editable Blender attributes, Godot export choices and current render measurements.
+
 MacPoly is a native macOS 3D studio for hard-surface modeling, sculpting, rigging, procedural nodes, real-time Metal PBR look-dev, hardware Metal ray-traced path tracing, and local AI/MCP automation. Everything runs locally and offline on Apple Silicon—no login, no cloud account, and no middle mouse button or numeric keypad required.
 
 ---

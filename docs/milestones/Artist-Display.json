@@ -1,0 +1,239 @@
+{
+  "runner_sha256": "2d462ec9736631f929def6a736d575c5c42d94108aab3cd95b77a6b33503ae27",
+  "bytes": 104862437,
+  "runs": [
+    {
+      "cases": {
+        "solid": {
+          "p95_ms": 16.666874988004565,
+          "boundary": "intervalMs",
+          "budget_ms": 20,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "material": {
+          "p95_ms": 16.66691666468978,
+          "boundary": "intervalMs",
+          "budget_ms": 40,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "pick": {
+          "p95_ms": 32.77137503027916,
+          "boundary": "latencyMs",
+          "budget_ms": 50,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "edit": {
+          "p95_ms": 32.790833385661244,
+          "boundary": "latencyMs",
+          "budget_ms": 75,
+          "mesh_upload_bytes": 204800,
+          "gpu_blit_bytes": 21600000
+        },
+        "stack": {
+          "p95_ms": 32.80395839828998,
+          "boundary": "latencyMs",
+          "budget_ms": null,
+          "mesh_upload_bytes": 648000000,
+          "gpu_blit_bytes": 0
+        }
+      },
+      "open_ms": 542.4209584016353,
+      "peak_bytes": 2414840376,
+      "retries": 1,
+      "stale": 2,
+      "cancel_ms": null,
+      "elapsed": 11.501779209007509
+    },
+    {
+      "cases": {
+        "solid": {
+          "p95_ms": 16.666874988004565,
+          "boundary": "intervalMs",
+          "budget_ms": 20,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "material": {
+          "p95_ms": 16.66691666468978,
+          "boundary": "intervalMs",
+          "budget_ms": 40,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "pick": {
+          "p95_ms": 32.801916589960456,
+          "boundary": "latencyMs",
+          "budget_ms": 50,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "edit": {
+          "p95_ms": 32.78112504631281,
+          "boundary": "latencyMs",
+          "budget_ms": 75,
+          "mesh_upload_bytes": 204800,
+          "gpu_blit_bytes": 21600000
+        },
+        "stack": {
+          "p95_ms": 32.8020416200161,
+          "boundary": "latencyMs",
+          "budget_ms": null,
+          "mesh_upload_bytes": 648000000,
+          "gpu_blit_bytes": 0
+        }
+      },
+      "open_ms": 541.2558333482593,
+      "peak_bytes": 2430077472,
+      "retries": 1,
+      "stale": 1,
+      "cancel_ms": null,
+      "elapsed": 10.883328000083566
+    },
+    {
+      "cases": {
+        "solid": {
+          "p95_ms": 16.666874988004565,
+          "boundary": "intervalMs",
+          "budget_ms": 20,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "material": {
+          "p95_ms": 16.666874988004565,
+          "boundary": "intervalMs",
+          "budget_ms": 40,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "pick": {
+          "p95_ms": 32.76249999180436,
+          "boundary": "latencyMs",
+          "budget_ms": 50,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "edit": {
+          "p95_ms": 32.80975006055087,
+          "boundary": "latencyMs",
+          "budget_ms": 75,
+          "mesh_upload_bytes": 204800,
+          "gpu_blit_bytes": 21600000
+        },
+        "stack": {
+          "p95_ms": 32.783333328552544,
+          "boundary": "latencyMs",
+          "budget_ms": null,
+          "mesh_upload_bytes": 648000000,
+          "gpu_blit_bytes": 0
+        }
+      },
+      "open_ms": 538.7703749584034,
+      "peak_bytes": 2424130104,
+      "retries": 1,
+      "stale": 1,
+      "cancel_ms": null,
+      "elapsed": 10.851079124957323
+    },
+    {
+      "cases": {
+        "solid": {
+          "p95_ms": 16.666874988004565,
+          "boundary": "intervalMs",
+          "budget_ms": 20,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "material": {
+          "p95_ms": 16.66683331131935,
+          "boundary": "intervalMs",
+          "budget_ms": 40,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "pick": {
+          "p95_ms": 32.78529166709632,
+          "boundary": "latencyMs",
+          "budget_ms": 50,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "edit": {
+          "p95_ms": 32.80599997378886,
+          "boundary": "latencyMs",
+          "budget_ms": 75,
+          "mesh_upload_bytes": 204800,
+          "gpu_blit_bytes": 21600000
+        },
+        "stack": {
+          "p95_ms": 32.793124904856086,
+          "boundary": "latencyMs",
+          "budget_ms": null,
+          "mesh_upload_bytes": 648000000,
+          "gpu_blit_bytes": 0
+        }
+      },
+      "open_ms": 528.5813749069348,
+      "peak_bytes": 2436598304,
+      "retries": 1,
+      "stale": 1,
+      "cancel_ms": null,
+      "elapsed": 10.81338654202409
+    },
+    {
+      "cases": {
+        "solid": {
+          "p95_ms": 16.66683331131935,
+          "boundary": "intervalMs",
+          "budget_ms": 20,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "material": {
+          "p95_ms": 16.66679175104946,
+          "boundary": "intervalMs",
+          "budget_ms": 40,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "pick": {
+          "p95_ms": 32.802333356812596,
+          "boundary": "latencyMs",
+          "budget_ms": 50,
+          "mesh_upload_bytes": 0,
+          "gpu_blit_bytes": 0
+        },
+        "edit": {
+          "p95_ms": 32.80254174023867,
+          "boundary": "latencyMs",
+          "budget_ms": 75,
+          "mesh_upload_bytes": 204800,
+          "gpu_blit_bytes": 21600000
+        },
+        "stack": {
+          "p95_ms": 32.79741667211056,
+          "boundary": "latencyMs",
+          "budget_ms": null,
+          "mesh_upload_bytes": 648000000,
+          "gpu_blit_bytes": 0
+        }
+      },
+      "open_ms": 567.4440000439063,
+      "peak_bytes": 2437384784,
+      "retries": 1,
+      "stale": 3,
+      "cancel_ms": null,
+      "elapsed": 10.852051667054184
+    }
+  ],
+  "open_median_ms": 541.2558333482593,
+  "worst_p95_ms": {
+    "solid": 16.666874988004565,
+    "material": 16.66691666468978,
+    "pick": 32.802333356812596,
+    "edit": 32.80975006055087,
+    "stack": 32.80395839828998
+  }
+}

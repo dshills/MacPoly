@@ -8,9 +8,21 @@ from unittest.mock import patch
 
 from Scripts.build_identity import ROOT, configured_version, product_identity, swift_source, digest
 from Scripts.gate_evidence import record_cases, supplemental_report
+from Scripts.reliability import examine, METHOD
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_reliability_requires_a_real_workload_and_zero_leaks(self):
+        run = f"Test Case '-[Tests {METHOD}]' passed\nExecuted 1 test, with 0 failures\n"
+        summary = "Process 12: 0 leaks for 0 total leaked bytes.\n"
+        examine(run + summary, False)
+        examine(run, True)
+        for bad in (summary, run, run + summary * 2, run + "Process 12: 1 leak for 16 total leaked bytes."):
+            with self.assertRaises(ValueError):
+                examine(bad, False)
+        with self.assertRaises(ValueError):
+            examine(run + "ERROR: AddressSanitizer", True)
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="macpoly-evidence-")
         self.addCleanup(folder.cleanup)

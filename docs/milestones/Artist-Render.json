@@ -1,0 +1,124 @@
+{
+  "scope": "Single Solstice image per engine, no timing or release qualification",
+  "cliSHA256": "eb6f5f66b6f6c0e1da70ddb9bcb634004bc17e8c6edb2970e0ebc66e10cb86d3",
+  "documentHash": "b0745b5955b36a8f09a12a6a3ac6610b44533fb884bba30a662fc3f36cf3f0e6",
+  "referenceSHA256": "2454cdf8722f5dcf39a796cff1e8d99e7e40b49ff12474d637b797af2c7f9f32",
+  "comparatorSHA256": "c43b7558884106db21e157fc5f6b4e49ac8bddcfd7ed02086a5c9c93fc651839",
+  "engines": {
+    "metal": {
+      "options": [
+        "--engine",
+        "metal",
+        "--width",
+        "800",
+        "--height",
+        "560",
+        "--tile-size",
+        "128",
+        "--spp",
+        "256",
+        "--sample-start",
+        "0",
+        "--bounces",
+        "8",
+        "--clamp-indirect",
+        "10",
+        "--no-denoise",
+        "--passes"
+      ],
+      "sha256": "68b28fe2ce80cef9bfab603526fe82b5c0a1e61a7e1eee0b81e308415ee99e3a",
+      "metrics": {
+        "reference": "reference-32768-mean.exr",
+        "candidate": "metal.exr",
+        "relativeRMSE": 0.04211447819154114,
+        "alphaMax": 0.0,
+        "silhouetteDisagreement": 0.0,
+        "meanReferenceRGB": [
+          0.6735299825668335,
+          0.4587995111942291,
+          0.2496645152568817
+        ],
+        "meanCandidateRGB": [
+          0.6565450429916382,
+          0.44839146733283997,
+          0.24293392896652222
+        ],
+        "regionRMSE": {
+          "cap": 0.06218809219301276,
+          "glass": 0.09863729276374211,
+          "shadow": 0.03189926259781429
+        },
+        "displaySSIM": 0.968572680655634,
+        "displayMean": 3.005127429962158,
+        "displayP95": 8.519082069396973,
+        "fractionWithinTwo": 0.4739486607142857
+      },
+      "checks": {
+        "relativeRMSE": false,
+        "displaySSIM": false,
+        "opaqueSilhouette": true,
+        "cap": false,
+        "glass": false,
+        "shadow": true
+      }
+    },
+    "cpu": {
+      "options": [
+        "--engine",
+        "cpu",
+        "--width",
+        "800",
+        "--height",
+        "560",
+        "--tile-size",
+        "128",
+        "--spp",
+        "256",
+        "--sample-start",
+        "0",
+        "--bounces",
+        "8",
+        "--clamp-indirect",
+        "10",
+        "--no-denoise",
+        "--passes"
+      ],
+      "sha256": "5d1fdf22ec1b7aa1eb32f13ed112e0104b34b966aab84506af8edeed6dee5fd6",
+      "metrics": {
+        "reference": "reference-32768-mean.exr",
+        "candidate": "cpu.exr",
+        "relativeRMSE": 0.04999241983859125,
+        "alphaMax": 0.0,
+        "silhouetteDisagreement": 0.0,
+        "meanReferenceRGB": [
+          0.6735299825668335,
+          0.4587995111942291,
+          0.2496645152568817
+        ],
+        "meanCandidateRGB": [
+          0.6574066877365112,
+          0.44878077507019043,
+          0.2430356740951538
+        ],
+        "regionRMSE": {
+          "cap": 0.12709348678946178,
+          "glass": 0.10152646245020035,
+          "shadow": 0.031196754393265656
+        },
+        "displaySSIM": 0.9692326063492825,
+        "displayMean": 2.976626396179199,
+        "displayP95": 8.459242820739746,
+        "fractionWithinTwo": 0.4788950892857143
+      },
+      "checks": {
+        "relativeRMSE": false,
+        "displaySSIM": false,
+        "opaqueSilhouette": true,
+        "cap": false,
+        "glass": false,
+        "shadow": true
+      }
+    }
+  },
+  "passed": false
+}

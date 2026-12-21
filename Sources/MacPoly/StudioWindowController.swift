@@ -219,28 +219,43 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         window.beginSheet(sheet)
     }
 
+    // Attach preflight to the document that handled the File menu action.
+    // The save panel remains a separate step after explicit loss approval.
+    private func presentExchange(_ kind: DocumentEditorState.ExchangeSheetKind) {
+        guard let window, window.attachedSheet == nil else { return }
+        let sheet = NSWindow()
+        sheet.styleMask = [.titled]
+        sheet.title = "Exchange Preflight"
+        let content = ExchangeSheetContainerView(editorState: state, kind: kind) { [weak sheet, weak window] in
+            guard let sheet, window?.attachedSheet === sheet else { return }
+            window?.endSheet(sheet)
+        }
+        sheet.contentViewController = NSHostingController(rootView: content)
+        window.beginSheet(sheet)
+    }
+
     @objc public func importGLBAction(_ sender: Any?) {
-        state.activeExchangeSheet = .importGLB
+        presentExchange(.importGLB)
     }
 
     @objc public func importOBJAction(_ sender: Any?) {
-        state.activeExchangeSheet = .importOBJ
+        presentExchange(.importOBJ)
     }
 
     @objc public func exportGLBAction(_ sender: Any?) {
-        state.activeExchangeSheet = .exportGLB(currentPose: false)
+        presentExchange(.exportGLB(currentPose: false))
     }
 
     @objc public func exportCurrentPoseGLBAction(_ sender: Any?) {
-        state.activeExchangeSheet = .exportGLB(currentPose: true)
+        presentExchange(.exportGLB(currentPose: true))
     }
 
     @objc public func exportOBJAction(_ sender: Any?) {
-        state.activeExchangeSheet = .exportOBJ
+        presentExchange(.exportOBJ)
     }
 
     @objc public func exportUSDZAction(_ sender: Any?) {
-        state.activeExchangeSheet = .exportUSDZ(currentPose: false)
+        presentExchange(.exportUSDZ(currentPose: false))
     }
 
     @objc public func projectSettingsAction(_ sender: Any?) {
@@ -253,7 +268,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     }
 
     @objc public func exportCurrentPoseUSDZAction(_ sender: Any?) {
-        state.activeExchangeSheet = .exportUSDZ(currentPose: true)
+        presentExchange(.exportUSDZ(currentPose: true))
     }
 
     @objc public func importUSDZAction(_ sender: Any?) {

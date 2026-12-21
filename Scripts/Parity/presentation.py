@@ -60,6 +60,7 @@ def summarize(doc, count, contend):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--products", type=Path, default=RELEASE, help="Release library directory")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--contended", action="store_true")
     args = parser.parse_args()
@@ -69,7 +70,7 @@ def main():
     sources = [HERE / "presentation.swift", ROOT / "Sources/MacPolyCLI/BenchmarkFixtures.swift"]
     libraries = ["Jobs", "Metal", "Storage", "Evaluation", "Core", "Geometry"]
     subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-target", "arm64-apple-macos15.0",
-                    "-O", "-I", RELEASE, "-L", RELEASE, "-I", ROOT / "Sources/PolyGeometry/include",
+                    "-O", "-I", args.products, "-L", args.products, "-I", ROOT / "Sources/PolyGeometry/include",
                     *["-lPoly" + lib for lib in libraries], "-lc++", *sources, "-o", runner], check=True)
     fixture = out / "Storage.macpoly"
     size = int(subprocess.check_output([runner, "--make-fixture", fixture], text=True, timeout=120))
