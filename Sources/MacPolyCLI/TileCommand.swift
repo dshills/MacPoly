@@ -10,13 +10,15 @@ struct TileOptions: Equatable, Sendable {
     Usage: macpoly render-tiles <package.macpoly> --output <image.exr|image.png>
            [--engine metal|cpu] [--frame N] [--camera name|uuid] [--clip name|uuid]
            [--width W --height H] [--crop x,y,w,h] [--overscan pixels] [--tile-size N]
-           [--spp N] [--sample-start N] [--bounces N] [--passes] [--transparent]
+           [--spp N] [--sample-start N] [--clamp-indirect N] [--bounces N] [--passes] [--transparent]
            [--calibrated] [--panoramic] [--eye mono|left|right] [--interocular-distance M]
            [--convergence-distance M] [--links links.json] [--shutter 0...1] [--strata N]
            [--no-denoise] [--checkpoint-dir path] [--memory-mib N] [--overwrite] [--json]
 
     Render one frame to linear EXR or sRGB PNG. Crop coordinates refer to the original
     film, from top left. Overscan extends every edge without changing the camera.
+    --clamp-indirect limits the mean absolute RGB of each indirect contribution
+    in calibrated renders. Zero disables clamping and preserves unrestricted HDR.
     Give the same checkpoint directory on restart to reuse verified complete tiles.
     --passes includes transport passes in EXR. --sample-start selects the first
     absolute random sample. The memory limit applies to tile buffers, not the scene.
@@ -31,6 +33,7 @@ struct TileOptions: Equatable, Sendable {
     let crop: [Int]?
     let transparent, denoise, passes, overwrite, json: Bool
     let calibrated, panoramic: Bool
+    let indirectClamp: Float
     let eye: StereoEye
     let interocularDistance, convergenceDistance, shutter: Double
     let strata: Int
@@ -41,7 +44,7 @@ struct TileOptions: Equatable, Sendable {
         let valued: Set<String> = ["--output", "--engine", "--frame", "--width", "--height", "--overscan",
             "--tile-size", "--sample-start", "--spp", "--bounces", "--memory-mib", "--clip", "--camera",
             "--eye", "--interocular-distance", "--convergence-distance", "--links", "--shutter", "--strata",
-            "--checkpoint-dir", "--crop"]
+            "--checkpoint-dir", "--crop", "--clamp-indirect"]
         let invalid = CLIUsageError(command: .render, code: "cli.invalid_tile_options",
             message: "Invalid or duplicate tile arguments.", suggestedAction: Self.help,
             jsonRequested: args.contains("--json"))
@@ -73,6 +76,9 @@ struct TileOptions: Equatable, Sendable {
         guard let selected = StereoEye(rawValue: values["--eye"] ?? "mono") else { throw invalid }
         eye = selected
         calibrated = values["--calibrated"] != nil
+        let limit = try number("--clamp-indirect", 0...Double(Float.greatestFiniteMagnitude / 3), 0)
+        indirectClamp = Float(limit)
+        guard limit == 0 || indirectClamp > 0 else { throw invalid }
         panoramic = values["--panoramic"] != nil
         interocularDistance = try number("--interocular-distance", 0...10, 0.064)
         convergenceDistance = try number("--convergence-distance", 0.001...1_000_000, 10)
@@ -113,6 +119,7 @@ struct TileResult: Sendable, Equatable, Encodable {
     let width, height: Int
     let engine: String
     let sampleStart, samplesPerPixel: Int
+    let indirectClamp: Float?
     let metrics: PathTraceTileMetrics
     let encodingMilliseconds: Double
 }
@@ -153,7 +160,8 @@ enum TileCommand {
                 overscan: options.overscan, cropX: options.crop?[0], cropY: options.crop?[1],
                 cropWidth: options.crop?[2], cropHeight: options.crop?[3], sampleStart: options.sampleStart,
                 transparentBackground: options.transparent || doc.renderSettings.transparentBackground,
-                calibrated: options.calibrated, memoryLimitBytes: options.memory, sourceIdentity: digest, transport: transport)
+                calibrated: options.calibrated, memoryLimitBytes: options.memory, sourceIdentity: digest, transport: transport,
+                indirectClamp: options.indirectClamp)
             try plan.validate(settings: settings)
             let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip, frame: options.frame, quality: .full,
                 cameraObjectID: camera, aspectRatio: Double(plan.width) / Double(plan.height))
@@ -225,7 +233,7 @@ enum TileCommand {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
             let result = TileResult(width: plan.cropWidth, height: plan.cropHeight, engine: options.engine,
-                sampleStart: plan.sampleStart, samplesPerPixel: settings.samplesPerPixel, metrics: metrics,
+                sampleStart: plan.sampleStart, samplesPerPixel: settings.samplesPerPixel, indirectClamp: plan.indirectClamp, metrics: metrics,
                 encodingMilliseconds: metrics.outputMilliseconds + (ProcessInfo.processInfo.systemUptime - start) * 1000)
             let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize
             let output = CLIOutputRecord(path: destination.path, kind: exr ? .exr : .png, bytes: size, frame: options.frame)

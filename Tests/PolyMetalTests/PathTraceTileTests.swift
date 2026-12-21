@@ -126,11 +126,25 @@ final class PathTraceTileTests: XCTestCase {
                 throw PolyCoreError.invalidOperation("A complete checkpoint should not trace any tiles.")
             })
         XCTAssertEqual(warm.completedTiles, warm.resumedTiles)
+        for (index, limit) in ([nil, 10, 1, 10, 0] as [Float?]).enumerated() {
+            let variant = PathTraceTilePlan(width: 61, height: 33, tileSize: 23, overscan: 3,
+                                            calibrated: true, indirectClamp: limit)
+            let result = try variant.render(packet: packet, settings: settings, engine: "test",
+                checkpointDirectory: folder, consume: { _ in }, trace: generate)
+            if index >= 3 {
+                XCTAssertEqual(result.resumedTiles, result.totalTiles)
+            } else {
+                XCTAssertEqual(result.resumedTiles, 0)
+            }
+        }
     }
 
     func testRejectsOversizedCropAndSampleRangeBeforeTracing() throws {
         let settings = PathTracerSettings(samplesPerPixel: 2)
-        for plan in [PathTraceTilePlan(width: 8000, height: 4300, cropX: Int.max),
+        for plan in [PathTraceTilePlan(width: 64, height: 64, indirectClamp: -.infinity),
+                     .init(width: 64, height: 64, indirectClamp: .nan),
+                     .init(width: 64, height: 64, indirectClamp: -1),
+                     .init(width: 8000, height: 4300, cropX: Int.max),
                      .init(width: Int.max, height: 1),
                      .init(width: 8000, height: 4300, sampleStart: 16_777_215),
                      .init(width: 8000, height: 4300, tileSize: 0)] {

@@ -88,8 +88,14 @@ final class TransportPassTests: XCTestCase {
         for (light,power,distance) in cases {
             let tile = try sample(renderer, light: light, intensity: power, distance: distance)
             let index = tile.width * tile.height / 2
-            // At normal incidence roughness 1 gives D=1/π, G=1, F=0.04.
-            let expected = (0.5 * 0.96 + 0.04 / 4) / Double.pi / (distance * distance)
+            // At normal incidence α=1 gives D=1/π and G=1. Integrating the
+            // single-scatter lobe ∫₀¹ μ/(1+μ) dμ gives albedo 1−ln(2).
+            let loss = 1 / (1 - log(2.0)) - 1
+            let averageAlbedo = 1 / 2.6
+            let tint = 0.04 + 0.96 / 21
+            let compensation = 1 + tint * averageAlbedo * loss / (1 - tint * (1 - averageAlbedo))
+            let reflected = 0.04 * (1 + tint * loss) / (1 + loss)
+            let expected = (0.5 * (1 - reflected) + 0.04 * compensation / 4) / Double.pi / (distance * distance)
             let value = Double(try XCTUnwrap(tile.passes["Direct"]?[index].x))
             XCTAssertEqual(value,expected,accuracy: 0.0002,"\(light)")
         }
@@ -126,7 +132,7 @@ final class TransportPassTests: XCTestCase {
                         distance: Double = 1, offset: Double = 0, block: Double? = nil,
                         linked: Bool = true, range: Double? = nil, reverse: Bool = false,
                         calibrated: Bool = true, roughness: Double = 0.02, ior: Double = 1.01,
-                        exitCosine: Double? = nil, mirror: Bool = false) throws -> PathTraceTile {
+                        exitCosine: Double? = nil, mirror: Bool = false, indirectClamp: Float? = nil) throws -> PathTraceTile {
         let pane = try MeshHandle.buildFromRaw(
             positions: [SIMD3(-1,-1,0), SIMD3(1,-1,0), SIMD3(1,1,0), SIMD3(-1,1,0)],
             faceCornerCounts: [4], faceVertexIndices: [0,1,2,3]).get().mesh
@@ -166,7 +172,7 @@ final class TransportPassTests: XCTestCase {
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
         let links = [LightLink(light: source.id, receivers: linked ? [panel.id] : [])]
         let plan = PathTraceTilePlan(width: 24, height: 24, tileSize: 32, calibrated: calibrated,
-                                     transport: .init(links: links))
+                                     transport: .init(links: links), indirectClamp: indirectClamp)
         let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: bounces, enableDenoiser: false,
                                           enableAOVExport: true)
         var result: PathTraceTile?
@@ -205,6 +211,37 @@ final class TransportPassTests: XCTestCase {
                      try window(nil, distance: -1, range: 0.5, reverse: true, mirror: true)] {
             XCTAssertTrue(tile.beauty.allSatisfy { $0.x == 0 && $0.y == 0 && $0.z == 0 })
         }
+    }
+
+    func testIndirectLimitPortable() throws {
+        try checkIndirectLimit(nil)
+    }
+
+    func testIndirectLimitMetal() throws {
+        try checkIndirectLimit(tracer())
+    }
+
+    private func checkIndirectLimit(_ renderer: MetalPathTracer?) throws {
+        // A single interface sees direct emitter radiance. A second one makes
+        // the same lamp indirect. The clamp must preserve RGB ratios and AOVs.
+        let direct = try window(renderer)
+        let pane = try window(renderer, indirectClamp: 0.25)
+        XCTAssertEqual(pane.beauty, direct.beauty)
+        let raw = try window(renderer, slab: true, bounces: 2)
+        let slab = try window(renderer, slab: true, bounces: 2, indirectClamp: 0.25)
+        let mean = slab.beauty.reduce(.zero, +) / Float(slab.beauty.count)
+        let original = raw.beauty.reduce(.zero, +) / Float(raw.beauty.count)
+        XCTAssertGreaterThan(original.z, 2)
+        XCTAssertEqual(mean.x + mean.y + mean.z, 0.75, accuracy: 0.01)
+        XCTAssertEqual(mean.x / mean.z, original.x / original.z, accuracy: 0.001)
+        XCTAssertEqual(mean.y / mean.z, original.y / original.z, accuracy: 0.001)
+        for key in ["Transmission", "Indirect"] {
+            let pass = try XCTUnwrap(slab.passes[key])
+            for i in pass.indices {
+                XCTAssertLessThan(simd_length(SIMD3(pass[i].x,pass[i].y,pass[i].z) - SIMD3(slab.beauty[i].x,slab.beauty[i].y,slab.beauty[i].z)), 0.0001)
+            }
+        }
+        XCTAssertThrowsError(try window(renderer, calibrated: false, indirectClamp: 1))
     }
 
     func testAreaRadianceSeenThroughGlass() throws {

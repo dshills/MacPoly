@@ -148,6 +148,7 @@
         "engine": { "enum": ["metal", "cpu"] },
         "sampleStart": { "type": "integer", "minimum": 0 },
         "samplesPerPixel": { "type": "integer", "minimum": 1 },
+        "indirectClamp": { "type": "number", "exclusiveMinimum": 0 },
         "encodingMilliseconds": { "type": "number", "minimum": 0 },
         "metrics": {
           "type": "object",

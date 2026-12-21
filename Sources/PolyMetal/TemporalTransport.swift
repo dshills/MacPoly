@@ -44,7 +44,7 @@ public enum TemporalTransport {
         let opening = try packet(at: start)
         let closing = settings.enableAOVExport && duration > 0 ? try packet(at: start + Int64(duration.rounded())) : nil
         let calibrated = opening.calibratedLighting || plan.calibrated
-        let revision = backend == "cpu" ? (calibrated ? "v4" : "v3") : (calibrated ? "v3" : "v2")
+        let revision = backend == "cpu" ? (calibrated ? "v5" : "v3") : (calibrated ? "v4" : "v2")
         let identity = "temporal-\(revision)-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
@@ -66,7 +66,8 @@ public enum TemporalTransport {
                 let subplan = PathTraceTilePlan(width: plan.width, height: plan.height, tileSize: plan.tileSize,
                     overscan: plan.overscan, cropX: work.filmX, cropY: work.filmY, cropWidth: work.width, cropHeight: work.height,
                     sampleStart: plan.sampleStart + first, transparentBackground: plan.transparentBackground,
-                    calibrated: plan.calibrated, memoryLimitBytes: plan.memoryLimitBytes - scratch, transport: plan.transport)
+                    calibrated: plan.calibrated, memoryLimitBytes: plan.memoryLimitBytes - scratch, transport: plan.transport,
+                    indirectClamp: plan.indirectClamp)
                 var batch = settings
                 batch.samplesPerPixel = last - first
                 batch.motionBlurShutter = 0 // the camera is already evaluated at the sampled time

@@ -539,7 +539,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v3" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v4" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -734,6 +734,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                                            UInt32(tile.plan.width), UInt32(tile.plan.height))
             frameUniforms.passInfo = passes.info
             frameUniforms.passInfo.z = UInt32(tile.plan.sampleStart)
+            // Camera position uses xyz only. Keep the existing GPU layout.
+            frameUniforms.cameraWorld.w = tile.plan.indirectClamp ?? 0
             frameUniforms.shutterParams.y = tile.plan.transport.panoramic ? 1 : 0
             frameUniforms.shutterParams.z = Float(tile.plan.transport.eyeOffset)
             frameUniforms.shutterParams.w = Float(tile.plan.transport.convergenceDistance)

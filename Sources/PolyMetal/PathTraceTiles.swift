@@ -59,6 +59,9 @@ public struct PathTraceTilePlan: Sendable, Codable {
     public let sampleStart: Int
     public let transparentBackground: Bool
     public let calibrated: Bool
+    /// Opt-in mean absolute RGB limit per indirect light contribution. Omitted
+    /// in original plans and checkpoints. Primary light remains unbounded.
+    public let indirectClamp: Float?
     public let transport: TransportOptions
     public let memoryLimitBytes: Int
     /// For persistent checkpoints use the full semantic scene digest including
@@ -69,7 +72,7 @@ public struct PathTraceTilePlan: Sendable, Codable {
                 cropX: Int? = nil, cropY: Int? = nil, cropWidth: Int? = nil, cropHeight: Int? = nil,
                 sampleStart: Int = 0, transparentBackground: Bool = false, calibrated: Bool = false,
                 memoryLimitBytes: Int = 256 * 1024 * 1024, sourceIdentity: String? = nil,
-                transport: TransportOptions = .init()) {
+                transport: TransportOptions = .init(), indirectClamp: Float? = nil) {
         self.width = width
         self.height = height
         self.tileSize = tileSize
@@ -82,6 +85,7 @@ public struct PathTraceTilePlan: Sendable, Codable {
         self.sampleStart = sampleStart
         self.transparentBackground = transparentBackground
         self.calibrated = calibrated
+        self.indirectClamp = indirectClamp == 0 ? nil : indirectClamp
         self.transport = transport
         self.memoryLimitBytes = memoryLimitBytes
         self.sourceIdentity = sourceIdentity
@@ -98,6 +102,9 @@ public extension PathTraceTilePlan {
                 trace: (PathTraceTileWork) throws -> PathTraceTile) throws -> PathTraceTileMetrics {
         guard !isCancelled() else { throw CancellationError() }
         try validate(settings: settings)
+        guard indirectClamp == nil || calibrated || packet.calibratedLighting else {
+            throw PolyCoreError.invalidOperation("Indirect clamping requires calibrated lighting.")
+        }
         let shader = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
         let start = ProcessInfo.processInfo.systemUptime
         var metrics = initialMetrics
@@ -176,6 +183,9 @@ public extension PathTraceTilePlan {
     }
 
     func validate(settings: PathTracerSettings) throws {
+        if let limit = indirectClamp, !(limit > 0 && (limit * 3).isFinite) {
+            throw PolyCoreError.invalidOperation("Choose a finite positive indirect light limit.")
+        }
         guard (1...32_768).contains(width), (1...32_768).contains(height),
               (16...2048).contains(tileSize), (0...4096).contains(overscan),
               cropX >= -overscan, cropY >= -overscan,

@@ -25,6 +25,22 @@ final class CalibratedGlossTests: XCTestCase {
         }
     }
 
+    func testAbsoluteFilmSamplesRemainStratifiedAcrossTilesAndRestarts() {
+        for start in [0, 256, 16_777_216 - 256] {
+            var rows = Set<Int>(), columns = Set<Int>(), cells = Set<Int>()
+            for sample in start..<(start + 256) {
+                let p = CalibratedGloss.filmSample(sample, x: -17, y: 29)
+                XCTAssertTrue((0..<1).contains(p.x) && (0..<1).contains(p.y))
+                rows.insert(Int(p.y * 256))
+                columns.insert(Int(p.x * 256))
+                cells.insert(Int(p.x * 16) + 16 * Int(p.y * 16))
+            }
+            XCTAssertEqual(rows.count, 256)
+            XCTAssertEqual(columns.count, 256)
+            XCTAssertEqual(cells.count, 256)
+        }
+    }
+
     func testMirrorHorizon() {
         let g = SIMD3<Float>(0,0,1)
         let n = simd_normalize(SIMD3<Float>(0.6,0,0.8))

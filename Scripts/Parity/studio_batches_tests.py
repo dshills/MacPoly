@@ -8,6 +8,7 @@ try:
     import studio_batches as ref
     import studio_report
     import studio_noise
+    import artist_render
 except ModuleNotFoundError as error:
     if error.name not in {"numpy", "OpenEXR", "PyOpenColorIO"}:
         raise
@@ -15,6 +16,19 @@ except ModuleNotFoundError as error:
 
 
 class BatchTests(unittest.TestCase):
+    def test_artist_frame_requires_all_original_masks_and_thresholds(self):
+        metrics = dict(relativeRMSE=.03, displaySSIM=.98, alphaMax=0, silhouetteDisagreement=0,
+                       regionRMSE=dict(glass=.05, shadow=.05, cap=.05))
+        self.assertTrue(all(artist_render.checks(metrics).values()))
+        for key, value in (("relativeRMSE", .030001), ("displaySSIM", .97999),
+                           ("alphaMax", .001), ("silhouetteDisagreement", 1)):
+            self.assertFalse(all(artist_render.checks({**metrics, key: value}).values()))
+        metrics["regionRMSE"]["glass"] = .05001
+        self.assertFalse(artist_render.checks(metrics)["glass"])
+        del metrics["regionRMSE"]["glass"]
+        with self.assertRaisesRegex(ValueError, "masks"):
+            artist_render.checks(metrics)
+
     def test_noise_is_relative_to_reference_and_isolated_by_region(self):
         ref_rgb = ref.np.ones((1, 2, 3))
         batches = ref.np.ones((8, 1, 2, 3))

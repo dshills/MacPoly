@@ -1,5 +1,23 @@
 # Calibrated reflections and the camera response
 
+## Artist update for CPU v5 and Metal v4
+
+Both calibrated engines now estimate directional dielectric reflectance and compensate for repeated GGX scattering. After a diffuse bounce they filter very narrow reflection lobes. Film sampling uses a shifted Sobol sequence. The light, hemisphere and visible-normal samples use separately scrambled pairs. Seeds use absolute film coordinates and sample indices so crop and checkpoint restarts keep the same rays. The calibrated checkpoint revisions changed on both backends, including temporal renders.
+
+For the Solstice comparison use `render-tiles --clamp-indirect 10` to match the Cycles studio's indirect light limit. The flag requires calibrated lighting in the document or `--calibrated`. It limits each indirect contribution by mean absolute RGB with a common scale across channels and accounts for expected path survival. This is a biased estimator. It leaves directly visible highlights and emission unrestricted. Zero or omission disables the limit. The CLI records enabled limits in its JSON result.
+
+Run the following with Blender's Python, a Release CLI, the original batch directory and a new output directory.
+
+```sh
+"$py" Scripts/Parity/artist_render.py "$cli" "$studio" "$out"
+```
+
+The script rechecks the 64 input batches and the frozen reference, then renders both engines at 256 samples, eight bounces, no denoising and the original resolution. It checks the passes, emits `report.json` and exits nonzero for a missed threshold. Use a separate output directory for a higher-sample diagnostic. This single-frame check cannot qualify time to quality, flicker or the five independent seeds.
+
+In an M4 Pro Metal development run, 256 samples yielded 4.21% whole-frame RMS and 9.86% glass RMS. At 4096 samples the corresponding errors were 3.18% and 5.77%, with 3.23% on the cap, 2.73% in shadow and 0.9920 SSIM. Residual error in glass and overall brightness deserves investigation. The 3% global and 5% region goals remain open.
+
+## Earlier CPU v4 and Metal v3 measurements
+
 The calibrated path changes in CPU v4 and Metal visibility v3. Select calibrated lighting in the document or tiled render plan. The uncalibrated path retains its original camera footprint, BRDF and checkpoint identity. Temporal renders use the new version of the selected calibrated engine too. Use the same executable to resume an existing job. Mixing old and new samples would combine different estimators.
 
 ## Surface and light transport
