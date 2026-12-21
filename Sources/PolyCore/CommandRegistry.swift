@@ -192,6 +192,18 @@ public struct Keymap: Sendable, Codable, Equatable {
         bindings[commandID]
     }
 
+    /// Offer ⌘K alongside the original shortcut only on the default binding.
+    /// A saved rebinding, removal, or use of ⌘K in any editor takes precedence.
+    public var commandPaletteShortcuts: [KeyShortcut] {
+        guard let bound = shortcut(for: "app.commandPalette") else { return [] }
+        let quickFind = KeyShortcut(key: "k", modifiers: .command)
+        if bound == KeyShortcut(key: "p", modifiers: [.command, .shift]),
+           !bindings.values.contains(quickFind) {
+            return [quickFind, bound]
+        }
+        return [bound]
+    }
+
     public func commandID(for shortcut: KeyShortcut, activeScopes: [CommandScope]) -> String? {
         for scope in activeScopes {
             if let match = bindings.first(where: { (id, sc) in
@@ -199,6 +211,9 @@ public struct Keymap: Sendable, Codable, Equatable {
             }) {
                 return match.key
             }
+        }
+        if activeScopes.contains(.global), commandPaletteShortcuts.contains(shortcut) {
+            return "app.commandPalette"
         }
         return nil
     }
@@ -237,11 +252,21 @@ public final class CommandRegistry: @unchecked Sendable {
     }
 
     public func search(query: String) -> [CommandDescriptor] {
+        search(query: query, keymap: nil)
+    }
+
+    /// Settings can find the palette itself. Running it from inside the sheet would reopen it.
+    public func paletteResults(query: String, keymap: Keymap) -> [CommandDescriptor] {
+        search(query: query, keymap: keymap).filter { $0.id != "app.commandPalette" }
+    }
+
+    private func search(query: String, keymap: Keymap?) -> [CommandDescriptor] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !trimmed.isEmpty else { return allCommands }
-        let terms = trimmed.split(separator: " ").map(String.init)
+        let terms = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
         return allCommands.filter { cmd in
-            let haystack = "\(cmd.title) \(cmd.category) \(cmd.id) \(cmd.tooltip) \(cmd.defaultShortcut?.displayString ?? "")".lowercased()
+            let shortcut = if let keymap { keymap.shortcut(for: cmd.id) } else { cmd.defaultShortcut }
+            let haystack = "\(cmd.title) \(cmd.category) \(cmd.id) \(cmd.tooltip) \(shortcut?.displayString ?? "")".lowercased()
             return terms.allSatisfy { haystack.contains($0) }
         }
     }

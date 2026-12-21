@@ -536,6 +536,49 @@ final class PolyCoreTests: XCTestCase {
 
     // MARK: - Keymap & CommandRegistry (UI-02)
 
+    func testCommandPaletteAliasRespectsSavedBindingsAndScopeCollisions() throws {
+        let registry = CommandRegistry.makeStandard()
+        var map = Keymap.makeDefault(from: registry)
+        let primary = KeyShortcut(key: "p", modifiers: [.command, .shift])
+        let find = KeyShortcut(key: "k", modifiers: .command)
+        let custom = KeyShortcut(key: "j", modifiers: [.control, .command])
+        XCTAssertEqual(map.commandPaletteShortcuts, [find, primary])
+        XCTAssertEqual(map.commandID(for: primary, activeScopes: [.global]), "app.commandPalette")
+        XCTAssertEqual(map.commandID(for: find, activeScopes: [.viewport, .global]), "app.commandPalette")
+        XCTAssertNil(map.commandID(for: find, activeScopes: [.viewport]))
+        XCTAssertEqual(map.commandID(for: KeyShortcut(key: "k"), activeScopes: [.viewport, .global]), "animate.insertKey")
+
+        try map.bind(commandID: "animate.insertKey", shortcut: find, in: .viewport)
+        XCTAssertEqual(map.commandPaletteShortcuts, [primary])
+        XCTAssertEqual(map.commandID(for: find, activeScopes: [.viewport, .global]), "animate.insertKey")
+        XCTAssertNil(map.commandID(for: find, activeScopes: [.global]))
+        map.resetToDefaults(using: registry)
+        try map.bind(commandID: "app.commandPalette", shortcut: custom, in: .global)
+        XCTAssertEqual(map.commandPaletteShortcuts, [custom])
+        XCTAssertNil(map.commandID(for: find, activeScopes: [.global]))
+        try map.bind(commandID: "app.commandPalette", shortcut: nil, in: .global)
+        XCTAssertTrue(map.commandPaletteShortcuts.isEmpty)
+        XCTAssertNil(map.commandID(for: primary, activeScopes: [.global]))
+        XCTAssertNil(map.commandID(for: find, activeScopes: [.global]))
+    }
+
+    func testCommandPaletteSearchUsesCurrentKeysAndOmitsItselfOnlyInPalette() throws {
+        let registry = CommandRegistry.makeStandard()
+        var map = Keymap.makeDefault(from: registry)
+        XCTAssertTrue(registry.search(query: "palette").contains { $0.id == "app.commandPalette" })
+        for query in ["", "palette"] {
+            XCTAssertFalse(registry.paletteResults(query: query, keymap: map).contains { $0.id == "app.commandPalette" })
+        }
+        let custom = KeyShortcut(key: "j", modifiers: [.control, .command])
+        try map.bind(commandID: "viewport.frameScene", shortcut: custom, in: .viewport)
+        XCTAssertEqual(registry.paletteResults(query: "frame \(custom.displayString)", keymap: map).map(\.id),
+                       ["viewport.frameScene"])
+        XCTAssertTrue(registry.paletteResults(query: "⇧F", keymap: map).isEmpty)
+        try map.bind(commandID: "viewport.frameScene", shortcut: nil, in: .viewport)
+        XCTAssertTrue(registry.paletteResults(query: custom.displayString, keymap: map).isEmpty)
+        XCTAssertTrue(registry.paletteResults(query: "⇧F", keymap: map).isEmpty)
+    }
+
     func testKeymapDuplicateRejectionAndCommandAvailability() throws {
         let registry = CommandRegistry.makeStandard()
         var keymap = Keymap.makeDefault(from: registry)

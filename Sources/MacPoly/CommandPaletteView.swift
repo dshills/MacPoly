@@ -15,24 +15,39 @@ public struct CommandPaletteView: View {
     }
 
     public var body: some View {
-        let registry = editorState.preferences.commandRegistry
-        let results = registry.search(query: query)
-        let ctx = editorState.currentCommandContext
+        let preferences = editorState.preferences
+        let results = preferences.commandRegistry.paletteResults(query: query, keymap: preferences.keymap)
+        let selected = results.indices.contains(selectedIndex) ? results[selectedIndex] : nil
+        let context = editorState.currentCommandContext
 
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Type a MacPoly command…", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .focused($searchFocused)
-                    .onSubmit {
-                        if results.indices.contains(selectedIndex) {
-                            run(results[selectedIndex], context: ctx)
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Type a MacPoly command…", text: $query)
+                        .textFieldStyle(.plain)
+                        .font(.title3)
+                        .focused($searchFocused)
+                        .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                            guard !results.isEmpty else { return .handled }
+                            let step = press.key == .upArrow ? -1 : 1
+                            selectedIndex = min(max(0, selectedIndex + step), results.count - 1)
+                            return .handled
                         }
-                    }
-                    .accessibilityIdentifier("macpoly.commandPalette.searchField")
+                        .onSubmit {
+                            if let selected { run(selected, context: context) }
+                        }
+                        .accessibilityHint(selected.map { "Return runs \($0.title)" } ?? "No matching commands")
+                        .accessibilityIdentifier("macpoly.commandPalette.searchField")
+                }
+                .padding(8)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(searchFocused ? Color.accentColor : .secondary.opacity(0.4),
+                                      lineWidth: searchFocused ? 2 : 1)
+                }
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.escape, modifiers: [])
             }
@@ -40,60 +55,91 @@ public struct CommandPaletteView: View {
 
             Divider()
 
-            List(Array(results.enumerated()), id: \.element.id) { idx, cmd in
-                let avail = registry.evaluateAvailability(commandID: cmd.id, context: ctx)
-                let shortcut = editorState.preferences.keymap.shortcut(for: cmd.id) ?? cmd.defaultShortcut
-                let isSelected = idx == selectedIndex
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(cmd.title)
-                                .font(.body.weight(isSelected ? .semibold : .regular))
-                                .foregroundStyle(avail.isEnabled ? .primary : .secondary)
-                            Text(cmd.category)
-                                .font(.caption2)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(.secondary.opacity(0.16), in: Capsule())
-                        }
-                        if let reason = avail.disabledReason {
-                            Text(reason)
-                                .font(.caption2)
-                                .foregroundStyle(.orange)
-                        } else {
-                            Text(cmd.tooltip)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    if let sc = shortcut {
-                        Text(sc.displayString)
-                            .font(.caption.monospaced())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
+            ScrollViewReader { reader in
+                List(Array(results.enumerated()), id: \.element.id) { index, command in
+                    commandRow(command, index: index, context: context)
+                        .id(command.id)
+                }
+                .listStyle(.plain)
+                .overlay {
+                    if results.isEmpty {
+                        ContentUnavailableView("No matching commands", systemImage: "magnifyingglass",
+                            description: Text("Try a command name, category or shortcut."))
                     }
                 }
-                .padding(.vertical, 3)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    selectedIndex = idx
-                    run(cmd, context: ctx)
+                .onChange(of: query) { _, _ in
+                    selectedIndex = 0
+                    if let first = results.first { reader.scrollTo(first.id, anchor: .top) }
                 }
-                .accessibilityIdentifier("macpoly.commandPalette.item.\(cmd.id)")
+                .onChange(of: selectedIndex) { _, _ in
+                    if let selected { reader.scrollTo(selected.id) }
+                }
             }
-            .listStyle(.plain)
+
+            Divider()
+            HStack(spacing: 16) {
+                Text("↑↓ Select")
+                Text("↩ Run")
+                Text("Esc Close")
+                Spacer()
+                Text("\(selected == nil ? 0 : selectedIndex + 1) of \(results.count)")
+                    .monospacedDigit()
+                    .accessibilityIdentifier("macpoly.commandPalette.position")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
         }
-        .frame(width: 540, height: 380)
+        .frame(width: 560, height: 420)
         .onAppear {
             searchFocused = true
             selectedIndex = 0
         }
-        .onChange(of: query) { _, _ in selectedIndex = 0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.commandPalette.root")
+    }
+
+    private func commandRow(_ command: CommandDescriptor, index: Int, context: CommandContext) -> some View {
+        let availability = editorState.preferences.commandRegistry.evaluateAvailability(commandID: command.id, context: context)
+        let isSelected = index == selectedIndex
+        return Button {
+            selectedIndex = index
+            run(command, context: context)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(command.title)
+                            .font(.body.weight(isSelected ? .semibold : .regular))
+                        Text(command.category)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let reason = availability.disabledReason {
+                        Text(reason).font(.caption).foregroundStyle(.orange)
+                    } else {
+                        Text(command.tooltip).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if let shortcut = editorState.preferences.keymap.shortcut(for: command.id) {
+                    Text(shortcut.displayString)
+                        .font(.caption.monospaced())
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(isSelected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!availability.isEnabled)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("macpoly.commandPalette.item.\(command.id)")
     }
 
     private func run(_ cmd: CommandDescriptor, context: CommandContext) {
@@ -151,8 +197,10 @@ public struct ShortcutOverlayView: View {
                         GroupBox(category) {
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(grouped[category] ?? [], id: \.id) { cmd in
-                                    let sc = preferences.keymap.shortcut(for: cmd.id) ?? cmd.defaultShortcut
-                                    shortcutRow(cmd.title, sc?.displayString ?? "—")
+                                    let shortcuts = cmd.id == "app.commandPalette"
+                                        ? preferences.keymap.commandPaletteShortcuts
+                                        : [preferences.keymap.shortcut(for: cmd.id)].compactMap { $0 }
+                                    shortcutRow(cmd.title, shortcuts.isEmpty ? "—" : shortcuts.map(\.displayString).joined(separator: " / "))
                                 }
                             }
                         }

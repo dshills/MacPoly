@@ -210,6 +210,39 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(window.exists, "Dismissing Command Palette with Escape must keep the main document window open.")
     }
 
+    @MainActor
+    func testFindCommandButtonAndKeyboardNavigation() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let find = window.buttons["macpoly.sceneTree.findCommand"]
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        find.click()
+        let input = app.textFields["macpoly.commandPalette.searchField"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+
+        window.typeKey("k", modifierFlags: [.command])
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.typeText("frame viewport")
+        func position(_ text: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND (value == %@ OR label == %@)",
+                "macpoly.commandPalette.position", text, text
+            )).firstMatch
+        }
+        XCTAssertTrue(position("1 of 2").waitForExistence(timeout: 3))
+        input.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(position("2 of 2").waitForExistence(timeout: 3))
+        input.typeKey(.upArrow, modifierFlags: [])
+        XCTAssertTrue(position("1 of 2").waitForExistence(timeout: 3))
+        input.typeKey(.downArrow, modifierFlags: [])
+        input.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(input.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(window.exists)
+    }
+
     // MARK: - 5. Keyboard Navigation & Accessibility Identifiers
 
     @MainActor

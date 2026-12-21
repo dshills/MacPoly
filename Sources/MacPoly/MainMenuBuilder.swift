@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import PolyCore
 
 // MARK: - Native macOS Menu Bar Builder (UI-02 / PLAT-02)
@@ -178,15 +179,46 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Invert Selection", action: #selector(StudioWindowController.invertSelectionAction(_:)), keyEquivalent: "i")
 
         menu.addItem(.separator())
-        let palette = NSMenuItem(title: "Command Palette…", action: #selector(StudioWindowController.openCommandPaletteAction(_:)), keyEquivalent: "P")
-        palette.keyEquivalentModifierMask = [.command, .shift]
-        menu.addItem(palette)
+        let action = #selector(StudioWindowController.openCommandPaletteAction(_:))
+        let palette = menu.addItem(withTitle: "Command Palette…", action: action, keyEquivalent: "")
+        let quickFind = menu.addItem(withTitle: "Find Command…", action: action, keyEquivalent: "")
+        quickFind.isHidden = true
+        quickFind.allowsKeyEquivalentWhenHidden = true
+        observePaletteShortcuts(palette, quickFind)
         menu.addItem(withTitle: "Extensions…", action: #selector(StudioWindowController.extensionManagerAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Text Editor…", action: #selector(StudioWindowController.textStudioAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Automation Console…", action: #selector(StudioWindowController.automationConsoleAction(_:)), keyEquivalent: "")
 
         item.submenu = menu
         return item
+    }
+
+    /// Menu equivalents remain available when the scene sidebar is collapsed.
+    private static func observePaletteShortcuts(_ palette: NSMenuItem, _ quickFind: NSMenuItem) {
+        let refresh: @MainActor () -> Void = { [weak palette, weak quickFind] in
+            guard let palette, let quickFind else { return }
+            observePaletteShortcuts(palette, quickFind)
+        }
+        let shortcuts = withObservationTracking {
+            UserPreferences.shared.keymap.commandPaletteShortcuts
+        } onChange: {
+            Task { @MainActor in refresh() }
+        }
+        let specialKeys = ["tab": "\t", "return": "\r", "escape": "\u{1b}", "delete": "\u{08}", "backspace": "\u{08}"]
+        for (item, shortcut) in [(palette, shortcuts.last), (quickFind, shortcuts.dropLast().first)] {
+            guard let shortcut else {
+                item.keyEquivalent = ""
+                continue
+            }
+            let key = specialKeys[shortcut.key] ?? shortcut.key
+            var mask: NSEvent.ModifierFlags = []
+            if shortcut.modifiers.contains(.command) { mask.insert(.command) }
+            if shortcut.modifiers.contains(.shift) { mask.insert(.shift) }
+            if shortcut.modifiers.contains(.option) { mask.insert(.option) }
+            if shortcut.modifiers.contains(.control) { mask.insert(.control) }
+            item.keyEquivalent = key.count == 1 ? key : ""
+            item.keyEquivalentModifierMask = mask
+        }
     }
 
     // MARK: - Add Menu

@@ -75,6 +75,32 @@ public struct SceneTreeView: View {
 
                 SceneLayoutControls(editorState: editorState)
 
+                let shortcuts = editorState.preferences.keymap.commandPaletteShortcuts
+                Button {
+                    editorState.isCommandPalettePresented = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "command")
+                            .foregroundStyle(Color.accentColor)
+                        Text("Find Command")
+                            .fontWeight(.medium)
+                        Spacer(minLength: 2)
+                        if let shortcut = shortcuts.first {
+                            Text(shortcut.displayString)
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .help("Search commands by name, category or shortcut")
+                .accessibilityLabel("Find Command")
+                .accessibilityHint(shortcuts.map(\.displayString).joined(separator: " or "))
+                .accessibilityIdentifier("macpoly.sceneTree.findCommand")
+
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .medium))
