@@ -172,6 +172,11 @@ public final class DocumentEditorState {
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
+    // Render Studio has its own lighting choice. The modeling view remains intact.
+    public var renderPreviewShading: ShadingMode = .materialPreview
+    public var displayedShading: ShadingMode {
+        workspace == .render ? renderPreviewShading : shadingMode
+    }
     public var pathTraceSampleCount: Int = 0
     public var renderEngine: RenderEngineKind = .raster
     public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
@@ -536,8 +541,9 @@ public final class DocumentEditorState {
     private func refreshScene(deferred: Bool, navigating: Bool = false) {
         detailRecovery?.cancel()
         detailRecovery = nil
-        let quality: EvaluationQuality = viewportDetailMode == .lockedFull ? .viewportFull :
-            (navigating ? .interactive : .viewport)
+        let shot = workspace == .render
+        let quality: EvaluationQuality = shot ? .full :
+            (viewportDetailMode == .lockedFull ? .viewportFull : (navigating ? .interactive : .viewport))
         previews.cancel()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -578,22 +584,28 @@ public final class DocumentEditorState {
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
 
-        let clipID = activeClip?.id
+        // Resolve the camera and rest pose exactly as an output request would.
+        let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
+        let aspect = shot ? evalSnapshot.renderSettings.aspectRatio : viewportAspectRatio
+        let visibleSelection = shot ? SelectionState() : selection
         let camOverride: CameraOverride?
         let camObjectID: ObjectID?
-        if let sceneCamID = editorCamera.activeSceneCameraID,
+        if shot {
+            camOverride = nil
+            camObjectID = evalSnapshot.renderSettings.activeCameraID
+        } else if let sceneCamID = editorCamera.activeSceneCameraID,
            evalSnapshot.objects[sceneCamID]?.kind.cameraData != nil {
             camOverride = nil
             camObjectID = sceneCamID
         } else {
-            camOverride = editorCamera.cameraOverride(aspectRatio: viewportAspectRatio)
+            camOverride = editorCamera.cameraOverride(aspectRatio: aspect)
             camObjectID = nil
         }
 
         if deferred {
             playbackEvaluation = previews.submit(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame,
-                selection: selection, cameraOverride: camOverride, cameraObjectID: camObjectID,
-                aspectRatio: viewportAspectRatio, history: history, quality: quality) { [weak self] packet in
+                selection: visibleSelection, cameraOverride: camOverride, cameraObjectID: camObjectID,
+                aspectRatio: aspect, history: history, quality: quality) { [weak self] packet in
                 guard let self else { return }
                 self.playbackFrameCounter += 1
                 self.publishScene(packet, repairIssues: evalSnapshot.repairIssues)
@@ -611,10 +623,10 @@ public final class DocumentEditorState {
             clipID: clipID,
             frame: currentFrame,
             quality: quality,
-            selection: selection,
+            selection: visibleSelection,
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
-            aspectRatio: viewportAspectRatio,
+            aspectRatio: aspect,
             changes: history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
@@ -644,6 +656,9 @@ public final class DocumentEditorState {
     }
 
     public func buildOverlayContext() -> ViewportOverlayContext {
+        if workspace == .render {
+            return ViewportOverlayContext(options: .none, show3DCursor: false)
+        }
         var icons: [SceneIconOverlayItem] = []
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
@@ -1176,6 +1191,15 @@ public final class DocumentEditorState {
     }
 
     public func setWorkspace(_ newWorkspace: WorkspaceKind) {
+        if newWorkspace == .render {
+            guard !hasActivePreview else {
+                reportTransientError("Apply or cancel the active preview before opening Render Studio.")
+                return
+            }
+            stopTurntable()
+            stopPlayback()
+            closePieMenu()
+        }
         workspace = newWorkspace
         switch newWorkspace {
         case .sculpt:
@@ -1184,7 +1208,9 @@ public final class DocumentEditorState {
             }
         case .animate:
             showTimeline = true
-        case .model, .uvMaterials, .render:
+        case .render:
+            break
+        case .model, .uvMaterials:
             if selection.mode == .sculpt {
                 setInteractionMode(.object)
             }

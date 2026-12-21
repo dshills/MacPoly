@@ -207,6 +207,20 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// A camera shot uses render visibility and omits editor overlays and picking.
+    /// Evaluation quality is independent of the view's purpose.
+    public var isShotPreview = false {
+        didSet {
+            guard oldValue != isShotPreview else { return }
+            invalidateRenderMode()
+            viewportTable = nil
+            sceneEncoder?.discardOverlays()
+            pathTraceViewportState.invalidateScene()
+            pathTraceSampleCount = 0
+            requestRedraw()
+        }
+    }
+
     public var shadingMode: ShadingMode = .solid {
         didSet {
             if shadingMode != oldValue {
@@ -386,7 +400,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// Reject input against a pending frame. Headless/offscreen users may pick a packet directly.
     public func selectableContext() -> PickContextToken? {
-        guard let token = currentPickContextToken() else { return nil }
+        guard !isShotPreview, let token = currentPickContextToken() else { return nil }
         if attachedView?.window != nil && displayedToken != token { return nil }
         return token
     }
@@ -487,8 +501,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             }
         }
 
-        var drawing = ViewportDrawTable.prepare(packet: packet, xRay: xRayEnabled,
-                                                previous: viewportTable, cache: encoder.cache)
+        // The editor table is culled for viewport visibility and contains selection tint.
+        let xRay = xRayEnabled && !isShotPreview
+        var drawing: ViewportDrawTable? = isShotPreview ? nil : ViewportDrawTable.prepare(
+            packet: packet, xRay: xRay, previous: viewportTable, cache: encoder.cache)
         viewportTable = drawing
         let usePathTracing = (shadingMode == .pathTraced) &&
             (diagnosticMode == .none) &&
@@ -503,10 +519,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             shadingMode: effectiveRasterMode,
             diagnosticMode: diagnosticMode,
             transparentBackground: false,
-            xRay: xRayEnabled,
+            xRay: xRay,
             jitterPixels: .zero,
-            forRender: false,
-            highContrast: overlayContext.highContrast
+            forRender: isShotPreview,
+            highContrast: !isShotPreview && overlayContext.highContrast
         )
 
         var metrics = SceneRenderEncoder.PassMetrics()
@@ -519,7 +535,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                packet: packet,
                width: drawableW,
                height: drawableH,
-               depthTarget: depthTex
+               depthTarget: depthTex,
+               forRender: isShotPreview
            ) {
             resolvedLinearSource = ptResult.linearTexture
             pathTraceSampleCount = ptResult.sampleCount
@@ -529,7 +546,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if shadingMode != .pathTraced {
                 pathTraceSampleCount = 0
             }
-            drawing.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
+            drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
             // 1. Directional Shadow Map
             if setup.hasShadowLight, let shadowTex = ensureShadowMap() {
                 encoder.encodeShadowPass(
@@ -537,7 +554,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     packet: packet,
                     frameUniforms: setup.frame,
                     shadowMap: shadowTex,
-                    forRender: false,
+                    forRender: isShotPreview,
                     viewportTable: drawing
                 )
             }
@@ -552,9 +569,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 depthTarget: depthTex,
                 shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
                 shadingMode: effectiveRasterMode,
-                xRay: xRayEnabled,
-                forRender: false,
-                includeSelectionTint: true,
+                xRay: xRay,
+                forRender: isShotPreview,
+                includeSelectionTint: !isShotPreview,
                 viewportTable: drawing
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
@@ -623,16 +640,18 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         // 4. Independent Editor Overlays Pass (never drawn in OffscreenRenderer!)
-        encoder.encodeOverlaysPass(
-            commandBuffer: cmdBuf,
-            packet: packet,
-            frameUniforms: setup.frame,
-            colorTarget: drawable.texture,
-            depthTarget: depthTex,
-            overlayContext: overlayContext,
-            xRay: xRayEnabled,
-            viewportTable: drawing
-        )
+        if !isShotPreview {
+            encoder.encodeOverlaysPass(
+                commandBuffer: cmdBuf,
+                packet: packet,
+                frameUniforms: setup.frame,
+                colorTarget: drawable.texture,
+                depthTarget: depthTex,
+                overlayContext: overlayContext,
+                xRay: xRay,
+                viewportTable: drawing
+            )
+        }
 
         let after = encoder.cache.uploadCounters
         guard after.uploadFailures == before.uploadFailures else {

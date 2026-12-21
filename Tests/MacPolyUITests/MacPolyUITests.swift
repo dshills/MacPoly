@@ -155,6 +155,35 @@ final class MacPolyUITests: XCTestCase {
     // MARK: - 3. Switching All 5 Workspaces (Model, Sculpt, UV & Materials, Animate, Render)
 
     @MainActor
+    func testRenderStudioHidesEditingToolsAndRestoresModelLayout() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let fit = window.buttons["macpoly.viewport.fitAll"]
+        let frame = window.buttons["macpoly.viewport.frameSelection"]
+        let find = window.buttons["macpoly.sceneTree.findCommand"]
+        XCTAssertTrue(fit.waitForExistence(timeout: 5))
+        XCTAssertTrue(frame.isHittable)
+        XCTAssertTrue(find.isHittable)
+        let camera = window.buttons["macpoly.workspace.render"]
+        camera.click()
+        let submit = window.buttons["macpoly.render.submitFrame"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 5))
+        XCTAssertTrue(submit.isHittable)
+        XCTAssertFalse(fit.exists)
+        XCTAssertFalse(find.exists)
+        let toggle = window.buttons["macpoly.render.toggleControls"]
+        toggle.click()
+        XCTAssertTrue(submit.waitForNonExistence(timeout: 3))
+        toggle.click()
+        XCTAssertTrue(submit.waitForExistence(timeout: 3))
+        window.buttons["macpoly.workspace.model"].click()
+        XCTAssertTrue(fit.waitForExistence(timeout: 5))
+        XCTAssertTrue(find.isHittable)
+        XCTAssertFalse(submit.exists)
+    }
+
+    @MainActor
     func testSwitchAllFiveWorkspaces() throws {
         let app = launchIsolatedApp()
         defer { app.terminate() }

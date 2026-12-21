@@ -2244,6 +2244,69 @@ extension PolyMetalTests {
     }
 
     @MainActor
+    func testShotPreviewDoesNotPickFromTheEditorVisibilitySet() {
+        let viewport = MetalViewportRenderer(device: nil)
+        viewport.currentPacket = SceneEvaluator().evaluate(snapshot: .makeDefault(), quality: .full)
+        XCTAssertFalse(viewport.isShotPreview)
+        XCTAssertNotNil(viewport.selectableContext())
+        let generation = viewport.renderGeneration
+        viewport.isShotPreview = true
+        XCTAssertNil(viewport.selectableContext())
+        XCTAssertNotEqual(viewport.renderGeneration, generation)
+        let previewGeneration = viewport.renderGeneration
+        viewport.isShotPreview = true
+        XCTAssertEqual(viewport.renderGeneration, previewGeneration)
+        viewport.isShotPreview = false
+        XCTAssertNotNil(viewport.selectableContext())
+        XCTAssertNotEqual(viewport.renderGeneration, previewGeneration)
+    }
+
+    @MainActor
+    func testShotPreviewUsesRenderOnlyMeshesAndLightsWithoutMixingProgressiveSamples() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device)
+        else { throw XCTSkip("Metal ray tracing unavailable") }
+        let viewport = MetalViewportRenderer(device: device)
+        let tracer = try XCTUnwrap(viewport.pathTracer)
+        let queue = try XCTUnwrap(viewport.commandQueue)
+        let encoder = try XCTUnwrap(viewport.sceneEncoder)
+        var scene = DocumentSnapshot.makeDefault()
+        for id in scene.objectOrder where id != scene.renderSettings.activeCameraID {
+            scene.objects[id]?.viewportVisible = false
+        }
+        let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, aspectRatio: 1)
+        viewport.currentPacket = packet
+        let state = MetalPathTracer.ProgressiveViewportState()
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 32,
+                                                           height: 32, mipmapped: false)
+        desc.usage = .renderTarget
+        desc.storageMode = .private
+        let depth = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        desc.pixelFormat = .rgba16Float
+        let color = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        for (shot, count) in [(false, 1), (true, 1), (true, 2), (false, 1)] {
+            viewport.isShotPreview = shot
+            let raster = encoder.buildLightingAndFrame(packet: packet, width: 32, height: 32,
+                                                       shadingMode: .sceneLit, forRender: viewport.isShotPreview)
+            XCTAssertEqual(raster.hasShadowLight, shot)
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            let metrics = encoder.encodeScenePass(commandBuffer: command, packet: packet,
+                frameUniforms: raster.frame, lights: raster.lights, colorTarget: color, depthTarget: depth,
+                shadowMap: nil, shadingMode: .sceneLit, xRay: false, forRender: viewport.isShotPreview,
+                includeSelectionTint: false)
+            XCTAssertEqual(metrics.triangleCount, shot ? 12 : 0)
+            let result = try tracer.encodeProgressiveViewportStep(commandBuffer: command, state: state,
+                packet: packet, width: 32, height: 32, depthTarget: depth, forRender: viewport.isShotPreview)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            XCTAssertEqual(result.sampleCount, count)
+            let prepared = try XCTUnwrap(state.preparedScene)
+            XCTAssertEqual(prepared.hasGeometry, shot)
+            XCTAssertEqual(prepared.lightCount, shot ? 1 : 0)
+        }
+    }
+
+    @MainActor
     func testQ09PresentedFrameOrderingAndSupersededInput() throws {
         let viewport = MetalViewportRenderer(device: nil)
         let packet = SceneEvaluator().evaluate(snapshot: .makeDefault())

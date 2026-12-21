@@ -43,6 +43,28 @@ public struct ViewportContainerView: View {
     }
 
     public var body: some View {
+        if editorState.workspace == .render {
+            if editorState.isMetalAvailable {
+                GeometryReader { geo in
+                    let aspect = CGFloat(editorState.snapshot.renderSettings.aspectRatio)
+                    let width = min(geo.size.width, geo.size.height * aspect)
+                    ViewportMTKRepresentable(editorState: editorState, selectionBox: .constant(nil),
+                                             onViewCreated: { _ in })
+                        .frame(width: width, height: width / aspect)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("macpoly.render.shotPreview")
+                        .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                }
+                .background(Color.black)
+            } else {
+                metalUnavailableFallbackView
+            }
+        } else {
+            editingCanvas
+        }
+    }
+
+    private var editingCanvas: some View {
         GeometryReader { geo in
             ZStack(alignment: .topTrailing) {
                 if editorState.isMetalAvailable {

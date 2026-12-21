@@ -100,8 +100,9 @@ public final class ViewportMTKView: MTKView {
     }
 
     public func syncRendererFromState() {
-        renderer.shadingMode = editorState.shadingMode
-        renderer.xRayEnabled = editorState.xRayEnabled
+        renderer.isShotPreview = editorState.workspace == .render
+        renderer.shadingMode = editorState.displayedShading
+        renderer.xRayEnabled = !renderer.isShotPreview && editorState.xRayEnabled
         renderer.overlayContext = editorState.buildOverlayContext()
         renderer.currentPacket = editorState.currentPacket
         renderer.requestRedraw()
@@ -110,14 +111,14 @@ public final class ViewportMTKView: MTKView {
         // Defer any @Observable writebacks out of AppKit/SwiftUI layout & updateNSView passes
         // so we never trigger _postWindowNeedsUpdateConstraints during an active display cycle.
         let size = bounds.size
-        let sampleCount = (editorState.shadingMode == .pathTraced) ? renderer.pathTraceSampleCount : 0
+        let sampleCount = (editorState.displayedShading == .pathTraced) ? renderer.pathTraceSampleCount : 0
         let diag = renderer.diagnostics()
         if !pendingDiagnosticsDispatch {
             pendingDiagnosticsDispatch = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.pendingDiagnosticsDispatch = false
-                if size.width > 1 && size.height > 1 {
+                if self.editorState.workspace != .render, size.width > 1 && size.height > 1 {
                     if self.editorState.viewportSizePoints != size {
                         self.editorState.viewportSizePoints = size
                     }
@@ -136,12 +137,12 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func updateProgressivePathTraceTimer() {
-        guard editorState.shadingMode == .pathTraced,
+        guard editorState.displayedShading == .pathTraced,
               renderer.isDeviceAvailable,
               window != nil,
               MetalPathTracer.isSupported(device: renderer.device) else {
             stopProgressivePathTraceTimer()
-            if editorState.shadingMode != .pathTraced && editorState.pathTraceSampleCount != 0 {
+            if editorState.displayedShading != .pathTraced && editorState.pathTraceSampleCount != 0 {
                 editorState.pathTraceSampleCount = 0
             }
             return
@@ -162,7 +163,7 @@ public final class ViewportMTKView: MTKView {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 33_333_333)
                 guard !Task.isCancelled, let self else { break }
-                guard self.editorState.shadingMode == .pathTraced,
+                guard self.editorState.displayedShading == .pathTraced,
                       self.renderer.isDeviceAvailable,
                       self.window != nil else {
                     self.stopProgressivePathTraceTimer()
@@ -211,12 +212,12 @@ public final class ViewportMTKView: MTKView {
     }
 
     private func updateAccessibilityDescription() {
-        setAccessibilityValue("\(editorState.selectionSummaryText), Shading: \(editorState.shadingMode.rawValue)")
+        setAccessibilityValue("\(editorState.selectionSummaryText), Shading: \(editorState.displayedShading.rawValue)")
     }
 
     // MARK: - First Responder & Tracking
 
-    public override var acceptsFirstResponder: Bool { true }
+    public override var acceptsFirstResponder: Bool { editorState.workspace != .render }
     public override var isFlipped: Bool { true }
 
     public override func updateTrackingAreas() {
@@ -242,6 +243,7 @@ public final class ViewportMTKView: MTKView {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.pendingResizeDispatch = false
+            guard self.editorState.workspace != .render else { return }
             let currentSize = self.bounds.size
             guard currentSize.width > 1 && currentSize.height > 1 else { return }
             let aspect = Double(currentSize.width / currentSize.height)
@@ -602,6 +604,7 @@ public final class ViewportMTKView: MTKView {
     // MARK: - Keyboard Handling (Yields to Text Fields & Sheets per UI-02)
 
     public override func keyDown(with event: NSEvent) {
+        guard editorState.workspace != .render else { super.keyDown(with: event); return }
         renderer.recordInput()
         flushNavigation()
         // Never intercept if a text field or modal sheet is focused

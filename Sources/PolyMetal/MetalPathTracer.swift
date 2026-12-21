@@ -320,6 +320,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         var lastPacketIdentity: UUID?
         var lastCameraSignature: UInt64 = 0
+        var lastForRender = false
         var preparedScene: PreparedScene?
 
         func resetAccumulation() {
@@ -968,11 +969,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         width: Int,
         height: Int,
         depthTarget: any MTLTexture,
+        forRender: Bool = false,
         maxBounces: Int = 5
     ) throws -> (linearTexture: any MTLTexture, sampleCount: Int) {
         let camSig = Self.cameraSignature(packet.activeCamera)
         let sizeChanged = (state.width != width || state.height != height || state.accumBeauty == nil)
-        let sceneChanged = (state.lastPacketIdentity != packet.packetIdentity || state.preparedScene == nil)
+        let sceneChanged = state.lastPacketIdentity != packet.packetIdentity || state.preparedScene == nil
+            || state.lastForRender != forRender
         let cameraChanged = (state.lastCameraSignature != camSig)
 
         if sizeChanged {
@@ -989,8 +992,9 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         if sceneChanged || cameraChanged {
             // Camera-relative TLAS depends on cameraPositionWorld as well as scene packet
-            state.preparedScene = try prepareScene(packet: packet, forRender: false)
+            state.preparedScene = try prepareScene(packet: packet, forRender: forRender, priority: .foreground)
             state.lastPacketIdentity = packet.packetIdentity
+            state.lastForRender = forRender
             state.lastCameraSignature = camSig
             state.sampleCount = 0
         }
@@ -1013,7 +1017,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             maxBounces: maxBounces,
             apertureFStop: 0.0,
             focusDistance: 6.0,
-            transparentBackground: false,
+            transparentBackground: forRender && packet.environment.preset == .transparent,
             seed: UInt32(truncatingIfNeeded: packet.packetSerial ^ 0x517C_C1B7)
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
@@ -1177,8 +1181,10 @@ public final class MetalPathTracer: @unchecked Sendable {
         return entry
     }
 
-    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init()) throws -> PreparedScene {
-        try GPUResourceCache.checkingUploads(for: packet.documentID, priority: forRender ? .background : .foreground) {
+    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(),
+                              priority: ResourcePriority? = nil) throws -> PreparedScene {
+        let uploadPriority = priority ?? (forRender ? .background : .foreground)
+        return try GPUResourceCache.checkingUploads(for: packet.documentID, priority: uploadPriority) {
             try encodeSceneResources(packet: packet, forRender: forRender, transport: transport)
         }
     }

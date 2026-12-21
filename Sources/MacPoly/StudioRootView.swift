@@ -16,6 +16,7 @@ public struct StudioRootView: View {
     @Bindable var editorState: DocumentEditorState
     @Bindable var jobManager: RenderJobManager
     @Bindable var mcpBridge: LiveMCPBridgeCoordinator
+    @State private var hideRenderControls = false
     @State private var showingDiagnosticsPopover: Bool = false
     @State private var revealAfterInfo = false
     @State private var showingAssetLibraryPopover: Bool = false
@@ -58,124 +59,12 @@ public struct StudioRootView: View {
             // Repair / Migration / Recovery Banners (DOC-02 / DOC-04)
             bannersSection
 
-            // Main Workspace Area with strict center viewport protection >= 480 x 320 pt (UI-01)
-            GeometryReader { geo in
-                let uv = editorState.workspace == .uvMaterials
-                let reserved = editorState.workspaceSplit.reservation(width: geo.size.width, height: geo.size.height,
-                                                                      uv: uv, viewportOnly: editorState.viewportOnly)
-                let totalW = geo.size.width - reserved.right
-                let totalH = geo.size.height - reserved.below
-                let minCenterW: CGFloat = uv ? 741 : 480
-                let minCenterH: CGFloat = 320
-                let desiredLeftW: CGFloat = CGFloat(editorState.preferences.leftSidebarWidth)
-                let desiredRightW: CGFloat = CGFloat(editorState.preferences.inspectorWidth)
-                let desiredTimelineH: CGFloat = CGFloat(editorState.preferences.timelineHeight)
-
-                // Auto-hide secondary panes before shrinking center below 480x320 (UI-01)
-                let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW - 1 >= minCenterW)
-                let rightW: CGFloat = allowRight ? desiredRightW : 0
-                let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= minCenterW)
-                let leftW: CGFloat = allowLeft ? desiredLeftW : 0
-
-                let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
-                let wantNodeEditor = !editorState.viewportOnly && editorState.isNodeEditorOpen
-                let availableBottomH = max(0, totalH - minCenterH - (wantNodeEditor ? 7 : 0) - (wantTimeline ? 1 : 0))
-                let minNodeDrawerH: CGFloat = 180
-                let allowNodeEditor = wantNodeEditor && (availableBottomH >= minNodeDrawerH)
-                let maxNodeHForLayout: CGFloat = wantTimeline
-                    ? max(minNodeDrawerH, availableBottomH - desiredTimelineH)
-                    : availableBottomH
-                let effectiveNodeH: CGFloat = allowNodeEditor
-                    ? min(max(nodeDrawerHeight, minNodeDrawerH), maxNodeHForLayout)
-                    : 0
-                let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= desiredTimelineH)
-                let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
-
-                VStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        if allowLeft {
-                            SceneTreeView(editorState: editorState)
-                                .frame(width: leftW)
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.08))
-                                .frame(width: 1)
-                        }
-
-                        // Hero 3D Viewport Surface with Floating Apple Liquid Glass Tool Rail & Director Dock!
-                        ZStack {
-                            centerWorkspaceSurface
-                                .frame(minWidth: minCenterW, minHeight: minCenterH)
-
-                            // Left Floating Vertical Tool Rail
-                            if !editorState.viewportOnly {
-                                HStack {
-                                    ViewThatFits(in: .vertical) {
-                                        floatingLeftToolRail.fixedSize()
-                                        ScrollView(.vertical) {
-                                            floatingLeftToolRail
-                                        }
-                                        .frame(width: 46)
-                                    }
-                                    .padding(.vertical, 8)
-                                    .padding(.leading, 10)
-                                    Spacer()
-                                }
-                                .allowsHitTesting(true)
-                            }
-
-                            VStack(spacing: 8) {
-                                Spacer(minLength: 0)
-                                if editorState.showDiagnosticsPanel {
-                                    localDiagnosticsOverlay
-                                        .frame(maxWidth: 390)
-                                }
-                                ViewThatFits(in: .horizontal) {
-                                    floatingStudioDirectorDock(compact: false).fixedSize()
-                                    floatingStudioDirectorDock(compact: true).fixedSize()
-                                }
-                            }
-                            .padding(.horizontal, editorState.viewportOnly ? 12 : 60)
-                            .padding(.bottom, 10)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                        if allowRight {
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.08))
-                                .frame(width: 1)
-                            trailingInspectorSurface
-                                .frame(width: rightW)
-                        }
-                        if reserved.right > 0 {
-                            WorkspaceArea(editor: editorState, edge: .right, size: reserved.right,
-                                          available: geo.size.width - minCenterW)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                    if allowNodeEditor {
-                        nodeDrawerResizeHandle(
-                            minHeight: minNodeDrawerH,
-                            maxHeight: max(minNodeDrawerH, availableBottomH - (allowTimeline ? timelineH : 0))
-                        )
-                        NodeGraphEditorView(editorState: editorState)
-                            .frame(height: effectiveNodeH)
-                    }
-
-                    if allowTimeline {
-                        Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
-                        TimelineWorkspaceView(editorState: editorState)
-                            .frame(height: timelineH)
-                    }
-                    if reserved.below > 0 {
-                        WorkspaceArea(editor: editorState, edge: .below, size: reserved.below,
-                                      available: geo.size.height - minCenterH)
-                    }
-                }
+            if editorState.workspace == .render {
+                renderStudio
+            } else {
+                editingWorkspace
+                statusStrip
             }
-
-            // Minimalist Translucent Apple Status Footer
-            statusStrip
         }
         .frame(minWidth: 1024, minHeight: 700)
         // Scope the studio identifier to the container so it cannot mask its controls.
@@ -212,9 +101,177 @@ public struct StudioRootView: View {
         }
     }
 
+    private var editingWorkspace: some View {
+        // Main Workspace Area with strict center viewport protection >= 480 x 320 pt (UI-01)
+        GeometryReader { geo in
+            let uv = editorState.workspace == .uvMaterials
+            let reserved = editorState.workspaceSplit.reservation(width: geo.size.width, height: geo.size.height,
+                                                                  uv: uv, viewportOnly: editorState.viewportOnly)
+            let totalW = geo.size.width - reserved.right
+            let totalH = geo.size.height - reserved.below
+            let minCenterW: CGFloat = uv ? 741 : 480
+            let minCenterH: CGFloat = 320
+            let desiredLeftW: CGFloat = CGFloat(editorState.preferences.leftSidebarWidth)
+            let desiredRightW: CGFloat = CGFloat(editorState.preferences.inspectorWidth)
+            let desiredTimelineH: CGFloat = CGFloat(editorState.preferences.timelineHeight)
+
+            // Auto-hide secondary panes before shrinking center below 480x320 (UI-01)
+            let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW - 1 >= minCenterW)
+            let rightW: CGFloat = allowRight ? desiredRightW : 0
+            let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= minCenterW)
+            let leftW: CGFloat = allowLeft ? desiredLeftW : 0
+
+            let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
+            let wantNodeEditor = !editorState.viewportOnly && editorState.isNodeEditorOpen
+            let availableBottomH = max(0, totalH - minCenterH - (wantNodeEditor ? 7 : 0) - (wantTimeline ? 1 : 0))
+            let minNodeDrawerH: CGFloat = 180
+            let allowNodeEditor = wantNodeEditor && (availableBottomH >= minNodeDrawerH)
+            let maxNodeHForLayout: CGFloat = wantTimeline
+                ? max(minNodeDrawerH, availableBottomH - desiredTimelineH)
+                : availableBottomH
+            let effectiveNodeH: CGFloat = allowNodeEditor
+                ? min(max(nodeDrawerHeight, minNodeDrawerH), maxNodeHForLayout)
+                : 0
+            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= desiredTimelineH)
+            let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
+
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    if allowLeft {
+                        SceneTreeView(editorState: editorState)
+                            .frame(width: leftW)
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(width: 1)
+                    }
+
+                    // Hero 3D Viewport Surface with Floating Apple Liquid Glass Tool Rail & Director Dock!
+                    ZStack {
+                        centerWorkspaceSurface
+                            .frame(minWidth: minCenterW, minHeight: minCenterH)
+
+                        // Left Floating Vertical Tool Rail
+                        if !editorState.viewportOnly {
+                            HStack {
+                                ViewThatFits(in: .vertical) {
+                                    floatingLeftToolRail.fixedSize()
+                                    ScrollView(.vertical) {
+                                        floatingLeftToolRail
+                                    }
+                                    .frame(width: 46)
+                                }
+                                .padding(.vertical, 8)
+                                .padding(.leading, 10)
+                                Spacer()
+                            }
+                            .allowsHitTesting(true)
+                        }
+
+                        VStack(spacing: 8) {
+                            Spacer(minLength: 0)
+                            if editorState.showDiagnosticsPanel {
+                                localDiagnosticsOverlay
+                                    .frame(maxWidth: 390)
+                            }
+                            ViewThatFits(in: .horizontal) {
+                                floatingStudioDirectorDock(compact: false).fixedSize()
+                                floatingStudioDirectorDock(compact: true).fixedSize()
+                            }
+                        }
+                        .padding(.horizontal, editorState.viewportOnly ? 12 : 60)
+                        .padding(.bottom, 10)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if allowRight {
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(width: 1)
+                        trailingInspectorSurface
+                            .frame(width: rightW)
+                    }
+                    if reserved.right > 0 {
+                        WorkspaceArea(editor: editorState, edge: .right, size: reserved.right,
+                                      available: geo.size.width - minCenterW)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if allowNodeEditor {
+                    nodeDrawerResizeHandle(
+                        minHeight: minNodeDrawerH,
+                        maxHeight: max(minNodeDrawerH, availableBottomH - (allowTimeline ? timelineH : 0))
+                    )
+                    NodeGraphEditorView(editorState: editorState)
+                        .frame(height: effectiveNodeH)
+                }
+
+                if allowTimeline {
+                    Rectangle().fill(Color.primary.opacity(0.08)).frame(height: 1)
+                    TimelineWorkspaceView(editorState: editorState)
+                        .frame(height: timelineH)
+                }
+                if reserved.below > 0 {
+                    WorkspaceArea(editor: editorState, edge: .below, size: reserved.below,
+                                  available: geo.size.height - minCenterH)
+                }
+            }
+        }
+    }
+
+    // Keep the modeling layout and camera independent of the shot preview.
+    private var renderStudio: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ViewportContainerView(editorState: editorState)
+                HStack(spacing: 12) {
+                    Label(editorState.currentPacket?.activeCamera.name ?? "Preview", systemImage: "video")
+                        .lineLimit(1)
+                    Spacer()
+                    if editorState.renderPreviewShading == .pathTraced {
+                        Text("\(editorState.pathTraceSampleCount) spp")
+                    }
+                    Text("Frame \(editorState.currentFrame)")
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .frame(height: 28)
+            }
+            if !hideRenderControls {
+                Divider()
+                RenderWorkspaceView(editorState: editorState, jobManager: jobManager)
+                    .frame(width: min(400, max(320, editorState.preferences.inspectorWidth)))
+            }
+        }
+    }
+
     // MARK: - Studio commands
 
+    @ViewBuilder
     private var topToolbar: some View {
+        if editorState.workspace == .render {
+            ZStack {
+                workspacePicker
+                HStack {
+                    Spacer()
+                    Button(hideRenderControls ? "Show Controls" : "Hide Controls", systemImage: "sidebar.right") {
+                        hideRenderControls.toggle()
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("macpoly.render.toggleControls")
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 38)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
+        } else {
+            editingToolbar
+        }
+    }
+
+    private var editingToolbar: some View {
         // Keep command groups in the same layout pass as the workspace buttons.
         // Overlaid toolbars could intercept clicks on the outer workspace labels.
         HStack(spacing: 10) {
@@ -2109,9 +2166,7 @@ public struct StudioRootView: View {
             SculptPanelView(editorState: editorState)
         case .uvMaterials:
             MaterialEditorPanelView(editorState: editorState)
-        case .render:
-            RenderWorkspaceView(editorState: editorState, jobManager: jobManager)
-        case .model, .animate:
+        case .model, .animate, .render:
             VStack(spacing: 0) {
                 GeometrySourceInspector(editorState: editorState)
                 InspectorView(editorState: editorState)
