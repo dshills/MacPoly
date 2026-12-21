@@ -88,6 +88,12 @@ Choose **Hide Controls** to examine the composition. **Show Controls** brings ba
 
 Under **Advanced → Existing Files**, **Keep Existing** protects files by default. **Resume Sequence** verifies PNG sequences and keeps existing movies and single frames. To replace a movie, explicitly select **Overwrite**. MacPoly checks the destination and codec dimensions before rendering, then publishes the movie only after encoding succeeds.
 
+### Find objects in a large scene
+
+Type words from a collection, parent and object name together in **Search scene**. Combine the search with **Filters** for type, visibility, lock state or selection. The count excludes ancestors shown for context. Expanding or collapsing results leaves the original tree layout intact.
+
+In Object mode, **Select Matches** replaces your selection with all unlocked matches, including those in collapsed branches. Clearing filters preserves the selection. In Edit mode, page through component IDs in groups of 200 or enter the exact ID to bring it to the top.
+
 ### Keyboard-Only & VoiceOver Accessibility
 
 - **Find Command** above the scene filter opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.

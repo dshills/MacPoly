@@ -545,6 +545,63 @@ struct KeyboardSmoke {
                     "Malformed camera settings were restored")
     }
 
+    static func checkSceneTree() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        guard let cube = scene.objects.values.first(where: { $0.name == "Cube" }) else {
+            throw Failure("Missing sample mesh")
+        }
+        let root = scene.rootCollectionID
+        var branch = CollectionNode(name: "Mechanism", parentID: root, viewportVisible: false)
+        let pivot = SceneObject(name: "Hinge", collectionID: branch.id, kind: .empty)
+        let leaf = SceneObject(name: "Spring", collectionID: branch.id, parentID: pivot.id, kind: cube.kind)
+        let other = SceneObject(name: "Pin", collectionID: branch.id, parentID: pivot.id, childOrder: 1, kind: .empty)
+        branch.objectIDs = [pivot.id, other.id, leaf.id]
+        scene.collections[root]?.childCollectionIDs.append(branch.id)
+        scene.collections[branch.id] = branch
+        for object in [pivot, other, leaf] {
+            scene.objectOrder.append(object.id)
+            scene.objects[object.id] = object
+        }
+        let all = SceneTreeIndex(scene, filter: SceneTreeFilter(), selected: [])
+        try require(all.total == scene.objects.count && all.matched == all.total &&
+                    all.rows.suffix(3).map(\.id) == [.object(pivot.id), .object(leaf.id), .object(other.id)],
+                    "Scene tree lost objects or ignored child order")
+        let folded = all.visibleRows(collapsed: [.object(pivot.id)])
+        try require(folded.count == all.rows.count - 2 && folded.last?.id == .object(pivot.id),
+                    "Object disclosure did not hide just its descendants")
+        var filter = SceneTreeFilter(query: "MECHANISM hinge spring", kind: .mesh, visibility: .hidden, selectedOnly: true)
+        let result = SceneTreeIndex(scene, filter: filter, selected: [leaf.id, cube.id])
+        try require(result.matched == 1 && result.rows.map(\.id) == [
+            .collection(root), .collection(branch.id), .object(pivot.id), .object(leaf.id)
+        ] && result.rows.map(\.matches) == [false, false, false, true],
+                    "Search must keep nonmatching ancestors, count only direct hits and honor inherited visibility")
+        try require(result.selectableMatches(in: scene) == [leaf.id], "Context parent included in match selection")
+        var locked = scene
+        locked.collections[branch.id]?.locked = true
+        try require(result.selectableMatches(in: locked).isEmpty, "Selected an object under a locked collection")
+        try require(result.visibleRows(collapsed: [.collection(branch.id)]).count == 2 &&
+                    result.visibleRows(collapsed: []).count == 4, "Search branch did not reopen")
+        filter.visibility = .visible
+        try require(SceneTreeIndex(scene, filter: filter, selected: [leaf.id]).rows.isEmpty,
+                    "Visible filter ignored hidden collection")
+        filter.visibility = .all
+        try require(SceneTreeIndex(scene, filter: filter, selected: [cube.id]).rows.isEmpty,
+                    "Selected-only search included unselected descendants")
+        scene.sceneLayout = SceneLayout(scene: SceneDefinition(name: "Detail", placements: [branch.id: .identity]))
+        let detail = SceneTreeIndex(scene, filter: SceneTreeFilter(), selected: [])
+        try require(detail.total == 3 && detail.rows.first?.id == .collection(branch.id),
+                    "An object outside the active scene leaked into counts")
+
+        let ids = (1...500).map { UInt64($0) }
+        let last = ComponentIDPage(ids, query: "", page: 2)
+        try require(last.ids.first == 401 && last.ids.last == 500 && !last.hasNext, "Component paging lost IDs beyond 200")
+        let partial = ComponentIDPage((1...2000).map { UInt64($0) }, query: "1", page: 1)
+        try require(partial.start == 200 && partial.ids.count == 200 && partial.hasNext,
+                    "Search results are still limited to the first 200 components")
+        let exact = ComponentIDPage(ids + [0], query: "0", page: 0)
+        try require(exact.ids.first == 0, "Exact ID did not precede substring hits")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -565,6 +622,7 @@ struct KeyboardSmoke {
         scene.renderSettings.activeClipID = clip.id
         try checkOpenRecent(launchDelegate)
         try checkSavedViews(scene)
+        try checkSceneTree()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)
