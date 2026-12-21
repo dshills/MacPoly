@@ -209,6 +209,14 @@ public struct SceneTreeView: View {
                         .padding(.vertical, 1.5)
                         .background(Color.primary.opacity(0.07), in: Capsule())
                     Spacer()
+                    if editorState.canBatchRename {
+                        Button("Rename…", systemImage: "pencil", action: editorState.beginBatchRename)
+                            .controlSize(.small)
+                            .buttonStyle(.borderless)
+                            .help("Batch Rename selected objects")
+                            .accessibilityLabel("Batch Rename")
+                            .accessibilityIdentifier("macpoly.sceneTree.batchRename")
+                    }
                     Button {
                         newCollectionName = "Collection \(editorState.snapshot.collections.count + 1)"
                         showingNewCollectionPopover = true
@@ -649,6 +657,9 @@ public struct SceneTreeView: View {
             Button("Rename") {
                 renameText = object.name
                 renamingObjectID = object.id
+            }
+            if isSelected && editorState.canBatchRename {
+                Button("Batch Rename…", action: editorState.beginBatchRename)
             }
             Button("Duplicate") {
                 _ = editorState.commit(.duplicateObjects(objectIDs: [object.id], linked: false, offset: SIMD3<Double>(0.5, 0, 0)))

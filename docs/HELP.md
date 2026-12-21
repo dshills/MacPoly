@@ -94,6 +94,10 @@ Type words from a collection, parent and object name together in **Search scene*
 
 In Object mode, **Select Matches** replaces your selection with all unlocked matches, including those in collapsed branches. Clearing filters preserves the selection. In Edit mode, page through component IDs in groups of 200 or enter the exact ID to bring it to the top.
 
+### Rename several objects
+
+In Object mode, Shift-click rows or search and choose **Select Matches**. Choose **Edit → Batch Rename** or **Rename** above the tree. Review all selected objects, including selected rows outside the current filter. Choose a base name, start and minimum digits to number in document order, add a prefix or suffix, or replace exact text. New names must be nonempty and distinct. **Cancel** leaves the project untouched. **⌘Z** reverses the entire rename.
+
 ### Keyboard-Only & VoiceOver Accessibility
 
 - **Find Command** above the scene filter opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.

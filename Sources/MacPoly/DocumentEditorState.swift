@@ -286,6 +286,7 @@ public final class DocumentEditorState {
     public var highlightedModifierID: ModifierID?
 
     // Sheets / overlays driven by document state
+    var renameSelection: RenameSelection?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -4110,6 +4111,11 @@ public final class DocumentEditorState {
             return
         }
         switch id {
+        case "edit.batchRename":
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.beginBatchRename()
+            }
         case "app.commandPalette": isCommandPalettePresented.toggle()
         case "view.splitRight", "view.splitBelow":
             viewportOnly = false

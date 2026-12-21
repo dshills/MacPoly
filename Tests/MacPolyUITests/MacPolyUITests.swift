@@ -139,6 +139,64 @@ final class MacPolyUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testSaveAndRecallEditorView() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let views = window.buttons["macpoly.toolbar.savedViews"]
+        XCTAssertTrue(views.waitForExistence(timeout: 5))
+        views.click()
+        let add = app.buttons["macpoly.savedViews.add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 4))
+        add.click()
+        let save = app.buttons["macpoly.savedViews.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 4))
+        save.click()
+        let recall = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.savedViews.recall.'")).firstMatch
+        XCTAssertTrue(recall.waitForExistence(timeout: 4))
+        recall.click()
+        XCTAssertTrue(add.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(window.exists)
+    }
+
+    @MainActor
+    func testFilterAndBatchRenameWithUndo() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let search = window.textFields["macpoly.sceneTree.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        search.typeText("c")
+        let select = window.buttons["macpoly.sceneTree.selectMatches"]
+        XCTAssertTrue(select.waitForExistence(timeout: 3))
+        select.click()
+        let clear = window.buttons["macpoly.sceneTree.clearFilters"]
+        clear.click()
+        let rename = window.buttons["macpoly.sceneTree.batchRename"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 3))
+        rename.click()
+        let base = app.textFields["macpoly.batchRename.base"]
+        XCTAssertTrue(base.waitForExistence(timeout: 4))
+        let apply = app.buttons["macpoly.batchRename.apply"]
+        XCTAssertFalse(apply.isEnabled)
+        base.click()
+        base.typeText("Studio")
+        XCTAssertTrue(apply.isEnabled)
+        apply.click()
+        XCTAssertTrue(base.waitForNonExistence(timeout: 4))
+        func row(_ name: String) -> XCUIElement {
+            window.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object." + name).firstMatch
+        }
+        XCTAssertTrue(row("Studio 001").waitForExistence(timeout: 4))
+        XCTAssertTrue(row("Studio 002").exists)
+        app.menuBars.menuBarItems["Edit"].click()
+        app.menuItems.matching(NSPredicate(format: "title BEGINSWITH 'Undo Rename'")).firstMatch.click()
+        XCTAssertTrue(row("Cube").waitForExistence(timeout: 4))
+        XCTAssertTrue(row("Camera").exists)
+    }
+
     // MARK: - 2. Minimum Window Size (1024 x 700) Keeps Viewport Accessible
 
     @MainActor

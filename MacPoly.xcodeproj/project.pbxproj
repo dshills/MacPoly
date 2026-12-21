@@ -664,6 +664,7 @@
 		DF585AB820C74CEA013BCA38 /* ExtensionWorker.swift in Sources */ = {isa = PBXBuildFile; fileRef = FED0FF515C6E4FEA1AC43E85 /* ExtensionWorker.swift */; };
 		DF8BB3730BF8C907103D37F1 /* PhysicsSimulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4FD5BE3F25A65AFAB4D2FC5 /* PhysicsSimulator.swift */; };
 		DFEF93A43C754595BA87CC6F /* CPUPathTracer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF2BEA9AE7B7096453971091 /* CPUPathTracer.swift */; };
+		E0B66EB93415754234721DB3 /* BatchRename.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6268C101B05A19D86469488C /* BatchRename.swift */; };
 		E0CD042B010885F1C873F21A /* BlendActionReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 690DEB4BC3D34717DCD06265 /* BlendActionReader.swift */; };
 		E11D1D60F0D109D8A6A9370A /* FilmColorConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C5F35C9768C1BFEE7FDB132 /* FilmColorConfiguration.swift */; };
 		E173186725D42A5293DA1B6F /* MaterialProgram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17214E5F01A52F5AC8614ABD /* MaterialProgram.swift */; };
@@ -1617,6 +1618,7 @@
 		61B1766F07A0ECFD0ED9478D /* pg_sculpt_validation.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = pg_sculpt_validation.hpp; sourceTree = "<group>"; };
 		61B1C2AA5183F32DFF274D3A /* DrawingProject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingProject.swift; sourceTree = "<group>"; };
 		62534B5D7C6089FD4B9159DC /* ShaderAOVTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderAOVTests.swift; sourceTree = "<group>"; };
+		6268C101B05A19D86469488C /* BatchRename.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchRename.swift; sourceTree = "<group>"; };
 		6297B2BAA7C76182DD2AD130 /* pg_primitives.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_primitives.cpp; sourceTree = "<group>"; };
 		63829F7F47BF048ECEEC3C63 /* TrackingSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingSolver.swift; sourceTree = "<group>"; };
 		63A6E7FD95D090F198CEA5B7 /* ReplicaModifierTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplicaModifierTests.swift; sourceTree = "<group>"; };
@@ -2305,6 +2307,7 @@
 				2CE9BBE1035403174AD7F706 /* AssetLibraryView.swift */,
 				8A3B4DCDB2DC588272902355 /* Assets.xcassets */,
 				2B37FA5C5A16235F485FE455 /* AutomationConsoleView.swift */,
+				6268C101B05A19D86469488C /* BatchRename.swift */,
 				53A99F0F6BEEB4373192B088 /* BlendMigrationPanel.swift */,
 				57DC78CD78799BC6DA998ED3 /* BVHMotionView.swift */,
 				32664FA80BAEBD1E770DEF92 /* ChildOfControls.swift */,
@@ -4554,6 +4557,7 @@
 				D5166414652C83CC46380DDC /* AssetLibraryView.swift in Sources */,
 				C5F00A7E2E42850599E979DE /* AutomationConsoleView.swift in Sources */,
 				94A82062C95AD6FAD83BBC8A /* BVHMotionView.swift in Sources */,
+				E0B66EB93415754234721DB3 /* BatchRename.swift in Sources */,
 				4BAA47F90DCB2A1E3B9D7CD4 /* BlendMigrationPanel.swift in Sources */,
 				71B5F550C82C19D281A23EFB /* ChildOfControls.swift in Sources */,
 				AD3A5153C1EF186D8ED72FBA /* CollectionExportSheet.swift in Sources */,

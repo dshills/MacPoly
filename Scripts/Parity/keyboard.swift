@@ -602,6 +602,72 @@ struct KeyboardSmoke {
         try require(exact.ids.first == 0, "Exact ID did not precede substring hits")
     }
 
+    static func checkBatchRename() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let editor = DocumentEditorState(initialSnapshot: scene)
+        try require(!editor.canBatchRename, "Enabled batch rename for a single object")
+        let ids = Array(scene.objectOrder.prefix(2))
+        editor.updateSelection {
+            $0.selectedObjectIDs = ids.reversed()
+            $0.activeObjectID = ids[0]
+        }
+        let selected = editor.selection
+        editor.beginBatchRename()
+        guard let target = editor.renameSelection else { throw Failure("Batch rename did not open") }
+        var operation = BatchRename()
+        func preview() -> BatchRename.Preview {
+            operation.preview(target, in: editor.snapshot, selection: editor.selection)
+        }
+        try require(preview().command == nil, "Empty base name accepted")
+        operation.base = "Part"
+        operation.start = String(Int.max)
+        try require(preview().command == nil, "Overflowing number range accepted")
+        operation.start = "9"
+        operation.digits = 2
+        let plan = preview()
+        try require(plan.rows.map(\.after) == ["Part 09", "Part 10"] && plan.rows.map(\.id) == ids,
+                    "Numbering did not use document order")
+        var conflict = scene
+        conflict.objects[scene.objectOrder[2]]?.name = "part 09"
+        try require(operation.preview(target, in: conflict, selection: selected).command == nil,
+                    "Name conflicts with an unselected object")
+        var locked = scene
+        locked.collections[scene.rootCollectionID]?.locked = true
+        try require(operation.preview(target, in: locked, selection: selected).command == nil,
+                    "Renamed a locked collection member")
+        var other = operation
+        other.mode = .affix
+        other.prefix = "Left "
+        other.suffix = " A"
+        try require(other.preview(target, in: scene, selection: selected).rows.first?.after == "Left Cube A",
+                    "Prefix and suffix not applied")
+        other.mode = .replace
+        other.find = "Cube"
+        try require(other.preview(target, in: scene, selection: selected).command == nil, "Blank name accepted")
+        other.replacement = "Camera"
+        try require(other.preview(target, in: scene, selection: selected).command == nil, "Duplicate name accepted")
+        other.replacement = "Block"
+        try require(other.preview(target, in: scene, selection: selected).changes.count == 1,
+                    "Replace changed nonmatching objects")
+        try require(!editor.applyBatchRename(other, target: target, preview: plan) && !editor.canUndo,
+                    "Accepted a stale preview")
+        editor.renameSelection = nil
+        try require(!editor.applyBatchRename(operation, target: target, preview: plan)
+                    && editor.snapshot == scene && !editor.canUndo, "Cancel mutated the document")
+        editor.beginBatchRename()
+        guard let reopened = editor.renameSelection else { throw Failure("Could not reopen batch rename") }
+        try require(editor.applyBatchRename(operation, target: reopened, preview: plan), "Could not commit batch rename")
+        let after = editor.snapshot
+        try require(after.objectOrder == scene.objectOrder && after.objects[ids[0]]?.name == "Part 09"
+                    && after.objects[ids[1]]?.name == "Part 10" && editor.selection == selected
+                    && after.revision == scene.revision + 1, "Rename changed IDs, order or selection")
+        _ = try editor.performUndoThrowing()
+        try require(editor.snapshot.objects == scene.objects && editor.selection == selected && !editor.canUndo,
+                    "Rename failed to undo as one operation")
+        _ = try editor.performRedoThrowing()
+        try require(editor.snapshot.objects == after.objects, "Redo lost names")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -623,6 +689,7 @@ struct KeyboardSmoke {
         try checkOpenRecent(launchDelegate)
         try checkSavedViews(scene)
         try checkSceneTree()
+        try checkBatchRename()
         try checkStudioLayout(scene)
         try checkMeshMenu(launchDelegate)
         try checkProject(scene)
@@ -684,7 +751,7 @@ struct KeyboardSmoke {
     static func main() {
         do {
             try run()
-            print(#"{"keyboardSmoke":"pass","localOnly":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
+            print(#"{"keyboardSmoke":"pass","localOnly":true,"openRecent":true,"savedViews":true,"sceneTree":true,"batchRename":true,"axRows":true,"escape":true,"invalidOffset":true,"undo":true,"multiSelect":true,"nodeList":true,"shaderPass":true,"drawing":true,"sessionReports":true,"areaFocus":true,"console":true,"documentText":true,"projectSave":true,"meshMenu":true,"multiFaceKnife":true,"vertexSlide":true,"bevelUnits":true,"boundaryExtrusion":true,"voiceOver":"unverified"}"#)
         } catch {
             FileHandle.standardError.write(Data(("Keyboard smoke failed: " + String(describing: error) + "\n").utf8))
             exit(1)

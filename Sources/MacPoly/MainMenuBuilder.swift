@@ -157,6 +157,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
 
         menu.addItem(.separator())
+        menu.addItem(withTitle: "Batch Rename…", action: #selector(StudioWindowController.batchRenameAction(_:)), keyEquivalent: "")
         let dup = NSMenuItem(title: "Duplicate", action: #selector(StudioWindowController.duplicateObjectsAction(_:)), keyEquivalent: "D")
         dup.keyEquivalentModifierMask = [.shift]
         menu.addItem(dup)

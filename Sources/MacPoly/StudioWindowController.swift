@@ -79,6 +79,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             return state.canRedo
         }
 
+        if menuItem.action == #selector(batchRenameAction(_:)) { return state.canBatchRename }
         if menuItem.action == #selector(meshEdgeRoute(_:)) {
             guard let id = menuItem.representedObject as? String, MeshEdgeRoute(rawValue: id) != nil else { return false }
             return state.preferences.commandRegistry.evaluateAvailability(commandID: id, context: state.currentCommandContext).isEnabled
@@ -404,6 +405,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     @objc public func performStudioUndo(_ sender: Any?) { state.performUndo() }
     @objc public func performStudioRedo(_ sender: Any?) { state.performRedo() }
+
+    @objc public func batchRenameAction(_ sender: Any?) { state.beginBatchRename() }
 
     @objc public func duplicateObjectsAction(_ sender: Any?) {
         guard !state.selection.selectedObjectIDs.isEmpty else { return }

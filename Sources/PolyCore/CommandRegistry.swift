@@ -352,6 +352,22 @@ public final class CommandRegistry: @unchecked Sendable {
             return ctx.canRedo ? .enabled : .disabled(reason: "Nothing to redo.")
         }
 
+        reg.register(CommandDescriptor(
+            id: "edit.batchRename",
+            title: "Batch Rename",
+            category: "Edit",
+            tooltip: "Number selected objects, add a prefix or suffix, or find and replace text.",
+            scope: .global,
+            menuPath: "Edit > Batch Rename"
+        )) { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            guard ctx.mode == .object, ctx.selection.selectedObjectIDs.count >= 2 else {
+                return .disabled(reason: "Select two or more objects in Object mode.")
+            }
+            return .enabled
+        }
+
         // Viewport navigation & framing
         reg.register(CommandDescriptor(
             id: "viewport.frameSelection",

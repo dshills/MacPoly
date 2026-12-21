@@ -80,6 +80,9 @@ public struct StudioRootView: View {
         .sheet(isPresented: $editorState.isCommandPalettePresented) {
             CommandPaletteView(editorState: editorState)
         }
+        .sheet(item: $editorState.renameSelection) { target in
+            BatchRenameSheet(editor: editorState, target: target)
+        }
         .sheet(item: $editorState.vertexPathRequest) { request in
             VertexPathSheet(editor: editorState, request: request)
         }
