@@ -300,12 +300,12 @@ struct KeyboardSmoke {
         try require(!editor.canUndo && !NSApp.isActive, "History recall executed code or activated the host")
     }
 
-    static func checkMeshMenu() throws {
+    static func checkMeshMenu(_ delegate: AppDelegate) throws {
         let document = MacPolyDocument()
         let controller = StudioWindowController(document:document)
         let state = document.editorState
         let initial = state.committedSnapshot
-        let menu = MainMenuBuilder.buildMainMenu(appDelegate:AppDelegate())
+        let menu = MainMenuBuilder.buildMainMenu(appDelegate:delegate)
         func find(_ name:String, under menu:NSMenu) -> NSMenuItem? {
             for item in menu.items {
                 if item.title == name { return item }
@@ -427,6 +427,58 @@ struct KeyboardSmoke {
                     editor.snapshot == scene && !editor.canUndo, "Render Studio changed editing state")
     }
 
+    // Instantiate the delegate before app.finishLaunching(), as MacPolyApp does.
+    // Do not assign it to app.delegate in the keyboard test, which must never activate.
+    static func checkOpenRecent(_ delegate: AppDelegate) throws {
+        try require(UserPreferences.shared.isIsolated, "Recent document test requires isolated preferences")
+        guard let controller = NSDocumentController.shared as? MacPolyDocumentController else {
+            throw Failure("Initialize the document controller before finishing launch")
+        }
+        let launch = NSApplication.didFinishLaunchingNotification
+        let key = NSApplication.launchIsDefaultUserInfoKey
+        let ordinary = Notification(name: launch, userInfo: [key: true])
+        try require(delegate.needsStartupDocument(ordinary), "Default launch needs a starter scene")
+        try require(!delegate.needsStartupDocument(Notification(name: launch, userInfo: [key: false])),
+                    "Opening or restoring a scene must not create a starter document")
+        let document = MacPolyDocument()
+        controller.addDocument(document)
+        defer { controller.removeDocument(document) }
+        try require(!delegate.needsStartupDocument(ordinary) && !delegate.applicationShouldOpenUntitledFile(NSApp),
+                    "An existing document must suppress the startup scene")
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = folder.appendingPathComponent("A/Scene.macpoly", isDirectory: true)
+        let other = folder.appendingPathComponent("B/Scene.macpoly", isDirectory: true)
+        for url in [first, other] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        let menu = MainMenuBuilder.buildMainMenu(appDelegate: delegate)
+        guard let file = menu.items.compactMap(\.submenu).first(where: { $0.title == "File" }),
+              let recent = file.item(withTitle: "Open Recent")?.submenu else {
+            throw Failure("Missing File > Open Recent")
+        }
+        try require(controller.recentDocumentURLs.isEmpty, "Leaked user recents into isolated session")
+        for url in [first, other, first] { controller.noteNewRecentDocumentURL(url) }
+        recent.delegate?.menuNeedsUpdate?(recent)
+        let entries = recent.items.filter { $0.representedObject is URL }
+        try require(entries.compactMap { $0.representedObject as? URL } == [first, other] &&
+                    entries[0].title != entries[1].title &&
+                    entries.allSatisfy { $0.target === controller && $0.action != nil && $0.isEnabled },
+                    "Open Recent lost order, duplicate-name context or actions")
+        try FileManager.default.removeItem(at: other)
+        recent.delegate?.menuNeedsUpdate?(recent)
+        try require(recent.items.first(where: { $0.representedObject as? URL == other })?.isEnabled == false,
+                    "Unavailable file remained enabled")
+        guard let clear = recent.item(withTitle: "Clear Menu"), clear.isEnabled, clear.target === controller else {
+            throw Failure("Clear Menu must target the isolated controller")
+        }
+        recent.performActionForItem(at: recent.index(of: clear))
+        recent.delegate?.menuNeedsUpdate?(recent)
+        try require(controller.recentDocumentURLs.isEmpty && recent.item(withTitle: "Clear Menu")?.isEnabled == false
+                    && !NSApp.isActive, "Clear Menu left entries or activated the application")
+    }
+
     static func run() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1" else {
             throw Failure("Use the keyboard smoke runner with isolated defaults")
@@ -434,6 +486,7 @@ struct KeyboardSmoke {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
         try require(app.activationPolicy() == .prohibited, "Cannot prohibit activation")
+        let launchDelegate = AppDelegate()
         app.finishLaunching()
         var scene = DocumentSnapshot.makeDefault()
         guard let id = scene.defaultInitialSelection.activeObjectID else { throw Failure("Missing active object") }
@@ -444,8 +497,9 @@ struct KeyboardSmoke {
         let clip = AnimationClip(name: "Route", tracks: [AnimationTrack(target: .objectTranslation(id), keyframes: keys)])
         scene.clips[clip.id] = clip
         scene.renderSettings.activeClipID = clip.id
+        try checkOpenRecent(launchDelegate)
         try checkStudioLayout(scene)
-        try checkMeshMenu()
+        try checkMeshMenu(launchDelegate)
         try checkProject(scene)
         try checkConsole()
         try checkDocumentText()

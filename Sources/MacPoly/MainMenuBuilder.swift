@@ -91,7 +91,11 @@ public enum MainMenuBuilder {
 
         let openRecent = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
         let recentMenu = NSMenu(title: "Open Recent")
-        recentMenu.addItem(withTitle: "Clear Menu", action: #selector(NSDocumentController.clearRecentDocuments(_:)), keyEquivalent: "")
+        if let controller = docController as? MacPolyDocumentController {
+            recentMenu.autoenablesItems = false
+            recentMenu.delegate = controller
+            controller.menuNeedsUpdate(recentMenu)
+        }
         openRecent.submenu = recentMenu
         menu.addItem(openRecent)
 

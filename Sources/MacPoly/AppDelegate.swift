@@ -10,6 +10,34 @@ import PolyStorage
 public final class MacPolyDocumentController: NSDocumentController {
     private var forceNextOpenInNewWindow: Bool = false
 
+    private var pendingOpens = 0
+    private var isolatedRecents: [URL] = []
+
+    var canOpenStarter: Bool { documents.isEmpty && pendingOpens == 0 }
+
+    // Keep test sessions entirely separate from Launch Services' shared recent document list.
+    public override var recentDocumentURLs: [URL] {
+        UserPreferences.shared.isIsolated ? isolatedRecents : super.recentDocumentURLs
+    }
+
+    public override func noteNewRecentDocument(_ document: NSDocument) {
+        guard UserPreferences.shared.isIsolated else { return super.noteNewRecentDocument(document) }
+        if let url = document.fileURL { noteNewRecentDocumentURL(url) }
+    }
+
+    public override func noteNewRecentDocumentURL(_ url: URL) {
+        guard UserPreferences.shared.isIsolated else { return super.noteNewRecentDocumentURL(url) }
+        let file = url.standardizedFileURL
+        isolatedRecents.removeAll { $0 == file }
+        isolatedRecents.insert(file, at: 0)
+        if isolatedRecents.count > 10 { isolatedRecents.removeLast() }
+    }
+
+    public override func clearRecentDocuments(_ sender: Any?) {
+        guard UserPreferences.shared.isIsolated else { return super.clearRecentDocuments(sender) }
+        isolatedRecents.removeAll()
+    }
+
     public override var defaultType: String? {
         MacPolyDocument.sceneTypeIdentifier
     }
@@ -32,22 +60,26 @@ public final class MacPolyDocumentController: NSDocumentController {
     /// Presents a document's window either as a native macOS Tab inside the active studio window
     /// (default when `UserPreferences.shared.openDocumentsInTabs == true`) or as a separate window.
     public func presentDocument(_ doc: MacPolyDocument, forceNewWindow: Bool = false) {
-        doc.makeWindowControllers()
-        guard let newWin = doc.windowControllers.first?.window else {
-            doc.showWindows()
-            return
-        }
+        // Configure tabbing before the first order-front. makeWindowControllers()
+        // immediately shows its window, which would make it a candidate for its own host.
         let useTabs = !forceNewWindow && UserPreferences.shared.openDocumentsInTabs
-        if useTabs,
-           let hostWin = (NSApp.keyWindow?.windowController is StudioWindowController ? NSApp.keyWindow : nil)
-                ?? NSApp.orderedWindows.first(where: { $0.windowController is StudioWindowController && $0 !== newWin && $0.isVisible }) {
-            newWin.tabbingMode = .preferred
-            hostWin.addTabbedWindow(newWin, ordered: .above)
-            newWin.makeKeyAndOrderFront(nil)
+        let host = NSApp.orderedWindows.first { $0.windowController is StudioWindowController && $0.isVisible }
+        let controller = StudioWindowController(document: doc)
+        doc.addWindowController(controller)
+        guard let window = controller.window else { return }
+        window.tabbingMode = useTabs ? .preferred : .disallowed
+        if useTabs, let host {
+            host.addTabbedWindow(window, ordered: .above)
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func showDocument(_ document: MacPolyDocument, newWindow: Bool) {
+        if let window = document.windowControllers.first?.window {
+            window.tabGroup?.selectedWindow = window
+            window.makeKeyAndOrderFront(nil)
         } else {
-            newWin.tabbingMode = forceNewWindow ? .disallowed : (UserPreferences.shared.openDocumentsInTabs ? .preferred : .disallowed)
-            doc.showWindows()
-            newWin.makeKeyAndOrderFront(nil)
+            presentDocument(document, forceNewWindow: newWindow)
         }
     }
 
@@ -58,35 +90,25 @@ public final class MacPolyDocumentController: NSDocumentController {
         display displayDocument: Bool,
         completionHandler: @escaping (NSDocument?, Bool, (any Error)?) -> Void
     ) {
+        let openInNewWindow = forceNextOpenInNewWindow
+        forceNextOpenInNewWindow = false
         let standardized = url.standardizedFileURL
-        if let existing = documents.first(where: { $0.fileURL?.standardizedFileURL == standardized }) {
-            if let win = existing.windowControllers.first?.window {
-                win.tabGroup?.selectedWindow = win
-                win.makeKeyAndOrderFront(nil)
-            } else {
-                existing.showWindows()
+        if let existing = documents.first(where: { $0.fileURL?.standardizedFileURL == standardized }) as? MacPolyDocument {
+            if displayDocument {
+                noteNewRecentDocument(existing)
+                showDocument(existing, newWindow: openInNewWindow)
             }
             completionHandler(existing, true, nil)
             return
         }
 
-        let openInNewWindow = forceNextOpenInNewWindow
-        forceNextOpenInNewWindow = false
-
-        // Open without auto-showing so we can attach as a native macOS tab cleanly before ordering front
-        super.openDocument(withContentsOf: url, display: false) { [weak self] doc, wasOpen, error in
-            if let mpDoc = doc as? MacPolyDocument, displayDocument, error == nil {
-                if wasOpen {
-                    if let win = mpDoc.windowControllers.first?.window {
-                        win.tabGroup?.selectedWindow = win
-                        win.makeKeyAndOrderFront(nil)
-                    }
-                } else {
-                    self?.presentDocument(mpDoc, forceNewWindow: openInNewWindow)
-                }
-            } else if let doc, displayDocument, error == nil {
-                doc.makeWindowControllers()
-                doc.showWindows()
+        pendingOpens += 1
+        // Defer presentation to select the tab or window before ordering front.
+        super.openDocument(withContentsOf: url, display: false) { [self] doc, wasOpen, error in
+            pendingOpens -= 1
+            if let document = doc as? MacPolyDocument, displayDocument, error == nil {
+                noteNewRecentDocument(document)
+                showDocument(document, newWindow: openInNewWindow)
             }
             completionHandler(doc, wasOpen, error)
         }
@@ -182,6 +204,41 @@ public final class MacPolyDocumentController: NSDocumentController {
     }
 }
 
+// Rebuild on demand so saves, moved files, a second instance, and Clear Menu are reflected.
+extension MacPolyDocumentController: NSMenuDelegate {
+    public func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let files = recentDocumentURLs
+        if files.isEmpty {
+            menu.addItem(withTitle: "No Recent Documents", action: nil, keyEquivalent: "").isEnabled = false
+        }
+        for url in files {
+            var title = url.lastPathComponent
+            if files.contains(where: { $0 != url && $0.lastPathComponent == title }) {
+                title += " — " + (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+            }
+            let available = FileManager.default.isReadableFile(atPath: url.path)
+            if !available { title += " (Unavailable)" }
+            let item = menu.addItem(withTitle: title, action: #selector(openRecent(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = url
+            item.toolTip = url.path
+            item.isEnabled = available
+        }
+        menu.addItem(.separator())
+        let clear = menu.addItem(withTitle: "Clear Menu", action: #selector(clearRecentDocuments(_:)), keyEquivalent: "")
+        clear.target = self
+        clear.isEnabled = !files.isEmpty
+    }
+
+    @objc private func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        openDocument(withContentsOf: url, display: true) { _, _, error in
+            if let error { NSApp.presentError(error) }
+        }
+    }
+}
+
 // MARK: - AppDelegate (Lifecycle, Startup Recovery, Quit Confirmation, Auxiliary Windows)
 
 @MainActor
@@ -215,14 +272,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenuBuilder.buildMainMenu(appDelegate: self)
         NSApp.activate(ignoringOtherApps: true)
 
-        // Ensure an initial default document window opens if none were restored/opened
-        if documentController.documents.isEmpty {
-            let launchEmpty = ProcessInfo.processInfo.arguments.contains("--empty")
-            if launchEmpty {
-                documentController.newEmptyDocumentAction(nil)
-            } else {
-                documentController.newDefaultDocumentAction(nil)
-            }
+        if needsStartupDocument(notification) {
+            _ = applicationOpenUntitledFile(NSApp)
         }
 
         // Check for verified crash recovery checkpoints on startup (DOC-04)
@@ -232,11 +283,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         LiveMCPBridgeCoordinator.shared.startIfEnabled(preferences: .shared)
     }
 
+    func needsStartupDocument(_ notification: Notification) -> Bool {
+        // AppKit reports false for a document launch, restoration, printing or a service,
+        // even when the corresponding documents have not reached addDocument yet.
+        notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool == true
+            && documentController.canOpenStarter
+    }
+
     public func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        true
+        documentController.canOpenStarter
     }
 
     public func applicationOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        guard documentController.canOpenStarter else { return true }
         if ProcessInfo.processInfo.arguments.contains("--empty") {
             documentController.newEmptyDocumentAction(nil)
         } else {

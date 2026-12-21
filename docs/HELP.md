@@ -13,6 +13,8 @@ MacPoly is a native macOS 3D studio for hard-surface modeling, sculpting, riggin
 
 When you launch MacPoly, a new document opens in a perspective viewport with a **2 m cube** at the origin, a **shot camera**, and a **directional key light**. Choose **File → New Empty Document** if you prefer starting from an empty scene.
 
+Opening a `.macpoly` project from Finder starts directly in that project. **File → Open Recent** lists recent projects, shows folders for identical filenames and marks unavailable files. Choosing an already open project selects its tab or window. **Clear Menu** removes the list and leaves the files intact.
+
 ### Window Layout
 
 - **Left Sidebar:** Scene Tree (collections, parent-child hierarchy, visibility/render/lock toggles, search).
