@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import AVFoundation
 import CoreGraphics
 import CoreMedia
@@ -79,20 +80,12 @@ public final class MovieEncoder: Sendable {
     ) async throws -> MovieExportResult {
         try validateRequest(request, frameCount: framePNGs.count)
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let queue = DispatchQueue(
-                label: "com.macpoly.movie-encoder.\(UUID().uuidString.lowercased())",
-                qos: .userInitiated
-            )
-            queue.async {
-                do {
-                    let result = try encodeSequenceSync(framePNGs: framePNGs, request: request)
-                    continuation.resume(returning: result)
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
+        let token = RenderCancellationToken()
+        return try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                try encodeStream(count: framePNGs.count, request: request, cancellation: token) { framePNGs[$0] }
+            }.value
+        } onCancel: { token.cancel() }
     }
 
     /// Reads verified frames declared in a `manifest.render.json` sequence directory and encodes them into a movie.
@@ -124,6 +117,7 @@ public final class MovieEncoder: Sendable {
         var frames = [URL]()
 
         for entry in verifiedFrames {
+            try Task.checkCancellation()
             guard RenderSequenceManifest.isValidSingleSegmentPNGFilename(entry.filename) else {
                 throw RenderJobError.ioError("Unsafe frame filename '\(entry.filename)' in render manifest.")
             }
@@ -135,9 +129,12 @@ public final class MovieEncoder: Sendable {
             frames.append(frameURL)
         }
         let urls = frames
-        return try await Task.detached {
-            try encodeFrames(urls, request: request)
-        }.value
+        let token = RenderCancellationToken()
+        return try await withTaskCancellationHandler {
+            try await Task.detached {
+                try encodeFrames(urls, request: request, cancellation: token)
+            }.value
+        } onCancel: { token.cancel() }
     }
 
     /// The worker reads a single frame at a time and polls cancellation while
@@ -152,7 +149,8 @@ public final class MovieEncoder: Sendable {
 
     // MARK: - Validation
 
-    private static func validateRequest(_ request: MovieExportRequest, frameCount: Int) throws {
+    /// Run before rendering a sequence and again when the encoder starts.
+    public static func validateRequest(_ request: MovieExportRequest, frameCount: Int) throws {
         if let rate = request.frameRate, !(1...120).contains(rate.value) {
             throw RenderJobError.invalidFrameRange("Unsupported rational movie rate.")
         }
@@ -203,31 +201,33 @@ public final class MovieEncoder: Sendable {
             throw RenderJobError.ioError("Invalid movie output filename '\(filename)'.")
         }
 
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        if fm.fileExists(atPath: request.outputURL.path, isDirectory: &isDir) {
-            if isDir.boolValue {
-                throw RenderJobError.ioError("Movie output path '\(request.outputURL.path)' is an existing directory.")
+        var info = stat()
+        if lstat(request.outputURL.path, &info) == 0 {
+            guard info.st_mode & S_IFMT == S_IFREG else {
+                throw RenderJobError.ioError("Choose a regular movie file. Folders and symbolic links cannot be replaced.")
             }
-            if !request.overwrite {
-                throw RenderJobError.targetCollision(request.outputURL)
-            }
+            if !request.overwrite { throw RenderJobError.targetCollision(request.outputURL) }
+        } else if errno != ENOENT {
+            throw RenderJobError.ioError("Cannot inspect movie destination: \(String(cString: strerror(errno)))")
         }
     }
 
-    // MARK: - Synchronous AVAssetWriter Pipeline (Isolated on Dedicated Queue)
-
-    private static func encodeSequenceSync(
-        framePNGs: [Data],
-        request: MovieExportRequest
-    ) throws -> MovieExportResult {
-        try encodeStream(count: framePNGs.count, request: request, cancellation: .init()) { framePNGs[$0] }
+    // An existence check followed by a regular rename can clobber a movie
+    // created by another job between those two operations.
+    static func publish(_ staged: URL, request: MovieExportRequest) throws {
+        let flags = request.overwrite ? 0 : UInt32(RENAME_EXCL)
+        guard renamex_np(staged.path, request.outputURL.path, flags) == 0 else {
+            let code = errno
+            if code == EEXIST { throw RenderJobError.targetCollision(request.outputURL) }
+            throw RenderJobError.ioError("Cannot publish \(request.outputURL.lastPathComponent): \(String(cString: strerror(code)))")
+        }
     }
 
     private static func encodeStream(
         count: Int, request: MovieExportRequest, cancellation: RenderCancellationToken,
         frame: (Int) throws -> Data
     ) throws -> MovieExportResult {
+        guard !cancellation.isCancelled else { throw RenderJobError.cancelled }
         let rate = try request.frameRate ?? RationalRate(request.fps)
         let fm = FileManager.default
         let fileSystem = LocalFileSystem()
@@ -387,21 +387,10 @@ public final class MovieEncoder: Sendable {
         // Flush temp movie file before atomic replacement
         try fileSystem.fsync(at: tempURL)
 
-        // Final collision guard immediately before publishing
-        if !request.overwrite && fm.fileExists(atPath: request.outputURL.path) {
-            throw RenderJobError.targetCollision(request.outputURL)
-        }
-
-        do {
-            try fileSystem.replaceItem(at: request.outputURL, withItemAt: tempURL)
-            published = true
-        } catch let storageErr as StorageError {
-            throw RenderJobError.ioError(storageErr.localizedDescription)
-        } catch {
-            throw RenderJobError.ioError("Failed to publish movie '\(request.outputURL.lastPathComponent)': \(error.localizedDescription)")
-        }
-
-        let (byteCount, sha256) = try computeFileSizeAndSHA256(at: request.outputURL)
+        let (byteCount, sha256) = try computeFileSizeAndSHA256(at: tempURL)
+        guard !cancellation.isCancelled else { throw RenderJobError.cancelled }
+        try publish(tempURL, request: request)
+        published = true
         let durationSeconds = Double(count) / rate.value
 
         return MovieExportResult(

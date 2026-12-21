@@ -358,12 +358,13 @@ public struct RenderWorkspaceView: View {
                         .help("Save albedo, normal, depth and 32-bit linear beauty passes alongside the current frame.")
                         .accessibilityIdentifier("macpoly.render.pathTracer.aovExportToggle")
                 }
-                Picker("Existing PNG Files", selection: $collisionPolicy) {
+                Picker("Existing Files", selection: $collisionPolicy) {
                     Text("Keep Existing").tag(RenderCollisionPolicy.refuseExisting)
                     Text("Resume Sequence").tag(RenderCollisionPolicy.resume)
                     Text("Overwrite").tag(RenderCollisionPolicy.overwrite)
                 }
-                .help("Resume checks completed sequence frames. A single frame always keeps existing files in this mode.")
+                .accessibilityIdentifier("macpoly.render.collisionPolicy")
+                .help("Resume verifies PNG sequences. Movies and individual frames keep existing files unless you choose Overwrite.")
                 FilmSettingsView(editor: editorState)
             }
             .textFieldStyle(.roundedBorder)
@@ -406,6 +407,10 @@ public struct RenderWorkspaceView: View {
                     .accessibilityLabel("Render PNG Sequence")
                     .accessibilityIdentifier("macpoly.render.submitSequence")
             } else {
+                Text(collisionPolicy == .overwrite
+                     ? "Overwrite will replace the selected movie after encoding."
+                     : "Existing movies are kept. Choose a new filename or select Overwrite in Advanced.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Button("Export Movie…", systemImage: "film", action: submitMovieExport)
                     .accessibilityLabel("Render and Export Movie")
                     .accessibilityIdentifier("macpoly.render.submitMovie")
@@ -608,8 +613,10 @@ public struct RenderWorkspaceView: View {
         panel.nameFieldStringValue = "\(baseName).\(ext)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let clipID = editorState.committedSnapshot.renderSettings.activeClipID
-        let fps = clipID.flatMap { editorState.committedSnapshot.clips[$0]?.fps } ?? 24
+        let snapshot = editorState.committedSnapshot
+        let overwrite = collisionPolicy == .overwrite
+        let clipID = snapshot.renderSettings.activeClipID
+        let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
         let start = min(rangeStart, rangeEnd)
         let end = max(rangeStart, rangeEnd)
 
@@ -619,14 +626,14 @@ public struct RenderWorkspaceView: View {
         Task {
             do {
                 _ = try await jobManager.submitMovieExport(
-                    snapshot: editorState.committedSnapshot,
+                    snapshot: snapshot,
                     clipID: clipID,
                     startFrame: start,
                     endFrame: end,
                     fps: fps,
                     format: chosenFormat,
                     outputURL: url,
-                    overwrite: true,
+                    overwrite: overwrite,
                     engine: engine,
                     pathTracerSettings: ptSettings
                 )

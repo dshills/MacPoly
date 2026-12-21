@@ -220,14 +220,22 @@ public final class RenderJobManager {
         fps: Int,
         format: MovieOutputFormat,
         outputURL: URL,
-        overwrite: Bool = true,
+        overwrite: Bool = false,
         engine: RenderEngineKind = .raster,
         pathTracerSettings: PathTracerSettings = PathTracerSettings()
     ) async throws -> UUID {
         let exportID = UUID()
         let lowFrame = min(startFrame, endFrame)
         let highFrame = max(startFrame, endFrame)
-        let totalFrames = max(1, highFrame - lowFrame + 1)
+        guard lowFrame >= 0, highFrame < Int.max else {
+            throw RenderJobError.invalidFrameRange("Choose a supported non-negative movie frame range.")
+        }
+        let totalFrames = highFrame - lowFrame + 1
+        let movieRequest = MovieExportRequest(
+            outputURL: outputURL, format: format, width: snapshot.renderSettings.width,
+            height: snapshot.renderSettings.height, fps: fps, overwrite: overwrite
+        )
+        try MovieEncoder.validateRequest(movieRequest, frameCount: totalFrames)
 
         let stagingDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("MacPolyMovie-\(exportID.uuidString)", isDirectory: true)
@@ -272,10 +280,6 @@ public final class RenderJobManager {
         )
         movieExports.insert(initialState, at: 0)
 
-        let width = snapshot.renderSettings.width
-        let height = snapshot.renderSettings.height
-        let safeFPS = max(1, fps)
-
         let task = Task { [weak self] in
             defer {
                 try? FileManager.default.removeItem(at: stagingDir)
@@ -301,15 +305,6 @@ public final class RenderJobManager {
 
             let manifestURL = finalProgress.manifestURL
                 ?? stagingDir.appendingPathComponent(RenderSequenceManifest.defaultFilename, isDirectory: false)
-            let movieRequest = MovieExportRequest(
-                outputURL: outputURL,
-                format: format,
-                width: width,
-                height: height,
-                fps: safeFPS,
-                overwrite: overwrite
-            )
-
             do {
                 let result = try await MovieEncoder.encodeFromDirectory(
                     manifestURL: manifestURL,

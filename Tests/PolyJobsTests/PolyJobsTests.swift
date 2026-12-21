@@ -1192,6 +1192,37 @@ final class PolyJobsTests: XCTestCase {
 
     // MARK: - 12. V1.1 Native AVAssetWriter Movie Encoder (MP4 H.264 & ProRes 4444 + Alpha)
 
+    func testMovieProtectsLateArrivalsAndRejectsUnsafeDestinations() throws {
+        let dir = try makeTempDirectory()
+        let output = dir.appendingPathComponent("final.mp4")
+        let staged = dir.appendingPathComponent("temp.mp4")
+        var request = MovieExportRequest(outputURL: output, format: .mp4H264, width: 160, height: 90)
+        try MovieEncoder.validateRequest(request, frameCount: 1)
+        let original = Data("first job".utf8)
+        try original.write(to: output)
+        try Data("second job".utf8).write(to: staged)
+        XCTAssertThrowsError(try MovieEncoder.publish(staged, request: request)) { error in
+            guard case RenderJobError.targetCollision(let url) = error else { return XCTFail("Expected collision") }
+            XCTAssertEqual(url, output)
+        }
+        XCTAssertEqual(try Data(contentsOf: output), original)
+        request.overwrite = true
+        let token = RenderCancellationToken()
+        token.cancel()
+        XCTAssertThrowsError(try MovieEncoder.encodeFrames([staged], request: request, cancellation: token)) { error in
+            guard case RenderJobError.cancelled = error else { return XCTFail("Expected cancellation") }
+        }
+        XCTAssertEqual(try Data(contentsOf: output), original)
+        request.width = 161
+        XCTAssertThrowsError(try MovieEncoder.validateRequest(request, frameCount: 1))
+        request.width = 160
+        request.outputURL = dir.appendingPathComponent("link.mp4")
+        try FileManager.default.createSymbolicLink(at: request.outputURL, withDestinationURL: output)
+        XCTAssertThrowsError(try MovieEncoder.validateRequest(request, frameCount: 1))
+        request.outputURL = dir
+        XCTAssertThrowsError(try MovieEncoder.validateRequest(request, frameCount: 1))
+    }
+
     func testMovieEncoderMP4AndProRes4444() async throws {
         let dir = try makeTempDirectory()
         let width = 160

@@ -78,6 +78,8 @@ Select **Render** to frame the scene through the shot camera at the output aspec
 
 Choose **Hide Controls** to examine the composition. **Show Controls** brings back the settings and **Render Current Frame**. Expand **Sequence & Movie** for animated output. Return to **Model** to resume editing with the previous viewport camera and shading.
 
+Under **Advanced → Existing Files**, **Keep Existing** protects files by default. **Resume Sequence** verifies PNG sequences and keeps existing movies and single frames. To replace a movie, explicitly select **Overwrite**. MacPoly checks the destination and codec dimensions before rendering, then publishes the movie only after encoding succeeds.
+
 ### Keyboard-Only & VoiceOver Accessibility
 
 - **Find Command** above the scene filter opens the command palette. Press `⌘K` or `⇧⌘P`, type a search, use the arrow keys to choose a result, then press Return to run or Escape to cancel. Rebinding the palette or assigning `⌘K` elsewhere takes precedence over the extra shortcut.
